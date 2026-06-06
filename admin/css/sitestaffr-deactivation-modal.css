@@ -1,0 +1,139 @@
+/**
+ * SiteStaffr Deactivation Modal Styles
+ *
+ * Styles for the plugin deactivation confirmation dialog on the Plugins page.
+ *
+ * @package    SiteStaffr
+ * @subpackage SiteStaffr/admin/css
+ * @since      1.2.3
+ */
+
+#sitestaffr-deactivate-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 100000;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	background: rgba(10, 15, 20, 0.55);
+}
+#sitestaffr-deactivate-modal.is-open {
+	display: flex;
+}
+.pe-deactivate-card {
+	width: min(620px, calc(100vw - 32px));
+	background: #ffffff;
+	border: 1px solid #dce5e8;
+	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	overflow: hidden;
+}
+.pe-deactivate-header {
+	padding: 12px 18px;
+	background: #fdfbf7;
+	color: #1f2937;
+	border-bottom: 1px solid #e6dfd4;
+	font-size: 15px;
+	font-weight: 700;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.pe-header-spacer {
+	margin-left: auto;
+}
+.pe-deactivate-logo {
+	width: 185px;
+	height: auto;
+	object-fit: contain;
+	max-width: 100%;
+}
+.pe-warning {
+	margin: 0 0 10px 0;
+	font-weight: 700;
+	color: #b42318;
+}
+.pe-deactivate-description {
+	margin: 0 0 8px 0;
+	color: #334155;
+}
+.pe-deactivate-step {
+	margin: 0;
+	font-weight: 600;
+	color: #0f172a;
+}
+.pe-deactivate-body {
+	padding: 18px;
+	color: #1f2937;
+	font-size: 14px;
+	line-height: 1.55;
+}
+.pe-deactivate-feedback {
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid #e5ecef;
+}
+.pe-deactivate-feedback label {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 600;
+	color: #1f2937;
+}
+.pe-deactivate-feedback select,
+.pe-deactivate-feedback textarea {
+	width: 100%;
+	border: 1px solid #cfdde2;
+	border-radius: 8px;
+	padding: 8px 10px;
+	font-size: 13px;
+	color: #1f2937;
+	background: #ffffff;
+}
+.pe-deactivate-feedback textarea {
+	min-height: 76px;
+	resize: vertical;
+	margin-top: 8px;
+}
+.pe-hidden {
+	display: none !important;
+}
+.pe-deactivate-actions {
+	display: flex;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 0 18px 18px 18px;
+	justify-content: flex-start;
+}
+.pe-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 36px;
+	padding: 0 14px;
+	border-radius: 8px;
+	border: 1px solid transparent;
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+}
+.pe-btn-cancel {
+	background: #0d8f5e;
+	border-color: #0a7b50;
+	color: #ffffff;
+}
+.pe-btn-portal {
+	background: #ecf8fa;
+	border-color: #b5dfe6;
+	color: #0b6973;
+}
+.pe-btn-confirm {
+	background: #d63638;
+	border-color: #b32d2e;
+	color: #ffffff;
+}
+.pe-btn-header-close {
+	background: #0d8f5e;
+	border-color: #0a7b50;
+	color: #ffffff;
+}
