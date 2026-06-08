@@ -613,5 +613,196 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 			<span class="pe-ws-save-status"></span>
 		</div>
 	</div>
+
+	<!-- Analytics Integration (Google Tag Manager) -->
+	<div class="pe-ws-section pe-ws-gtm-section" data-section="analytics">
+		<div class="pe-ws-section-header">
+			<div class="pe-ws-section-title">
+				<h3><span class="dashicons dashicons-chart-bar"></span><?php esc_html_e( 'Analytics Integration', 'sitestaffr' ); ?></h3>
+			</div>
+			<span class="pe-ws-gtm-badge"><?php esc_html_e( 'Google Tag Manager', 'sitestaffr' ); ?></span>
+		</div>
+		<div class="pe-ws-section-body">
+			<p class="pe-ws-gtm-intro"><?php esc_html_e( 'SiteStaffr automatically pushes two conversion events to the Google Tag Manager dataLayer as visitors use your widget — nothing to configure on our end. Use Google Tag Manager to forward them to Google Analytics 4, Google Ads, Meta, or any other platform.', 'sitestaffr' ); ?></p>
+
+			<table class="pe-ws-gtm-table">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Event', 'sitestaffr' ); ?></th>
+						<th><?php esc_html_e( 'Fires when', 'sitestaffr' ); ?></th>
+						<th><?php esc_html_e( 'Data included', 'sitestaffr' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td>
+							<code class="pe-ws-gtm-event-name">sitestaffr_widget_open</code>
+							<span class="pe-ws-gtm-tag"><?php esc_html_e( 'Engagement', 'sitestaffr' ); ?></span>
+						</td>
+						<td><?php esc_html_e( 'A visitor clicks the chat widget button to start.', 'sitestaffr' ); ?></td>
+						<td class="pe-ws-gtm-data"><code>sitestaffr_mode</code><code>sitestaffr_widget_type</code><code>sitestaffr_page_title</code></td>
+					</tr>
+					<tr>
+						<td>
+							<code class="pe-ws-gtm-event-name">sitestaffr_qualified_lead</code>
+							<span class="pe-ws-gtm-tag pe-ws-gtm-tag--conversion"><?php esc_html_e( 'Conversion', 'sitestaffr' ); ?></span>
+						</td>
+						<td><?php esc_html_e( 'A visitor shares their name plus a phone number or email. Fires once per conversation.', 'sitestaffr' ); ?></td>
+						<td class="pe-ws-gtm-data"><code>sitestaffr_mode</code><code>sitestaffr_service_interest</code></td>
+					</tr>
+				</tbody>
+			</table>
+
+			<details class="pe-ws-gtm-setup">
+				<summary class="pe-ws-gtm-setup-summary">
+					<span class="pe-ws-gtm-setup-summary-text"><?php esc_html_e( 'Connect to Google Analytics 4 with Google Tag Manager', 'sitestaffr' ); ?></span>
+					<span class="pe-ws-gtm-setup-summary-hint"><?php esc_html_e( 'Step-by-step guide', 'sitestaffr' ); ?></span>
+					<span class="dashicons dashicons-arrow-down-alt2 pe-ws-gtm-chevron" aria-hidden="true"></span>
+				</summary>
+				<div class="pe-ws-gtm-setup-content">
+
+				<p class="pe-ws-gtm-prereq-label"><?php esc_html_e( 'Before you start', 'sitestaffr' ); ?></p>
+				<ul class="pe-ws-gtm-prereq">
+					<li><?php
+						printf(
+							/* translators: %s: GA4 Measurement ID prefix, wrapped in a code tag. */
+							esc_html__( 'A Google Analytics 4 property — you will need its Measurement ID (it starts with %s).', 'sitestaffr' ),
+							'<code>G-</code>'
+						);
+					?></li>
+					<li><?php
+						printf(
+							/* translators: %1$s: the <head> tag, %2$s: the <body> tag, both wrapped in code tags. */
+							esc_html__( 'Google Tag Manager installed on your site — both snippets, one in %1$s and one immediately after the opening %2$s tag.', 'sitestaffr' ),
+							'<code>&lt;head&gt;</code>',
+							'<code>&lt;body&gt;</code>'
+						);
+					?></li>
+				</ul>
+
+				<ol class="pe-ws-gtm-steps">
+					<li class="pe-ws-gtm-step">
+						<h5 class="pe-ws-gtm-step-title"><?php esc_html_e( 'Create Data Layer Variables', 'sitestaffr' ); ?></h5>
+						<p><?php
+							printf(
+								/* translators: %1$s: GTM menu path, %2$s: variable type name, both wrapped in styled markup. */
+								esc_html__( 'In GTM, open %1$s and add these four, each of type %2$s (Version 2):', 'sitestaffr' ),
+								'<span class="pe-ws-gtm-path">' . esc_html__( 'Variables → User-Defined → New', 'sitestaffr' ) . '</span>',
+								'<strong>' . esc_html__( 'Data Layer Variable', 'sitestaffr' ) . '</strong>'
+							);
+						?></p>
+						<table class="pe-ws-gtm-subtable">
+							<thead>
+								<tr>
+									<th><?php esc_html_e( 'Variable name (suggested)', 'sitestaffr' ); ?></th>
+									<th><?php esc_html_e( 'Data Layer Variable Name', 'sitestaffr' ); ?></th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr><td>DLV - sitestaffr_mode</td><td><code>sitestaffr_mode</code></td></tr>
+								<tr><td>DLV - sitestaffr_widget_type</td><td><code>sitestaffr_widget_type</code></td></tr>
+								<tr><td>DLV - sitestaffr_page_title</td><td><code>sitestaffr_page_title</code></td></tr>
+								<tr><td>DLV - sitestaffr_service_interest</td><td><code>sitestaffr_service_interest</code></td></tr>
+							</tbody>
+						</table>
+					</li>
+					<li class="pe-ws-gtm-step">
+						<h5 class="pe-ws-gtm-step-title"><?php esc_html_e( 'Create Triggers', 'sitestaffr' ); ?></h5>
+						<p><?php
+							printf(
+								/* translators: %1$s: GTM menu path, %2$s: trigger type name, both wrapped in styled markup. */
+								esc_html__( 'Open %1$s and create two %2$s triggers (choose “Some Custom Events”, then set Event equals the value below):', 'sitestaffr' ),
+								'<span class="pe-ws-gtm-path">' . esc_html__( 'Triggers → New', 'sitestaffr' ) . '</span>',
+								'<strong>' . esc_html__( 'Custom Event', 'sitestaffr' ) . '</strong>'
+							);
+						?></p>
+						<table class="pe-ws-gtm-subtable">
+							<thead>
+								<tr>
+									<th><?php esc_html_e( 'Trigger name (suggested)', 'sitestaffr' ); ?></th>
+									<th><?php esc_html_e( 'Event name', 'sitestaffr' ); ?></th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr><td>SiteStaffr - Widget Opened</td><td><code>sitestaffr_widget_open</code></td></tr>
+								<tr><td>SiteStaffr - Qualified Lead</td><td><code>sitestaffr_qualified_lead</code></td></tr>
+							</tbody>
+						</table>
+					</li>
+					<li class="pe-ws-gtm-step">
+						<h5 class="pe-ws-gtm-step-title"><?php esc_html_e( 'Create Tags', 'sitestaffr' ); ?></h5>
+						<p><?php
+							printf(
+								/* translators: %s: GTM menu path, wrapped in styled markup. */
+								esc_html__( 'Open %s and create three tags:', 'sitestaffr' ),
+								'<span class="pe-ws-gtm-path">' . esc_html__( 'Tags → New', 'sitestaffr' ) . '</span>'
+							);
+						?></p>
+						<div class="pe-ws-gtm-tagcard">
+							<span class="pe-ws-gtm-tagcard-title"><?php esc_html_e( 'Tag 1 — GA4 Configuration', 'sitestaffr' ); ?></span>
+							<ul>
+								<li><strong><?php esc_html_e( 'Type', 'sitestaffr' ); ?>:</strong> <?php esc_html_e( 'Google Tag', 'sitestaffr' ); ?></li>
+								<li><strong><?php esc_html_e( 'Tag ID', 'sitestaffr' ); ?>:</strong> <code>G-XXXXXXX</code></li>
+								<li><strong><?php esc_html_e( 'Trigger', 'sitestaffr' ); ?>:</strong> <?php esc_html_e( 'All Pages', 'sitestaffr' ); ?></li>
+							</ul>
+						</div>
+						<div class="pe-ws-gtm-tagcard">
+							<span class="pe-ws-gtm-tagcard-title"><?php esc_html_e( 'Tag 2 — Widget Opened', 'sitestaffr' ); ?></span>
+							<ul>
+								<li><strong><?php esc_html_e( 'Type', 'sitestaffr' ); ?>:</strong> <?php esc_html_e( 'Google Analytics: GA4 Event', 'sitestaffr' ); ?></li>
+								<li><strong><?php esc_html_e( 'Measurement ID', 'sitestaffr' ); ?>:</strong> <code>G-XXXXXXX</code></li>
+								<li><strong><?php esc_html_e( 'Event name', 'sitestaffr' ); ?>:</strong> <code>sitestaffr_widget_open</code></li>
+								<li><strong><?php esc_html_e( 'Event parameters', 'sitestaffr' ); ?>:</strong>
+									<span class="pe-ws-gtm-params"><code>mode</code> = <code>{{DLV - sitestaffr_mode}}</code>, <code>widget_type</code> = <code>{{DLV - sitestaffr_widget_type}}</code>, <code>page_title</code> = <code>{{DLV - sitestaffr_page_title}}</code></span>
+								</li>
+								<li><strong><?php esc_html_e( 'Trigger', 'sitestaffr' ); ?>:</strong> SiteStaffr - Widget Opened</li>
+							</ul>
+						</div>
+						<div class="pe-ws-gtm-tagcard">
+							<span class="pe-ws-gtm-tagcard-title"><?php esc_html_e( 'Tag 3 — Qualified Lead (the conversion)', 'sitestaffr' ); ?></span>
+							<ul>
+								<li><strong><?php esc_html_e( 'Type', 'sitestaffr' ); ?>:</strong> <?php esc_html_e( 'Google Analytics: GA4 Event', 'sitestaffr' ); ?></li>
+								<li><strong><?php esc_html_e( 'Measurement ID', 'sitestaffr' ); ?>:</strong> <code>G-XXXXXXX</code></li>
+								<li><strong><?php esc_html_e( 'Event name', 'sitestaffr' ); ?>:</strong> <code>sitestaffr_qualified_lead</code></li>
+								<li><strong><?php esc_html_e( 'Event parameters', 'sitestaffr' ); ?>:</strong>
+									<span class="pe-ws-gtm-params"><code>mode</code> = <code>{{DLV - sitestaffr_mode}}</code>, <code>service_interest</code> = <code>{{DLV - sitestaffr_service_interest}}</code></span>
+								</li>
+								<li><strong><?php esc_html_e( 'Trigger', 'sitestaffr' ); ?>:</strong> SiteStaffr - Qualified Lead</li>
+							</ul>
+						</div>
+					</li>
+					<li class="pe-ws-gtm-step">
+						<h5 class="pe-ws-gtm-step-title"><?php esc_html_e( 'Publish & verify', 'sitestaffr' ); ?></h5>
+						<p><?php
+							printf(
+								/* translators: %1$s: GTM Submit button label, %2$s: GA4 realtime report path, both wrapped in styled markup. */
+								esc_html__( 'Click %1$s to publish, then open your site, interact with the widget, and check %2$s to confirm the events appear.', 'sitestaffr' ),
+								'<span class="pe-ws-gtm-path">' . esc_html__( 'Submit', 'sitestaffr' ) . '</span>',
+								'<span class="pe-ws-gtm-path">' . esc_html__( 'GA4 → Reports → Realtime', 'sitestaffr' ) . '</span>'
+							);
+						?></p>
+					</li>
+					<li class="pe-ws-gtm-step">
+						<h5 class="pe-ws-gtm-step-title"><?php esc_html_e( 'Mark the conversion in GA4', 'sitestaffr' ); ?></h5>
+						<p><?php
+							printf(
+								/* translators: %1$s: GA4 menu path, %2$s: event name code, %3$s: Key Event label, all wrapped in markup. */
+								esc_html__( 'In GA4, open %1$s. Once %2$s appears (it can take up to 24 hours), toggle it as a %3$s to count it as a conversion.', 'sitestaffr' ),
+								'<span class="pe-ws-gtm-path">' . esc_html__( 'Admin → Events', 'sitestaffr' ) . '</span>',
+								'<code>sitestaffr_qualified_lead</code>',
+								'<strong>' . esc_html__( 'Key Event', 'sitestaffr' ) . '</strong>'
+							);
+						?></p>
+					</li>
+				</ol>
+
+				<p class="pe-ws-gtm-note">
+					<span class="dashicons dashicons-info-outline"></span>
+					<?php esc_html_e( 'The data fields above are passed as event parameters, so you can segment conversions in GA4 by mode (voice or text) and service interest.', 'sitestaffr' ); ?>
+				</p>
+				</div><!-- /.pe-ws-gtm-setup-content -->
+			</details>
+		</div>
+	</div>
 </div>
 <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>

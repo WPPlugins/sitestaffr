@@ -65,6 +65,7 @@
 		this.sending = false;
 		this.saved = false;
 		this.muted = false;
+		this._qualifiedLeadFired = false;
 
 		this._sendSound = null;
 		this._receiveSound = null;
@@ -87,6 +88,13 @@
 	SiteStaffrTextChat.prototype.start = function () {
 		this.startTime = Date.now();
 		this._resetInactivityTimer();
+
+		// GTM dataLayer: text conversation started
+		(window.dataLayer = window.dataLayer || []).push(Object.assign({
+			event: 'sitestaffr_conversation_start',
+			sitestaffr_mode: 'text',
+			sitestaffr_session_id: this.sessionId,
+		}, window._sitestaffrGTM.pageContext()));
 	};
 
 	/**
@@ -288,6 +296,30 @@
 			if (this.contactMemory.hasOwnProperty(field)) {
 				this.contactMemory[field] = value;
 				this.callbacks.onFieldUpdate(field, value);
+
+				// GTM dataLayer: lead field captured
+				(window.dataLayer = window.dataLayer || []).push({
+					event: 'sitestaffr_lead_captured',
+					sitestaffr_field: field,
+					sitestaffr_mode: 'text',
+					sitestaffr_session_id: this.sessionId,
+				});
+
+				// GTM dataLayer: qualified lead (name + phone or name + email)
+				if (!this._qualifiedLeadFired && this.contactMemory.name) {
+					if (this.contactMemory.phone || this.contactMemory.email) {
+						this._qualifiedLeadFired = true;
+						var cm = this.contactMemory;
+						var qualifiedFields = Object.keys(cm).filter(function(k) { return !!cm[k]; });
+						(window.dataLayer = window.dataLayer || []).push({
+							event: 'sitestaffr_qualified_lead',
+							sitestaffr_mode: 'text',
+							sitestaffr_session_id: this.sessionId,
+							sitestaffr_fields_captured: qualifiedFields,
+							sitestaffr_service_interest: this.contactMemory.reason || '',
+						});
+					}
+				}
 			}
 		} else if (name === 'begin_contact_collection' || name === 'begin_answering' || name === 'begin_farewell') {
 			// Lifecycle transitions handled server-side — no client action needed.
@@ -319,6 +351,19 @@
 		this.saved = true;
 
 		var duration = Math.round((Date.now() - this.startTime) / 1000);
+
+		// GTM dataLayer: text conversation ended
+		var self = this;
+		var contactFields = Object.keys(this.contactMemory).filter(function(k) { return !!self.contactMemory[k]; });
+		(window.dataLayer = window.dataLayer || []).push({
+			event: 'sitestaffr_conversation_end',
+			sitestaffr_mode: 'text',
+			sitestaffr_session_id: this.sessionId,
+			sitestaffr_duration: duration,
+			sitestaffr_has_contact_info: contactFields.length > 0,
+			sitestaffr_fields_captured: contactFields,
+			sitestaffr_message_count: this.transcript.length,
+		});
 		var saveAction = this.config.channelSource === 'button'
 			? 'sitestaffr_button_save_conversation'
 			: 'sitestaffr_save_conversation';

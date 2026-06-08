@@ -25,6 +25,13 @@
 (function(window) {
 	'use strict';
 
+	// GTM dataLayer helpers — shared across widget, button, core, and text-chat JS.
+	window._sitestaffrGTM = window._sitestaffrGTM || {
+		pageContext: function () {
+			return { sitestaffr_page_url: window.location.href, sitestaffr_page_title: document.title || '' };
+		}
+	};
+
 	// Skip retrieval for questions answerable from the system prompt.
 	var PAGE_SCOPED_SKIP_PATTERNS = [
 		/\b(office hours|business hours|when .*(open|close))\b/i,
@@ -115,6 +122,7 @@
 
 			// Re-entrancy guard for endConversation
 			this.isEndingConversation = false;
+			this._qualifiedLeadFired = false;
 
 			// Inactivity handling (silence watchdog)
 			this.silenceTimer = null;
@@ -606,6 +614,7 @@
 				this.currentAiText = '';
 				this.realtimeUsageTotals = this.createEmptyRealtimeUsageTotals();
 				this.contactMemory = this.createEmptyContactMemory();
+				this._qualifiedLeadFired = false;
 				this._reconnectAttempts = 0;
 				this._rateLimitRetries = 0;
 
@@ -623,6 +632,13 @@
 
 				// Step 3: Connect to realtime voice API via WebRTC (through middleware)
 				await this.connectRealtimeAPI();
+
+				// GTM dataLayer: voice conversation started
+				(window.dataLayer = window.dataLayer || []).push(Object.assign({
+					event: 'sitestaffr_conversation_start',
+					sitestaffr_mode: 'voice',
+					sitestaffr_session_id: this.sessionId,
+				}, window._sitestaffrGTM.pageContext()));
 
 			} catch (error) {
 				// User manually ended while connection bootstrap was still in-flight.
@@ -1853,6 +1869,29 @@
 								}
 							}
 						}
+						// GTM dataLayer: lead field captured
+						(window.dataLayer = window.dataLayer || []).push({
+							event: 'sitestaffr_lead_captured',
+							sitestaffr_field: field,
+							sitestaffr_mode: 'voice',
+							sitestaffr_session_id: this.sessionId,
+						});
+
+						// GTM dataLayer: qualified lead (name + phone or name + email)
+						if (!this._qualifiedLeadFired && this.contactMemory.name) {
+							if (this.contactMemory.phone || this.contactMemory.email) {
+								this._qualifiedLeadFired = true;
+								var qualifiedFields = Object.keys(this.contactMemory).filter(function(k) { return !!this.contactMemory[k]; }.bind(this));
+								(window.dataLayer = window.dataLayer || []).push({
+									event: 'sitestaffr_qualified_lead',
+									sitestaffr_mode: 'voice',
+									sitestaffr_session_id: this.sessionId,
+									sitestaffr_fields_captured: qualifiedFields,
+									sitestaffr_service_interest: this.contactMemory.reason || '',
+								});
+							}
+						}
+
 						var output = { success: true, field: field, value: finalValue };
 						var snapshot = this.formatContactSnapshot();
 						output.message = 'Saved. ' + snapshot;
@@ -2457,6 +2496,18 @@
 
 			// Step 5: Notify UI that conversation has ended
 			this.callbacks.onConversationEnd(reason, { endSessionCalled: didEndSession });
+
+			// GTM dataLayer: voice conversation ended
+			var contactFields = Object.keys(this.contactMemory).filter(function(k) { return !!this.contactMemory[k]; }.bind(this));
+			(window.dataLayer = window.dataLayer || []).push({
+				event: 'sitestaffr_conversation_end',
+				sitestaffr_mode: 'voice',
+				sitestaffr_session_id: sessionIdSnapshot,
+				sitestaffr_duration: conversationStartTimeSnapshot ? Math.floor((endTime - conversationStartTimeSnapshot) / 1000) : 0,
+				sitestaffr_has_contact_info: contactFields.length > 0,
+				sitestaffr_fields_captured: contactFields,
+				sitestaffr_message_count: this.conversationTranscript.length,
+			});
 
 			// Step 6: Save transcript/finalize usage (fire-and-forget, async)
 			// This happens AFTER disconnect/sound so the call feels "over" before persistence.

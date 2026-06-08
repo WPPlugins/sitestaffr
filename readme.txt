@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.22.18
+Stable tag: 1.23.6
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -169,6 +169,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.23.6 - 2026-06-07 =
+* New: Google Tag Manager / dataLayer conversion tracking — the widget pushes open, conversation-start, lead-captured, qualified-lead, and conversation-end events (with engagement-depth metadata) so you can trigger GA4, Facebook, or any tag-manager tags without extra setup. The Widget & Button settings page includes an event reference table and a full step-by-step Google Analytics 4 setup guide.
+
 = 1.22.18 - 2026-06-05 =
 * Improved: AI knowledge responses now automatically protect sensitive contact information in retrieved content.
 * Improved: WordPress 7.0 compatibility fixes for admin button styling.
@@ -217,6 +220,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.23.6 =
+New Google Tag Manager / Google Analytics 4 conversion tracking with a built-in setup guide on the Widget & Button settings page. Safe to update.
 
 = 1.22.18 =
 Knowledge privacy improvements and WordPress 7.0 compatibility. Safe to update.

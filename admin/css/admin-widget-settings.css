@@ -681,3 +681,475 @@
 .pe-preview-pulse {
 	animation: pe-pulse 0.6s ease;
 }
+
+/* ==========================================================================
+   ANALYTICS INTEGRATION (GTM) — event reference + setup guide
+   ========================================================================== */
+
+/* "Google Tag Manager" pill in the section header */
+.pe-ws-gtm-badge {
+	display: inline-flex;
+	align-items: center;
+	margin-left: auto;
+	padding: 4px 11px;
+	background: #E0F7FA;
+	border: 1px solid #b2ebf2;
+	border-radius: 12px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.2px;
+	color: #00838F;
+	white-space: nowrap;
+}
+
+.pe-ws-gtm-intro {
+	margin: 0 0 18px;
+	color: #50575e;
+	font-size: 13.5px;
+	line-height: 1.6;
+}
+
+/* Event reference table */
+.pe-ws-gtm-table {
+	width: 100%;
+	margin: 0 0 24px;
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid #e0ddd6;
+	border-radius: 8px;
+	overflow: hidden;
+	font-size: 13.5px;
+}
+
+.pe-ws-gtm-table thead th {
+	padding: 11px 16px;
+	text-align: left;
+	background: #FAF8F4;
+	border-bottom: 1px solid #e0ddd6;
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.6px;
+	color: #00838F;
+}
+
+.pe-ws-gtm-table tbody td {
+	padding: 14px 16px;
+	border-bottom: 1px solid #f0ebe0;
+	vertical-align: top;
+	color: #3c434a;
+	line-height: 1.5;
+}
+
+.pe-ws-gtm-table tbody tr:last-child td {
+	border-bottom: none;
+}
+
+.pe-ws-gtm-table tbody tr:hover td {
+	background: #fcfbf9;
+}
+
+/* Stack the event name + classification label in the first column */
+.pe-ws-gtm-table tbody td:first-child {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+/* Event-name code pill (the headline attribute of each row) */
+.pe-ws-gtm-event-name {
+	display: inline-block;
+	padding: 3px 8px;
+	background: #E0F7FA;
+	border: 1px solid #b2ebf2;
+	border-radius: 4px;
+	font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+	font-size: 12px;
+	font-weight: 600;
+	color: #00838F;
+}
+
+/* Engagement / Conversion classification — dot + label, no heavy pill */
+.pe-ws-gtm-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 10.5px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.6px;
+	color: #0097a7;
+}
+
+.pe-ws-gtm-tag::before {
+	content: "";
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #1FB6CC;
+}
+
+.pe-ws-gtm-tag--conversion {
+	color: #047857;
+}
+
+.pe-ws-gtm-tag--conversion::before {
+	background: #10b981;
+}
+
+/* Included data-field chips */
+.pe-ws-gtm-data {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+.pe-ws-gtm-data code {
+	padding: 2px 6px;
+	background: #f6f7f7;
+	border: 1px solid #e0ddd6;
+	border-radius: 4px;
+	font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+	font-size: 11.5px;
+	color: #50575e;
+}
+
+/* Setup guide panel */
+/* Collapsible setup guide (native <details>) */
+.pe-ws-gtm-setup {
+	background: linear-gradient(180deg, #f5fcfd 0%, #eef9fb 100%);
+	border: 1px solid #cdebef;
+	border-radius: 10px;
+	overflow: hidden;
+}
+
+.pe-ws-gtm-setup-summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 15px 22px;
+	cursor: pointer;
+	list-style: none;
+	user-select: none;
+}
+
+.pe-ws-gtm-setup-summary::-webkit-details-marker {
+	display: none;
+}
+
+.pe-ws-gtm-setup-summary-text {
+	font-size: 13px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.6px;
+	color: #00838F;
+}
+
+.pe-ws-gtm-setup-summary-hint {
+	font-size: 12px;
+	font-weight: 500;
+	color: #5b8a90;
+}
+
+.pe-ws-gtm-chevron {
+	margin-left: auto;
+	color: #00838F;
+	transition: transform 0.2s ease;
+}
+
+.pe-ws-gtm-setup[open] .pe-ws-gtm-chevron {
+	transform: rotate(180deg);
+}
+
+.pe-ws-gtm-setup-summary:hover .pe-ws-gtm-setup-summary-text {
+	color: #006770;
+}
+
+.pe-ws-gtm-setup[open] .pe-ws-gtm-setup-summary {
+	border-bottom: 1px solid #cdebef;
+}
+
+.pe-ws-gtm-setup-content {
+	padding: 18px 22px 22px;
+}
+
+/* Numbered steps with teal markers + connector line */
+.pe-ws-gtm-steps {
+	counter-reset: gtm-step;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.pe-ws-gtm-steps > li {
+	counter-increment: gtm-step;
+	position: relative;
+	padding: 0 0 28px 44px;
+	color: #3c434a;
+	font-size: 13.5px;
+	line-height: 1.65;
+}
+
+.pe-ws-gtm-steps > li:last-child {
+	padding-bottom: 0;
+}
+
+.pe-ws-gtm-steps > li::before {
+	content: counter(gtm-step);
+	position: absolute;
+	left: 0;
+	top: -1px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	background: #1FB6CC;
+	border-radius: 50%;
+	color: #fff;
+	font-size: 13px;
+	font-weight: 700;
+	box-shadow: 0 1px 2px rgba(0, 131, 143, 0.3);
+}
+
+.pe-ws-gtm-steps > li:not(:last-child)::after {
+	content: "";
+	position: absolute;
+	left: 12.5px;
+	top: 29px;
+	bottom: 4px;
+	width: 1px;
+	background: #b2ebf2;
+}
+
+/* Inline "menu path" chips (Triggers → New, Preview, …) */
+.pe-ws-gtm-path {
+	display: inline-block;
+	padding: 1px 7px;
+	background: #fff;
+	border: 1px solid #cfe8ec;
+	border-radius: 4px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #00838F;
+	white-space: nowrap;
+}
+
+.pe-ws-gtm-steps code {
+	padding: 2px 6px;
+	background: #fff;
+	border: 1px solid #cfe8ec;
+	border-radius: 4px;
+	font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+	font-size: 12px;
+	color: #00838F;
+}
+
+/* Footnote tip */
+.pe-ws-gtm-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin: 18px 0 0;
+	padding-top: 14px;
+	border-top: 1px dashed #cdebef;
+	color: #50575e;
+	font-size: 12.5px;
+	line-height: 1.55;
+}
+
+.pe-ws-gtm-note .dashicons {
+	flex-shrink: 0;
+	margin-top: 1px;
+	width: 18px;
+	height: 18px;
+	font-size: 18px;
+	color: #1FB6CC;
+}
+
+/* Prerequisites list */
+.pe-ws-gtm-prereq-label {
+	margin: 0 0 8px;
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.6px;
+	color: #00838F;
+}
+
+.pe-ws-gtm-prereq {
+	margin: 0 0 22px;
+	padding: 0 0 0 18px;
+	list-style: disc;
+	color: #50575e;
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.pe-ws-gtm-prereq li {
+	margin: 0 0 5px;
+}
+
+/* Rich multi-part steps (title + body inside each numbered step) */
+.pe-ws-gtm-step-title {
+	margin: 2px 0 10px;
+	font-size: 14px;
+	font-weight: 700;
+	line-height: 1.4;
+	color: #1d2327;
+}
+
+.pe-ws-gtm-step > p {
+	margin: 0 0 12px;
+	color: #3c434a;
+	font-size: 13.5px;
+	line-height: 1.6;
+}
+
+/* Compact reference sub-tables (data layer variables, triggers) */
+.pe-ws-gtm-subtable {
+	width: 100%;
+	margin: 0;
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid #e0ddd6;
+	border-radius: 7px;
+	overflow: hidden;
+	font-size: 13px;
+}
+
+.pe-ws-gtm-subtable th {
+	padding: 9px 14px;
+	text-align: left;
+	background: #FAF8F4;
+	border-bottom: 1px solid #e0ddd6;
+	font-size: 10.5px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.5px;
+	color: #00838F;
+}
+
+.pe-ws-gtm-subtable td {
+	padding: 9px 14px;
+	border-bottom: 1px solid #f0ebe0;
+	vertical-align: top;
+	color: #3c434a;
+}
+
+.pe-ws-gtm-subtable tr:last-child td {
+	border-bottom: none;
+}
+
+.pe-ws-gtm-subtable td:first-child {
+	font-weight: 500;
+	color: #50575e;
+}
+
+/* Tag configuration cards */
+.pe-ws-gtm-tagcard {
+	margin: 0 0 10px;
+	padding: 12px 16px;
+	background: #fff;
+	border: 1px solid #e0ddd6;
+	border-left: 3px solid #1FB6CC;
+	border-radius: 6px;
+}
+
+.pe-ws-gtm-tagcard:last-child {
+	margin-bottom: 0;
+}
+
+.pe-ws-gtm-tagcard-title {
+	display: block;
+	margin-bottom: 8px;
+	font-size: 13px;
+	font-weight: 700;
+	color: #00838F;
+}
+
+.pe-ws-gtm-tagcard ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.pe-ws-gtm-tagcard li {
+	position: relative;
+	margin: 0 0 5px;
+	padding: 0 0 0 14px;
+	font-size: 13px;
+	line-height: 1.55;
+	color: #3c434a;
+}
+
+.pe-ws-gtm-tagcard li:last-child {
+	margin-bottom: 0;
+}
+
+.pe-ws-gtm-tagcard li::before {
+	content: "";
+	position: absolute;
+	left: 2px;
+	top: 8px;
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: #80deea;
+}
+
+.pe-ws-gtm-tagcard li strong {
+	font-weight: 600;
+	color: #1d2327;
+}
+
+/* Event-parameter code groups */
+.pe-ws-gtm-params {
+	color: #50575e;
+}
+
+.pe-ws-gtm-params code {
+	margin: 1px 0;
+}
+
+/* Stack the event table into cards on narrow screens */
+@media (max-width: 782px) {
+	.pe-ws-gtm-table,
+	.pe-ws-gtm-table tbody,
+	.pe-ws-gtm-table tr,
+	.pe-ws-gtm-table td {
+		display: block;
+		width: 100%;
+	}
+
+	.pe-ws-gtm-table {
+		overflow: visible;
+	}
+
+	.pe-ws-gtm-table thead {
+		display: none;
+	}
+
+	.pe-ws-gtm-table tbody tr {
+		padding: 14px 16px;
+		border-bottom: 1px solid #f0ebe0;
+	}
+
+	.pe-ws-gtm-table tbody tr:last-child {
+		border-bottom: none;
+	}
+
+	.pe-ws-gtm-table tbody td {
+		padding: 0 0 8px;
+		border: none;
+	}
+
+	.pe-ws-gtm-table tbody td:last-child {
+		padding-bottom: 0;
+	}
+
+	.pe-ws-gtm-table tbody tr:hover td {
+		background: transparent;
+	}
+}

@@ -215,6 +215,13 @@
 				return;
 			}
 
+			// GTM dataLayer: widget opened
+			(window.dataLayer = window.dataLayer || []).push(Object.assign({
+				event: 'sitestaffr_widget_open',
+				sitestaffr_mode: this.mode,
+				sitestaffr_widget_type: 'floating',
+			}, window._sitestaffrGTM.pageContext()));
+
 			if (this.mode === 'voice') {
 				await this.core.toggleConversation();
 			} else if (this.mode === 'text') {
