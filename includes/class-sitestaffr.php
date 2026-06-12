@@ -206,6 +206,23 @@ class SiteStaffr {
         // Cron handler for retrying featured-image attachment after a failed inline sideload.
         add_action( 'sitestaffr_attach_blog_image', array( 'SiteStaffr_Blog_Manager', 'process_pending_blog_image' ) );
 
+        // Plugin-owned autopilot: WP-Cron fires at the next scheduled slot; the
+        // tick generates the post and reschedules itself. All schedule/queue/budget
+        // state lives in this site's own database.
+        add_action( 'sitestaffr_blog_autopilot_tick', array( 'SiteStaffr_Blog_Manager', 'run_autopilot_tick' ) );
+
+        // Self-heal: deactivation clears the cron event; re-arm it on the next
+        // admin visit if autopilot is enabled but no tick is scheduled.
+        add_action( 'admin_init', function () {
+            $blog_settings = SiteStaffr_Blog_Manager::get_settings();
+            if ( ! empty( $blog_settings['autopilot_enabled'] ) && ! wp_next_scheduled( 'sitestaffr_blog_autopilot_tick' ) ) {
+                SiteStaffr_Blog_Manager::reschedule_autopilot();
+            }
+        } );
+
+        // Front-end spacing for generated FAQ sections (only on posts that contain one).
+        add_action( 'wp_enqueue_scripts', array( 'SiteStaffr_Blog_Manager', 'enqueue_faq_styles' ) );
+
         // Clear site pages cache when any post is saved (for Page Expert Mode navigation).
         add_action( 'save_post', array( 'SiteStaffr_Knowledge_Manager', 'clear_site_pages_cache' ) );
 

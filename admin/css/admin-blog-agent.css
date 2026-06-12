@@ -80,6 +80,30 @@
     min-width: 200px;
 }
 
+/* Tooltip triggers: hug the text and center on the line. The global default
+   (6px margin + the markup word-space) reads as floating too far right. */
+.sitestaffr-blog-agent .sitestaffr-tooltip-trigger {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    margin-left: 0;
+}
+
+.sitestaffr-blog-topic-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sitestaffr-blog-topic-row input.regular-text {
+    flex: 1;
+}
+
+#sitestaffr-blog-suggest-topic .dashicons {
+    vertical-align: text-bottom;
+    margin-right: 2px;
+}
+
 .sitestaffr-blog-form-actions {
     display: flex;
     align-items: center;
@@ -165,6 +189,85 @@
 .sitestaffr-blog-draft-actions {
     display: flex;
     gap: 8px;
+    white-space: nowrap;
+}
+
+/* Row action buttons: Generate = filled teal, Publish = dark blue, Delete = red,
+   Skip = green outline. */
+.sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic {
+    background: #1FB6CC;
+    border-color: #1FB6CC;
+    color: #fff;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic:hover,
+.sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic:focus {
+    background: #00838F;
+    border-color: #00838F;
+    color: #fff;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-row-publish {
+    background: #1e40af;
+    border-color: #1e40af;
+    color: #fff;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-row-publish:hover,
+.sitestaffr-blog-agent .button.sitestaffr-blog-row-publish:focus {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    color: #fff;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-delete {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #fff;
+    text-decoration: none;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-delete:hover,
+.sitestaffr-blog-agent .button.sitestaffr-blog-delete:focus {
+    background: #b91c1c;
+    border-color: #b91c1c;
+    color: #fff;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-skip-topic {
+    background: #fff;
+    border: 1px solid #10b981;
+    color: #047857;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-skip-topic:hover,
+.sitestaffr-blog-agent .button.sitestaffr-blog-skip-topic:focus {
+    background: #ecfdf5;
+    border-color: #059669;
+    color: #047857;
+}
+
+.sitestaffr-blog-agent .button.sitestaffr-blog-skip-topic .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+}
+
+/* Spinning indicator on the New Post tab while a post is generating. */
+.sitestaffr-blog-tab-generating {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    margin-left: 6px;
+    color: #1FB6CC;
+    vertical-align: middle;
+    animation: sitestaffr-blog-tab-spin 1.2s linear infinite;
+}
+
+@keyframes sitestaffr-blog-tab-spin {
+    to { transform: rotate(360deg); }
 }
 
 .sitestaffr-blog-status {
@@ -471,6 +574,39 @@
     margin-bottom: 16px;
 }
 
+/* Keyword column stays narrow so topic + actions get the room; slot dates
+   and action buttons never wrap onto a second line. */
+.sitestaffr-blog-upcoming-table th.col-keyword,
+.sitestaffr-blog-upcoming-table td.col-keyword,
+.sitestaffr-blog-drafts-table th:nth-child(3),
+.sitestaffr-blog-drafts-table td:nth-child(3) {
+    width: 16%;
+}
+
+/* Pin the trailing date + actions columns to identical widths in BOTH tables
+   so Keyword / date / Actions line up vertically across the two sections. */
+.sitestaffr-blog-upcoming-table th.col-slot,
+.sitestaffr-blog-upcoming-table td.col-slot,
+.sitestaffr-blog-drafts-table th:nth-child(4),
+.sitestaffr-blog-drafts-table td:nth-child(4) {
+    width: 12%;
+}
+
+.sitestaffr-blog-upcoming-table th.col-actions,
+.sitestaffr-blog-upcoming-table td.col-actions,
+.sitestaffr-blog-drafts-table th:nth-child(5),
+.sitestaffr-blog-drafts-table td:nth-child(5) {
+    width: 15%;
+}
+
+.sitestaffr-blog-upcoming-table td.col-slot,
+.sitestaffr-blog-upcoming-table th.col-slot,
+.sitestaffr-blog-upcoming-table td.col-actions,
+.sitestaffr-blog-drafts-table td:nth-child(4),
+.sitestaffr-blog-drafts-table td:nth-child(5) {
+    white-space: nowrap;
+}
+
 .sitestaffr-blog-lightbox-body ul,
 .sitestaffr-blog-lightbox-body ol {
     margin: 0 0 14px;
@@ -499,6 +635,43 @@
     color: #00838F;
 }
 
+/* Generated FAQ sections (dl.sitestaffr-blog-faq) — mirror the front-end
+   spacing so the preview matches what publishes. */
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq {
+    margin: 1.5em 0;
+}
+
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq dt {
+    font-weight: 600;
+    font-size: 1.05em;
+    line-height: 1.4;
+    margin: 1.6em 0 0.5em;
+}
+
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq dt:first-child {
+    margin-top: 0;
+}
+
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq dd {
+    margin: 0 0 1.4em;
+    padding: 0 0 1.4em;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq dd:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq dd p {
+    margin: 0 0 0.75em;
+}
+
+.sitestaffr-blog-lightbox-body dl.sitestaffr-blog-faq dd p:last-child {
+    margin-bottom: 0;
+}
+
 .sitestaffr-blog-lightbox-footer {
     display: flex;
     align-items: center;
@@ -517,5 +690,144 @@
 
 .sitestaffr-blog-lightbox-footer .button-primary:hover {
     background: linear-gradient(135deg, #006064 0%, #004D40 100%);
+}
+
+/* Scoped structural fallbacks for the Blog Agent panel.
+   These keep tabs/cards polished even if shared My Agent/settings styles load
+   in an unexpected order or are affected by another admin plugin. */
+
+.sitestaffr-blog-agent .sitestaffr-agent-tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 2px solid #c3c4c7;
+    margin: 20px 0 0;
+}
+
+.sitestaffr-blog-agent .sitestaffr-agent-tab {
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #50575e;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.sitestaffr-blog-agent .sitestaffr-agent-tab:hover {
+    color: #1d2327;
+}
+
+.sitestaffr-blog-agent .sitestaffr-agent-tab.is-active {
+    color: #00838f;
+    border-bottom-color: #00838f;
+}
+
+.sitestaffr-blog-agent .sitestaffr-agent-tabpanel {
+    padding: 20px 0 0;
+}
+
+.sitestaffr-blog-agent .sitestaffr-agent-tabpanel[hidden] {
+    display: none;
+}
+
+.sitestaffr-blog-agent .sitestaffr-settings-card {
+    background: #fff;
+    border: 1px solid #e8e2d8;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    margin-bottom: 20px;
+}
+
+.sitestaffr-blog-agent .sitestaffr-settings-card-header {
+    height: 60px;
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    border-bottom: 1px solid #f0ebe0;
+    background: #FAF8F4;
+}
+
+.sitestaffr-blog-agent .sitestaffr-settings-card-header h2 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.sitestaffr-blog-agent .sitestaffr-settings-card-header .dashicons {
+    color: #00838f;
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    line-height: 16px;
+}
+
+.sitestaffr-blog-agent .sitestaffr-settings-card-body {
+    padding: 12px 18px 14px;
+}
+
+.sitestaffr-blog-agent .sitestaffr-settings-card-body > p:first-child {
+    margin-top: 0;
+    margin-bottom: 10px;
+    color: #50575e;
+}
+
+.sitestaffr-blog-agent .sitestaffr-inline-status {
+    display: inline-block;
+    margin-left: 10px;
+}
+
+.sitestaffr-blog-agent .sitestaffr-toggle-switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+}
+
+.sitestaffr-blog-agent .sitestaffr-toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+
+.sitestaffr-blog-agent .sitestaffr-toggle-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #b4b9be;
+    border-radius: 24px;
+    transition: background-color 0.2s ease;
+}
+
+.sitestaffr-blog-agent .sitestaffr-toggle-slider::before {
+    content: "";
+    position: absolute;
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background-color: #fff;
+    border-radius: 50%;
+    transition: transform 0.2s ease;
+}
+
+.sitestaffr-blog-agent .sitestaffr-toggle-switch input:checked + .sitestaffr-toggle-slider {
+    background-color: #1FB6CC;
+}
+
+.sitestaffr-blog-agent .sitestaffr-toggle-switch input:checked + .sitestaffr-toggle-slider::before {
+    transform: translateX(20px);
 }
 

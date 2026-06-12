@@ -124,6 +124,24 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Get a job by WordPress post ID.
+     *
+     * @param int $wp_post_id WordPress post ID.
+     * @return object|null
+     */
+    public static function get_job_by_wp_post_id( $wp_post_id ) {
+        global $wpdb;
+
+        return $wpdb->get_row(
+            $wpdb->prepare(
+                'SELECT * FROM %i WHERE wp_post_id = %d',
+                self::table(),
+                $wp_post_id
+            )
+        );
+    }
+
+    /**
      * Get all blog post jobs, newest first.
      *
      * @param int $limit Max rows to return.
@@ -201,26 +219,50 @@ class SiteStaffr_Blog_Manager {
             return $wp_post_id;
         }
 
-        // Set categories.
+        // Set categories. Snap returned terms to existing categories first so
+        // near-duplicates reuse the site's taxonomy instead of bloating it.
+        $cat_ids = array();
         if ( ! empty( $post_data['categories'] ) && is_array( $post_data['categories'] ) ) {
-            $cat_ids = array();
+            $existing_cats = get_terms( array( 'taxonomy' => 'category', 'hide_empty' => false, 'number' => 200 ) );
+            $existing_cats = is_wp_error( $existing_cats ) ? array() : $existing_cats;
             foreach ( $post_data['categories'] as $cat_name ) {
-                $term = term_exists( $cat_name, 'category' );
+                $cat_name = is_string( $cat_name ) ? sanitize_text_field( $cat_name ) : '';
+                if ( '' === $cat_name ) {
+                    continue;
+                }
+                // An explicit "Uncategorized" from the middleware is a non-category —
+                // skipping it leaves WP's default in place rather than legitimizing it.
+                if ( preg_match( '/^uncategorized$/i', $cat_name ) ) {
+                    continue;
+                }
+                $cat_name = self::snapTaxonomy( $cat_name, $existing_cats );
+                $term     = term_exists( $cat_name, 'category' );
                 if ( ! $term ) {
                     $term = wp_insert_term( $cat_name, 'category' );
                 }
                 if ( ! is_wp_error( $term ) ) {
                     $cat_ids[] = is_array( $term ) ? (int) $term['term_id'] : (int) $term;
+                } else {
+                    SiteStaffr_Logger::legacy( 'Blog: category term failed for "' . $cat_name . '": ' . $term->get_error_message() );
                 }
             }
             if ( ! empty( $cat_ids ) ) {
                 wp_set_post_categories( $wp_post_id, $cat_ids );
             }
         }
+        // One-time cleanup of the temporary category diagnostic (bug closed 2026-06-12).
+        delete_option( 'sitestaffr_blog_category_diag' );
 
-        // Set tags.
+        // Set tags. Snap returned terms to existing tags first for the same
+        // reuse-don't-invent behavior.
         if ( ! empty( $post_data['tags'] ) && is_array( $post_data['tags'] ) ) {
-            wp_set_post_tags( $wp_post_id, array_map( 'sanitize_text_field', $post_data['tags'] ) );
+            $existing_tags = get_terms( array( 'taxonomy' => 'post_tag', 'hide_empty' => false, 'number' => 200 ) );
+            $existing_tags = is_wp_error( $existing_tags ) ? array() : $existing_tags;
+            $snapped_tags  = array();
+            foreach ( $post_data['tags'] as $tag_name ) {
+                $snapped_tags[] = sanitize_text_field( self::snapTaxonomy( $tag_name, $existing_tags ) );
+            }
+            wp_set_post_tags( $wp_post_id, $snapped_tags );
         }
 
         // Apply SEO metadata via detection chain.
@@ -288,11 +330,14 @@ class SiteStaffr_Blog_Manager {
             $image_url  = $post_data['featured_image_url'];
             $image_alt  = isset( $post_data['featured_image_alt'] ) ? $post_data['featured_image_alt'] : '';
 
+            // Keyword-rich filename (image SEO signal) derived from the post slug.
+            $image_basename = sanitize_title( ! empty( $post_data['slug'] ) ? $post_data['slug'] : $post_data['title'] );
+
             if ( 0 === strpos( $image_url, 'data:image/' ) ) {
                 // gpt-image models return the PNG inline as a base64 data URL. Decode
                 // and attach the bytes directly — there is no remote URL to retry, so
                 // no pending meta / cron fallback is needed.
-                $image_result = self::attach_featured_image_from_data_url( $wp_post_id, $image_url, $image_alt );
+                $image_result = self::attach_featured_image_from_data_url( $wp_post_id, $image_url, $image_alt, $image_basename );
                 if ( is_wp_error( $image_result ) ) {
                     error_log( 'SiteStaffr Blog: Featured image decode/attach failed: ' . $image_result->get_error_message() );
                 }
@@ -303,7 +348,7 @@ class SiteStaffr_Blog_Manager {
                 update_post_meta( $wp_post_id, '_sitestaffr_pending_image_url', esc_url_raw( $image_url ) );
                 update_post_meta( $wp_post_id, '_sitestaffr_pending_image_alt', sanitize_text_field( $image_alt ) );
 
-                $image_result = self::attach_featured_image( $wp_post_id, $image_url, $image_alt );
+                $image_result = self::attach_featured_image( $wp_post_id, $image_url, $image_alt, $image_basename );
                 if ( is_wp_error( $image_result ) ) {
                     error_log( 'SiteStaffr Blog: Featured image sideload failed: ' . $image_result->get_error_message() );
                     // Pending meta is already stored; schedule cron to retry.
@@ -332,6 +377,86 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Conservatively snap a returned taxonomy term to an existing site term.
+     *
+     * Reuses an existing term only when the returned term is slug/stem/alias
+     * equivalent. Matching is deliberately strict so genuinely distinct terms are
+     * not merged (for example, Marketing must not collapse into Market).
+     *
+     * @since 1.23.0
+     * @param string           $term_name      Returned category/tag name.
+     * @param array<int,mixed> $existing_terms Existing terms.
+     * @return string Existing term name to reuse, or the original term unchanged.
+     */
+    public static function snapTaxonomy( $term_name, $existing_terms ) {
+        $term_name = is_string( $term_name ) ? trim( $term_name ) : '';
+        if ( '' === $term_name || empty( $existing_terms ) || ! is_array( $existing_terms ) ) {
+            return $term_name;
+        }
+
+        $candidate_keys = self::taxonomy_match_keys( $term_name );
+        if ( empty( $candidate_keys ) ) {
+            return $term_name;
+        }
+
+        foreach ( $existing_terms as $existing ) {
+            $existing_name = '';
+            $existing_slug = '';
+            if ( is_object( $existing ) ) {
+                $existing_name = isset( $existing->name ) ? $existing->name : '';
+                $existing_slug = isset( $existing->slug ) ? $existing->slug : '';
+            } elseif ( is_array( $existing ) ) {
+                $existing_name = isset( $existing['name'] ) ? $existing['name'] : '';
+                $existing_slug = isset( $existing['slug'] ) ? $existing['slug'] : '';
+            } else {
+                $existing_name = (string) $existing;
+            }
+
+            $existing_keys = array_merge(
+                self::taxonomy_match_keys( $existing_name ),
+                self::taxonomy_match_keys( $existing_slug )
+            );
+            if ( ! empty( array_intersect( $candidate_keys, $existing_keys ) ) ) {
+                return (string) $existing_name;
+            }
+        }
+
+        return $term_name;
+    }
+
+    /**
+     * Build conservative match keys for a taxonomy term.
+     *
+     * @since 1.23.0
+     * @param string $name Term name or slug.
+     * @return array<int,string> Normalized match keys.
+     */
+    private static function taxonomy_match_keys( $name ) {
+        $slug = strtolower( trim( (string) $name ) );
+        $slug = preg_replace( '/[^a-z0-9]+/', '-', $slug );
+        $slug = trim( $slug, '-' );
+        if ( '' === $slug ) {
+            return array();
+        }
+
+        $keys = array( $slug );
+        if ( 's' === substr( $slug, -1 ) && strlen( $slug ) >= 5 ) {
+            $keys[] = substr( $slug, 0, -1 );
+        }
+
+        // Conservative stem for common "chatbot(s)" near-duplicates: ai-chatbot
+        // can snap to an existing ai-chat term, but generic chatbot does not become
+        // ai-chat unless that exact/stem key exists independently.
+        if ( substr( $slug, -4 ) === 'bots' && strlen( $slug ) > 4 ) {
+            $keys[] = substr( $slug, 0, -4 );
+        } elseif ( substr( $slug, -3 ) === 'bot' && strlen( $slug ) > 3 ) {
+            $keys[] = substr( $slug, 0, -3 );
+        }
+
+        return array_values( array_unique( array_filter( $keys ) ) );
+    }
+
+    /**
      * Download an image URL and attach as featured image.
      *
      * @param int    $post_id  WordPress post ID.
@@ -339,7 +464,7 @@ class SiteStaffr_Blog_Manager {
      * @param string $alt_text  Alt text for the image.
      * @return int|WP_Error Attachment ID on success, WP_Error on failure.
      */
-    public static function attach_featured_image( $post_id, $image_url, $alt_text = '' ) {
+    public static function attach_featured_image( $post_id, $image_url, $alt_text = '', $basename = '' ) {
         self::load_media_dependencies();
 
         $tmp_file = download_url( $image_url, 60 );
@@ -347,7 +472,9 @@ class SiteStaffr_Blog_Manager {
             return $tmp_file;
         }
 
-        return self::sideload_tmp_file( $post_id, $tmp_file, 'blog-featured-' . $post_id . '.png', $alt_text );
+        $filename = ( $basename ? $basename : 'blog-featured-' . $post_id ) . '.png';
+
+        return self::sideload_tmp_file( $post_id, $tmp_file, $filename, $alt_text );
     }
 
     /**
@@ -362,7 +489,7 @@ class SiteStaffr_Blog_Manager {
      * @param string $alt_text Alt text for the image.
      * @return int|WP_Error Attachment ID on success, WP_Error on failure.
      */
-    public static function attach_featured_image_from_data_url( $post_id, $data_url, $alt_text = '' ) {
+    public static function attach_featured_image_from_data_url( $post_id, $data_url, $alt_text = '', $basename = '' ) {
         if ( ! preg_match( '#^data:image/([a-z0-9.+-]+);base64,(.+)$#is', $data_url, $matches ) ) {
             return new WP_Error( 'invalid_data_url', 'Featured image is not a valid base64 image data URL.' );
         }
@@ -376,7 +503,7 @@ class SiteStaffr_Blog_Manager {
 
         $subtype  = strtolower( $matches[1] );
         $ext      = 'jpeg' === $subtype ? 'jpg' : preg_replace( '/[^a-z0-9]/', '', $subtype );
-        $filename = 'blog-featured-' . $post_id . '.' . ( $ext ? $ext : 'png' );
+        $filename = ( $basename ? $basename : 'blog-featured-' . $post_id ) . '.' . ( $ext ? $ext : 'png' );
 
         $tmp_file = wp_tempnam( $filename );
         if ( ! $tmp_file ) {
@@ -412,7 +539,9 @@ class SiteStaffr_Blog_Manager {
             'tmp_name' => $tmp_file,
         );
 
-        $attachment_id = media_handle_sideload( $file_array, $post_id );
+        // Third arg becomes the attachment title (media-library SEO signal) —
+        // the alt text reads better than a raw filename.
+        $attachment_id = media_handle_sideload( $file_array, $post_id, $alt_text ? sanitize_text_field( $alt_text ) : null );
         if ( is_wp_error( $attachment_id ) ) {
             @unlink( $tmp_file );
             return $attachment_id;
@@ -464,7 +593,650 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Assemble the full generation payload from the site's own database.
+     *
+     * Single source for BOTH manual generation and the autopilot cron tick, so
+     * scheduled posts get exactly the same business context, link candidates
+     * (with excerpts), and taxonomy as manual ones. Nothing here is persisted
+     * outside WordPress.
+     *
+     * @since 1.24.0
+     * @param string $topic       Blog post topic.
+     * @param string $keyword     Target keyword.
+     * @param array  $preferences tone / word_count_target / language / image_generation.
+     * @return array Args for SiteStaffr_AI_Client::generate_blog_post().
+     */
+    public static function build_generation_payload( $topic, $keyword, $preferences ) {
+        $settings = get_option( 'sitestaffr_settings', array() );
+
+        // Brand accent for featured-image style consistency: reuse the widget's
+        // configured color so generated images echo the site's palette.
+        $widget_settings = get_option( 'sitestaffr_widget_settings', array() );
+        $brand_color     = '';
+        if ( is_array( $widget_settings ) && ! empty( $widget_settings['fixed_background_color'] ) ) {
+            $brand_color = sanitize_hex_color( $widget_settings['fixed_background_color'] );
+        }
+
+        $business_context = array(
+            'name'        => isset( $settings['business_name'] ) ? $settings['business_name'] : '',
+            'description' => isset( $settings['business_context'] ) ? $settings['business_context'] : '',
+            'brand_color' => (string) $brand_color,
+        );
+
+        $existing_content = self::get_existing_content_candidates();
+
+        $existing_categories = array();
+        $existing_tags       = array();
+
+        $category_terms = get_terms( array( 'taxonomy' => 'category', 'hide_empty' => false, 'number' => 200 ) );
+        if ( ! is_wp_error( $category_terms ) ) {
+            foreach ( $category_terms as $cat_term ) {
+                // Never advertise the default category as reusable — the AI takes
+                // the reuse instruction literally and returns "Uncategorized"
+                // verbatim (the June 12 uncategorized-post root cause).
+                if ( 'uncategorized' === $cat_term->slug ) {
+                    continue;
+                }
+                $existing_categories[] = array(
+                    'name'  => $cat_term->name,
+                    'slug'  => $cat_term->slug,
+                    'count' => (int) $cat_term->count,
+                );
+            }
+        }
+
+        $tag_terms = get_terms( array( 'taxonomy' => 'post_tag', 'hide_empty' => false, 'number' => 200 ) );
+        if ( ! is_wp_error( $tag_terms ) ) {
+            foreach ( $tag_terms as $tag_term ) {
+                $existing_tags[] = array(
+                    'name'  => $tag_term->name,
+                    'slug'  => $tag_term->slug,
+                    'count' => (int) $tag_term->count,
+                );
+            }
+        }
+
+        return array(
+            'topic'            => $topic,
+            'keyword'          => $keyword,
+            'business_context' => $business_context,
+            'existing_content' => $existing_content,
+            'categories'       => $existing_categories,
+            'tags'             => $existing_tags,
+            'preferences'      => $preferences,
+        );
+    }
+
+    /**
+     * Build the internal-link candidate list (published posts/pages + signals).
+     *
+     * @since 1.24.0
+     * @return array<int,array>
+     */
+    public static function get_existing_content_candidates() {
+        $existing_content = array();
+        $posts_pages      = get_posts(
+            array(
+                'post_type'      => array( 'post', 'page' ),
+                'post_status'    => 'publish',
+                'posts_per_page' => 50,
+            )
+        );
+
+        if ( empty( $posts_pages ) ) {
+            return $existing_content;
+        }
+
+        $page_ids = wp_list_pluck( $posts_pages, 'ID' );
+
+        // Prime post-meta cache for all IDs in one query so subsequent
+        // get_post_meta() calls hit the cache instead of the database.
+        update_postmeta_cache( $page_ids );
+
+        // Find which of these pages are parents of published child pages.
+        global $wpdb;
+        $placeholders   = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $raw_parents    = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type = 'page' AND post_parent != 0 AND post_parent IN ({$placeholders})", $page_ids ) );
+        $parent_ids_map = array_flip( array_map( 'intval', $raw_parents ) );
+
+        foreach ( $posts_pages as $post_obj ) {
+            $pid = (int) $post_obj->ID;
+
+            // Check noindex via Yoast SEO and Rank Math (uses primed meta cache).
+            $yoast_noindex = (int) get_post_meta( $pid, '_yoast_wpseo_meta-robots-noindex', true );
+            $rm_robots     = get_post_meta( $pid, 'rank_math_robots', true );
+            $is_noindex    = 1 === $yoast_noindex || ( is_array( $rm_robots ) && in_array( 'noindex', $rm_robots, true ) );
+
+            $stripped_content = wp_strip_all_tags( $post_obj->post_content );
+            $word_count       = (int) str_word_count( $stripped_content );
+
+            // Short excerpt so the middleware can rank candidates by topical
+            // relevance and the AI can judge section fit (additive payload).
+            $excerpt = $post_obj->post_excerpt
+                ? wp_strip_all_tags( $post_obj->post_excerpt )
+                : $stripped_content;
+            $excerpt = wp_trim_words( $excerpt, 30, '' );
+
+            $existing_content[] = array(
+                'title'        => get_the_title( $post_obj ),
+                'url'          => wp_make_link_relative( get_permalink( $post_obj ) ),
+                'type'         => $post_obj->post_type,
+                'noindex'      => $is_noindex,
+                'has_children' => isset( $parent_ids_map[ $pid ] ),
+                'word_count'   => $word_count,
+                'excerpt'      => $excerpt,
+            );
+        }
+
+        return $existing_content;
+    }
+
+    /**
+     * Get the local topic queue (all statuses, newest last).
+     *
+     * The queue lives entirely in the site's own database — topics are
+     * AI-suggested but stored locally so SiteStaffr infrastructure holds no
+     * per-site content.
+     *
+     * @since 1.24.0
+     * @return array<int,array>
+     */
+    public static function get_topic_queue() {
+        $blog_settings = self::get_settings();
+        $queue         = isset( $blog_settings['topic_queue'] ) && is_array( $blog_settings['topic_queue'] )
+            ? $blog_settings['topic_queue']
+            : array();
+        return array_values( $queue );
+    }
+
+    /**
+     * Persist the topic queue, trimming history to the newest 50 entries.
+     *
+     * @since 1.24.0
+     * @param array $queue Topic entries.
+     */
+    private static function save_topic_queue( $queue ) {
+        $queue = array_values( $queue );
+        if ( count( $queue ) > 50 ) {
+            $queue = array_slice( $queue, -50 );
+        }
+        $blog_settings                = self::get_settings();
+        $blog_settings['topic_queue'] = $queue;
+        self::save_settings( $blog_settings );
+    }
+
+    /**
+     * Update one topic's status in the local queue.
+     *
+     * @since 1.24.0
+     * @param string $topic_id Topic UUID.
+     * @param string $status   queued|approved|skipped|used.
+     * @return bool Whether the topic was found.
+     */
+    public static function update_topic_status( $topic_id, $status ) {
+        $queue = self::get_topic_queue();
+        $found = false;
+        foreach ( $queue as &$topic ) {
+            if ( isset( $topic['id'] ) && $topic['id'] === $topic_id ) {
+                $topic['status'] = $status;
+                if ( 'used' === $status ) {
+                    $topic['used_at'] = current_time( 'mysql' );
+                }
+                $found = true;
+                break;
+            }
+        }
+        unset( $topic );
+        if ( $found ) {
+            self::save_topic_queue( $queue );
+        }
+        return $found;
+    }
+
+    /**
+     * Pop the oldest actionable topic, marking it used.
+     *
+     * Accepts legacy 'queued' entries (from the removed manual-approval mode)
+     * as actionable — Skip is the rejection mechanism.
+     *
+     * @since 1.24.0
+     * @return array|null Topic entry or null when none actionable.
+     */
+    public static function pop_next_approved_topic() {
+        $queue = self::get_topic_queue();
+        foreach ( $queue as &$topic ) {
+            if ( isset( $topic['status'] ) && in_array( $topic['status'], array( 'approved', 'queued' ), true ) ) {
+                $topic['status']  = 'used';
+                $topic['used_at'] = current_time( 'mysql' );
+                $popped           = $topic;
+                unset( $topic );
+                self::save_topic_queue( $queue );
+                return $popped;
+            }
+        }
+        unset( $topic );
+        return null;
+    }
+
+    /**
+     * Top up the local topic queue from the middleware's stateless suggester.
+     *
+     * The queue is held at one month of posts for the plan (the post budget),
+     * fetching only the shortfall, so a skip is replaced by exactly one fresh
+     * suggestion on the next refresh. The plan's topic budget (2x posts) caps
+     * total fetches, which is what makes liberal skipping finite: a full
+     * initial slate plus one replacement per post/skip.
+     *
+     * @since 1.24.0
+     * @return bool Whether new topics were added.
+     */
+    public static function replenish_topics() {
+        $blog_settings = self::get_settings();
+
+        $queue      = self::get_topic_queue();
+        $actionable = 0;
+        foreach ( $queue as $topic ) {
+            if ( isset( $topic['status'] ) && in_array( $topic['status'], array( 'queued', 'approved' ), true ) ) {
+                $actionable++;
+            }
+        }
+
+        $shortfall = self::get_plan_post_budget() - $actionable;
+        if ( $shortfall < 1 ) {
+            return false;
+        }
+
+        $topic_budget = isset( $blog_settings['topic_budget'] ) ? (int) $blog_settings['topic_budget'] : 16;
+        $topic_used   = isset( $blog_settings['topic_budget_used'] ) ? (int) $blog_settings['topic_budget_used'] : 0;
+        if ( $topic_used >= $topic_budget ) {
+            return false;
+        }
+        $shortfall = min( $shortfall, $topic_budget - $topic_used );
+
+        $args          = self::build_topic_request_args( $blog_settings, $queue );
+        $args['count'] = $shortfall;
+
+        $ai_client = new SiteStaffr_AI_Client();
+        $topics    = $ai_client->suggest_blog_topics( $args );
+
+        if ( is_wp_error( $topics ) || empty( $topics ) ) {
+            return false;
+        }
+
+        foreach ( $topics as $suggestion ) {
+            if ( empty( $suggestion['topic'] ) || empty( $suggestion['keyword'] ) ) {
+                continue;
+            }
+            $queue[] = array(
+                'id'         => wp_generate_uuid4(),
+                'topic'      => sanitize_text_field( $suggestion['topic'] ),
+                'keyword'    => sanitize_text_field( $suggestion['keyword'] ),
+                'rationale'  => isset( $suggestion['rationale'] ) ? sanitize_text_field( $suggestion['rationale'] ) : '',
+                'status'     => 'approved',
+                'created_at' => current_time( 'mysql' ),
+                'used_at'    => null,
+            );
+        }
+        self::save_topic_queue( $queue );
+
+        // Refetch: save_topic_queue persisted the queue into settings.
+        $blog_settings                      = self::get_settings();
+        $blog_settings['topic_budget_used'] = $topic_used + count( $topics );
+        self::save_settings( $blog_settings );
+
+        return true;
+    }
+
+    /**
+     * Shared request context for the middleware's stateless topic suggester.
+     *
+     * @since 1.24.0
+     * @param array $blog_settings Blog settings (tone, language).
+     * @param array $queue         Topic queue entries used as previous topics.
+     * @return array { business_context, existing_content, previous_topics, preferences }.
+     */
+    private static function build_topic_request_args( $blog_settings, $queue ) {
+        $settings = get_option( 'sitestaffr_settings', array() );
+
+        $existing = array();
+        foreach ( self::get_existing_content_candidates() as $item ) {
+            $existing[] = array( 'title' => $item['title'], 'url' => $item['url'] );
+        }
+
+        $previous = array();
+        foreach ( $queue as $topic ) {
+            $previous[] = array(
+                'topic'   => isset( $topic['topic'] ) ? $topic['topic'] : '',
+                'keyword' => isset( $topic['keyword'] ) ? $topic['keyword'] : '',
+            );
+        }
+
+        return array(
+            'business_context' => array(
+                'name'        => isset( $settings['business_name'] ) ? $settings['business_name'] : '',
+                'description' => isset( $settings['business_context'] ) ? $settings['business_context'] : '',
+            ),
+            'existing_content' => $existing,
+            'previous_topics'  => $previous,
+            'preferences'      => array(
+                'tone'     => isset( $blog_settings['tone'] ) ? $blog_settings['tone'] : 'professional',
+                'language' => isset( $blog_settings['language'] ) ? $blog_settings['language'] : 'en',
+            ),
+        );
+    }
+
+    /**
+     * One on-demand topic suggestion for the New Post form (1 topic credit).
+     *
+     * Unlike replenish_topics() this never touches the queue — the suggestion
+     * goes straight back to the caller to prefill the form fields.
+     *
+     * @since 1.24.0
+     * @param array $extra_previous Topics already shown in the form, so a
+     *                              re-roll doesn't repeat them.
+     * @return array|WP_Error { topic, keyword, rationale } or error.
+     */
+    public static function suggest_single_topic( $extra_previous = array() ) {
+        self::maybe_reset_budgets();
+        $blog_settings = self::get_settings();
+
+        $topic_used = (int) $blog_settings['topic_budget_used'];
+        if ( $topic_used >= (int) $blog_settings['topic_budget'] ) {
+            return new WP_Error( 'topic_budget_exhausted', __( 'No topic credits remain this month.', 'sitestaffr' ) );
+        }
+
+        $args          = self::build_topic_request_args( $blog_settings, self::get_topic_queue() );
+        $args['count'] = 1;
+        if ( ! empty( $extra_previous ) ) {
+            $args['previous_topics'] = array_merge( $args['previous_topics'], $extra_previous );
+        }
+
+        $ai_client = new SiteStaffr_AI_Client();
+        $topics    = $ai_client->suggest_blog_topics( $args );
+        if ( is_wp_error( $topics ) ) {
+            return $topics;
+        }
+        if ( empty( $topics[0]['topic'] ) ) {
+            return new WP_Error( 'topic_suggest_empty', __( 'The AI did not return a topic. Please try again.', 'sitestaffr' ) );
+        }
+
+        $blog_settings                      = self::get_settings();
+        $blog_settings['topic_budget_used'] = $topic_used + 1;
+        self::save_settings( $blog_settings );
+
+        return array(
+            'topic'     => sanitize_text_field( $topics[0]['topic'] ),
+            'keyword'   => isset( $topics[0]['keyword'] ) ? sanitize_text_field( $topics[0]['keyword'] ) : '',
+            'rationale' => isset( $topics[0]['rationale'] ) ? sanitize_text_field( $topics[0]['rationale'] ) : '',
+        );
+    }
+
+    /**
+     * Reset monthly budgets when the stored reset date has passed.
+     *
+     * @since 1.24.0
+     */
+    public static function maybe_reset_budgets() {
+        $blog_settings = self::get_settings();
+        $reset_date    = isset( $blog_settings['budget_reset_date'] ) ? $blog_settings['budget_reset_date'] : '';
+
+        if ( '' === $reset_date || strtotime( $reset_date ) <= time() ) {
+            $blog_settings['post_budget_used']  = ( '' === $reset_date ) ? (int) ( isset( $blog_settings['post_budget_used'] ) ? $blog_settings['post_budget_used'] : 0 ) : 0;
+            $blog_settings['topic_budget_used'] = ( '' === $reset_date ) ? (int) ( isset( $blog_settings['topic_budget_used'] ) ? $blog_settings['topic_budget_used'] : 0 ) : 0;
+            $blog_settings['budget_reset_date'] = gmdate( 'Y-m-d\TH:i:s\Z', strtotime( 'first day of next month midnight' ) );
+            self::save_settings( $blog_settings );
+        }
+    }
+
+    /**
+     * Compute the next autopilot due timestamp (UTC) from the saved schedule.
+     *
+     * Schedule days/time are interpreted in America/New_York per product rule.
+     *
+     * @since 1.24.0
+     * @param array    $blog_settings Blog settings (schedule_days, schedule_time).
+     * @param int|null $after_ts      Find the first slot strictly after this UTC timestamp (default now).
+     * @return int|null UTC timestamp or null when no valid schedule.
+     */
+    public static function get_next_due_timestamp( $blog_settings, $after_ts = null ) {
+        $days = isset( $blog_settings['schedule_days'] ) && is_array( $blog_settings['schedule_days'] ) && ! empty( $blog_settings['schedule_days'] )
+            ? $blog_settings['schedule_days']
+            : array( 'tuesday', 'thursday' );
+        $time = isset( $blog_settings['schedule_time'] ) && preg_match( '/^\d{2}:\d{2}$/', (string) $blog_settings['schedule_time'] )
+            ? $blog_settings['schedule_time']
+            : '09:00';
+
+        $after_ts = null === $after_ts ? time() : (int) $after_ts;
+
+        try {
+            $tz = new DateTimeZone( 'America/New_York' );
+        } catch ( Exception $e ) {
+            return null;
+        }
+
+        $valid_days = array( 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday' );
+        $days       = array_values( array_intersect( array_map( 'strtolower', $days ), $valid_days ) );
+        if ( empty( $days ) ) {
+            $days = array( 'tuesday', 'thursday' );
+        }
+
+        $cursor = new DateTimeImmutable( '@' . $after_ts );
+        $cursor = $cursor->setTimezone( $tz );
+
+        for ( $offset = 0; $offset <= 7; $offset++ ) {
+            $candidate = $cursor->add( new DateInterval( 'P' . $offset . 'D' ) );
+            $candidate = $candidate->setTime( (int) substr( $time, 0, 2 ), (int) substr( $time, 3, 2 ), 0 );
+            if ( $candidate->getTimestamp() <= $after_ts ) {
+                continue;
+            }
+            if ( in_array( strtolower( $candidate->format( 'l' ) ), $days, true ) ) {
+                return $candidate->getTimestamp();
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * (Re)schedule the autopilot cron event to the next due slot.
+     *
+     * @since 1.24.0
+     */
+    public static function reschedule_autopilot() {
+        wp_clear_scheduled_hook( 'sitestaffr_blog_autopilot_tick' );
+
+        $blog_settings = self::get_settings();
+        if ( empty( $blog_settings['autopilot_enabled'] ) || ! self::is_autopilot_allowed() ) {
+            return;
+        }
+
+        $next = self::get_next_due_timestamp( $blog_settings );
+        if ( $next ) {
+            wp_schedule_single_event( $next, 'sitestaffr_blog_autopilot_tick' );
+        }
+    }
+
+    /**
+     * Autopilot cron tick: generate the next scheduled post.
+     *
+     * Owns the whole scheduled flow locally: budget reset/check, topic queue
+     * replenish + pop, payload assembly, and the generation request. The
+     * finished post arrives via the existing signed webhook, which publishes
+     * or drafts based on this job's locally stored autopilot flag.
+     *
+     * @since 1.24.0
+     */
+    public static function run_autopilot_tick() {
+        // Re-entrancy guard: WP-Cron can fire concurrently under traffic.
+        if ( get_transient( 'sitestaffr_autopilot_lock' ) ) {
+            return;
+        }
+        set_transient( 'sitestaffr_autopilot_lock', 1, 10 * MINUTE_IN_SECONDS );
+
+        try {
+            $blog_settings = self::get_settings();
+            if ( empty( $blog_settings['autopilot_enabled'] ) ) {
+                return;
+            }
+
+            // Plan changed since autopilot was enabled (e.g. downgrade): stop
+            // quietly; the section disappears from Settings and the next save
+            // clears the stored flag.
+            if ( ! self::is_autopilot_allowed() ) {
+                return;
+            }
+
+            self::maybe_reset_budgets();
+            $blog_settings = self::get_settings();
+
+            $post_budget = isset( $blog_settings['post_budget'] ) ? (int) $blog_settings['post_budget'] : 8;
+            $post_used   = isset( $blog_settings['post_budget_used'] ) ? (int) $blog_settings['post_budget_used'] : 0;
+            if ( $post_budget > 0 && $post_used >= $post_budget ) {
+                SiteStaffr_Logger::legacy( 'Blog Autopilot: monthly post budget exhausted (' . $post_used . '/' . $post_budget . '), skipping slot.' );
+                return;
+            }
+
+            self::replenish_topics();
+
+            $topic = self::pop_next_approved_topic();
+            if ( ! $topic ) {
+                SiteStaffr_Logger::legacy( 'Blog Autopilot: no approved topics available, skipping slot.' );
+                return;
+            }
+
+            $preferences = array(
+                'tone'              => isset( $blog_settings['tone'] ) ? $blog_settings['tone'] : 'professional',
+                'word_count_target' => isset( $blog_settings['word_count_target'] ) ? (int) $blog_settings['word_count_target'] : 1500,
+                'language'          => isset( $blog_settings['language'] ) ? $blog_settings['language'] : 'en',
+                'image_generation'  => ! empty( $blog_settings['image_generation'] ),
+            );
+
+            $payload = self::build_generation_payload( $topic['topic'], $topic['keyword'], $preferences );
+
+            $ai_client = new SiteStaffr_AI_Client();
+            $result    = $ai_client->generate_blog_post( $payload );
+
+            if ( is_wp_error( $result ) || empty( $result['job_id'] ) ) {
+                // Re-approve the topic so the next slot retries it.
+                self::update_topic_status( $topic['id'], 'approved' );
+                SiteStaffr_Logger::legacy( 'Blog Autopilot: generation request failed: ' . ( is_wp_error( $result ) ? $result->get_error_message() : 'no job ID' ) );
+                return;
+            }
+
+            // The autopilot flag lives in OUR row, not the middleware's payload —
+            // the webhook reads it from here to decide draft vs publish.
+            self::create_job( sanitize_text_field( $result['job_id'] ), $topic['topic'], $topic['keyword'], array(
+                'topic'       => $topic['topic'],
+                'keyword'     => $topic['keyword'],
+                'preferences' => $preferences,
+                'autopilot'   => true,
+            ) );
+        } finally {
+            delete_transient( 'sitestaffr_autopilot_lock' );
+            self::reschedule_autopilot();
+        }
+    }
+
+    /**
+     * Enqueue spacing styles for generated FAQ sections on the front end.
+     *
+     * Generated posts mark their FAQ list with .sitestaffr-blog-faq; most themes
+     * render dl/dt/dd with no margins, so the questions and answers compress
+     * into a single block. Inline style on a dummy handle — no extra HTTP
+     * request — and only on singular views whose content contains the class.
+     *
+     * @since 1.23.11
+     */
+    public static function enqueue_faq_styles() {
+        if ( ! is_singular( 'post' ) ) {
+            return;
+        }
+
+        $post = get_post();
+        if ( ! $post || false === strpos( (string) $post->post_content, 'sitestaffr-blog-faq' ) ) {
+            return;
+        }
+
+        wp_register_style( 'sitestaffr-blog-faq', false, array(), SITESTAFFR_VERSION );
+        wp_enqueue_style( 'sitestaffr-blog-faq' );
+        wp_add_inline_style( 'sitestaffr-blog-faq', self::faq_styles() );
+    }
+
+    /**
+     * Shared FAQ spacing rules (front end and admin preview).
+     *
+     * @since 1.23.11
+     * @param string $scope Optional selector prefix to scope the rules.
+     * @return string CSS rules.
+     */
+    public static function faq_styles( $scope = '' ) {
+        $s = $scope ? rtrim( $scope ) . ' ' : '';
+        return "
+{$s}dl.sitestaffr-blog-faq { margin: 1.5em 0; }
+{$s}dl.sitestaffr-blog-faq dt { font-weight: 600; font-size: 1.05em; line-height: 1.4; margin: 1.6em 0 0.5em; }
+{$s}dl.sitestaffr-blog-faq dt:first-child { margin-top: 0; }
+{$s}dl.sitestaffr-blog-faq dd { margin: 0 0 1.4em; padding: 0 0 1.4em; border-bottom: 1px solid rgba(0, 0, 0, 0.08); }
+{$s}dl.sitestaffr-blog-faq dd:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+{$s}dl.sitestaffr-blog-faq dd p { margin: 0 0 0.75em; }
+{$s}dl.sitestaffr-blog-faq dd p:last-child { margin-bottom: 0; }
+";
+    }
+
+    /**
+     * Monthly post budget per plan. DISPLAY values only — the middleware
+     * enforces the same limits server-side (Firestore is entitlement truth;
+     * WordPress is a display cache). Topic credits are 2x posts.
+     *
+     * @since 1.24.0
+     * @return int Monthly post budget for the cached plan.
+     */
+    public static function get_plan_post_budget() {
+        $limits = array(
+            'trial'    => 1,
+            'starter'  => 2,
+            'business' => 4,
+            'pro'      => 8,
+        );
+
+        $plan = self::get_plan_name();
+        return isset( $limits[ $plan ] ) ? $limits[ $plan ] : $limits['starter'];
+    }
+
+    /**
+     * Cached plan name from billing state.
+     *
+     * @since 1.24.0
+     * @return string trial|starter|business|pro.
+     */
+    public static function get_plan_name() {
+        if ( ! class_exists( 'SiteStaffr_Billing_State' ) ) {
+            return 'starter';
+        }
+        $cache = SiteStaffr_Billing_State::get_cache();
+        $plan  = isset( $cache['plan_name'] ) ? sanitize_key( $cache['plan_name'] ) : 'starter';
+        return in_array( $plan, array( 'trial', 'starter', 'business', 'pro' ), true ) ? $plan : 'starter';
+    }
+
+    /**
+     * Whether the cached plan includes Autopilot (Business and Pro).
+     *
+     * Mirrors the custom-greeting pattern: the feature is simply not rendered
+     * for other plans — never shown locked, grayed out, or with upgrade copy
+     * (WP.org guideline 5).
+     *
+     * @since 1.24.0
+     * @return bool
+     */
+    public static function is_autopilot_allowed() {
+        return in_array( self::get_plan_name(), array( 'business', 'pro' ), true );
+    }
+
+    /**
      * Get Blog Agent settings.
+     *
+     * Budgets are derived from the cached plan on every read, so plan changes
+     * reflect immediately; only the used counters persist.
      *
      * @return array
      */
@@ -479,22 +1251,24 @@ class SiteStaffr_Blog_Manager {
             'language'           => get_locale(),
             'autopilot_enabled'  => false,
             'auto_publish'       => true,
-            'topic_approval'     => 'auto',
             'image_generation'   => false,
             'schedule_days'      => array( 'tuesday', 'thursday' ),
             'schedule_time'      => '09:00',
             'schedule_timezone'  => 'America/New_York',
-            'post_budget'        => 8,
             'post_budget_used'   => 0,
-            'topic_budget'       => 16,
             'topic_budget_used'  => 0,
             'next_due_at'        => '',
         );
 
-        return wp_parse_args(
+        $blog_settings = wp_parse_args(
             isset( $settings['blog_agent'] ) ? $settings['blog_agent'] : array(),
             $defaults
         );
+
+        $blog_settings['post_budget']  = self::get_plan_post_budget();
+        $blog_settings['topic_budget'] = 2 * $blog_settings['post_budget'];
+
+        return $blog_settings;
     }
 
     /**

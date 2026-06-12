@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.23.6
+Stable tag: 1.24.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -70,14 +70,14 @@ No phone lines. No code. Install in minutes. Free for 30 days.
 This plugin relies on SiteStaffr cloud services and third-party infrastructure providers to deliver voice, AI, and billing features.
 
 **SiteStaffr Cloud Service (Required)**
-* Purpose: Site registration, authenticated voice session orchestration, and post-conversation processing
-* Data sent: Site URL, installation identifier, business context/settings, transcript text, and usage metadata required to deliver service features
+* Purpose: Site registration, authenticated voice session orchestration, post-conversation processing, and AI blog content generation (manual and scheduled Autopilot posts, including topic suggestions)
+* Data sent: Site URL, installation identifier, business context/settings, transcript text, and usage metadata required to deliver service features. For blog generation: the post topic/keyword, your business name and description, titles/URLs/short excerpts of your published pages (for internal linking), and your site's category/tag names. Generated posts are delivered directly back to your site and are not stored on SiteStaffr servers.
 * Privacy Policy: https://sitestaffr.com/privacy
 * Terms of Service: https://sitestaffr.com/terms
 
 **OpenAI (Required via SiteStaffr service)**
-* Purpose: Real-time voice conversation and AI-generated summaries
-* Data sent: Voice stream during active sessions, transcript text, and prompt context needed to generate responses/summaries
+* Purpose: Real-time voice conversation, AI-generated summaries, and AI blog content/image generation
+* Data sent: Voice stream during active sessions, transcript text, and prompt context needed to generate responses/summaries; for blog posts, the topic and business context needed to research and write the article
 * Provider Policy: https://openai.com/policies/privacy-policy
 
 **Stripe (Required for paid plans and add-ons)**
@@ -169,6 +169,63 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.24.0 - 2026-06-12 =
+* New: Blog Agent — your website's AI content writer. Generates SEO-optimized blog posts grounded in your business: research, writing, metadata, categories/tags that reuse your site's taxonomy, internal links to your real pages, FAQ sections, and a brand-colored featured image.
+* New: Suggested topic queue with one-click Generate and Skip, plus a Suggest Topic button on the New Post form.
+* New: Autopilot — scheduled, hands-off post generation on your chosen weekly cadence, publishing automatically or landing as drafts for review.
+* New: Monthly post allowances follow your plan — Starter 2, Business 4, Pro 8 (trial 1) — enforced by the SiteStaffr service.
+* Improved: Posts are delivered server-to-server with signed requests; your browser doesn't need to stay open.
+* Improved: Generated posts always receive a real category, never name competitors, and never store your business content on SiteStaffr servers.
+
+= 1.23.19 - 2026-06-10 =
+* Improved: Deleting a Blog Agent entry now moves its WordPress post to the Trash (recoverable for 30 days) instead of deleting it permanently.
+* New: Ready drafts have a Publish button right in the drafts list — no need to open the preview.
+
+= 1.23.18 - 2026-06-10 =
+* Changed: The Autopilot section appears in Blog Agent settings on plans that include it.
+
+= 1.23.17 - 2026-06-10 =
+* Changed: Autopilot is available to all plans — your plan's monthly post allowance is the only limit, applied by the SiteStaffr service.
+* Improved: Generated posts always receive a category — no more Uncategorized posts.
+* Improved: Blog posts never name or recommend competing products; your business is always the recommendation.
+
+= 1.23.16 - 2026-06-10 =
+* New: Blog Agent monthly post limits now follow your plan — Starter 2, Business 4, Pro 8 (trial 1), with topic suggestions at double your post limit.
+* New: Autopilot scheduled generation is available on the Business and Pro plans.
+* Improved: Clear, plan-aware messages when a monthly limit is reached.
+
+= 1.23.15 - 2026-06-10 =
+* Improved: Publish times now display consistently as "ET" (Eastern Time) everywhere, on one line, instead of mixing EST/EDT.
+* Improved: With Autopilot enabled, the empty drafts message now says your next post is on the way instead of pointing to the New Post tab.
+
+= 1.23.14 - 2026-06-10 =
+* New: Skipping a topic now brings in a fresh replacement right away — the queue stays topped up at 8 upcoming topics (while monthly topic credits last).
+* Improved: Published posts now show "Published" instead of "Ready" in the drafts list.
+* Changed: Removed the topic-approval toggle — every suggested topic is scheduled automatically, and Skip is how you reject one.
+
+= 1.23.13 - 2026-06-10 =
+* New: Upcoming topics now show the date and time each post will publish (Eastern Time).
+* Improved: Featured images now use a keyword-rich filename and a descriptive media title, and echo your widget's brand color in their palette.
+* Improved: Blog posts no longer link to competing businesses — external citations are restricted to neutral, non-commercial sources.
+* Removed: Image Upload Smoke Test section.
+
+= 1.23.12 - 2026-06-10 =
+* New: Blog Agent Autopilot now runs entirely on your own site — the schedule (WP-Cron), topic queue, and monthly budgets all live in your WordPress database. No business or content data is stored on SiteStaffr servers.
+* Improved: Upcoming topics are suggested on demand and stored locally; approve or skip them right from the Blog Agent page.
+* Fixed: Site categories and tags are now actually sent with generation requests so the AI reuses your existing taxonomy.
+
+= 1.23.11 - 2026-06-09 =
+* Improved: Blog Agent FAQ sections now render with proper spacing between questions and answers, on the published post and in the preview window.
+* Improved: Blog Agent sends a short excerpt for each existing page so generated posts choose internal links that match the blog topic and the section they appear in.
+
+= 1.23.10 - 2026-06-09 =
+* Changed: Bumped the Blog Agent Phase 1 staging/dev handoff version after the merged admin styling and preview Publish updates so WordPress recognizes the refreshed test zip as newer.
+
+= 1.23.9 - 2026-06-09 =
+* New: Blog Agent manual post preview now has a primary Publish button, with Open in Editor and Close as secondary actions.
+* Improved: Blog Agent now reuses existing categories and tags more conservatively during generated-post publishing.
+* Improved: Blog Agent admin tab and card styling now has scoped fallbacks so the Generate Blog Post tab remains polished if shared CSS load order changes.
+
 = 1.23.6 - 2026-06-07 =
 * New: Google Tag Manager / dataLayer conversion tracking — the widget pushes open, conversation-start, lead-captured, qualified-lead, and conversation-end events (with engagement-depth metadata) so you can trigger GA4, Facebook, or any tag-manager tags without extra setup. The Widget & Button settings page includes an event reference table and a full step-by-step Google Analytics 4 setup guide.
 
@@ -220,6 +277,18 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.24.0 =
+Major new feature: the Blog Agent writes SEO blog posts for your site, with topic suggestions, scheduling, and plan-based monthly allowances. Safe to update.
+
+= 1.23.12 =
+Blog Agent Autopilot now runs fully on your own site with zero business data stored on SiteStaffr servers. Safe to update.
+
+= 1.23.11 =
+Blog Agent link-quality and FAQ spacing improvements for the Phase 1 test build. Safe to update.
+
+= 1.23.10 =
+Refreshed Blog Agent Phase 1 staging/dev build with a version bump so WordPress recognizes the newly updated zip. Safe to update.
 
 = 1.23.6 =
 New Google Tag Manager / Google Analytics 4 conversion tracking with a built-in setup guide on the Widget & Button settings page. Safe to update.

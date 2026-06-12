@@ -692,6 +692,8 @@ class SiteStaffr_AI_Client {
 			'keyword'          => isset( $args['keyword'] ) ? $args['keyword'] : '',
 			'business_context' => isset( $args['business_context'] ) ? $args['business_context'] : array(),
 			'existing_content' => isset( $args['existing_content'] ) ? $args['existing_content'] : array(),
+			'categories'       => isset( $args['categories'] ) ? $args['categories'] : array(),
+			'tags'             => isset( $args['tags'] ) ? $args['tags'] : array(),
 			'preferences'      => isset( $args['preferences'] ) ? $args['preferences'] : array(),
 			'timestamp'        => $timestamp,
 		);
@@ -721,7 +723,12 @@ class SiteStaffr_AI_Client {
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( $code !== 200 || json_last_error() !== JSON_ERROR_NONE ) {
-			return new WP_Error( 'blog_generate_error', 'Middleware error: HTTP ' . $code );
+			// Budget/entitlement rejections (429/403) carry a human-readable
+			// message — show that instead of a bare HTTP code.
+			$message = ( is_array( $data ) && ! empty( $data['error'] ) && is_string( $data['error'] ) )
+				? sanitize_text_field( $data['error'] )
+				: 'Middleware error: HTTP ' . $code;
+			return new WP_Error( 'blog_generate_error', $message );
 		}
 
 		return $data;
@@ -778,27 +785,34 @@ class SiteStaffr_AI_Client {
 	}
 
 	/**
-	 * Push autopilot settings to middleware.
+	 * Request stateless topic suggestions from the middleware.
 	 *
-	 * @since 1.22.0
+	 * The middleware turns the supplied context into a topic list and stores
+	 * nothing — the plugin owns the topic queue in the WordPress database.
 	 *
-	 * @param array $config Autopilot configuration.
-	 * @return array|WP_Error Response on success.
+	 * @since 1.24.0
+	 *
+	 * @param array $args { business_context, existing_content, previous_topics, preferences }.
+	 * @return array|WP_Error Array of topics on success.
 	 */
-	public function save_autopilot_settings( $config ) {
+	public function suggest_blog_topics( $args ) {
 		if ( empty( $this->site_token ) ) {
 			return new WP_Error( 'missing_site_token', 'Site token not configured.' );
 		}
 
 		$timestamp = time();
 		$body = array(
-			'site_token' => $this->site_token,
-			'config'     => $config,
-			'timestamp'  => $timestamp,
+			'site_token'       => $this->site_token,
+			'business_context' => isset( $args['business_context'] ) ? $args['business_context'] : array(),
+			'existing_content' => isset( $args['existing_content'] ) ? $args['existing_content'] : array(),
+			'previous_topics'  => isset( $args['previous_topics'] ) ? $args['previous_topics'] : array(),
+			'count'            => isset( $args['count'] ) ? max( 1, min( 8, (int) $args['count'] ) ) : 8,
+			'preferences'      => isset( $args['preferences'] ) ? $args['preferences'] : array(),
+			'timestamp'        => $timestamp,
 		);
 
 		$signature = $this->generate_request_signature( $body, $timestamp );
-		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/autopilot/settings';
+		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/topics/suggest';
 
 		$response = wp_remote_post(
 			$endpoint,
@@ -810,7 +824,7 @@ class SiteStaffr_AI_Client {
 					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
 				),
 				'body'    => wp_json_encode( $body ),
-				'timeout' => 15,
+				'timeout' => 60,
 			)
 		);
 
@@ -821,140 +835,11 @@ class SiteStaffr_AI_Client {
 		$code = wp_remote_retrieve_response_code( $response );
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
 
-		if ( $code !== 200 || json_last_error() !== JSON_ERROR_NONE ) {
-			return new WP_Error( 'autopilot_settings_error', 'Middleware error: HTTP ' . $code );
+		if ( 200 !== $code || json_last_error() !== JSON_ERROR_NONE || empty( $data['success'] ) ) {
+			return new WP_Error( 'topic_suggest_error', 'Middleware error: HTTP ' . $code );
 		}
 
-		return $data;
-	}
-
-	/**
-	 * Fetch topic queue from middleware.
-	 *
-	 * @since 1.22.0
-	 *
-	 * @return array|WP_Error Topic list on success.
-	 */
-	public function get_autopilot_topics() {
-		if ( empty( $this->site_token ) ) {
-			return new WP_Error( 'missing_site_token', 'Site token not configured.' );
-		}
-
-		$timestamp = time();
-		$body = array(
-			'site_token' => $this->site_token,
-			'timestamp'  => $timestamp,
-		);
-
-		$signature = $this->generate_request_signature( $body, $timestamp );
-		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/autopilot/topics?site_token=' . urlencode( $this->site_token );
-
-		$response = wp_remote_get(
-			$endpoint,
-			array(
-				'headers' => array(
-					'Content-Type'           => 'application/json',
-					'X-SiteStaffr-Signature' => $signature,
-					'X-SiteStaffr-Timestamp' => $timestamp,
-					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
-				),
-				'timeout' => 15,
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
-
-		$data = json_decode( wp_remote_retrieve_body( $response ), true );
-		return $data;
-	}
-
-	/**
-	 * Delete/skip a topic in the queue.
-	 *
-	 * @since 1.22.0
-	 *
-	 * @param string $topic_id Topic document ID.
-	 * @return array|WP_Error Response on success.
-	 */
-	public function delete_autopilot_topic( $topic_id ) {
-		if ( empty( $this->site_token ) ) {
-			return new WP_Error( 'missing_site_token', 'Site token not configured.' );
-		}
-
-		$timestamp = time();
-		$body = array(
-			'site_token' => $this->site_token,
-			'timestamp'  => $timestamp,
-		);
-
-		$signature = $this->generate_request_signature( $body, $timestamp );
-		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/autopilot/topics/' . urlencode( $topic_id );
-
-		$response = wp_remote_request(
-			$endpoint,
-			array(
-				'method'  => 'DELETE',
-				'headers' => array(
-					'Content-Type'           => 'application/json',
-					'X-SiteStaffr-Signature' => $signature,
-					'X-SiteStaffr-Timestamp' => $timestamp,
-					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
-				),
-				'body'    => wp_json_encode( $body ),
-				'timeout' => 15,
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
-
-		return json_decode( wp_remote_retrieve_body( $response ), true );
-	}
-
-	/**
-	 * Approve a topic for generation.
-	 *
-	 * @since 1.22.0
-	 *
-	 * @param string $topic_id Topic document ID.
-	 * @return array|WP_Error Response on success.
-	 */
-	public function approve_autopilot_topic( $topic_id ) {
-		if ( empty( $this->site_token ) ) {
-			return new WP_Error( 'missing_site_token', 'Site token not configured.' );
-		}
-
-		$timestamp = time();
-		$body = array(
-			'site_token' => $this->site_token,
-			'timestamp'  => $timestamp,
-		);
-
-		$signature = $this->generate_request_signature( $body, $timestamp );
-		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/autopilot/topics/' . urlencode( $topic_id ) . '/approve';
-
-		$response = wp_remote_post(
-			$endpoint,
-			array(
-				'headers' => array(
-					'Content-Type'           => 'application/json',
-					'X-SiteStaffr-Signature' => $signature,
-					'X-SiteStaffr-Timestamp' => $timestamp,
-					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
-				),
-				'body'    => wp_json_encode( $body ),
-				'timeout' => 15,
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
-
-		return json_decode( wp_remote_retrieve_body( $response ), true );
+		return isset( $data['topics'] ) && is_array( $data['topics'] ) ? $data['topics'] : array();
 	}
 }
 // phpcs:enable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching

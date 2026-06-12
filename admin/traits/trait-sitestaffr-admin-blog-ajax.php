@@ -32,6 +32,26 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $topic = isset( $_POST['topic'] ) ? sanitize_text_field( wp_unslash( $_POST['topic'] ) ) : '';
         $keyword = isset( $_POST['keyword'] ) ? sanitize_text_field( wp_unslash( $_POST['keyword'] ) ) : '';
 
+        // Generate-from-topic: an Upcoming Topics row supplies topic/keyword
+        // and is marked used once the job is accepted.
+        $topic_id   = isset( $_POST['topic_id'] ) ? sanitize_text_field( wp_unslash( $_POST['topic_id'] ) ) : '';
+        $from_queue = null;
+        if ( '' !== $topic_id ) {
+            foreach ( SiteStaffr_Blog_Manager::get_topic_queue() as $queued ) {
+                if ( isset( $queued['id'], $queued['status'] ) && $queued['id'] === $topic_id
+                    && in_array( $queued['status'], array( 'approved', 'queued' ), true ) ) {
+                    $from_queue = $queued;
+                    break;
+                }
+            }
+            if ( ! $from_queue ) {
+                wp_send_json_error( array( 'message' => __( 'Topic not found.', 'sitestaffr' ) ) );
+                return;
+            }
+            $topic   = isset( $from_queue['topic'] ) ? $from_queue['topic'] : '';
+            $keyword = isset( $from_queue['keyword'] ) ? $from_queue['keyword'] : '';
+        }
+
         if ( '' === $topic ) {
             wp_send_json_error( array( 'message' => __( 'Topic is required.', 'sitestaffr' ) ) );
             return;
@@ -41,7 +61,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $allowed_languages = array( 'en', 'es', 'fr', 'pt' );
         $allowed_wc        = array( 800, 1200, 1500, 2000, 2500 );
 
-        $settings      = get_option( 'sitestaffr_settings', array() );
+        SiteStaffr_Blog_Manager::maybe_reset_budgets();
         $blog_settings = SiteStaffr_Blog_Manager::get_settings();
 
         // Check post budget.
@@ -82,58 +102,10 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             $language = $saved_language;
         }
 
-        // Manual posts: the user's toggle is the sole authority.
-        // Absent or 0 → no generation; never fall back to the saved default.
-        $image_generation = ! empty( $_POST['image_generation'] );
-
-        $business_context = array(
-            'name'        => isset( $settings['business_name'] ) ? $settings['business_name'] : '',
-            'description' => isset( $settings['business_context'] ) ? $settings['business_context'] : '',
-        );
-
-        $existing_content = array();
-        $posts_pages      = get_posts(
-            array(
-                'post_type'      => array( 'post', 'page' ),
-                'post_status'    => 'publish',
-                'posts_per_page' => 50,
-            )
-        );
-
-        if ( ! empty( $posts_pages ) ) {
-            $page_ids = wp_list_pluck( $posts_pages, 'ID' );
-
-            // Prime post-meta cache for all IDs in one query so subsequent
-            // get_post_meta() calls hit the cache instead of the database.
-            update_postmeta_cache( $page_ids );
-
-            // Find which of these pages are parents of published child pages.
-            global $wpdb;
-            $placeholders   = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $raw_parents    = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type = 'page' AND post_parent != 0 AND post_parent IN ({$placeholders})", $page_ids ) );
-            $parent_ids_map = array_flip( array_map( 'intval', $raw_parents ) );
-
-            foreach ( $posts_pages as $post_obj ) {
-                $pid = (int) $post_obj->ID;
-
-                // Check noindex via Yoast SEO and Rank Math (uses primed meta cache).
-                $yoast_noindex = (int) get_post_meta( $pid, '_yoast_wpseo_meta-robots-noindex', true );
-                $rm_robots     = get_post_meta( $pid, 'rank_math_robots', true );
-                $is_noindex    = 1 === $yoast_noindex || ( is_array( $rm_robots ) && in_array( 'noindex', $rm_robots, true ) );
-
-                $word_count = (int) str_word_count( wp_strip_all_tags( $post_obj->post_content ) );
-
-                $existing_content[] = array(
-                    'title'        => get_the_title( $post_obj ),
-                    'url'          => wp_make_link_relative( get_permalink( $post_obj ) ),
-                    'type'         => $post_obj->post_type,
-                    'noindex'      => $is_noindex,
-                    'has_children' => isset( $parent_ids_map[ $pid ] ),
-                    'word_count'   => $word_count,
-                );
-            }
-        }
+        // Manual posts: the form toggle is the sole authority (absent/0 → no
+        // image; never fall back to the saved default). Generate-from-topic
+        // has no form, so it follows the saved setting like autopilot does.
+        $image_generation = $from_queue ? ! empty( $blog_settings['image_generation'] ) : ! empty( $_POST['image_generation'] );
 
         $preferences = array(
             'tone'              => $tone,
@@ -142,14 +114,11 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             'image_generation'  => $image_generation,
         );
 
+        // Shared payload builder — identical context for manual and autopilot posts.
+        $payload = SiteStaffr_Blog_Manager::build_generation_payload( $topic, $keyword, $preferences );
+
         $ai_client = new SiteStaffr_AI_Client();
-        $result = $ai_client->generate_blog_post( array(
-            'topic'            => $topic,
-            'keyword'          => $keyword,
-            'business_context' => $business_context,
-            'existing_content' => $existing_content,
-            'preferences'      => $preferences,
-        ) );
+        $result    = $ai_client->generate_blog_post( $payload );
 
         if ( is_wp_error( $result ) ) {
             wp_send_json_error( array( 'message' => $result->get_error_message() ) );
@@ -163,10 +132,10 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         }
 
         $row_id = SiteStaffr_Blog_Manager::create_job( $job_id, $topic, $keyword, array(
-            'topic'            => $topic,
-            'keyword'          => $keyword,
-            'business_context' => $business_context,
-            'preferences'      => $preferences,
+            'topic'       => $topic,
+            'keyword'     => $keyword,
+            'preferences' => $preferences,
+            'autopilot'   => false,
         ) );
 
         if ( ! $row_id ) {
@@ -174,10 +143,15 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
+        if ( $from_queue ) {
+            SiteStaffr_Blog_Manager::update_topic_status( $topic_id, 'used' );
+        }
+
         wp_send_json_success( array(
             'job_id'            => $job_id,
             'row_id'            => $row_id,
             'status'            => 'generating',
+            'image_generation'  => $image_generation,
             'estimated_seconds' => isset( $result['estimated_seconds'] ) ? (int) $result['estimated_seconds'] : 45,
         ) );
     }
@@ -319,15 +293,20 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $drafts = array();
 
         foreach ( $jobs as $job ) {
+            $wp_post_id  = $job->wp_post_id ? (int) $job->wp_post_id : 0;
+            $post_status = $wp_post_id ? (string) get_post_status( $wp_post_id ) : '';
+
             $draft = array(
-                'id'         => (int) $job->id,
-                'job_id'     => $job->job_id,
-                'topic'      => $job->topic,
-                'keyword'    => $job->keyword,
-                'status'     => $job->status,
-                'created_at' => $job->created_at,
-                'wp_post_id' => $job->wp_post_id ? (int) $job->wp_post_id : null,
-                'edit_url'   => $job->wp_post_id ? get_edit_post_link( (int) $job->wp_post_id, 'raw' ) : '',
+                'id'          => (int) $job->id,
+                'job_id'      => $job->job_id,
+                'topic'       => $job->topic,
+                'keyword'     => $job->keyword,
+                'status'      => $job->status,
+                'created_at'  => $job->created_at,
+                'wp_post_id'  => $wp_post_id ? $wp_post_id : null,
+                'post_status' => $post_status,
+                'view_url'    => ( 'publish' === $post_status ) ? get_permalink( $wp_post_id ) : '',
+                'edit_url'    => $wp_post_id ? get_edit_post_link( $wp_post_id, 'raw' ) : '',
             );
             $drafts[] = $draft;
         }
@@ -364,12 +343,83 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         }
 
         if ( ! empty( $job->wp_post_id ) ) {
-            wp_delete_post( (int) $job->wp_post_id, true );
+            // Trash, never force-delete: published posts carry live URLs and
+            // SEO equity; WordPress's 30-day trash window is the safety net.
+            wp_trash_post( (int) $job->wp_post_id );
         }
 
         SiteStaffr_Blog_Manager::delete_job( $id );
 
         wp_send_json_success();
+    }
+
+    /**
+     * Publish a generated Blog Agent draft.
+     *
+     * @since 1.23.7
+     */
+    public function ajax_blog_publish_post() {
+        if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'publish_posts' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $wp_post_id = isset( $_POST['wp_post_id'] ) ? absint( $_POST['wp_post_id'] ) : 0;
+        if ( 0 === $wp_post_id ) {
+            wp_send_json_error( array( 'message' => __( 'Missing post ID.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $post = get_post( $wp_post_id );
+        if ( ! $post || 'post' !== $post->post_type ) {
+            wp_send_json_error( array( 'message' => __( 'Post not found.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'edit_post', $wp_post_id ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $job = SiteStaffr_Blog_Manager::get_job_by_wp_post_id( $wp_post_id );
+        if ( ! $job ) {
+            wp_send_json_error( array( 'message' => __( 'Only Blog Agent-generated posts can be published here.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( 'publish' === $post->post_status ) {
+            wp_send_json_success( array(
+                'view_url' => get_permalink( $wp_post_id ),
+            ) );
+            return;
+        }
+
+        if ( 'draft' !== $post->post_status ) {
+            wp_send_json_error( array( 'message' => __( 'Only draft Blog Agent posts can be published here.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $updated = wp_update_post(
+            array(
+                'ID'          => $wp_post_id,
+                'post_status' => 'publish',
+            ),
+            true
+        );
+
+        if ( is_wp_error( $updated ) ) {
+            wp_send_json_error( array( 'message' => $updated->get_error_message() ) );
+            return;
+        }
+
+        wp_send_json_success( array(
+            'view_url' => get_permalink( $wp_post_id ),
+        ) );
     }
 
     /**
@@ -412,10 +462,17 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $blog_settings['word_count_target'] = $wc_target;
         $blog_settings['language']          = $language;
 
-        // Autopilot settings.
-        $blog_settings['autopilot_enabled']  = ! empty( $_POST['autopilot_enabled'] );
+        // Autopilot settings. (Topic approval mode removed 1.23.14 — every
+        // suggested topic is actionable; Skip is the rejection mechanism.)
+        // Autopilot follows the custom-greeting pattern: the section simply is
+        // not rendered for plans without it, and the field is only honored
+        // when the plan includes it — never shown locked or upsold.
+        if ( SiteStaffr_Blog_Manager::is_autopilot_allowed() ) {
+            $blog_settings['autopilot_enabled'] = ! empty( $_POST['autopilot_enabled'] );
+        } else {
+            $blog_settings['autopilot_enabled'] = false;
+        }
         $blog_settings['auto_publish']       = ! empty( $_POST['auto_publish'] );
-        $blog_settings['topic_approval']     = ! empty( $_POST['topic_approval_manual'] ) ? 'manual' : 'auto';
         $blog_settings['image_generation']   = ! empty( $_POST['image_generation'] );
 
         // Schedule.
@@ -434,41 +491,19 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         // Blog Agent scheduling is fixed to Eastern time for Autopilot.
         $blog_settings['schedule_timezone'] = 'America/New_York';
 
+        // Autopilot is plugin-owned: budgets initialize locally and the schedule
+        // is a WP-Cron event — nothing about this site is stored server-side.
+        if ( empty( $blog_settings['budget_reset_date'] ) ) {
+            $blog_settings['budget_reset_date'] = gmdate( 'Y-m-d\TH:i:s\Z', strtotime( 'first day of next month midnight' ) );
+        }
+
         SiteStaffr_Blog_Manager::save_settings( $blog_settings );
+        SiteStaffr_Blog_Manager::reschedule_autopilot();
 
-        // Sync autopilot config to middleware.
-        if ( $blog_settings['autopilot_enabled'] ) {
-            $ai_client = new SiteStaffr_AI_Client();
-            $sync_result = $ai_client->save_autopilot_settings( array(
-                'autopilot_enabled'  => true,
-                'schedule_days'      => isset( $blog_settings['schedule_days'] ) ? $blog_settings['schedule_days'] : array( 'tuesday', 'thursday' ),
-                'schedule_time'      => $blog_settings['schedule_time'],
-                'schedule_timezone'  => $blog_settings['schedule_timezone'],
-                'topic_approval'     => $blog_settings['topic_approval'],
-                'auto_publish'       => $blog_settings['auto_publish'],
-                'image_generation'   => $blog_settings['image_generation'],
-                'tone'               => $tone,
-                'word_count_target'  => $wc_target,
-                'language'           => $language,
-            ) );
-
-            if ( is_wp_error( $sync_result ) ) {
-                wp_send_json_error( array( 'message' => __( 'Settings saved locally but failed to sync to server.', 'sitestaffr' ) ) );
-                return;
-            }
-
-            // Store budget info from middleware response.
-            if ( isset( $sync_result['config'] ) ) {
-                $config = $sync_result['config'];
-                if ( isset( $config['post_budget'] ) ) {
-                    $blog_settings['post_budget']           = (int) $config['post_budget'];
-                    $blog_settings['post_budget_used']      = (int) ( isset( $config['post_budget_used'] ) ? $config['post_budget_used'] : 0 );
-                    $blog_settings['topic_budget']          = (int) ( isset( $config['topic_budget'] ) ? $config['topic_budget'] : 16 );
-                    $blog_settings['topic_budget_used']     = (int) ( isset( $config['topic_budget_used'] ) ? $config['topic_budget_used'] : 0 );
-                    $blog_settings['next_due_at']           = isset( $config['next_due_at'] ) ? $config['next_due_at'] : '';
-                    SiteStaffr_Blog_Manager::save_settings( $blog_settings );
-                }
-            }
+        $next = wp_next_scheduled( 'sitestaffr_blog_autopilot_tick' );
+        if ( $blog_settings['autopilot_enabled'] && $next ) {
+            $blog_settings['next_due_at'] = gmdate( 'Y-m-d\TH:i:s\Z', $next );
+            SiteStaffr_Blog_Manager::save_settings( $blog_settings );
         }
 
         wp_send_json_success( array( 'message' => __( 'Settings saved.', 'sitestaffr' ) ) );
@@ -563,17 +598,28 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        $job_id       = isset( $data['job_id'] ) ? sanitize_text_field( $data['job_id'] ) : '';
-        $post         = $data['post'];
-        $is_autopilot = ! empty( $data['autopilot'] );
+        $job_id = isset( $data['job_id'] ) ? sanitize_text_field( $data['job_id'] ) : '';
+        $post   = $data['post'];
 
         // This server-push is the sole place a draft gets created (for manual and
         // autopilot alike), so completion no longer depends on the admin browser.
-        // Manual generations already created a local row at request time — reuse
-        // it; autopilot has none, so create one. Idempotent: if this job already
-        // produced a draft, return it without creating a duplicate or draining
-        // budget twice (the manual status poll may also arrive).
+        // Both manual AND autopilot jobs created a local row at request time
+        // (autopilot via the cron tick). Idempotent: if this job already produced
+        // a draft, return it without creating a duplicate or draining budget twice
+        // (the manual status poll may also arrive).
         $existing = '' !== $job_id ? SiteStaffr_Blog_Manager::get_job_by_job_id( $job_id ) : null;
+
+        // The autopilot flag comes from OUR job row, recorded when the cron tick
+        // requested generation — never from the middleware payload, which carries
+        // no authority over publish behavior. (Payload flag kept as fallback for
+        // in-flight jobs from older versions.)
+        $is_autopilot = ! empty( $data['autopilot'] );
+        if ( $existing && ! empty( $existing->request_payload ) ) {
+            $request_payload = json_decode( $existing->request_payload, true );
+            if ( is_array( $request_payload ) && array_key_exists( 'autopilot', $request_payload ) ) {
+                $is_autopilot = ! empty( $request_payload['autopilot'] );
+            }
+        }
         if ( $existing && ! empty( $existing->wp_post_id ) ) {
             wp_send_json_success( array(
                 'wp_post_id' => (int) $existing->wp_post_id,
@@ -595,18 +641,15 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // Determine post status.
+        // Determine post status. Autopilot posts publish immediately at receive
+        // time when auto_publish is on (the cron tick already fired at the
+        // scheduled slot); otherwise everything lands as a draft.
         $blog_settings = SiteStaffr_Blog_Manager::get_settings();
         $auto_publish  = isset( $blog_settings['auto_publish'] ) ? (bool) $blog_settings['auto_publish'] : true;
 
-        $post_status = 'draft';
-        $publish_at  = null;
-        if ( $is_autopilot && $auto_publish ) {
-            $post_status = 'publish';
-            $publish_at  = isset( $data['publish_at'] ) ? sanitize_text_field( $data['publish_at'] ) : null;
-        }
+        $post_status = ( $is_autopilot && $auto_publish ) ? 'publish' : 'draft';
 
-        $wp_post_id = SiteStaffr_Blog_Manager::create_wp_draft( $row_id, $post, $post_status, $publish_at );
+        $wp_post_id = SiteStaffr_Blog_Manager::create_wp_draft( $row_id, $post, $post_status );
 
         if ( is_wp_error( $wp_post_id ) ) {
             SiteStaffr_Blog_Manager::update_job( $row_id, 'failed' );
@@ -614,20 +657,10 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // Drain budget once per completed post. Manual posts are metered by the
-        // plugin's own counters (drain both post and topic by 1); autopilot is
-        // metered server-side and only mirrors the remaining values from the push.
-        if ( $is_autopilot ) {
-            if ( isset( $data['post_budget_remaining'] ) ) {
-                $blog_settings['post_budget_remaining'] = (int) $data['post_budget_remaining'];
-            }
-            if ( isset( $data['topic_queue_remaining'] ) ) {
-                $blog_settings['topic_queue_remaining'] = (int) $data['topic_queue_remaining'];
-            }
-        } else {
-            $blog_settings['post_budget_used']  = (int) ( isset( $blog_settings['post_budget_used'] ) ? $blog_settings['post_budget_used'] : 0 ) + 1;
-            $blog_settings['topic_budget_used'] = (int) ( isset( $blog_settings['topic_budget_used'] ) ? $blog_settings['topic_budget_used'] : 0 ) + 1;
-        }
+        // Drain the post budget once per completed post — all metering is local
+        // now. Topic budget is drained when suggestions are fetched (replenish),
+        // not here.
+        $blog_settings['post_budget_used'] = (int) ( isset( $blog_settings['post_budget_used'] ) ? $blog_settings['post_budget_used'] : 0 ) + 1;
         SiteStaffr_Blog_Manager::save_settings( $blog_settings );
 
         // Persist the job record WITHOUT the raw image bytes — the image is
@@ -650,87 +683,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
     }
 
     /**
-     * Smoke test: create a draft and attach a 1×1 PNG via the data-URL path.
-     *
-     * Dev/staging only — gated by manage_options and SITESTAFFR_BLOG_AGENT_ENABLED.
-     * Creates a clearly labelled test draft, runs attach_featured_image_from_data_url(),
-     * verifies _thumbnail_id is set, and returns IDs + edit URL for manual inspection.
-     * The draft is intentionally left in place so the result can be reviewed and deleted.
-     *
-     * @since 1.22.14
-     */
-    public function ajax_blog_smoke_test() {
-        if ( ! defined( 'SITESTAFFR_BLOG_AGENT_ENABLED' ) || ! SITESTAFFR_BLOG_AGENT_ENABLED ) {
-            wp_send_json_error( array( 'message' => 'Blog Agent dev/staging smoke test is not enabled in this build.' ) );
-            return;
-        }
-
-        if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
-            wp_send_json_error( array( 'message' => 'Security check failed.' ) );
-            return;
-        }
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( array( 'message' => 'Unauthorized.' ) );
-            return;
-        }
-
-        $post_id = wp_insert_post( array(
-            'post_title'   => '[SiteStaffr Smoke Test] Image Upload Test',
-            'post_status'  => 'draft',
-            'post_content' => 'Auto-generated by the SiteStaffr image upload smoke test. Safe to delete.',
-            'post_type'    => 'post',
-        ), true );
-
-        if ( is_wp_error( $post_id ) ) {
-            wp_send_json_error( array( 'message' => 'wp_insert_post failed: ' . $post_id->get_error_message() ) );
-            return;
-        }
-
-        // Minimal 1×1 transparent PNG — same payload as blog-image-data-url-self-test.php.
-        $data_url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-
-        $attachment_id = SiteStaffr_Blog_Manager::attach_featured_image_from_data_url( $post_id, $data_url, 'Smoke test image' );
-
-        if ( is_wp_error( $attachment_id ) ) {
-            wp_delete_post( $post_id, true );
-            wp_send_json_error( array(
-                'message'    => 'attach_featured_image_from_data_url failed: ' . $attachment_id->get_error_message(),
-                'wp_post_id' => $post_id,
-            ) );
-            return;
-        }
-
-        $thumbnail_id = (int) get_post_meta( $post_id, '_thumbnail_id', true );
-        if ( $thumbnail_id !== (int) $attachment_id ) {
-            wp_send_json_error( array(
-                'message'       => '_thumbnail_id mismatch: expected ' . $attachment_id . ', got ' . $thumbnail_id,
-                'wp_post_id'    => $post_id,
-                'attachment_id' => $attachment_id,
-            ) );
-            return;
-        }
-
-        $attachment = get_post( $attachment_id );
-        if ( ! $attachment || 'attachment' !== $attachment->post_type ) {
-            wp_send_json_error( array(
-                'message'       => 'Attachment post not found after sideload.',
-                'wp_post_id'    => $post_id,
-                'attachment_id' => $attachment_id,
-            ) );
-            return;
-        }
-
-        wp_send_json_success( array(
-            'wp_post_id'    => $post_id,
-            'attachment_id' => $attachment_id,
-            'edit_url'      => get_edit_post_link( $post_id, 'raw' ),
-            'message'       => 'Smoke test passed. Draft and attachment created successfully. Delete the test draft when done.',
-        ) );
-    }
-
-    /**
-     * Get upcoming topics from middleware.
+     * Get the local upcoming-topics queue (with projected publish slots).
      *
      * @since 1.22.0
      */
@@ -745,15 +698,81 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        $ai_client = new SiteStaffr_AI_Client();
-        $result = $ai_client->get_autopilot_topics();
+        // Local queue is the source of truth; top it up when few actionable
+        // topics remain (replenish self-limits on the topic budget). Runs with
+        // or without autopilot — topics also feed one-click Generate.
+        $blog_settings = SiteStaffr_Blog_Manager::get_settings();
+        SiteStaffr_Blog_Manager::replenish_topics();
 
-        if ( is_wp_error( $result ) ) {
-            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+        $topics = array();
+        foreach ( SiteStaffr_Blog_Manager::get_topic_queue() as $topic ) {
+            if ( isset( $topic['status'] ) && in_array( $topic['status'], array( 'queued', 'approved' ), true ) ) {
+                $topics[] = $topic;
+            }
+        }
+
+        // Project each approved topic onto its future publish slot so owners
+        // can see when each one will go live. The first approved topic takes
+        // the live cron slot; the rest take consecutive schedule slots.
+        if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
+            $slot = wp_next_scheduled( 'sitestaffr_blog_autopilot_tick' );
+            if ( ! $slot ) {
+                $slot = SiteStaffr_Blog_Manager::get_next_due_timestamp( $blog_settings );
+            }
+            $et = new DateTimeZone( 'America/New_York' );
+            foreach ( $topics as &$topic_row ) {
+                if ( ! $slot ) {
+                    continue;
+                }
+                $topic_row['scheduled_for'] = wp_date( 'M j, g:i a', $slot, $et );
+                $slot                       = SiteStaffr_Blog_Manager::get_next_due_timestamp( $blog_settings, $slot );
+            }
+            unset( $topic_row );
+        }
+
+        wp_send_json_success( array( 'topics' => $topics ) );
+    }
+
+    /**
+     * Suggest one topic for the New Post form (costs 1 topic credit).
+     *
+     * @since 1.24.0
+     */
+    public function ajax_blog_suggest_topic() {
+        if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
             return;
         }
 
-        wp_send_json_success( $result );
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        // A re-roll passes the suggestion currently in the form so the AI
+        // doesn't hand the same one back.
+        $extra_previous = array();
+        $current_topic  = isset( $_POST['current_topic'] ) ? sanitize_text_field( wp_unslash( $_POST['current_topic'] ) ) : '';
+        if ( '' !== $current_topic ) {
+            $extra_previous[] = array(
+                'topic'   => $current_topic,
+                'keyword' => isset( $_POST['current_keyword'] ) ? sanitize_text_field( wp_unslash( $_POST['current_keyword'] ) ) : '',
+            );
+        }
+
+        $suggestion = SiteStaffr_Blog_Manager::suggest_single_topic( $extra_previous );
+        if ( is_wp_error( $suggestion ) ) {
+            wp_send_json_error( array( 'message' => $suggestion->get_error_message() ) );
+            return;
+        }
+
+        $blog_settings = SiteStaffr_Blog_Manager::get_settings();
+        wp_send_json_success( array(
+            'topic'         => $suggestion['topic'],
+            'keyword'       => $suggestion['keyword'],
+            'rationale'     => $suggestion['rationale'],
+            'topics_left'   => max( 0, (int) $blog_settings['topic_budget'] - (int) $blog_settings['topic_budget_used'] ),
+        ) );
     }
 
     /**
@@ -778,47 +797,12 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        $ai_client = new SiteStaffr_AI_Client();
-        $result = $ai_client->delete_autopilot_topic( $topic_id );
-
-        if ( is_wp_error( $result ) ) {
-            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+        if ( ! SiteStaffr_Blog_Manager::update_topic_status( $topic_id, 'skipped' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Topic not found.', 'sitestaffr' ) ) );
             return;
         }
 
         wp_send_json_success();
     }
 
-    /**
-     * Approve an upcoming topic for generation.
-     *
-     * @since 1.22.0
-     */
-    public function ajax_blog_approve_topic() {
-        if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
-            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
-            return;
-        }
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
-            return;
-        }
-
-        $topic_id = isset( $_POST['topic_id'] ) ? sanitize_text_field( wp_unslash( $_POST['topic_id'] ) ) : '';
-        if ( '' === $topic_id ) {
-            wp_send_json_error( array( 'message' => __( 'Missing topic ID.', 'sitestaffr' ) ) );
-            return;
-        }
-
-        $ai_client = new SiteStaffr_AI_Client();
-        $result = $ai_client->approve_autopilot_topic( $topic_id );
-
-        if ( is_wp_error( $result ) ) {
-            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
-            return;
-        }
-
-        wp_send_json_success();
-    }
 }

@@ -96,6 +96,7 @@
                         updateProgress(0, sitestaffrBlogData.i18n.starting);
                     });
 
+                    setTabGenerating(true);
                     refreshDrafts();
                     startPolling();
                 } else {
@@ -109,11 +110,52 @@
         });
     }
 
+    function initSuggestTopic() {
+        $('#sitestaffr-blog-suggest-topic').on('click', function() {
+            var $btn = $(this);
+            var $status = $('#sitestaffr-blog-suggest-status');
+            if ($btn.prop('disabled')) {
+                return;
+            }
+
+            $btn.prop('disabled', true);
+            $status.text(sitestaffrBlogData.i18n.suggesting).css('color', '#666');
+
+            $.post(ajaxurl, {
+                action: 'sitestaffr_blog_suggest_topic',
+                nonce: sitestaffrBlogData.nonces.blog,
+                current_topic: $('#sitestaffr-blog-topic').val().trim(),
+                current_keyword: $('#sitestaffr-blog-keyword').val().trim()
+            }, function(response) {
+                $btn.prop('disabled', false);
+                if (response.success) {
+                    $('#sitestaffr-blog-topic').val(response.data.topic);
+                    $('#sitestaffr-blog-keyword').val(response.data.keyword);
+                    $status.text(response.data.rationale || '').css('color', '#666');
+                } else {
+                    $status.text(response.data?.message || sitestaffrBlogData.i18n.suggestFailed).css('color', '#991b1b');
+                }
+            }).fail(function() {
+                $btn.prop('disabled', false);
+                $status.text(sitestaffrBlogData.i18n.suggestFailed).css('color', '#991b1b');
+            });
+        });
+    }
+
     function startPolling() {
         stopPolling();
         pollTimer = setInterval(function() {
             checkStatus();
         }, 7000);
+    }
+
+    // Small spinning icon on the New Post tab while a generation is running,
+    // so the state is visible from the other tabs.
+    function setTabGenerating(on) {
+        $('#blog-tab-btn-new-post .sitestaffr-blog-tab-generating').remove();
+        if (on) {
+            $('#blog-tab-btn-new-post').append('<span class="sitestaffr-blog-tab-generating dashicons dashicons-update" aria-hidden="true"></span>');
+        }
     }
 
     function stopPolling() {
@@ -140,6 +182,7 @@
 
                 if (data.status === 'complete') {
                     stopPolling();
+                    setTabGenerating(false);
                     updateProgress(100, sitestaffrBlogData.i18n.complete);
 
                     refreshDrafts();
@@ -150,7 +193,7 @@
                     setTimeout(function() {
                         if (data.edit_url) {
                             showCompletionMessage(data.title, data.edit_url, data.word_count, data.image_generation_failed);
-                            openPreviewLightbox(data.title, data.preview_html, data.word_count, data.edit_url, data.image_generation_failed, data.featured_image);
+                            openPreviewLightbox(data.title, data.preview_html, data.word_count, data.edit_url, data.image_generation_failed, data.featured_image, data.wp_post_id);
                         } else {
                             resetForm();
                         }
@@ -161,8 +204,10 @@
             } else {
                 if (response.data?.status === 'failed') {
                     stopPolling();
+                    setTabGenerating(false);
                     updateProgress(0, '');
                     $('#sitestaffr-blog-progress').hide();
+                    $('#sitestaffr-blog-form-content').show();
                     $('#sitestaffr-blog-generate').prop('disabled', false);
                     $('#sitestaffr-blog-generate-status')
                         .text(response.data?.message || sitestaffrBlogData.i18n.generateFailed)
@@ -171,6 +216,7 @@
             }
         }).fail(function() {
             stopPolling();
+            setTabGenerating(false);
             resetForm();
             $('#sitestaffr-blog-generate-status')
                 .text(sitestaffrBlogData.i18n.generateFailed)
@@ -182,11 +228,13 @@
         var imageGen = currentImageGeneration;
 
         if (imageGen) {
+            // Image generation reports progress 90 — the art icon must cover
+            // through 99 so the checkmark only appears at actual completion.
             return [
                 { max: 19, icon: 'dashicons-welcome-learn-more' },
                 { max: 54, icon: 'dashicons-edit-large' },
                 { max: 69, icon: 'dashicons-tag' },
-                { max: 89, icon: 'dashicons-art' },
+                { max: 99, icon: 'dashicons-art' },
                 { max: 100, icon: 'dashicons-yes-alt' }
             ];
         }
@@ -235,7 +283,7 @@
         $status.html(html);
     }
 
-    function openPreviewLightbox(title, bodyHtml, wordCount, editUrl, imageGenFailed, featuredImage) {
+    function openPreviewLightbox(title, bodyHtml, wordCount, editUrl, imageGenFailed, featuredImage, wpPostId) {
         $('#sitestaffr-blog-preview-title').text(title);
         $('#sitestaffr-blog-preview-wc').text(wordCount ? wordCount.toLocaleString() + ' words' : '');
         var $body = $('#sitestaffr-blog-preview-body').html(bodyHtml || '');
@@ -245,6 +293,10 @@
             $('<img>', { 'class': 'sitestaffr-blog-lightbox-image', src: featuredImage, alt: '' }).prependTo($body);
         }
         $('#sitestaffr-blog-preview-edit').attr('href', editUrl);
+        $('#sitestaffr-blog-preview-publish')
+            .data('wp-post-id', wpPostId || '')
+            .prop('disabled', !wpPostId)
+            .text(sitestaffrBlogData.i18n.publish);
         var $imgNotice = $('#sitestaffr-blog-preview-img-notice');
         if (imageGenFailed) {
             $imgNotice.text(sitestaffrBlogData.i18n.imageGenFailed).show();
@@ -277,6 +329,39 @@
         currentRowId = null;
     }
 
+    function initPreviewActions() {
+        $('#sitestaffr-blog-preview-publish').on('click', function() {
+            var $btn = $(this);
+            var wpPostId = $btn.data('wp-post-id');
+
+            if (!wpPostId || $btn.prop('disabled')) {
+                return;
+            }
+
+            $btn.prop('disabled', true).text(sitestaffrBlogData.i18n.publishing);
+
+            $.post(ajaxurl, {
+                action: 'sitestaffr_blog_publish_post',
+                nonce: sitestaffrBlogData.nonces.blog,
+                wp_post_id: wpPostId
+            }, function(response) {
+                if (response.success) {
+                    $btn.text(sitestaffrBlogData.i18n.published);
+                    refreshDrafts();
+                    if (response.data && response.data.view_url) {
+                        window.location.href = response.data.view_url;
+                    }
+                } else {
+                    $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
+                    alert(response.data?.message || sitestaffrBlogData.i18n.publishFailed);
+                }
+            }).fail(function() {
+                $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
+                alert(sitestaffrBlogData.i18n.publishFailed);
+            });
+        });
+    }
+
     function refreshDrafts() {
         $.post(ajaxurl, {
             action: 'sitestaffr_blog_get_drafts',
@@ -303,11 +388,12 @@
             }
 
             if (drafts.length === 0) {
-                $list.html('<p class="sitestaffr-blog-empty">' + sitestaffrBlogData.i18n.noDrafts + '</p>');
+                $list.html('<p class="sitestaffr-blog-empty">' + emptyDraftsMessage() + '</p>');
                 return;
             }
 
-            var html = '<table class="widefat sitestaffr-blog-drafts-table"><thead><tr>' +
+            var html = '<h3>' + sitestaffrBlogData.i18n.generatedPosts + '</h3>' +
+                '<table class="widefat sitestaffr-blog-drafts-table"><thead><tr>' +
                 '<th>' + sitestaffrBlogData.i18n.status + '</th>' +
                 '<th>' + sitestaffrBlogData.i18n.topic + '</th>' +
                 '<th>' + sitestaffrBlogData.i18n.keyword + '</th>' +
@@ -319,6 +405,8 @@
                 var statusHtml;
                 if (draft.status === 'generating') {
                     statusHtml = '<span class="sitestaffr-blog-status is-generating"><span class="spinner is-active" style="float:none;margin:0 4px 0 0;"></span>' + sitestaffrBlogData.i18n.generating + '</span>';
+                } else if (draft.status === 'complete' && draft.post_status === 'publish') {
+                    statusHtml = '<span class="sitestaffr-blog-status is-complete">' + sitestaffrBlogData.i18n.publishedStatus + '</span>';
                 } else if (draft.status === 'complete') {
                     statusHtml = '<span class="sitestaffr-blog-status is-complete">' + sitestaffrBlogData.i18n.ready + '</span>';
                 } else if (draft.status === 'failed') {
@@ -328,6 +416,9 @@
                 }
 
                 var actionsHtml = '';
+                if (draft.status === 'complete' && draft.post_status === 'draft' && draft.wp_post_id) {
+                    actionsHtml += '<button type="button" class="button button-small button-primary sitestaffr-blog-row-publish" data-post-id="' + draft.wp_post_id + '">' + sitestaffrBlogData.i18n.publish + '</button> ';
+                }
                 if (draft.edit_url) {
                     actionsHtml += '<a href="' + draft.edit_url + '" class="button button-small">' + sitestaffrBlogData.i18n.editDraft + '</a> ';
                 }
@@ -359,9 +450,17 @@
         } else {
             $badge.remove();
             $('#sitestaffr-blog-drafts-list').html(
-                '<p class="sitestaffr-blog-empty">' + sitestaffrBlogData.i18n.noDrafts + '</p>'
+                '<p class="sitestaffr-blog-empty">' + emptyDraftsMessage() + '</p>'
             );
         }
+    }
+
+    // With Autopilot on, "use the New Post tab" is the wrong nudge — posts are
+    // already on the way; say that instead.
+    function emptyDraftsMessage() {
+        return sitestaffrBlogData.settings.autopilot_enabled
+            ? sitestaffrBlogData.i18n.noDraftsAutopilot
+            : sitestaffrBlogData.i18n.noDrafts;
     }
 
     function initDraftsActions() {
@@ -393,6 +492,31 @@
                 alert(sitestaffrBlogData.i18n.deleteFailed);
             });
         });
+
+        // Publish a Ready draft straight from the list (same handler as the
+        // preview lightbox's Publish button).
+        $(document).on('click', '.sitestaffr-blog-row-publish', function() {
+            var $btn = $(this);
+            var postId = $btn.data('post-id');
+
+            $btn.prop('disabled', true).text(sitestaffrBlogData.i18n.publishing);
+
+            $.post(ajaxurl, {
+                action: 'sitestaffr_blog_publish_post',
+                nonce: sitestaffrBlogData.nonces.blog,
+                wp_post_id: postId
+            }, function(response) {
+                if (response.success) {
+                    refreshDrafts();
+                } else {
+                    $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
+                    alert(response.data?.message || sitestaffrBlogData.i18n.publishFailed);
+                }
+            }).fail(function() {
+                $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
+                alert(sitestaffrBlogData.i18n.publishFailed);
+            });
+        });
     }
 
     function initSettingsSave() {
@@ -416,7 +540,6 @@
                 language: $('#sitestaffr-blog-language').val(),
                 autopilot_enabled: $('#sitestaffr-blog-autopilot').is(':checked') ? 1 : 0,
                 auto_publish: $('#sitestaffr-blog-auto-publish').is(':checked') ? 1 : 0,
-                topic_approval_manual: $('#sitestaffr-blog-topic-approval-manual').is(':checked') ? 1 : 0,
                 image_generation: $('#sitestaffr-blog-image-gen').is(':checked') ? 1 : 0,
                 'schedule_days[]': scheduleDays,
                 schedule_time: $('#sitestaffr-blog-schedule-time').val()
@@ -446,28 +569,37 @@
                 return;
             }
 
+            // The publish-slot column only means something when autopilot
+            // schedules the queue; without it topics are generated on demand.
+            var showSlots = !!(sitestaffrBlogData.settings && sitestaffrBlogData.settings.autopilot_enabled);
+
+            var $tipTrigger = $('<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button"></span>')
+                .attr('aria-label', 'Help')
+                .attr('data-tooltip', sitestaffrBlogData.i18n.upcomingTooltip)
+                .append('<span class="dashicons dashicons-info" aria-hidden="true"></span>');
+
             var topics = response.data.topics;
-            var html = '<div id="sitestaffr-blog-upcoming"><h3>' + sitestaffrBlogData.i18n.upcoming + '</h3>';
+            var html = '<div id="sitestaffr-blog-upcoming"><h3>' + sitestaffrBlogData.i18n.upcoming + ' ' + $('<div>').append($tipTrigger).html() + '</h3>';
             html += '<table class="widefat sitestaffr-blog-upcoming-table"><thead><tr>';
-            html += '<th>' + sitestaffrBlogData.i18n.topic + '</th>';
-            html += '<th>' + sitestaffrBlogData.i18n.keyword + '</th>';
-            html += '<th>' + sitestaffrBlogData.i18n.status + '</th>';
-            html += '<th>' + sitestaffrBlogData.i18n.actions + '</th>';
+            html += '<th class="col-topic">' + sitestaffrBlogData.i18n.topic + '</th>';
+            html += '<th class="col-keyword">' + sitestaffrBlogData.i18n.keyword + '</th>';
+            if (showSlots) {
+                html += '<th class="col-slot">' + sitestaffrBlogData.i18n.publishes + '</th>';
+            }
+            html += '<th class="col-actions">' + sitestaffrBlogData.i18n.actions + '</th>';
             html += '</tr></thead><tbody>';
 
             topics.forEach(function(topic) {
-                var statusLabel = topic.status === 'approved' ? sitestaffrBlogData.i18n.approved : sitestaffrBlogData.i18n.queued;
-                var actions = '';
-                if (topic.status === 'queued') {
-                    actions += '<button type="button" class="button button-small sitestaffr-blog-approve-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.approve + '</button> ';
-                }
-                actions += '<button type="button" class="button button-small button-link-delete sitestaffr-blog-skip-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.skip + '</button>';
+                var actions = '<button type="button" class="button button-small sitestaffr-blog-generate-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.generateNow + '</button> ';
+                actions += '<button type="button" class="button button-small sitestaffr-blog-skip-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.skip + '<span class="dashicons dashicons-controls-skipforward" aria-hidden="true"></span></button>';
 
                 html += '<tr data-topic-id="' + topic.id + '">';
-                html += '<td>' + $('<span>').text(topic.topic).html() + '</td>';
-                html += '<td>' + $('<span>').text(topic.keyword).html() + '</td>';
-                html += '<td>' + statusLabel + '</td>';
-                html += '<td>' + actions + '</td>';
+                html += '<td class="col-topic">' + $('<span>').text(topic.topic).html() + '</td>';
+                html += '<td class="col-keyword">' + $('<span>').text(topic.keyword).html() + '</td>';
+                if (showSlots) {
+                    html += '<td class="col-slot">' + (topic.scheduled_for ? $('<span>').text(topic.scheduled_for).html() : '&mdash;') + '</td>';
+                }
+                html += '<td class="col-actions">' + actions + '</td>';
                 html += '</tr>';
             });
 
@@ -483,22 +615,39 @@
     }
 
     function initTopicActions() {
-        $(document).on('click', '.sitestaffr-blog-approve-topic', function() {
+        $(document).on('click', '.sitestaffr-blog-generate-topic', function() {
+            if (!confirm(sitestaffrBlogData.i18n.confirmGenerateTopic)) return;
+
             var $btn = $(this);
-            var topicId = $btn.data('id');
             $btn.prop('disabled', true);
 
             $.post(ajaxurl, {
-                action: 'sitestaffr_blog_approve_topic',
+                action: 'sitestaffr_blog_generate_post',
                 nonce: sitestaffrBlogData.nonces.blog,
-                topic_id: topicId
+                topic_id: $btn.data('id')
             }, function(response) {
                 if (response.success) {
+                    currentJobId = response.data.job_id;
+                    currentRowId = response.data.row_id;
+                    currentImageGeneration = !!response.data.image_generation;
+
+                    // Reuse the manual-generation progress experience.
+                    $('#blog-tab-btn-new-post').trigger('click');
+                    $('#sitestaffr-blog-form-content').hide();
+                    $('#sitestaffr-blog-progress').show();
+                    updateProgress(0, sitestaffrBlogData.i18n.starting);
+
+                    setTabGenerating(true);
+                    refreshDrafts();
                     refreshUpcomingTopics();
+                    startPolling();
                 } else {
                     $btn.prop('disabled', false);
-                    alert(response.data && response.data.message ? response.data.message : 'Failed to approve topic.');
+                    alert(response.data && response.data.message ? response.data.message : sitestaffrBlogData.i18n.generateFailed);
                 }
+            }).fail(function() {
+                $btn.prop('disabled', false);
+                alert(sitestaffrBlogData.i18n.generateFailed);
             });
         });
 
@@ -517,9 +666,9 @@
                 if (response.success) {
                     $btn.closest('tr').fadeOut(300, function() {
                         $(this).remove();
-                        if ($('.sitestaffr-blog-upcoming-table tbody tr').length === 0) {
-                            $('#sitestaffr-blog-upcoming').remove();
-                        }
+                        // Reload the queue: the replacement topic fetched by the
+                        // server appears immediately with refreshed publish slots.
+                        refreshUpcomingTopics();
                     });
                 } else {
                     $btn.prop('disabled', false);
@@ -532,8 +681,10 @@
     $(document).ready(function() {
         initBlogTabs();
         initGenerateForm();
+        initSuggestTopic();
         initDraftsActions();
         initSettingsSave();
+        initPreviewActions();
 
         // Autopilot toggle.
         $('#sitestaffr-blog-autopilot').on('change', function() {

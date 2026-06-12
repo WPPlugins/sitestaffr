@@ -67,6 +67,10 @@ class SiteStaffr_Deactivator {
 	private static function cleanup_deactivation_runtime_data() {
 		global $wpdb;
 
+		// Clear scheduled events (autopilot reschedules itself on reactivation
+		// via the settings save / next tick).
+		wp_clear_scheduled_hook( 'sitestaffr_blog_autopilot_tick' );
+
 		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );
 		delete_transient( 'sitestaffr_db_upgrade_completed' );

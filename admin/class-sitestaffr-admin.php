@@ -912,13 +912,13 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_blog_check_status', array( $this, 'ajax_blog_check_status' ) );
         add_action( 'wp_ajax_sitestaffr_blog_get_drafts', array( $this, 'ajax_blog_get_drafts' ) );
         add_action( 'wp_ajax_sitestaffr_blog_delete_post', array( $this, 'ajax_blog_delete_post' ) );
+        add_action( 'wp_ajax_sitestaffr_blog_publish_post', array( $this, 'ajax_blog_publish_post' ) );
         add_action( 'wp_ajax_sitestaffr_blog_save_settings', array( $this, 'ajax_blog_save_settings' ) );
         add_action( 'wp_ajax_sitestaffr_blog_receive_post', array( $this, 'ajax_blog_receive_post' ) );
         add_action( 'wp_ajax_nopriv_sitestaffr_blog_receive_post', array( $this, 'ajax_blog_receive_post' ) );
         add_action( 'wp_ajax_sitestaffr_blog_get_topics', array( $this, 'ajax_blog_get_topics' ) );
         add_action( 'wp_ajax_sitestaffr_blog_skip_topic', array( $this, 'ajax_blog_skip_topic' ) );
-        add_action( 'wp_ajax_sitestaffr_blog_approve_topic', array( $this, 'ajax_blog_approve_topic' ) );
-        add_action( 'wp_ajax_sitestaffr_blog_smoke_test', array( $this, 'ajax_blog_smoke_test' ) );
+        add_action( 'wp_ajax_sitestaffr_blog_suggest_topic', array( $this, 'ajax_blog_suggest_topic' ) );
 
     }
 
@@ -1171,7 +1171,7 @@ class SiteStaffr_Admin {
                 wp_enqueue_style(
                     $this->plugin_name . '-admin-blog-agent',
                     SITESTAFFR_PLUGIN_URL . 'admin/css/admin-blog-agent.css',
-                    array( $this->plugin_name . '-global' ),
+                    array( $this->plugin_name . '-admin-my-agent' ),
                     SITESTAFFR_VERSION,
                     'all'
                 );
@@ -1713,29 +1713,40 @@ class SiteStaffr_Admin {
                         'complete'       => __( 'Complete!', 'sitestaffr' ),
                         'generateFailed' => __( 'Generation failed.', 'sitestaffr' ),
                         'topicRequired'  => __( 'Please enter a topic.', 'sitestaffr' ),
-                        'confirmDelete'  => __( 'Delete this draft and its WordPress post?', 'sitestaffr' ),
+                        'confirmDelete'  => __( 'Remove this entry? Its WordPress post will be moved to the Trash (recoverable for 30 days).', 'sitestaffr' ),
                         'deleteFailed'   => __( 'Delete failed.', 'sitestaffr' ),
                         'noDrafts'       => __( 'No posts generated yet. Use the New Post tab to create your first blog post.', 'sitestaffr' ),
+                        'noDraftsAutopilot' => __( 'No posts yet — your next Autopilot post will appear here after it generates.', 'sitestaffr' ),
                         'postReady'      => __( '"{title}" is ready ({words} words).', 'sitestaffr' ),
                         'editDraft'      => __( 'Edit Draft', 'sitestaffr' ),
                         'deleteDraft'    => __( 'Delete', 'sitestaffr' ),
+                        'publish'        => __( 'Publish', 'sitestaffr' ),
+                        'publishing'     => __( 'Publishing...', 'sitestaffr' ),
+                        'published'      => __( 'Published!', 'sitestaffr' ),
+                        'publishFailed'  => __( 'Publish failed.', 'sitestaffr' ),
                         'status'         => __( 'Status', 'sitestaffr' ),
                         'topic'          => __( 'Topic', 'sitestaffr' ),
                         'keyword'        => __( 'Keyword', 'sitestaffr' ),
                         'created'        => __( 'Created', 'sitestaffr' ),
                         'actions'        => __( 'Actions', 'sitestaffr' ),
                         'ready'          => __( 'Ready', 'sitestaffr' ),
+                        'publishedStatus'  => __( 'Published', 'sitestaffr' ),
                         'failed'           => __( 'Failed', 'sitestaffr' ),
                         'upcoming'         => __( 'Upcoming Topics', 'sitestaffr' ),
-                        'approved'         => __( 'Approved', 'sitestaffr' ),
-                        'queued'           => __( 'Awaiting Approval', 'sitestaffr' ),
-                        'approve'          => __( 'Approve', 'sitestaffr' ),
+                        'generatedPosts'   => __( 'Generated Posts', 'sitestaffr' ),
+                        'publishes'        => __( 'Publishes (ET)', 'sitestaffr' ),
                         'skip'             => __( 'Skip', 'sitestaffr' ),
-                        'confirmSkipTopic' => __( 'Skip this topic? It has already used 1 of your monthly topic credits and cannot be recovered.', 'sitestaffr' ),
+                        'confirmSkipTopic' => __( 'Skip this topic? A fresh replacement will be suggested, using 1 of your monthly topic credits.', 'sitestaffr' ),
+                        'suggesting'       => __( 'Thinking of a topic...', 'sitestaffr' ),
+                        'suggestFailed'    => __( 'Could not suggest a topic. Please try again.', 'sitestaffr' ),
+                        'generateNow'      => __( 'Generate', 'sitestaffr' ),
+                        'confirmGenerateTopic' => __( 'Generate a post from this topic now? This uses 1 of your monthly post credits.', 'sitestaffr' ),
+                        'upcomingTooltip'  => __( 'AI-suggested topics waiting to be written. Generate one now, skip it for a fresh replacement (1 topic credit), or let Autopilot work through the list on schedule.', 'sitestaffr' ),
                         'imageGenFailed'   => __( 'Post saved. Featured image generation failed — add one manually in the editor.', 'sitestaffr' ),
                     ),
                     'settings' => array(
-                        'image_generation' => ! empty( $blog_settings['image_generation'] ),
+                        'image_generation'  => ! empty( $blog_settings['image_generation'] ),
+                        'autopilot_enabled' => ! empty( $blog_settings['autopilot_enabled'] ),
                     ),
                 ) );
             }
