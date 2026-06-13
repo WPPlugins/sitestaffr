@@ -27,6 +27,16 @@ $has_topic_credits     = $topic_remaining > 0;
 $low_post_threshold    = min( $post_budget - 1, max( 2, (int) ceil( $post_budget * 0.25 ) ) );
 $has_low_post_credits  = $has_post_credits && $post_remaining <= $low_post_threshold;
 $usage_state_class     = $has_post_credits ? ( $has_low_post_credits ? 'is-low' : '' ) : 'is-zero';
+// Real billing-cycle reset date supplied by middleware (empty until the first
+// blog response syncs it — then UI copy falls back to generic "this month").
+$budget_reset_label    = '';
+$budget_reset_raw      = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
+if ( '' !== $budget_reset_raw ) {
+    $budget_reset_ts = strtotime( $budget_reset_raw );
+    if ( false !== $budget_reset_ts ) {
+        $budget_reset_label = wp_date( (string) get_option( 'date_format', 'F j, Y' ), $budget_reset_ts );
+    }
+}
 $next_due_label        = '';
 $blog_tone_options     = array(
     'professional'  => __( 'Professional', 'sitestaffr' ),
@@ -71,18 +81,36 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
         <div class="sitestaffr-blog-usage-primary">
             <span class="sitestaffr-blog-usage-label">
                 <?php esc_html_e( 'Posts remaining', 'sitestaffr' ); ?>
-                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Monthly post-generation credits for your plan. Every generated post (manual, from a topic, or Autopilot) uses 1 credit. Credits reset on the 1st of each month.', 'sitestaffr' ); ?>">
+                <?php
+                $post_credit_tooltip = '' !== $budget_reset_label
+                    ? sprintf(
+                        /* translators: %s: localized reset date */
+                        __( 'Post-generation credits for your plan. Every generated post (manual, from a topic, or Autopilot) uses 1 credit. Credits reset on your billing renewal, %s.', 'sitestaffr' ),
+                        $budget_reset_label
+                    )
+                    : __( 'Post-generation credits for your plan. Every generated post (manual, from a topic, or Autopilot) uses 1 credit. Credits reset each billing cycle.', 'sitestaffr' );
+                ?>
+                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php echo esc_attr( $post_credit_tooltip ); ?>">
                     <span class="dashicons dashicons-info" aria-hidden="true"></span>
                 </span>
             </span>
             <strong class="sitestaffr-blog-usage-number"><?php echo esc_html( $post_remaining ); ?></strong>
             <span class="sitestaffr-blog-usage-total">
                 <?php
-                printf(
-                    /* translators: %d: total monthly post credits */
-                    esc_html__( 'of %d this month', 'sitestaffr' ),
-                    (int) $blog_settings['post_budget']
-                );
+                if ( '' !== $budget_reset_label ) {
+                    printf(
+                        /* translators: %1$d: total post credits, %2$s: localized reset date */
+                        esc_html__( 'of %1$d &middot; resets %2$s', 'sitestaffr' ),
+                        (int) $blog_settings['post_budget'],
+                        esc_html( $budget_reset_label )
+                    );
+                } else {
+                    printf(
+                        /* translators: %d: total monthly post credits */
+                        esc_html__( 'of %d this month', 'sitestaffr' ),
+                        (int) $blog_settings['post_budget']
+                    );
+                }
                 ?>
             </span>
         </div>
@@ -221,7 +249,19 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                         </div>
 
                         <?php if ( ! $has_post_credits ) : ?>
-                            <p class="sitestaffr-blog-zero-copy"><?php esc_html_e( 'No post credits remain this month, so manual generation is disabled.', 'sitestaffr' ); ?></p>
+                            <p class="sitestaffr-blog-zero-copy">
+                                <?php
+                                if ( '' !== $budget_reset_label ) {
+                                    printf(
+                                        /* translators: %s: localized reset date */
+                                        esc_html__( 'No post credits remain, so manual generation is disabled. More credits arrive on %s.', 'sitestaffr' ),
+                                        esc_html( $budget_reset_label )
+                                    );
+                                } else {
+                                    esc_html_e( 'No post credits remain this month, so manual generation is disabled.', 'sitestaffr' );
+                                }
+                                ?>
+                            </p>
                         <?php endif; ?>
 
                         <div class="sitestaffr-blog-form-actions">

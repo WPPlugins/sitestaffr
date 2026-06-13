@@ -973,7 +973,55 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Sync the local display cache from a middleware budget snapshot.
+     *
+     * Middleware is enforcement truth. This heals the plugin's used-counter
+     * drift and replaces the cold-start "first of next month" reset date with
+     * the customer's real billing renewal. The post/topic *budgets* are not
+     * stored here — get_settings() derives them from the cached plan — so only
+     * the used counter and reset date are persisted.
+     *
+     * @since 1.24.1
+     * @param array $budget { limit, used, resets_at } from a blog API response.
+     */
+    public static function sync_budget_from_middleware( $budget ) {
+        if ( ! is_array( $budget ) ) {
+            return;
+        }
+
+        $blog_settings = self::get_settings();
+        $dirty         = false;
+
+        if ( isset( $budget['resets_at'] ) && is_string( $budget['resets_at'] ) ) {
+            $resets_ts = strtotime( $budget['resets_at'] );
+            if ( false !== $resets_ts && $resets_ts > time() ) {
+                $resets_iso = gmdate( 'Y-m-d\TH:i:s\Z', $resets_ts );
+                if ( $resets_iso !== $blog_settings['budget_reset_date'] ) {
+                    $blog_settings['budget_reset_date'] = $resets_iso;
+                    $dirty                              = true;
+                }
+            }
+        }
+
+        if ( isset( $budget['used'] ) && is_numeric( $budget['used'] ) ) {
+            $used = max( 0, (int) $budget['used'] );
+            if ( $used !== (int) $blog_settings['post_budget_used'] ) {
+                $blog_settings['post_budget_used'] = $used;
+                $dirty                             = true;
+            }
+        }
+
+        if ( $dirty ) {
+            self::save_settings( $blog_settings );
+        }
+    }
+
+    /**
      * Reset monthly budgets when the stored reset date has passed.
+     *
+     * The reset date is the customer's billing renewal once middleware has
+     * supplied one (see sync_budget_from_middleware); "first day of next month"
+     * is only the cold-start fallback before any response has been seen.
      *
      * @since 1.24.0
      */
@@ -1257,6 +1305,7 @@ class SiteStaffr_Blog_Manager {
             'schedule_timezone'  => 'America/New_York',
             'post_budget_used'   => 0,
             'topic_budget_used'  => 0,
+            'budget_reset_date'  => '',
             'next_due_at'        => '',
         );
 

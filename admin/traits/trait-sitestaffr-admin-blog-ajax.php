@@ -68,7 +68,18 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $post_budget = isset( $blog_settings['post_budget'] ) ? (int) $blog_settings['post_budget'] : 8;
         $post_used   = isset( $blog_settings['post_budget_used'] ) ? (int) $blog_settings['post_budget_used'] : 0;
         if ( $post_used >= $post_budget && $post_budget > 0 ) {
-            wp_send_json_error( array( 'message' => __( 'Monthly post budget reached. Try again next month.', 'sitestaffr' ) ) );
+            $reset_raw = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
+            $reset_ts  = '' !== $reset_raw ? strtotime( $reset_raw ) : false;
+            if ( false !== $reset_ts ) {
+                $message = sprintf(
+                    /* translators: %s: localized reset date */
+                    __( 'Post budget reached. Credits reset on %s.', 'sitestaffr' ),
+                    wp_date( (string) get_option( 'date_format', 'F j, Y' ), $reset_ts )
+                );
+            } else {
+                $message = __( 'Monthly post budget reached. Try again next month.', 'sitestaffr' );
+            }
+            wp_send_json_error( array( 'message' => $message ) );
             return;
         }
 

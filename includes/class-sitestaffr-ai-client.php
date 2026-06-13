@@ -722,6 +722,14 @@ class SiteStaffr_AI_Client {
 		$code = wp_remote_retrieve_response_code( $response );
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
 
+		// The budget snapshot rides on both success and 429 limit responses —
+		// keep the local display cache aligned with middleware enforcement truth
+		// regardless of outcome.
+		if ( is_array( $data ) && isset( $data['budget'] ) && is_array( $data['budget'] )
+			&& class_exists( 'SiteStaffr_Blog_Manager' ) ) {
+			SiteStaffr_Blog_Manager::sync_budget_from_middleware( $data['budget'] );
+		}
+
 		if ( $code !== 200 || json_last_error() !== JSON_ERROR_NONE ) {
 			// Budget/entitlement rejections (429/403) carry a human-readable
 			// message — show that instead of a bare HTTP code.
