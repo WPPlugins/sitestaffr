@@ -1166,16 +1166,14 @@ class SiteStaffr_Admin {
                 SITESTAFFR_VERSION,
                 'all'
             );
-            // Blog Agent CSS (behind feature flag).
-            if ( apply_filters( 'sitestaffr_blog_agent_enabled', defined( 'SITESTAFFR_BLOG_AGENT_ENABLED' ) && SITESTAFFR_BLOG_AGENT_ENABLED ) ) {
-                wp_enqueue_style(
-                    $this->plugin_name . '-admin-blog-agent',
-                    SITESTAFFR_PLUGIN_URL . 'admin/css/admin-blog-agent.css',
-                    array( $this->plugin_name . '-admin-my-agent' ),
-                    SITESTAFFR_VERSION,
-                    'all'
-                );
-            }
+            // Blog Agent CSS (GA — always loaded on the My AI Agent page).
+            wp_enqueue_style(
+                $this->plugin_name . '-admin-blog-agent',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/admin-blog-agent.css',
+                array( $this->plugin_name . '-admin-my-agent' ),
+                SITESTAFFR_VERSION,
+                'all'
+            );
         }
     }
 
@@ -1689,16 +1687,15 @@ class SiteStaffr_Admin {
                     'limit' => self::get_custom_instructions_limit( $this->get_current_plan_key() ),
                 ),
             ) );
-            // Blog Agent JS (behind feature flag).
-            if ( apply_filters( 'sitestaffr_blog_agent_enabled', defined( 'SITESTAFFR_BLOG_AGENT_ENABLED' ) && SITESTAFFR_BLOG_AGENT_ENABLED ) ) {
-                wp_enqueue_script(
-                    $this->plugin_name . '-admin-blog-agent',
-                    SITESTAFFR_PLUGIN_URL . 'admin/js/admin-blog-agent.js',
-                    array( 'jquery' ),
-                    SITESTAFFR_VERSION,
-                    true
-                );
-                $blog_settings = SiteStaffr_Blog_Manager::get_settings();
+            // Blog Agent JS (GA — always loaded on the My AI Agent page).
+            wp_enqueue_script(
+                $this->plugin_name . '-admin-blog-agent',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/admin-blog-agent.js',
+                array( 'jquery' ),
+                SITESTAFFR_VERSION,
+                true
+            );
+            $blog_settings = SiteStaffr_Blog_Manager::get_settings();
                 wp_localize_script( $this->plugin_name . '-admin-blog-agent', 'sitestaffrBlogData', array(
                     'nonces' => array(
                         'blog' => wp_create_nonce( 'sitestaffr_blog_nonce' ),
@@ -1749,7 +1746,6 @@ class SiteStaffr_Admin {
                         'autopilot_enabled' => ! empty( $blog_settings['autopilot_enabled'] ),
                     ),
                 ) );
-            }
         }
 
         // Buy More Minutes modal assets on all SiteStaffr admin pages except setup wizard.

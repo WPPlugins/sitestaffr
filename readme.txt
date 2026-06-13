@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.24.1
+Stable tag: 1.24.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -169,6 +169,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.24.2 - 2026-06-13 =
+* Fixed: Blog Agent now always appears under My AI Agent. It was hidden behind a leftover development flag, so it only showed on sites that manually enabled it. Blog Agent is now permanently on for all plans.
+
 = 1.24.1 - 2026-06-13 =
 * Changed: Blog post credits now reset on your billing renewal date instead of the 1st of the month. Trials include one post for the whole trial, and upgrading gives you a fresh allowance right away.
 * Improved: The Blog Agent page shows your real reset date instead of "this month".
@@ -281,6 +284,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.24.2 =
+Fixes Blog Agent not appearing under My AI Agent. Recommended for all sites.
 
 = 1.24.1 =
 Blog post credits now reset on your billing renewal date and the Blog Agent page shows your real reset date. Safe to update.

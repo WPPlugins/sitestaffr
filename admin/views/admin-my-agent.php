@@ -18,10 +18,6 @@ if ( ! defined( 'WPINC' ) ) {
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- template variables scoped to this view file.
 $settings = get_option( 'sitestaffr_settings', array() );
 $admin = $this;
-$blog_agent_enabled = apply_filters(
-    'sitestaffr_blog_agent_enabled',
-    defined( 'SITESTAFFR_BLOG_AGENT_ENABLED' ) && SITESTAFFR_BLOG_AGENT_ENABLED
-);
 ?>
 <div class="wrap sitestaffr-my-agent-wrap" style="max-width: 1200px; margin: 0 auto;">
     <?php
@@ -29,7 +25,6 @@ $blog_agent_enabled = apply_filters(
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
     ?>
 
-    <?php if ( $blog_agent_enabled ) : ?>
     <!-- Agent Type Selector -->
     <div class="sitestaffr-agent-selector" role="radiogroup" aria-label="<?php esc_attr_e( 'Agent type', 'sitestaffr' ); ?>">
         <button type="button" class="sitestaffr-agent-type-card is-active" data-agent="voice-text" role="radio" aria-checked="true">
@@ -46,7 +41,6 @@ $blog_agent_enabled = apply_filters(
             <span class="sitestaffr-agent-type-label"><?php esc_html_e( 'More', 'sitestaffr' ); ?></span>
         </button>
     </div>
-    <?php endif; ?>
 
     <!-- Voice & Text Agent Panel -->
     <div class="sitestaffr-agent-panel" data-agent="voice-text">
@@ -219,12 +213,10 @@ $blog_agent_enabled = apply_filters(
         </div>
     </div>
 
-    <?php if ( $blog_agent_enabled ) : ?>
     <!-- Blog Agent Panel -->
     <div class="sitestaffr-agent-panel" data-agent="blog" style="display: none;">
         <?php require SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-blog-agent.php'; ?>
     </div>
-    <?php endif; ?>
 
 </div>
 <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
