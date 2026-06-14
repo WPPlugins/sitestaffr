@@ -1560,27 +1560,34 @@
 						}
 						break;
 
-					case 'response.audio_transcript.done':
-						this.conversationTranscript.push({
-							role: 'assistant',
-							text: this.currentAiText,
-							timestamp: new Date().toISOString()
-						});
-						if (this.initialGreetingInProgress && this.currentAiText && this.currentAiText.trim().length > 0) {
+					case 'response.audio_transcript.done': {
+						const cleanText = this.stripToolTokens(this.currentAiText);
+						if (cleanText && cleanText.length > 0) {
+							this.conversationTranscript.push({
+								role: 'assistant',
+								text: cleanText,
+								timestamp: new Date().toISOString()
+							});
+						}
+						if (this.initialGreetingInProgress && cleanText && cleanText.trim().length > 0) {
 							this.initialGreetingInProgress = false;
 						}
 						// Fallback farewell detection in case end_session tool wasn't invoked
 						this.checkForConversationEnd(this.currentAiText);
 						break;
+					}
 
 					case 'response.output_audio_transcript.done':
 						if (event.transcript) {
-							this.conversationTranscript.push({
-								role: 'assistant',
-								text: event.transcript,
-								timestamp: new Date().toISOString()
-							});
-							if (this.initialGreetingInProgress && event.transcript.trim().length > 0) {
+							const cleanText = this.stripToolTokens(event.transcript);
+							if (cleanText && cleanText.length > 0) {
+								this.conversationTranscript.push({
+									role: 'assistant',
+									text: cleanText,
+									timestamp: new Date().toISOString()
+								});
+							}
+							if (this.initialGreetingInProgress && cleanText && cleanText.trim().length > 0) {
 								this.initialGreetingInProgress = false;
 							}
 							// Fallback farewell detection in case end_session tool wasn't invoked
@@ -1800,6 +1807,29 @@
 					return;
 				}
 			}
+		}
+
+		/**
+		 * Strip internal tool-call tokens that the realtime model occasionally
+		 * emits as literal spoken/transcript text instead of invoking silently
+		 * (e.g. a farewell that ends "...have a great day! end_session").
+		 *
+		 * Deterministic plugin-side guard so saved transcripts — magic-link
+		 * viewer, admin call detail, report-issue email — never display the raw
+		 * token even when prompt hardening fails to suppress it. The token names
+		 * are not natural language, so removing them is always safe.
+		 */
+		stripToolTokens(text) {
+			if (typeof text !== 'string' || !text) {
+				return text;
+			}
+			// Optional trailing call parens cover "end_session()" style emissions.
+			const toolTokens = /\b(?:end_session|update_contact_field|search_knowledge|begin_contact_collection|begin_answering|begin_farewell)\b\s*(?:\([^)]*\))?/gi;
+			return text
+				.replace(toolTokens, '')
+				.replace(/\s+([.,!?;:])/g, '$1')
+				.replace(/\s{2,}/g, ' ')
+				.trim();
 		}
 
 		sendFunctionCallOutput(callId, payload) {

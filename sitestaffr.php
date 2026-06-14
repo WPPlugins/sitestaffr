@@ -3,7 +3,7 @@
  * Plugin Name: SiteStaffr
  * Plugin URI: https://sitestaffr.com
  * Description: AI-powered voice agent widget for WordPress. Provides browser-based live conversations, transcript history, and follow-up management through an intuitive admin interface.
- * Version: 1.24.2
+ * Version: 1.24.3
  * Author: SiteStaffr
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,7 +25,7 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * Current plugin version.
  */
-define( 'SITESTAFFR_VERSION', '1.24.2' );
+define( 'SITESTAFFR_VERSION', '1.24.3' );
 define( 'SITESTAFFR_DAILY_GEN_LIMIT', 10 );
 
 /**

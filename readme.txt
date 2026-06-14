@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.24.2
+Stable tag: 1.24.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -169,6 +169,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.24.3 - 2026-06-14 =
+* Fixed: Saved voice call transcripts no longer show an internal control word (like "end_session") in the agent's closing line. These are now removed so your call logs, transcript links, and report emails read cleanly.
+
 = 1.24.2 - 2026-06-13 =
 * Fixed: Blog Agent now always appears under My AI Agent. It was hidden behind a leftover development flag, so it only showed on sites that manually enabled it. Blog Agent is now permanently on for all plans.
 
@@ -284,6 +287,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.24.3 =
+Cleans up an internal control word that could appear in saved voice transcripts. Recommended for all sites.
 
 = 1.24.2 =
 Fixes Blog Agent not appearing under My AI Agent. Recommended for all sites.
