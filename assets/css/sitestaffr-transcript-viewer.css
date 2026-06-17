@@ -301,3 +301,14 @@ a:hover { color: #00838F; text-decoration: underline; }
 		color: #646970;
 	}
 }
+
+/* Chunk source attribution — per-AI-message "Sources" disclosure. */
+.sitestaffr-tv-sources { margin-top: 8px; font-size: 13px; }
+.sitestaffr-tv-sources-summary { cursor: pointer; color: #5b6472; user-select: none; }
+.sitestaffr-tv-sources-body { margin-top: 6px; padding: 8px 10px; background: #f6f7f9; border-radius: 6px; }
+.sitestaffr-tv-source { padding: 6px 0; border-top: 1px solid #e3e6ea; }
+.sitestaffr-tv-source:first-child { border-top: 0; }
+.sitestaffr-tv-source-meta { color: #5b6472; margin-bottom: 4px; }
+.sitestaffr-tv-source-content { white-space: normal; color: #2b2f36; }
+.sitestaffr-tv-source-link { display: inline-block; margin-top: 4px; }
+@media print { .sitestaffr-tv-sources[open] .sitestaffr-tv-sources-body { display: block; } }

@@ -1253,6 +1253,10 @@ class SiteStaffr_Button_Widget {
 			// Map role: 'user' -> 'caller', 'assistant' -> 'ai'
 			$speaker = ( $turn['role'] === 'user' ) ? 'caller' : 'ai';
 			$message_text = sanitize_textarea_field( $turn['text'] );
+			// Chunk attribution is only meaningful for AI turns; best-effort (never blocks the save).
+			$source_chunks = ( 'ai' === $speaker && isset( $turn['source_chunks'] ) )
+				? sitestaffr_sanitize_source_chunks( $turn['source_chunks'] )
+				: null;
 			$timestamp = isset( $turn['timestamp'] ) ? sanitize_text_field( $turn['timestamp'] ) : current_time( 'mysql' );
 
 			// Convert ISO timestamp to MySQL datetime if needed
@@ -1265,13 +1269,14 @@ class SiteStaffr_Button_Widget {
 			$transcript_result = $wpdb->insert(
 				$transcripts_table,
 				array(
-					'call_id'      => $call_id,
-					'speaker'      => $speaker,
-					'message_text' => $message_text,
-					'timestamp'    => $timestamp,
-					'created_at'   => current_time( 'mysql' ),
+					'call_id'       => $call_id,
+					'speaker'       => $speaker,
+					'message_text'  => $message_text,
+					'source_chunks' => $source_chunks,
+					'timestamp'     => $timestamp,
+					'created_at'    => current_time( 'mysql' ),
 				),
-				array( '%d', '%s', '%s', '%s', '%s' )
+				array( '%d', '%s', '%s', '%s', '%s', '%s' )
 			);
 
 			if ( $transcript_result === false ) {

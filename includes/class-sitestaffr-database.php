@@ -96,6 +96,7 @@ class SiteStaffr_Database {
             speaker VARCHAR(10) NOT NULL,
             message_text TEXT NOT NULL,
             confidence_score DECIMAL(3,2),
+            source_chunks LONGTEXT NULL,
             timestamp DATETIME NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_call_id (call_id),
@@ -918,6 +919,32 @@ class SiteStaffr_Database {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add cached_tokens column to ai_metadata - ' . $wpdb->last_error );
             } else {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added cached_tokens column to ai_metadata table' );
+                $upgrades_performed = true;
+            }
+        }
+
+        // Add source_chunks column to transcripts table (chunk attribution).
+        $transcripts_table = $wpdb->prefix . 'phoneease_transcripts';
+        $source_chunks_exists = $wpdb->get_results(
+            $wpdb->prepare(
+                'SHOW COLUMNS FROM %i LIKE %s',
+                $transcripts_table,
+                'source_chunks'
+            )
+        );
+
+        if ( empty( $source_chunks_exists ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare(
+                    'ALTER TABLE %i ADD COLUMN source_chunks LONGTEXT NULL AFTER confidence_score',
+                    $transcripts_table
+                )
+            );
+
+            if ( $result === false ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add source_chunks column to transcripts - ' . $wpdb->last_error );
+            } else {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added source_chunks column to transcripts table' );
                 $upgrades_performed = true;
             }
         }

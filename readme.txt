@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.24.3
+Stable tag: 1.25.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -26,6 +26,7 @@ No phone lines. No code. Install in minutes. Free for 30 days.
 **Text Chat**
 
 * Built-in text chat widget for visitors who prefer typing
+* Flat-rate messaging — answer visitor questions all day, with no per-conversation fees
 * Always-on knowledge retrieval for instant, accurate answers
 * Fast contact collection with structured data capture
 
@@ -150,10 +151,11 @@ SiteStaffr includes a **30-day free trial** to evaluate every feature before com
 After your trial, choose a plan that fits your site:
 
 * **Free Trial** — Full-featured access for 30 days
-* **Pro** — Core AI voice and text chat for service businesses
-* **Business** — Expanded limits and advanced controls for higher-volume sites
+* **Starter** — Everyday AI voice and text chat for smaller sites
+* **Business** — More voice minutes and higher limits for growing, higher-volume sites
+* **Pro** — Our most voice minutes and highest limits for busy sites
 
-Optional add-ons (available on paid plans) can extend conversation capacity and knowledge pages.
+Every paid plan includes generous flat-rate text chat with no per-conversation fees; plans differ mainly by included voice minutes. Optional add-ons can extend voice minutes and knowledge pages.
 
 Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan details.
 

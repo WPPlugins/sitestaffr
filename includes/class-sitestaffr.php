@@ -149,6 +149,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-call-manager.php';
 
         /**
+         * Chunk source attribution helpers (sanitize + render "Sources" disclosure).
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-source-chunks.php';
+
+        /**
          * AI Client for middleware integration (v1.0: Summary generation only)
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ai-client.php';

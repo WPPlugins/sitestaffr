@@ -229,6 +229,7 @@
 			this._handleFunctionCall(chunk.name, chunk.arguments);
 		} else if (chunk.type === 'done') {
 			this.previousResponseId = chunk.response_id || this.previousResponseId;
+			this._pendingSourceChunks = Array.isArray(chunk.source_chunks) ? chunk.source_chunks : null;
 			if (chunk.usage) {
 				this.usageTotals.input_tokens += chunk.usage.input_tokens || 0;
 				this.usageTotals.output_tokens += chunk.usage.output_tokens || 0;
@@ -267,8 +268,10 @@
 			this.transcript.push({
 				role: 'assistant',
 				text: fullText,
-				timestamp: new Date().toISOString()
+				timestamp: new Date().toISOString(),
+				source_chunks: this._pendingSourceChunks || null
 			});
+			this._pendingSourceChunks = null;
 			this._playSound(this._receiveSound);
 		}
 

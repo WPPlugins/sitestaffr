@@ -27,6 +27,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 // Load shared recap formatter for full AI summary rendering.
 require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-format-recap.php';
 
+// Load chunk attribution renderer for the per-AI-message Sources disclosure.
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-source-chunks.php';
+
 // Page title.
 $sitestaffr_page_title = ! empty( $business_name )
 	? $business_name . ' — Conversation Transcript'
@@ -125,6 +128,11 @@ $sitestaffr_page_title = ! empty( $business_name )
 										<?php endif; ?>
 									</div>
 									<p class="sitestaffr-tv-bubble-text"><?php echo esc_html( stripslashes( $sitestaffr_transcript->message_text ) ); ?></p>
+									<?php
+									if ( ! $sitestaffr_is_visitor && ! empty( $sitestaffr_transcript->source_chunks ) ) {
+										echo wp_kses_post( sitestaffr_render_source_chunks( $sitestaffr_transcript->source_chunks ) );
+									}
+									?>
 								</div>
 							</div>
 						<?php endforeach; ?>

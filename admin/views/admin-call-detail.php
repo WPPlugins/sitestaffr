@@ -207,6 +207,11 @@ t										<?php // translators: %d: confidence percentage. ?>
 											</div>
 											<div class="sitestaffr-transcript-item-body">
 												<?php echo esc_html( stripslashes( $transcript->message_text ) ); ?>
+												<?php
+												if ( ! $is_visitor && ! empty( $transcript->source_chunks ) ) {
+													echo wp_kses_post( sitestaffr_render_source_chunks( $transcript->source_chunks ) );
+												}
+												?>
 											</div>
 										</div>
 									</div>
