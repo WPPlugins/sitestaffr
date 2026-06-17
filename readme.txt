@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.25.0
+Stable tag: 1.25.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,13 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.25.3 - 2026-06-17 =
+* New: Blog Agent — edit an upcoming topic's title and keyword inline before you generate the post. Editing is instant and uses no topic credit.
+* Improved: The Upcoming Topics and Generated Posts tables now line up their Keyword columns, and the row action buttons sit in a tidy, properly sized column.
+
+= 1.25.0 - 2026-06-16 =
+* New: Source attribution in conversation transcripts. Each AI answer (in the admin detail view and the magic-link viewer) can reveal its top knowledge source as a collapsible "Source" disclosure — with a friendly match: high/medium/low relevance band and a "Jump to this section" link that takes you to the exact spot on the source page.
 
 = 1.24.3 - 2026-06-14 =
 * Fixed: Saved voice call transcripts no longer show an internal control word (like "end_session") in the agent's closing line. These are now removed so your call logs, transcript links, and report emails read cleanly.

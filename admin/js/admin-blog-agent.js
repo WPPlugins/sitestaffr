@@ -591,6 +591,7 @@
 
             topics.forEach(function(topic) {
                 var actions = '<button type="button" class="button button-small sitestaffr-blog-generate-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.generateNow + '</button> ';
+                actions += '<button type="button" class="button button-small sitestaffr-blog-edit-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.edit + '</button> ';
                 actions += '<button type="button" class="button button-small sitestaffr-blog-skip-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.skip + '<span class="dashicons dashicons-controls-skipforward" aria-hidden="true"></span></button>';
 
                 html += '<tr data-topic-id="' + topic.id + '">';
@@ -676,6 +677,86 @@
                 }
             });
         });
+
+        // Inline edit: swap the topic/keyword cells for inputs so owners can fix
+        // wording without skipping (which would spend a topic credit).
+        $(document).on('click', '.sitestaffr-blog-edit-topic', function() {
+            var $row = $(this).closest('tr');
+            if ($row.hasClass('is-editing')) return;
+            $row.addClass('is-editing');
+
+            var topicId      = $(this).data('id');
+            var $topicCell   = $row.find('td.col-topic');
+            var $keywordCell = $row.find('td.col-keyword');
+            var $actionsCell = $row.find('td.col-actions');
+
+            // Stash originals so Cancel can restore the row untouched.
+            $row.data('origTopic', $topicCell.text());
+            $row.data('origKeyword', $keywordCell.text());
+            $row.data('origActions', $actionsCell.html());
+
+            $topicCell.empty().append(
+                $('<input type="text" class="sitestaffr-blog-edit-topic-input regular-text">')
+                    .attr('aria-label', sitestaffrBlogData.i18n.editTopicTitle)
+                    .css('width', '100%')
+                    .val($row.data('origTopic'))
+            );
+            $keywordCell.empty().append(
+                $('<input type="text" class="sitestaffr-blog-edit-keyword-input regular-text">')
+                    .attr('aria-label', sitestaffrBlogData.i18n.editTopicKeyword)
+                    .css('width', '100%')
+                    .val($row.data('origKeyword'))
+            );
+            $actionsCell.html(
+                '<button type="button" class="button button-small button-primary sitestaffr-blog-save-topic" data-id="' + topicId + '">' + sitestaffrBlogData.i18n.save + '</button> ' +
+                '<button type="button" class="button button-small sitestaffr-blog-cancel-topic">' + sitestaffrBlogData.i18n.cancel + '</button>'
+            );
+            $topicCell.find('input').trigger('focus');
+        });
+
+        $(document).on('click', '.sitestaffr-blog-cancel-topic', function() {
+            restoreTopicRow($(this).closest('tr'));
+        });
+
+        $(document).on('click', '.sitestaffr-blog-save-topic', function() {
+            var $btn       = $(this);
+            var $row       = $btn.closest('tr');
+            var newTopic   = $.trim($row.find('.sitestaffr-blog-edit-topic-input').val());
+            var newKeyword = $.trim($row.find('.sitestaffr-blog-edit-keyword-input').val());
+
+            if (!newTopic || !newKeyword) {
+                alert(sitestaffrBlogData.i18n.editRequired);
+                return;
+            }
+
+            $btn.prop('disabled', true);
+            $.post(ajaxurl, {
+                action: 'sitestaffr_blog_update_topic',
+                nonce: sitestaffrBlogData.nonces.blog,
+                topic_id: $btn.data('id'),
+                topic: newTopic,
+                keyword: newKeyword
+            }, function(response) {
+                if (response.success) {
+                    restoreTopicRow($row, response.data.topic, response.data.keyword);
+                } else {
+                    $btn.prop('disabled', false);
+                    alert(response.data && response.data.message ? response.data.message : sitestaffrBlogData.i18n.updateFailed);
+                }
+            }).fail(function() {
+                $btn.prop('disabled', false);
+                alert(sitestaffrBlogData.i18n.updateFailed);
+            });
+        });
+    }
+
+    // Restore a row out of edit mode. With no overrides it reverts to the
+    // stashed originals (Cancel); with them it shows the saved values.
+    function restoreTopicRow($row, topic, keyword) {
+        $row.find('td.col-topic').text(typeof topic !== 'undefined' ? topic : $row.data('origTopic'));
+        $row.find('td.col-keyword').text(typeof keyword !== 'undefined' ? keyword : $row.data('origKeyword'));
+        $row.find('td.col-actions').html($row.data('origActions'));
+        $row.removeClass('is-editing');
     }
 
     $(document).ready(function() {

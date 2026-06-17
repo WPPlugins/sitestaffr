@@ -795,6 +795,38 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Edit one topic's title and/or keyword in the local queue.
+     *
+     * Pure local mutation — never calls the middleware, so it costs no topic
+     * credit. Status is preserved, keeping the entry actionable. Lets owners
+     * fix wording (title length, keyword phrasing) instead of skipping and
+     * burning a credit on a replacement.
+     *
+     * @since 1.25.0
+     * @param string $topic_id Topic UUID.
+     * @param string $topic    New title.
+     * @param string $keyword  New target keyword.
+     * @return bool Whether the topic was found.
+     */
+    public static function update_topic( $topic_id, $topic, $keyword ) {
+        $queue = self::get_topic_queue();
+        $found = false;
+        foreach ( $queue as &$entry ) {
+            if ( isset( $entry['id'] ) && $entry['id'] === $topic_id ) {
+                $entry['topic']   = $topic;
+                $entry['keyword'] = $keyword;
+                $found            = true;
+                break;
+            }
+        }
+        unset( $entry );
+        if ( $found ) {
+            self::save_topic_queue( $queue );
+        }
+        return $found;
+    }
+
+    /**
      * Pop the oldest actionable topic, marking it used.
      *
      * Accepts legacy 'queued' entries (from the removed manual-approval mode)

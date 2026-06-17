@@ -918,6 +918,7 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_nopriv_sitestaffr_blog_receive_post', array( $this, 'ajax_blog_receive_post' ) );
         add_action( 'wp_ajax_sitestaffr_blog_get_topics', array( $this, 'ajax_blog_get_topics' ) );
         add_action( 'wp_ajax_sitestaffr_blog_skip_topic', array( $this, 'ajax_blog_skip_topic' ) );
+        add_action( 'wp_ajax_sitestaffr_blog_update_topic', array( $this, 'ajax_blog_update_topic' ) );
         add_action( 'wp_ajax_sitestaffr_blog_suggest_topic', array( $this, 'ajax_blog_suggest_topic' ) );
 
     }
@@ -1733,6 +1734,13 @@ class SiteStaffr_Admin {
                         'generatedPosts'   => __( 'Generated Posts', 'sitestaffr' ),
                         'publishes'        => __( 'Publishes (ET)', 'sitestaffr' ),
                         'skip'             => __( 'Skip', 'sitestaffr' ),
+                        'edit'             => __( 'Edit', 'sitestaffr' ),
+                        'save'             => __( 'Save', 'sitestaffr' ),
+                        'cancel'           => __( 'Cancel', 'sitestaffr' ),
+                        'editTopicTitle'   => __( 'Topic title', 'sitestaffr' ),
+                        'editTopicKeyword' => __( 'Target keyword', 'sitestaffr' ),
+                        'editRequired'     => __( 'Enter both a title and a keyword.', 'sitestaffr' ),
+                        'updateFailed'     => __( 'Could not save changes. Please try again.', 'sitestaffr' ),
                         'confirmSkipTopic' => __( 'Skip this topic? A fresh replacement will be suggested, using 1 of your monthly topic credits.', 'sitestaffr' ),
                         'suggesting'       => __( 'Thinking of a topic...', 'sitestaffr' ),
                         'suggestFailed'    => __( 'Could not suggest a topic. Please try again.', 'sitestaffr' ),

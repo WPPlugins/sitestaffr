@@ -816,4 +816,48 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         wp_send_json_success();
     }
 
+    /**
+     * Edit an upcoming topic's title and/or keyword in place.
+     *
+     * Local-only edit: no middleware call, so it costs no topic credit. Lets
+     * owners fix wording (title length, keyword phrasing) without skipping and
+     * spending a credit on a replacement.
+     *
+     * @since 1.25.0
+     */
+    public function ajax_blog_update_topic() {
+        if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $topic_id = isset( $_POST['topic_id'] ) ? sanitize_text_field( wp_unslash( $_POST['topic_id'] ) ) : '';
+        $topic    = isset( $_POST['topic'] ) ? sanitize_text_field( wp_unslash( $_POST['topic'] ) ) : '';
+        $keyword  = isset( $_POST['keyword'] ) ? sanitize_text_field( wp_unslash( $_POST['keyword'] ) ) : '';
+
+        if ( '' === $topic_id ) {
+            wp_send_json_error( array( 'message' => __( 'Missing topic ID.', 'sitestaffr' ) ) );
+            return;
+        }
+        if ( '' === $topic || '' === $keyword ) {
+            wp_send_json_error( array( 'message' => __( 'Enter both a title and a keyword.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! SiteStaffr_Blog_Manager::update_topic( $topic_id, $topic, $keyword ) ) {
+            wp_send_json_error( array( 'message' => __( 'Topic not found.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        wp_send_json_success( array(
+            'topic'   => $topic,
+            'keyword' => $keyword,
+        ) );
+    }
+
 }

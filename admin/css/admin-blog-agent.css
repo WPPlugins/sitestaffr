@@ -574,17 +574,26 @@
     margin-bottom: 16px;
 }
 
-/* Keyword column stays narrow so topic + actions get the room; slot dates
-   and action buttons never wrap onto a second line. */
-.sitestaffr-blog-upcoming-table th.col-keyword,
-.sitestaffr-blog-upcoming-table td.col-keyword,
+/* Keyword column LEFT-EDGE alignment across BOTH tables. Both use .widefat (fixed
+   table layout), so these widths are authoritative. The Generated Posts table's
+   Keyword column starts 57% from the left (100% - 16% - 12% - 15%; Status + Topic
+   fill the rest). Pin the Upcoming Topics table's Topic column to that same 57% so
+   both Keyword columns start at the same x. The Upcoming Keyword column is left
+   flexible (no width) so it — not the Actions column — soaks up the extra room the
+   missing "Publishes" column would have used; Actions then hugs its buttons. */
+.sitestaffr-blog-upcoming-table th.col-topic,
+.sitestaffr-blog-upcoming-table td.col-topic {
+    width: 57%;
+}
+
+/* Generated Posts Keyword pinned to 16%; the Upcoming Keyword column is flexible
+   (absorbs the slack) so it just needs to start at the 57% offset above. */
 .sitestaffr-blog-drafts-table th:nth-child(3),
 .sitestaffr-blog-drafts-table td:nth-child(3) {
     width: 16%;
 }
 
-/* Pin the trailing date + actions columns to identical widths in BOTH tables
-   so Keyword / date / Actions line up vertically across the two sections. */
+/* Date / Publishes column. */
 .sitestaffr-blog-upcoming-table th.col-slot,
 .sitestaffr-blog-upcoming-table td.col-slot,
 .sitestaffr-blog-drafts-table th:nth-child(4),
@@ -592,6 +601,7 @@
     width: 12%;
 }
 
+/* Actions columns hug their button rows (kept on one line via nowrap below). */
 .sitestaffr-blog-upcoming-table th.col-actions,
 .sitestaffr-blog-upcoming-table td.col-actions,
 .sitestaffr-blog-drafts-table th:nth-child(5),
