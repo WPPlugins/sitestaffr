@@ -668,11 +668,13 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // Drain the post budget once per completed post — all metering is local
-        // now. Topic budget is drained when suggestions are fetched (replenish),
-        // not here.
-        $blog_settings['post_budget_used'] = (int) ( isset( $blog_settings['post_budget_used'] ) ? $blog_settings['post_budget_used'] : 0 ) + 1;
-        SiteStaffr_Blog_Manager::save_settings( $blog_settings );
+        // Post budget is NOT drained here. The middleware is the source of truth
+        // for the post count (effective limit = plan + grant, enforced via
+        // countPostsSince); the plugin's post_budget_used is synced from each
+        // blog response in SiteStaffr_Blog_Manager::sync_budget_from_middleware().
+        // Incrementing locally here is what double-counted (request-time sync +
+        // this increment = drains 2 per post). Topic budget is drained when
+        // suggestions are fetched (replenish), not here.
 
         // Persist the job record WITHOUT the raw image bytes — the image is
         // already in the media library, so keeping the multi-MB data URL in the

@@ -167,6 +167,58 @@
 	background: #9ca3af;
 }
 
+/* Status legend */
+.sitestaffr-knowledge-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	margin: 12px 0 0;
+	font-size: 12px;
+	color: #555;
+}
+
+.sitestaffr-knowledge-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+/* "Changed since sync" alert banner */
+.sitestaffr-knowledge-stale-alert {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 16px 0 0;
+	padding: 12px 16px;
+	background: #fff8eb;
+	border: 1px solid #f59e0b;
+	border-left-width: 4px;
+	border-radius: 4px;
+	color: #5c3d00;
+	font-size: 13px;
+}
+
+.sitestaffr-knowledge-stale-alert .dashicons-warning {
+	color: #f59e0b;
+}
+
+.sitestaffr-knowledge-stale-alert #knowledge-stale-text {
+	flex: 1;
+}
+
+/* Inline "Changed since sync" badge next to a content item title */
+.sitestaffr-stale-badge {
+	display: inline-block;
+	margin-left: 8px;
+	padding: 1px 8px;
+	border-radius: 10px;
+	background: #fef3c7;
+	color: #92400e;
+	font-size: 11px;
+	font-weight: 600;
+	vertical-align: middle;
+}
+
 /* Loading and Empty States */
 .content-list .loading,
 .content-list .empty {

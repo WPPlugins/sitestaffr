@@ -468,11 +468,6 @@
     background: #fffdf2;
 }
 
-.sitestaffr-blog-usage-global.is-low {
-    border-color: rgba(219, 166, 23, 0.65);
-    background: #fffdf7;
-}
-
 .sitestaffr-blog-usage-primary {
     display: flex;
     align-items: baseline;
@@ -497,10 +492,6 @@
 
 .sitestaffr-blog-usage-global.is-zero .sitestaffr-blog-usage-number {
     color: #b45309;
-}
-
-.sitestaffr-blog-usage-global.is-low .sitestaffr-blog-usage-number {
-    color: #d97706;
 }
 
 .sitestaffr-blog-usage-total,

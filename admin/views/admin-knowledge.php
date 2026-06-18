@@ -58,6 +58,22 @@ $sitestaffr_embedded = isset( $sitestaffr_embedded ) && $sitestaffr_embedded;
 		</div>
 	</div>
 
+	<!-- Status legend -->
+	<div class="sitestaffr-knowledge-legend" aria-hidden="true">
+		<span><span class="status-dot synced"></span> <?php esc_html_e( 'Synced', 'sitestaffr' ); ?></span>
+		<span><span class="status-dot stale"></span> <?php esc_html_e( 'Changed since sync', 'sitestaffr' ); ?></span>
+		<span><span class="status-dot unsynced"></span> <?php esc_html_e( 'Not synced', 'sitestaffr' ); ?></span>
+	</div>
+
+	<!-- Changed-since-sync alert (shown when synced pages were edited after their last sync) -->
+	<div class="sitestaffr-knowledge-stale-alert" id="knowledge-stale-alert" style="display: none;" role="status">
+		<span class="dashicons dashicons-warning" aria-hidden="true"></span>
+		<span id="knowledge-stale-text"></span>
+		<button type="button" class="button button-secondary" id="resync-changed-btn">
+			<?php esc_html_e( 'Re-sync changed pages', 'sitestaffr' ); ?>
+		</button>
+	</div>
+
 	<!-- Sync Controls -->
 	<div class="sitestaffr-knowledge-controls">
 		<button type="button" class="button button-primary" id="sync-knowledge-btn" disabled>

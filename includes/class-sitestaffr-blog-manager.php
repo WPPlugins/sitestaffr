@@ -1005,13 +1005,17 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Sync the local display cache from a middleware budget snapshot.
+     * Sync the post counter and billing-cycle reset date from a middleware
+     * budget snapshot.
      *
-     * Middleware is enforcement truth. This heals the plugin's used-counter
-     * drift and replaces the cold-start "first of next month" reset date with
-     * the customer's real billing renewal. The post/topic *budgets* are not
-     * stored here — get_settings() derives them from the cached plan — so only
-     * the used counter and reset date are persisted.
+     * The middleware is the single source of truth for the blog post count: it
+     * enforces the effective limit (plan + manual grant) via countPostsSince and
+     * returns the authoritative `used` on every blog response. This is the ONLY
+     * writer of `post_budget_used` — the post is no longer metered locally in
+     * ajax_blog_receive_post(), so there is no double-count. `resets_at`
+     * replaces the cold-start "first of next month" fallback with the customer's
+     * real billing renewal. This counter is display only; the cap is enforced
+     * server-side regardless.
      *
      * @since 1.24.1
      * @param array $budget { limit, used, resets_at } from a blog API response.
@@ -1024,6 +1028,25 @@ class SiteStaffr_Blog_Manager {
         $blog_settings = self::get_settings();
         $dirty         = false;
 
+        if ( isset( $budget['used'] ) && is_numeric( $budget['used'] ) ) {
+            $used = max( 0, (int) $budget['used'] );
+            if ( $used !== (int) $blog_settings['post_budget_used'] ) {
+                $blog_settings['post_budget_used'] = $used;
+                $dirty                             = true;
+            }
+        }
+
+        // Effective limit (plan + manual grant) from the middleware. Stored so
+        // get_settings() can surface the granted total in the display AND the
+        // soft pre-check gate, instead of the bare plan limit.
+        if ( isset( $budget['limit'] ) && is_numeric( $budget['limit'] ) ) {
+            $synced_limit = max( 0, (int) $budget['limit'] );
+            if ( $synced_limit !== (int) $blog_settings['post_budget_synced'] ) {
+                $blog_settings['post_budget_synced'] = $synced_limit;
+                $dirty                               = true;
+            }
+        }
+
         if ( isset( $budget['resets_at'] ) && is_string( $budget['resets_at'] ) ) {
             $resets_ts = strtotime( $budget['resets_at'] );
             if ( false !== $resets_ts && $resets_ts > time() ) {
@@ -1032,14 +1055,6 @@ class SiteStaffr_Blog_Manager {
                     $blog_settings['budget_reset_date'] = $resets_iso;
                     $dirty                              = true;
                 }
-            }
-        }
-
-        if ( isset( $budget['used'] ) && is_numeric( $budget['used'] ) ) {
-            $used = max( 0, (int) $budget['used'] );
-            if ( $used !== (int) $blog_settings['post_budget_used'] ) {
-                $blog_settings['post_budget_used'] = $used;
-                $dirty                             = true;
             }
         }
 
@@ -1337,6 +1352,7 @@ class SiteStaffr_Blog_Manager {
             'schedule_timezone'  => 'America/New_York',
             'post_budget_used'   => 0,
             'topic_budget_used'  => 0,
+            'post_budget_synced' => 0,
             'budget_reset_date'  => '',
             'next_due_at'        => '',
         );
@@ -1346,8 +1362,15 @@ class SiteStaffr_Blog_Manager {
             $defaults
         );
 
-        $blog_settings['post_budget']  = self::get_plan_post_budget();
-        $blog_settings['topic_budget'] = 2 * $blog_settings['post_budget'];
+        // post_budget is the EFFECTIVE limit (plan + any manual grant). The
+        // middleware is the source of truth: it returns the effective limit as
+        // budget.limit on each blog response, synced into post_budget_synced.
+        // Fall back to the plan limit before the first sync. topic_budget stays
+        // plan-based (grants apply to posts only).
+        $plan_budget                   = self::get_plan_post_budget();
+        $synced_budget                 = (int) $blog_settings['post_budget_synced'];
+        $blog_settings['post_budget']  = $synced_budget > 0 ? $synced_budget : $plan_budget;
+        $blog_settings['topic_budget'] = 2 * $plan_budget;
 
         return $blog_settings;
     }

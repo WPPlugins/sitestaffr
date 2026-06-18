@@ -22,11 +22,7 @@ $post_budget           = max( 0, (int) $blog_settings['post_budget'] );
 $post_remaining        = max( 0, $post_budget - (int) $blog_settings['post_budget_used'] );
 $has_post_credits      = $post_remaining > 0;
 $has_topic_credits     = $topic_remaining > 0;
-// Capped below the full budget so small plans (1-2 posts) don't show the
-// low-credits warning while still at full credits.
-$low_post_threshold    = min( $post_budget - 1, max( 2, (int) ceil( $post_budget * 0.25 ) ) );
-$has_low_post_credits  = $has_post_credits && $post_remaining <= $low_post_threshold;
-$usage_state_class     = $has_post_credits ? ( $has_low_post_credits ? 'is-low' : '' ) : 'is-zero';
+$usage_state_class     = $has_post_credits ? '' : 'is-zero';
 // Real billing-cycle reset date supplied by middleware (empty until the first
 // blog response syncs it — then UI copy falls back to generic "this month").
 $budget_reset_label    = '';
@@ -134,9 +130,7 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             <?php endif; ?>
         </div>
         <?php if ( ! $has_post_credits ) : ?>
-            <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( 'You have used all monthly Blog Agent post credits. New manual posts are paused until credits reset or more posts are added.', 'sitestaffr' ); ?></p>
-        <?php elseif ( $has_low_post_credits ) : ?>
-            <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( "You're running low on monthly Blog Agent post credits.", 'sitestaffr' ); ?></p>
+            <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( 'You have used all monthly Blog Agent post credits. New manual posts are paused until credits reset.', 'sitestaffr' ); ?></p>
         <?php elseif ( ! $has_topic_credits ) : ?>
             <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( 'You have used all monthly topic credits. Manual posts still work, but Autopilot topic generation may pause until credits reset.', 'sitestaffr' ); ?></p>
         <?php endif; ?>

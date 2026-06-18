@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.25.3
+Stable tag: 1.26.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -171,6 +171,25 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.26.0 - 2026-06-18 =
+* New: The AI Knowledge page flags pages you've edited since their last sync and offers a one-click "Re-sync changed pages", so your AI never answers from outdated content.
+* Improved: Blog post counts are now managed entirely on our servers — they stay accurate, can't drift, and we can adjust a site's monthly allowance when needed.
+* Fixed: Generating a blog post now uses exactly one post credit, and a misleading "running low on blog credits" notice was removed.
+* Changed: The answer "Source" details now appear only in your admin conversation view, not on shareable transcript links or their printed PDFs.
+
+= 1.25.6 - 2026-06-18 =
+* Improved: Blog post counts are now managed entirely on our servers, so they stay accurate, can't drift, and we can adjust a site's monthly allowance when needed (for example, to make up for an issue).
+* Changed: Removed an internal "Reset Monthly Counters" button from Diagnostics; the read-only blog usage view stays.
+
+= 1.25.5 - 2026-06-17 =
+* Fixed: Generating a Blog Agent post now uses exactly one post credit. A single post was sometimes counted as two against your monthly allowance.
+* Fixed: Removed a misleading "running low on blog credits" notice (there are no add-on blog credits to buy).
+* Changed: The answer "Source" details now appear only in your admin conversation view — they no longer show on the shareable transcript link or its printed PDF.
+
+= 1.25.4 - 2026-06-17 =
+* New: The AI Knowledge page now clearly flags pages you've edited since their last sync with a "Changed since sync" badge, a count banner, and a status legend — so you can tell at a glance when the AI is working from outdated content.
+* New: One-click "Re-sync changed pages" button re-indexes only the pages that changed, so your AI answers always reflect your latest content.
+
 = 1.25.3 - 2026-06-17 =
 * New: Blog Agent — edit an upcoming topic's title and keyword inline before you generate the post. Editing is instant and uses no topic credit.
 * Improved: The Upcoming Topics and Generated Posts tables now line up their Keyword columns, and the row action buttons sit in a tidy, properly sized column.
@@ -296,6 +315,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.25.4 =
+The AI Knowledge page now shows which synced pages have changed since their last sync and lets you re-sync them in one click. Recommended for all sites.
 
 = 1.24.3 =
 Cleans up an internal control word that could appear in saved voice transcripts. Recommended for all sites.

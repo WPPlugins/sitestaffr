@@ -854,7 +854,6 @@ class SiteStaffr_Admin {
             add_action( 'wp_ajax_sitestaffr_analyze_tokens', array( $this, 'ajax_analyze_tokens' ) );
             add_action( 'wp_ajax_sitestaffr_drain_minutes_test_state', array( $this, 'ajax_drain_minutes_test_state' ) );
             add_action( 'wp_ajax_sitestaffr_debug_auto_sync', array( $this, 'ajax_debug_auto_sync_candidates' ) );
-            add_action( 'wp_ajax_sitestaffr_blog_reset_monthly_usage', array( $this, 'ajax_blog_reset_monthly_usage' ) );
         }
 
         // Usage & Billing channel filters (AJAX fragment refresh).

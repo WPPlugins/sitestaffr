@@ -38,6 +38,7 @@
 	function bindEvents() {
 		$('#sync-knowledge-btn').on('click', startSync);
 		$('#unsync-knowledge-btn').on('click', startUnsync);
+		$('#resync-changed-btn').on('click', resyncChanged);
 		$('#diagnose-knowledge-btn').on('click', runDiagnostic);
 
 		// --- Manual knowledge form ---
@@ -315,6 +316,7 @@
 		});
 
 		updateSyncButton();
+		updateStaleAlert();
 		renderManualKnowledgeSection();
 	}
 
@@ -373,6 +375,8 @@
 		});
 	}
 
+	var STATUS_LABELS = { synced: 'Synced', stale: 'Changed since sync', unsynced: 'Not synced' };
+
 	function renderGroup(containerId, items) {
 		var $container = $('#' + containerId);
 		$container.empty();
@@ -385,11 +389,13 @@
 		items.forEach(function(item) {
 			var modified = item.modified ? new Date(item.modified).toLocaleDateString() : '';
 			var viewLink = item.status === 'synced' ? ' <a href="#" class="view-chunks-link" data-id="' + item.id + '" style="font-size: 12px; margin-left: 8px;">View chunks</a>' : '';
+			var staleBadge = item.status === 'stale' ? ' <span class="sitestaffr-stale-badge">' + STATUS_LABELS.stale + '</span>' : '';
+			var statusLabel = STATUS_LABELS[item.status] || item.status;
 			var html = '<div class="content-item" data-id="' + item.id + '" data-status="' + item.status + '">' +
 				'<label>' +
 				'<input type="checkbox" value="' + item.id + '">' +
-				'<span class="status-dot ' + item.status + '" title="' + item.status + '"></span>' +
-				'<span class="title">' + $('<span>').text(item.title || '(no title)').html() + viewLink + '</span>' +
+				'<span class="status-dot ' + item.status + '" title="' + statusLabel + '"></span>' +
+				'<span class="title">' + $('<span>').text(item.title || '(no title)').html() + viewLink + staleBadge + '</span>' +
 				'</label>' +
 				'<span class="modified">' + modified + '</span>' +
 				'<div class="chunk-preview" data-id="' + item.id + '" style="display:none; margin: 8px 0 8px 28px; padding: 10px; background: #f9f9f9; border: 1px solid #e0e0e0; border-radius: 4px; font-size: 13px; max-height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;"></div>' +
@@ -402,6 +408,33 @@
 		$('#stat-chunks').text(stats.total_chunks || 0);
 		$('#stat-posts').text(stats.total_posts || 0);
 		$('#stat-last-sync').text(stats.last_synced ? new Date(stats.last_synced).toLocaleDateString() : 'Never');
+	}
+
+	// Surface pages that were edited after their last sync (status 'stale').
+	function updateStaleAlert() {
+		var staleCount = $('.content-item[data-status="stale"]').length;
+		var $alert = $('#knowledge-stale-alert');
+		if (staleCount > 0) {
+			$('#knowledge-stale-text').text(
+				staleCount + ' synced ' + (staleCount === 1 ? 'page has' : 'pages have') +
+				' changed since their last sync. Re-sync so the AI answers from the latest content.'
+			);
+			$alert.show();
+		} else {
+			$alert.hide();
+		}
+		$('#resync-changed-btn').prop('disabled', staleCount === 0 || isSyncing);
+	}
+
+	// One-click: select only the changed (stale) pages and run the normal sync.
+	function resyncChanged() {
+		if (isSyncing) return;
+		$('.content-item input[type="checkbox"]').prop('checked', false);
+		$('.select-all-group').prop('checked', false);
+		$('.content-item[data-status="stale"] input[type="checkbox"]').prop('checked', true);
+		updateSyncButton();
+		if (getCheckedItems().length === 0) return;
+		startSync();
 	}
 
 	function updateSyncButton() {
@@ -630,11 +663,11 @@
 							totalChunks += chunksSucceeded;
 							var pct = Math.round(((postsDone + 1) / totalPosts) * 100);
 							$('#progress-fill').css('width', pct + '%');
-							$('.content-item[data-id="' + postId + '"]')
-								.attr('data-status', 'synced')
-								.find('.status-dot')
-								.removeClass('stale unsynced')
-								.addClass('synced');
+							var $doneItem = $('.content-item[data-id="' + postId + '"]');
+							$doneItem.attr('data-status', 'synced');
+							$doneItem.find('.status-dot').removeClass('stale unsynced').addClass('synced');
+							$doneItem.find('.sitestaffr-stale-badge').remove();
+							updateStaleAlert();
 							postsDone++;
 							syncNextPost();
 							return;
