@@ -428,45 +428,6 @@
 			} );
 		} );
 
-		// ── Reset Leads Link ─────────────────────────────────────────────────
-
-		$( '#sitestaffr-reset-leads-link' ).on( 'click', function() {
-			var $button = $( this );
-			var $status = $( '#sitestaffr-reset-leads-status' );
-
-			if ( ! window.confirm( 'Reset the leads link? Any previously shared link will stop working immediately.' ) ) {
-				return;
-			}
-
-			$button.prop( 'disabled', true );
-			$status.html( '<span style="color: #666;"><span class="dashicons dashicons-update spin" style="vertical-align: middle;"></span></span>' );
-
-			$.ajax( {
-				url:  ajaxurl,
-				type: 'POST',
-				data: {
-					action: 'sitestaffr_reset_leads_link',
-					nonce:  d.nonces.admin
-				},
-				success: function( response ) {
-					if ( response.success ) {
-						if ( response.data.url ) {
-							$( '#sitestaffr-leads-page-link' ).attr( 'href', response.data.url );
-						}
-						$status.html( '<span style="color: #46b450;"><span class="dashicons dashicons-yes" style="vertical-align: middle;"></span> ' + response.data.message + '</span>' );
-					} else {
-						$status.html( '<span style="color: #dc3232;"><span class="dashicons dashicons-no" style="vertical-align: middle;"></span> ' + ( response.data.message || 'Error' ) + '</span>' );
-					}
-				},
-				error: function() {
-					$status.html( '<span style="color: #dc3232;"><span class="dashicons dashicons-no" style="vertical-align: middle;"></span> ' + d.i18n.connectionError + '</span>' );
-				},
-				complete: function() {
-					$button.prop( 'disabled', false );
-				}
-			} );
-		} );
-
 		// ── Save Notification Settings (AJAX) ────────────────────────────────
 
 		$( '#sitestaffr-save-notification-settings' ).on( 'click', function() {

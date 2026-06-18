@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.27.0
+Stable tag: 1.27.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -171,6 +171,10 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.27.1 - 2026-06-18 =
+* Fixed: The Qualified Leads page now uses your real billing cycle start date instead of the first of the month, and reliably lists leads already collected this cycle.
+* Changed: Moved the Qualified Leads link to the Conversations page and removed the reset-link button.
+
 = 1.27.0 - 2026-06-18 =
 * New: Qualified leads list — conversations that capture a name plus a phone or email are flagged as leads, and a private "Leads" page (no login needed) shows this billing cycle's leads newest-first with click-to-call/email and a link to the full conversation.
 * New: Download your leads as a CSV (Excel-ready) for your spreadsheet or CRM.
@@ -321,6 +325,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.27.1 =
+Fixes the Qualified Leads page to use your real billing cycle and reliably list leads already captured this cycle. Recommended for all sites on 1.27.0.
 
 = 1.27.0 =
 Adds a private Leads page and CSV export for the qualified leads your AI captures, linked from your notification emails. Recommended for all sites.

@@ -108,6 +108,12 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
             </a>
         </div>
         <div class="sitestaffr-tab-controls">
+            <?php if ( ! $is_trash_view && ! $is_banned_view && class_exists( 'SiteStaffr_Leads' ) ) : ?>
+            <a href="<?php echo esc_url( SiteStaffr_Leads::get_page_url() ); ?>" target="_blank" rel="noopener noreferrer" class="button sitestaffr-view-leads-btn">
+                <span class="dashicons dashicons-groups" aria-hidden="true" style="margin-top:4px;"></span>
+                <?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?>
+            </a>
+            <?php endif; ?>
             <?php if ( ! $is_trash_view && ! $is_banned_view ) : ?>
             <form method="post" class="sitestaffr-tab-search" id="sitestaffr-tab-search-form">
                 <input type="hidden" name="page" value="<?php echo esc_attr( 'sitestaffr' ); ?>" />

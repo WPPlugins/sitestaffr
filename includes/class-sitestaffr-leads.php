@@ -184,6 +184,8 @@ class SiteStaffr_Leads {
 	 * @return string MySQL datetime, e.g. "2026-06-01 00:00:00".
 	 */
 	public static function get_current_cycle_start() {
+		// 1) Authoritative: Stripe-backed billing period start, when the billing
+		//    cache carries it.
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 			$cache = SiteStaffr_Billing_State::get_cache();
 			if ( is_array( $cache ) && ! empty( $cache['subscription_current_period_start'] ) ) {
@@ -193,6 +195,25 @@ class SiteStaffr_Leads {
 				}
 			}
 		}
+
+		// 2) Derive from the customer's real billing renewal that the Blog Agent
+		//    already syncs from middleware (`budget_reset_date` = next renewal).
+		//    Current cycle start = renewal minus one month. This is why a site
+		//    whose cycle starts on the 26th no longer reads as the 1st.
+		if ( class_exists( 'SiteStaffr_Blog_Manager' ) ) {
+			$blog = SiteStaffr_Blog_Manager::get_settings();
+			if ( is_array( $blog ) && ! empty( $blog['budget_reset_date'] ) ) {
+				$reset_ts = strtotime( (string) $blog['budget_reset_date'] );
+				if ( false !== $reset_ts ) {
+					$start_ts = strtotime( '-1 month', $reset_ts );
+					if ( false !== $start_ts ) {
+						return gmdate( 'Y-m-d H:i:s', $start_ts );
+					}
+				}
+			}
+		}
+
+		// 3) Cold-start fallback: first of the current month (UTC).
 		return gmdate( 'Y-m-01 00:00:00' );
 	}
 
@@ -376,9 +397,17 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * WordPress option marking the one-time backfill complete.
+	 * WordPress option storing the completed backfill version. Bumping
+	 * BACKFILL_VERSION re-runs the backfill once on the next load (e.g. after
+	 * fixing the cycle window or the recap parser).
 	 */
 	const BACKFILL_OPTION = 'sitestaffr_leads_backfill_done';
+
+	/**
+	 * Current backfill version. v2 fixes the cycle-start derivation and makes
+	 * recap parsing tag-aware (v1 missed both).
+	 */
+	const BACKFILL_VERSION = 2;
 
 	/**
 	 * Best-effort extraction of name/phone/email/reason from a stored AI recap.
@@ -395,19 +424,27 @@ class SiteStaffr_Leads {
 		if ( empty( $summary_html ) ) {
 			return $data;
 		}
-		$summary_html = stripslashes( $summary_html );
 
-		if ( preg_match( '/Name:\s*([^\n<]+)/i', $summary_html, $m ) ) {
-			$data['name'] = trim( wp_strip_all_tags( $m[1] ) );
+		// Recaps are stored as HTML — either plain "Label: value" lines or list/
+		// table markup, and labels are sometimes wrapped in <strong>. Convert
+		// block separators to newlines FIRST (so adjacent <li> items don't run
+		// together), then strip tags, so "<li><strong>Name:</strong> Jane</li>"
+		// becomes the plain line "Name: Jane" the regexes below can read.
+		$text = stripslashes( (string) $summary_html );
+		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
+		$text = wp_strip_all_tags( $text );
+
+		if ( preg_match( '/Name:\s*([^\n]+)/i', $text, $m ) ) {
+			$data['name'] = trim( $m[1] );
 		}
-		if ( preg_match( '/Phone:\s*([^\n<]+)/i', $summary_html, $m ) ) {
-			$data['phone'] = trim( wp_strip_all_tags( $m[1] ) );
+		if ( preg_match( '/Phone:\s*([^\n]+)/i', $text, $m ) ) {
+			$data['phone'] = trim( $m[1] );
 		}
-		if ( preg_match( '/Email:\s*([^\n<]+)/i', $summary_html, $m ) ) {
-			$data['email'] = trim( wp_strip_all_tags( $m[1] ) );
+		if ( preg_match( '/Email:\s*([^\n]+)/i', $text, $m ) ) {
+			$data['email'] = trim( $m[1] );
 		}
-		if ( preg_match( '/Reason(?:\s+for\s+call)?:\s*([^\n<]+)/i', $summary_html, $m ) ) {
-			$data['reason'] = trim( wp_strip_all_tags( $m[1] ) );
+		if ( preg_match( '/Reason(?:\s+for\s+call)?:\s*([^\n]+)/i', $text, $m ) ) {
+			$data['reason'] = trim( $m[1] );
 		}
 		return $data;
 	}
@@ -419,10 +456,10 @@ class SiteStaffr_Leads {
 	 * @return int Number of conversations newly flagged.
 	 */
 	public static function backfill_current_cycle() {
-		if ( get_option( self::BACKFILL_OPTION ) ) {
+		if ( (int) get_option( self::BACKFILL_OPTION, 0 ) >= self::BACKFILL_VERSION ) {
 			return 0;
 		}
-		update_option( self::BACKFILL_OPTION, 1, false );
+		update_option( self::BACKFILL_OPTION, self::BACKFILL_VERSION, false );
 
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';

@@ -804,7 +804,6 @@ class SiteStaffr_Admin {
 
         // Register the send test email handler
         add_action( 'wp_ajax_sitestaffr_send_test_email', array( $this, 'ajax_send_test_email' ) );
-        add_action( 'wp_ajax_sitestaffr_reset_leads_link', array( $this, 'ajax_reset_leads_link' ) );
 
         // Register the update email setting handler
         add_action( 'wp_ajax_sitestaffr_update_email_setting', array( $this, 'ajax_update_email_setting' ) );

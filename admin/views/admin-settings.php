@@ -259,29 +259,6 @@ if ( ! defined( 'WPINC' ) ) {
                     </button>
                     <span id="sitestaffr-notif-save-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>
                 </div>
-
-                <?php if ( class_exists( 'SiteStaffr_Leads' ) ) : ?>
-                <div class="sitestaffr-email-row">
-                    <div class="sitestaffr-email-row-label">
-                        <label><?php esc_html_e( 'Leads page link', 'sitestaffr' ); ?></label>
-                        <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'A private link to your qualified-leads list rides in the footer of your notification emails. Reset it if it is ever shared by mistake — old links stop working immediately.', 'sitestaffr' ); ?>">
-                            <span class="dashicons dashicons-info" aria-hidden="true"></span>
-                        </span>
-                    </div>
-                    <div class="sitestaffr-email-row-control">
-                        <p style="margin: 0 0 8px;">
-                            <a id="sitestaffr-leads-page-link" href="<?php echo esc_url( SiteStaffr_Leads::get_page_url() ); ?>" target="_blank" rel="noopener noreferrer">
-                                <?php esc_html_e( 'Open leads page', 'sitestaffr' ); ?>
-                            </a>
-                        </p>
-                        <button type="button" id="sitestaffr-reset-leads-link" class="button button-secondary">
-                            <span class="dashicons dashicons-update" ></span>
-                            <?php esc_html_e( 'Reset leads link', 'sitestaffr' ); ?>
-                        </button>
-                        <span id="sitestaffr-reset-leads-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>
-                    </div>
-                </div>
-                <?php endif; ?>
             </div>
 
             <aside class="sitestaffr-email-test-panel">
