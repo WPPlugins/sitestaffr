@@ -17,6 +17,40 @@ if ( ! defined( 'WPINC' ) ) {
 trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 	/**
+	 * AJAX handler to rotate the qualified-leads page token.
+	 *
+	 * Invalidates all previously distributed leads links and returns the new URL.
+	 *
+	 * @since 1.27.0
+	 * @return void
+	 */
+	public function ajax_reset_leads_link() {
+
+		// Verify nonce.
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed. Please refresh the page and try again.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		// Verify capability.
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! class_exists( 'SiteStaffr_Leads' ) ) {
+			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
+		}
+
+		SiteStaffr_Leads::reset_token();
+
+		wp_send_json_success( array(
+			'message' => __( 'Leads link reset. Previous links no longer work.', 'sitestaffr' ),
+			'url'     => SiteStaffr_Leads::get_page_url(),
+		) );
+	}
+
+	/**
 	 * AJAX handler to send a test email notification.
 	 *
 	 * Sends a test email to verify that email notification settings

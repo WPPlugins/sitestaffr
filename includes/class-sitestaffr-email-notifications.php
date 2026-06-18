@@ -109,6 +109,7 @@ class SiteStaffr_Email_Notifications {
             'dashboard_url'  => admin_url( 'admin.php?page=sitestaffr' ),
             'call_detail_url' => $this->get_call_url( $call_id ),
             'settings_url'   => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            'leads_url'      => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
             'plan_inactive'  => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ),
         );
 

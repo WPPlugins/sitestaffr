@@ -194,6 +194,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-transcript-viewer.php';
 
         /**
+         * Qualified Leads — flagging, token, cycle query, CSV, and leads page.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
+
+        /**
          * Content Chunker - Extracts and chunks post/page content for RAG embedding.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-content-chunker.php';
@@ -394,6 +399,10 @@ class SiteStaffr {
         // Accepts 4 parameters: $call_id, $call_status, $contact_fields, $submission_source
         $this->loader->add_action( 'sitestaffr_call_completed', $ai_summary_generator, 'generate_and_store_summary', 5, 4 );
 
+        // Flag qualified leads (name + phone/email) at conversation end.
+        // Accepts 3 of the 4 args: $call_id, $call_status, $contact_fields.
+        $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Leads', 'maybe_flag_qualified_lead', 5, 3 );
+
     }
 
     /**
@@ -426,6 +435,7 @@ class SiteStaffr {
     private function define_transcript_viewer_hooks() {
         $transcript_viewer = new SiteStaffr_Transcript_Viewer();
         $this->loader->add_action( 'template_redirect', $transcript_viewer, 'maybe_render_transcript' );
+        $this->loader->add_action( 'template_redirect', 'SiteStaffr_Leads', 'maybe_render_leads_page' );
     }
 
     /**
@@ -437,6 +447,10 @@ class SiteStaffr {
         // Check if database needs upgrade based on version
         $this->maybe_upgrade_database();
         $this->maybe_refresh_site_registration();
+
+        if ( class_exists( 'SiteStaffr_Leads' ) ) {
+            SiteStaffr_Leads::backfill_current_cycle();
+        }
 
         $this->loader->run();
     }

@@ -70,6 +70,11 @@ class SiteStaffr_Database {
             ai_summary TEXT NULL,
             ai_followup TEXT NULL,
             ai_model VARCHAR(100) NULL,
+            is_qualified_lead TINYINT(1) NOT NULL DEFAULT 0,
+            lead_name VARCHAR(191) NULL,
+            lead_phone VARCHAR(64) NULL,
+            lead_email VARCHAR(191) NULL,
+            lead_interest VARCHAR(255) NULL,
             deleted_at DATETIME DEFAULT NULL,
             purged_at DATETIME DEFAULT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -82,6 +87,7 @@ class SiteStaffr_Database {
             INDEX idx_status (call_status),
             INDEX idx_is_billable (is_billable),
             INDEX idx_is_read (is_read),
+            INDEX idx_is_qualified_lead (is_qualified_lead),
             INDEX idx_is_test_call (is_test_call),
             INDEX idx_created_at (created_at),
             INDEX idx_deleted_at (deleted_at),
@@ -1296,6 +1302,41 @@ class SiteStaffr_Database {
             ) $charset_collate;";
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             dbDelta( $sql_blog_posts );
+        }
+
+        // ── Qualified leads: add flag + denormalized lead columns to calls table ──
+        $lead_columns = array(
+            'is_qualified_lead' => 'TINYINT(1) NOT NULL DEFAULT 0',
+            'lead_name'         => 'VARCHAR(191) NULL',
+            'lead_phone'        => 'VARCHAR(64) NULL',
+            'lead_email'        => 'VARCHAR(191) NULL',
+            'lead_interest'     => 'VARCHAR(255) NULL',
+        );
+        foreach ( $lead_columns as $column => $definition ) {
+            $exists = $wpdb->get_results(
+                $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, $column )
+            );
+            if ( empty( $exists ) ) {
+                // Column definitions are constant strings from the array above (not user input).
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $result = $wpdb->query(
+                    $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN ' . $column . ' ' . $definition, $calls_table )
+                );
+                if ( false === $result ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add ' . $column . ' column to calls table - ' . $wpdb->last_error );
+                } else {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added ' . $column . ' column to calls table' );
+                    $upgrades_performed = true;
+                }
+            }
+        }
+        $qlead_index = $wpdb->get_results(
+            $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_is_qualified_lead'", $calls_table )
+        );
+        if ( empty( $qlead_index ) ) {
+            $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_is_qualified_lead (is_qualified_lead)', $calls_table )
+            );
         }
 
         return true;

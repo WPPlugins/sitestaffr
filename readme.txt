@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.26.0
+Stable tag: 1.27.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -171,6 +171,12 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.27.0 - 2026-06-18 =
+* New: Qualified leads list — conversations that capture a name plus a phone or email are flagged as leads, and a private "Leads" page (no login needed) shows this billing cycle's leads newest-first with click-to-call/email and a link to the full conversation.
+* New: Download your leads as a CSV (Excel-ready) for your spreadsheet or CRM.
+* New: The link to your Leads page rides in the footer of the notification emails you already receive — no extra emails are sent.
+* New: A "Reset leads link" button in Settings rotates the private link if it's ever shared by mistake.
+
 = 1.26.0 - 2026-06-18 =
 * New: The AI Knowledge page flags pages you've edited since their last sync and offers a one-click "Re-sync changed pages", so your AI never answers from outdated content.
 * Improved: Blog post counts are now managed entirely on our servers — they stay accurate, can't drift, and we can adjust a site's monthly allowance when needed.
@@ -315,6 +321,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.27.0 =
+Adds a private Leads page and CSV export for the qualified leads your AI captures, linked from your notification emails. Recommended for all sites.
 
 = 1.25.4 =
 The AI Knowledge page now shows which synced pages have changed since their last sync and lets you re-sync them in one click. Recommended for all sites.

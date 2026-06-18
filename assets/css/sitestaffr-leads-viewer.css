@@ -1,0 +1,46 @@
+/* Qualified Leads page — extends the transcript-viewer base styles (sitestaffr-tv-*). */
+.sitestaffr-leads-subhead {
+	margin: 0 0 14px;
+}
+.sitestaffr-leads-count {
+	display: inline-block;
+	padding: 2px 10px;
+	background: #E0F7FA;
+	color: #004D40;
+	border-radius: 999px;
+	font-size: 13px;
+	font-weight: 600;
+}
+.sitestaffr-leads-csv-btn {
+	display: inline-block;
+	background: #1FB6CC;
+	color: #fff;
+	padding: 10px 22px;
+	border-radius: 8px;
+	text-decoration: none;
+	font-weight: 600;
+}
+.sitestaffr-leads-csv-btn:hover { background: #00838F; }
+.sitestaffr-leads-table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-top: 6px;
+	font-size: 14px;
+}
+.sitestaffr-leads-table th,
+.sitestaffr-leads-table td {
+	text-align: left;
+	padding: 12px 14px;
+	border-bottom: 1px solid #e0e0e0;
+	vertical-align: top;
+}
+.sitestaffr-leads-table th {
+	background: #E0F7FA;
+	color: #004D40;
+}
+.sitestaffr-leads-table a { color: #1FB6CC; }
+@media (max-width: 600px) {
+	.sitestaffr-leads-table { font-size: 13px; }
+	.sitestaffr-leads-table th,
+	.sitestaffr-leads-table td { padding: 8px 8px; }
+}
