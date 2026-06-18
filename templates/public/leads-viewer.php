@@ -6,7 +6,7 @@
  * branded look, with leads-specific table styling in sitestaffr-leads-viewer.css.
  *
  * Expects (from SiteStaffr_Leads::maybe_render_leads_page):
- *   $leads, $business_name, $logo_url, $cycle_start, $csv_url
+ *   $leads, $business_name, $logo_url, $csv_url
  *
  * @package SiteStaffr
  */
@@ -16,12 +16,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $sitestaffr_lead_count = is_array( $leads ) ? count( $leads ) : 0;
-
-$sitestaffr_cycle_label = '';
-$sitestaffr_cycle_ts    = strtotime( (string) $cycle_start );
-if ( false !== $sitestaffr_cycle_ts ) {
-	$sitestaffr_cycle_label = gmdate( 'F j, Y', $sitestaffr_cycle_ts );
-}
 
 $sitestaffr_page_title = ! empty( $business_name )
 	? $business_name . ' — Qualified Leads'
@@ -59,14 +53,6 @@ $sitestaffr_page_title = ! empty( $business_name )
 		<div class="sitestaffr-tv-card">
 			<div class="sitestaffr-tv-card-header">
 				<h2><?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?></h2>
-				<span class="sitestaffr-tv-card-meta">
-					<?php
-					if ( $sitestaffr_cycle_label ) {
-						/* translators: %s: cycle start date */
-						echo esc_html( sprintf( __( 'Current billing cycle — since %s', 'sitestaffr' ), $sitestaffr_cycle_label ) );
-					}
-					?>
-				</span>
 			</div>
 			<div class="sitestaffr-tv-card-body">
 				<p class="sitestaffr-leads-subhead">
@@ -79,7 +65,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 				</p>
 
 				<?php if ( 0 === $sitestaffr_lead_count ) : ?>
-					<p class="sitestaffr-tv-empty"><?php echo esc_html__( 'No qualified leads captured this cycle yet.', 'sitestaffr' ); ?></p>
+					<p class="sitestaffr-tv-empty"><?php echo esc_html__( 'No qualified leads captured yet.', 'sitestaffr' ); ?></p>
 				<?php else : ?>
 					<table class="sitestaffr-leads-table">
 						<thead>

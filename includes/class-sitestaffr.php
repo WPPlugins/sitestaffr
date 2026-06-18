@@ -449,7 +449,7 @@ class SiteStaffr {
         $this->maybe_refresh_site_registration();
 
         if ( class_exists( 'SiteStaffr_Leads' ) ) {
-            SiteStaffr_Leads::backfill_current_cycle();
+            SiteStaffr_Leads::backfill_existing();
         }
 
         $this->loader->run();

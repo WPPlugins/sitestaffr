@@ -176,56 +176,17 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * Resolve the current billing-cycle start as a MySQL UTC datetime.
+	 * Fetch all qualified leads, newest first (all-time, not cycle-scoped).
 	 *
-	 * Falls back to the first day of the current month (UTC) when no Stripe-backed
-	 * period start is cached (trial / unregistered sites).
-	 *
-	 * @return string MySQL datetime, e.g. "2026-06-01 00:00:00".
-	 */
-	public static function get_current_cycle_start() {
-		// 1) Authoritative: Stripe-backed billing period start, when the billing
-		//    cache carries it.
-		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
-			$cache = SiteStaffr_Billing_State::get_cache();
-			if ( is_array( $cache ) && ! empty( $cache['subscription_current_period_start'] ) ) {
-				$ts = strtotime( (string) $cache['subscription_current_period_start'] );
-				if ( false !== $ts ) {
-					return gmdate( 'Y-m-d H:i:s', $ts );
-				}
-			}
-		}
-
-		// 2) Derive from the customer's real billing renewal that the Blog Agent
-		//    already syncs from middleware (`budget_reset_date` = next renewal).
-		//    Current cycle start = renewal minus one month. This is why a site
-		//    whose cycle starts on the 26th no longer reads as the 1st.
-		if ( class_exists( 'SiteStaffr_Blog_Manager' ) ) {
-			$blog = SiteStaffr_Blog_Manager::get_settings();
-			if ( is_array( $blog ) && ! empty( $blog['budget_reset_date'] ) ) {
-				$reset_ts = strtotime( (string) $blog['budget_reset_date'] );
-				if ( false !== $reset_ts ) {
-					$start_ts = strtotime( '-1 month', $reset_ts );
-					if ( false !== $start_ts ) {
-						return gmdate( 'Y-m-d H:i:s', $start_ts );
-					}
-				}
-			}
-		}
-
-		// 3) Cold-start fallback: first of the current month (UTC).
-		return gmdate( 'Y-m-01 00:00:00' );
-	}
-
-	/**
-	 * Fetch this billing cycle's qualified leads, newest first.
+	 * Showing the full history means the list is never empty just because the
+	 * billing cycle rolled over — early in a cycle the owner still sees the
+	 * leads they captured previously.
 	 *
 	 * @return array Row objects.
 	 */
-	public static function get_cycle_leads() {
+	public static function get_all_leads() {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
-		$cycle_start = self::get_current_cycle_start();
 
 		return $wpdb->get_results(
 			$wpdb->prepare(
@@ -235,10 +196,8 @@ class SiteStaffr_Leads {
 				   AND is_test_call = 0
 				   AND deleted_at IS NULL
 				   AND persona != 'onboarding'
-				   AND created_at >= %s
 				 ORDER BY created_at DESC",
-				$calls_table,
-				$cycle_start
+				$calls_table
 			)
 		);
 	}
@@ -337,7 +296,7 @@ class SiteStaffr_Leads {
 			);
 		}
 
-		$leads = self::get_cycle_leads();
+		$leads = self::get_all_leads();
 
 		if ( 'csv' === $format ) {
 			self::stream_csv( $leads );
@@ -351,7 +310,6 @@ class SiteStaffr_Leads {
 		$settings      = get_option( 'sitestaffr_settings', array() );
 		$business_name = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : '';
 		$logo_url      = SITESTAFFR_PLUGIN_URL . 'assets/images/logo.png';
-		$cycle_start   = self::get_current_cycle_start();
 		$csv_url       = self::get_csv_url();
 
 		wp_enqueue_style(
@@ -404,10 +362,10 @@ class SiteStaffr_Leads {
 	const BACKFILL_OPTION = 'sitestaffr_leads_backfill_done';
 
 	/**
-	 * Current backfill version. v2 fixes the cycle-start derivation and makes
-	 * recap parsing tag-aware (v1 missed both).
+	 * Current backfill version. v2 made recap parsing tag-aware; v3 flags all
+	 * historical qualified conversations (no longer cycle-scoped).
 	 */
-	const BACKFILL_VERSION = 2;
+	const BACKFILL_VERSION = 3;
 
 	/**
 	 * Best-effort extraction of name/phone/email/reason from a stored AI recap.
@@ -450,12 +408,13 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * One-time backfill: flag qualified leads among current-cycle conversations
-	 * that predate the flag, parsing their stored recaps. Runs at most once.
+	 * One-time backfill: flag qualified leads among existing conversations that
+	 * predate the flag, parsing their stored recaps. All-time (not cycle-scoped),
+	 * so the full lead history is available. Runs once per BACKFILL_VERSION.
 	 *
 	 * @return int Number of conversations newly flagged.
 	 */
-	public static function backfill_current_cycle() {
+	public static function backfill_existing() {
 		if ( (int) get_option( self::BACKFILL_OPTION, 0 ) >= self::BACKFILL_VERSION ) {
 			return 0;
 		}
@@ -463,7 +422,6 @@ class SiteStaffr_Leads {
 
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
-		$cycle_start = self::get_current_cycle_start();
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -472,10 +430,8 @@ class SiteStaffr_Leads {
 				   AND is_test_call = 0
 				   AND deleted_at IS NULL
 				   AND persona != 'onboarding'
-				   AND created_at >= %s
 				   AND ai_summary IS NOT NULL AND ai_summary != ''",
-				$calls_table,
-				$cycle_start
+				$calls_table
 			)
 		);
 
@@ -503,7 +459,7 @@ class SiteStaffr_Leads {
 		}
 
 		if ( $flagged > 0 ) {
-			SiteStaffr_Logger::legacy( 'SiteStaffr Leads: Backfilled ' . $flagged . ' qualified lead(s) for the current cycle.' );
+			SiteStaffr_Logger::legacy( 'SiteStaffr Leads: Backfilled ' . $flagged . ' qualified lead(s) from conversation history.' );
 		}
 		return $flagged;
 	}
