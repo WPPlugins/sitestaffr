@@ -21,6 +21,13 @@ class SiteStaffr_Leads {
 	const TOKEN_OPTION = 'sitestaffr_leads_token';
 
 	/**
+	 * Option holding the leads cache generation. Bumping it invalidates every
+	 * cached completed-cycle result at once (used when historical leads change:
+	 * backfill re-run, or a conversation trashed/restored/purged).
+	 */
+	const CACHE_GEN_OPTION = 'sitestaffr_leads_cache_gen';
+
+	/**
 	 * Determine whether captured contact fields qualify as a lead.
 	 *
 	 * Bar: name non-empty AND (phone non-empty OR valid email). Identical to the
@@ -72,7 +79,7 @@ class SiteStaffr_Leads {
 		// Exclude onboarding (SiteStaffr's own signup flow) and test calls.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT persona, is_test_call FROM %i WHERE id = %d',
+				'SELECT persona, is_test_call, ai_summary FROM %i WHERE id = %d',
 				$calls_table,
 				$call_id
 			)
@@ -87,7 +94,11 @@ class SiteStaffr_Leads {
 		}
 		$phone    = isset( $contact_fields['phone'] ) ? trim( (string) $contact_fields['phone'] ) : '';
 		$name     = isset( $contact_fields['name'] ) ? trim( (string) $contact_fields['name'] ) : '';
-		$interest = isset( $contact_fields['reason'] ) ? trim( (string) $contact_fields['reason'] ) : '';
+		// "What they wanted": captured reason, else the recap's intent line.
+		$interest = self::derive_interest(
+			isset( $contact_fields['reason'] ) ? $contact_fields['reason'] : '',
+			isset( $row->ai_summary ) ? $row->ai_summary : ''
+		);
 
 		$updated = $wpdb->update(
 			$calls_table,
@@ -96,7 +107,7 @@ class SiteStaffr_Leads {
 				'lead_name'         => sanitize_text_field( $name ),
 				'lead_phone'        => substr( sanitize_text_field( $phone ), 0, 64 ),
 				'lead_email'        => substr( sanitize_email( $email ), 0, 191 ),
-				'lead_interest'     => substr( sanitize_text_field( $interest ), 0, 255 ),
+				'lead_interest'     => sanitize_text_field( $interest ),
 			),
 			array( 'id' => $call_id ),
 			array( '%d', '%s', '%s', '%s', '%s' ),
@@ -203,6 +214,208 @@ class SiteStaffr_Leads {
 	}
 
 	/**
+	 * Resolve the current billing-cycle start (MySQL UTC datetime).
+	 *
+	 * Cascade: Stripe period start in the billing cache → the customer's real
+	 * renewal that Blog Agent syncs from middleware (`budget_reset_date` minus one
+	 * month) → first of the current month. This anchors the per-cycle navigation.
+	 *
+	 * @return string MySQL datetime.
+	 */
+	public static function get_current_cycle_start() {
+		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+			$cache = SiteStaffr_Billing_State::get_cache();
+			if ( is_array( $cache ) && ! empty( $cache['subscription_current_period_start'] ) ) {
+				$ts = strtotime( (string) $cache['subscription_current_period_start'] );
+				if ( false !== $ts ) {
+					return gmdate( 'Y-m-d H:i:s', $ts );
+				}
+			}
+		}
+		if ( class_exists( 'SiteStaffr_Blog_Manager' ) ) {
+			$blog = SiteStaffr_Blog_Manager::get_settings();
+			if ( is_array( $blog ) && ! empty( $blog['budget_reset_date'] ) ) {
+				$reset_ts = strtotime( (string) $blog['budget_reset_date'] );
+				if ( false !== $reset_ts ) {
+					$start_ts = strtotime( '-1 month', $reset_ts );
+					if ( false !== $start_ts ) {
+						return gmdate( 'Y-m-d H:i:s', $start_ts );
+					}
+				}
+			}
+		}
+		return gmdate( 'Y-m-01 00:00:00' );
+	}
+
+	/**
+	 * Compute the [start, end) window + display label for the billing cycle
+	 * `$offset` cycles before the current one (offset 0 = current cycle).
+	 *
+	 * @param int $offset Cycles back from the current one.
+	 * @return array { start_ts, end_ts, start_dt, end_dt, label }
+	 */
+	public static function get_cycle_window( $offset = 0 ) {
+		$offset    = max( 0, (int) $offset );
+		$anchor_ts = strtotime( self::get_current_cycle_start() );
+		if ( false === $anchor_ts ) {
+			$anchor_ts = strtotime( gmdate( 'Y-m-01 00:00:00' ) );
+		}
+		$start_ts = strtotime( '-' . $offset . ' month', $anchor_ts );
+		$end_ts   = strtotime( '+1 month', $start_ts );
+		$display_end = $end_ts - DAY_IN_SECONDS; // End is exclusive; show through the prior day.
+
+		return array(
+			'start_ts' => $start_ts,
+			'end_ts'   => $end_ts,
+			'start_dt' => gmdate( 'Y-m-d H:i:s', $start_ts ),
+			'end_dt'   => gmdate( 'Y-m-d H:i:s', $end_ts ),
+			'label'    => gmdate( 'M j', $start_ts ) . ' – ' . gmdate( 'M j, Y', $display_end ),
+		);
+	}
+
+	/**
+	 * Fetch qualified leads created within [start_dt, end_dt), newest first.
+	 *
+	 * @param string $start_dt MySQL datetime (inclusive).
+	 * @param string $end_dt   MySQL datetime (exclusive).
+	 * @return array Row objects.
+	 */
+	public static function get_leads_between( $start_dt, $end_dt ) {
+		global $wpdb;
+		$calls_table = $wpdb->prefix . 'phoneease_calls';
+
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, created_at, started_at, lead_name, lead_phone, lead_email, lead_interest
+				 FROM %i
+				 WHERE is_qualified_lead = 1
+				   AND is_test_call = 0
+				   AND deleted_at IS NULL
+				   AND persona != 'onboarding'
+				   AND created_at >= %s
+				   AND created_at < %s
+				 ORDER BY created_at DESC",
+				$calls_table,
+				$start_dt,
+				$end_dt
+			)
+		);
+	}
+
+	/**
+	 * Earliest qualified-lead timestamp (Unix), or 0 if none. Used to decide
+	 * whether an older billing cycle exists to navigate to.
+	 *
+	 * @return int
+	 */
+	public static function get_earliest_lead_ts() {
+		global $wpdb;
+		$calls_table = $wpdb->prefix . 'phoneease_calls';
+
+		$dt = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT MIN(created_at) FROM %i
+				 WHERE is_qualified_lead = 1
+				   AND is_test_call = 0
+				   AND deleted_at IS NULL
+				   AND persona != 'onboarding'",
+				$calls_table
+			)
+		);
+		$ts = $dt ? strtotime( $dt ) : false;
+		return $ts ? (int) $ts : 0;
+	}
+
+	/**
+	 * Current leads cache generation.
+	 *
+	 * @return int
+	 */
+	public static function get_cache_generation() {
+		return (int) get_option( self::CACHE_GEN_OPTION, 0 );
+	}
+
+	/**
+	 * Invalidate all cached completed-cycle results. Cheap (one option write);
+	 * caches simply miss and rebuild on next view.
+	 *
+	 * @return void
+	 */
+	public static function bump_cache_generation() {
+		update_option( self::CACHE_GEN_OPTION, self::get_cache_generation() + 1, false );
+	}
+
+	/**
+	 * Fetch a billing cycle's leads, caching completed (past) cycles since their
+	 * data never changes again. The current cycle (offset 0) is always live.
+	 *
+	 * @param array $window Window from get_cycle_window().
+	 * @param int   $offset Cycle offset (0 = current).
+	 * @return array Row objects.
+	 */
+	public static function get_cycle_leads_cached( $window, $offset ) {
+		if ( (int) $offset <= 0 ) {
+			// Current cycle — still accruing leads, always query live.
+			return self::get_leads_between( $window['start_dt'], $window['end_dt'] );
+		}
+
+		$key    = 'ststf_leads_g' . self::get_cache_generation() . '_' . md5( $window['start_dt'] . '|' . $window['end_dt'] );
+		$cached = get_transient( $key );
+		if ( false !== $cached && is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$leads = self::get_leads_between( $window['start_dt'], $window['end_dt'] );
+		set_transient( $key, $leads, MONTH_IN_SECONDS );
+		return $leads;
+	}
+
+	/**
+	 * The "what they wanted" string, shown in FULL (no truncation/ellipsis).
+	 *
+	 * The reason is AI-generated: during the conversation the agent captures a
+	 * deliberately short, concrete `reason` field (see the middleware
+	 * contact-collection prompt), so the captured value is already concise and is
+	 * returned verbatim. For older conversations that predate the reason field we
+	 * fall back to the recap's opening narrative sentence (a complete thought).
+	 * Stored once at flag/backfill time — never parsed on render.
+	 *
+	 * @param string $reason      Captured reason field (authoritative when set).
+	 * @param string $ai_summary  Stored recap HTML (fallback source).
+	 * @return string
+	 */
+	public static function derive_interest( $reason, $ai_summary = '' ) {
+		$reason = trim( (string) $reason );
+		if ( '' !== $reason ) {
+			return $reason;
+		}
+		if ( '' === (string) $ai_summary ) {
+			return '';
+		}
+
+		$text = stripslashes( (string) $ai_summary );
+		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
+		$text = wp_strip_all_tags( $text );
+
+		foreach ( preg_split( '/\n/', $text ) as $line ) {
+			$line = trim( preg_replace( '/\s+/', ' ', $line ) );
+			if ( '' === $line ) {
+				continue;
+			}
+			// Skip pure label lines — we want the narrative intent line.
+			if ( preg_match( '/^(Name|Phone|Email|Reason(?:\s+for\s+call)?|Suggested\s+follow[- ]?up)\s*:/i', $line ) ) {
+				continue;
+			}
+			// Return the first complete sentence, else the whole line. No truncation.
+			if ( preg_match( '/^(.*?[.!?])(?:\s|$)/u', $line, $m ) && str_word_count( $m[1] ) >= 3 ) {
+				return trim( $m[1] );
+			}
+			return $line;
+		}
+		return '';
+	}
+
+	/**
 	 * Guard a CSV cell against spreadsheet formula injection.
 	 *
 	 * @param string $value Raw cell value.
@@ -285,6 +498,8 @@ class SiteStaffr_Leads {
 		}
 		$token  = sanitize_text_field( wp_unslash( $_GET['token'] ) );
 		$format = isset( $_GET['format'] ) ? sanitize_key( wp_unslash( $_GET['format'] ) ) : '';
+		$want_diag    = isset( $_GET['diag'] );
+		$cycle_offset = isset( $_GET['cycle'] ) ? max( 0, (int) wp_unslash( $_GET['cycle'] ) ) : 0;
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		if ( ! self::verify_token( $token ) ) {
@@ -296,10 +511,13 @@ class SiteStaffr_Leads {
 			);
 		}
 
-		$leads = self::get_all_leads();
+		// Resolve the selected billing cycle and its leads. Completed (past) cycles
+		// are cached; the current cycle is always live.
+		$window = self::get_cycle_window( $cycle_offset );
+		$leads  = self::get_cycle_leads_cached( $window, $cycle_offset );
 
 		if ( 'csv' === $format ) {
-			self::stream_csv( $leads );
+			self::stream_csv( $leads, $window['label'] );
 			exit;
 		}
 
@@ -310,7 +528,24 @@ class SiteStaffr_Leads {
 		$settings      = get_option( 'sitestaffr_settings', array() );
 		$business_name = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : '';
 		$logo_url      = SITESTAFFR_PLUGIN_URL . 'assets/images/logo.png';
-		$csv_url       = self::get_csv_url();
+		$leads_diag    = $want_diag ? self::scan_counts() : null;
+
+		// Cycle navigation: older cycle exists if any lead predates this window;
+		// newer cycle exists whenever we're viewing a past cycle.
+		$page_url      = self::get_page_url();
+		$earliest_ts   = self::get_earliest_lead_ts();
+		$has_older     = ( $earliest_ts > 0 && $earliest_ts < $window['start_ts'] );
+		$has_newer     = ( $cycle_offset > 0 );
+		$cycle_label   = $window['label'];
+		$prev_cycle_url = $has_older ? add_query_arg( 'cycle', $cycle_offset + 1, $page_url ) : '';
+		$next_cycle_url = $has_newer ? add_query_arg( 'cycle', $cycle_offset - 1, $page_url ) : '';
+		$csv_url        = add_query_arg(
+			array(
+				'cycle'  => $cycle_offset,
+				'format' => 'csv',
+			),
+			$page_url
+		);
 
 		wp_enqueue_style(
 			'sitestaffr-transcript-viewer',
@@ -332,13 +567,15 @@ class SiteStaffr_Leads {
 	/**
 	 * Stream the leads CSV as a file download and exit.
 	 *
-	 * @param array $leads Lead row objects.
+	 * @param array  $leads       Lead row objects.
+	 * @param string $cycle_label Optional billing-cycle label for the filename.
 	 * @return void
 	 */
-	public static function stream_csv( $leads ) {
+	public static function stream_csv( $leads, $cycle_label = '' ) {
 		$host     = wp_parse_url( home_url(), PHP_URL_HOST );
 		$host     = $host ? preg_replace( '/[^a-z0-9.-]/i', '', $host ) : 'site';
-		$filename = 'sitestaffr-leads-' . $host . '-' . gmdate( 'Y-m-d' ) . '.csv';
+		$cycle_slug = '' !== $cycle_label ? '-' . sanitize_title( $cycle_label ) : '';
+		$filename = 'sitestaffr-leads-' . $host . $cycle_slug . '-' . gmdate( 'Y-m-d' ) . '.csv';
 
 		nocache_headers();
 		header( 'Content-Type: text/csv; charset=utf-8' );
@@ -363,9 +600,13 @@ class SiteStaffr_Leads {
 
 	/**
 	 * Current backfill version. v2 made recap parsing tag-aware; v3 flags all
-	 * historical qualified conversations (no longer cycle-scoped).
+	 * historical qualified conversations; v4 adds prose fallbacks (email anywhere,
+	 * leading proper-noun name); v5 derives a "what they wanted" interest from the
+	 * recap when no explicit reason was captured; v6 backfills that interest onto
+	 * already-flagged leads whose interest was left empty by an earlier version;
+	 * v7 re-derives interest in full (earlier versions stored a truncated value).
 	 */
-	const BACKFILL_VERSION = 3;
+	const BACKFILL_VERSION = 7;
 
 	/**
 	 * Best-effort extraction of name/phone/email/reason from a stored AI recap.
@@ -392,6 +633,7 @@ class SiteStaffr_Leads {
 		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
 		$text = wp_strip_all_tags( $text );
 
+		// Labeled fields first (recaps are generated with these labels).
 		if ( preg_match( '/Name:\s*([^\n]+)/i', $text, $m ) ) {
 			$data['name'] = trim( $m[1] );
 		}
@@ -404,7 +646,93 @@ class SiteStaffr_Leads {
 		if ( preg_match( '/Reason(?:\s+for\s+call)?:\s*([^\n]+)/i', $text, $m ) ) {
 			$data['reason'] = trim( $m[1] );
 		}
+
+		// Fallbacks for recaps that state contact details in prose rather than
+		// under explicit labels. Email patterns are unambiguous; phone stays
+		// label-only to avoid mistaking dates/IDs in the recap for a number.
+		if ( '' === $data['email'] && preg_match( '/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $text, $m ) ) {
+			$data['email'] = $m[0];
+		}
+		if ( '' === $data['name'] ) {
+			$first_line = '';
+			foreach ( preg_split( '/\n/', $text ) as $line ) {
+				$line = trim( $line );
+				if ( '' !== $line ) {
+					$first_line = $line;
+					break;
+				}
+			}
+			// A leading 1–3 word proper noun ("Jane Doe called about…"), skipping
+			// generic openers like "Visitor"/"Caller".
+			if ( '' !== $first_line && preg_match( "/^([A-Z][a-z'\\-]+(?:\\s+[A-Z][a-z'\\-]+){0,2})\\b/", $first_line, $m ) ) {
+				if ( ! preg_match( '/^(Visitor|Caller|The|A|An|Customer|Client|Unknown|Someone|User|They|He|She|It)$/i', $m[1] ) ) {
+					$data['name'] = $m[1];
+				}
+			}
+		}
+
+		// Reduce a labeled email line to just the address token.
+		if ( '' !== $data['email'] && preg_match( '/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $data['email'], $m ) ) {
+			$data['email'] = $m[0];
+		}
+
 		return $data;
+	}
+
+	/**
+	 * Diagnostic counts for why the leads list may be empty. Returns ONLY
+	 * aggregate counts — never any contact value — so it is safe to surface on
+	 * the (token-authenticated) leads page via ?diag=1. Helps pinpoint whether
+	 * the gap is recap format (no name/contact detected) vs. a stale flag.
+	 *
+	 * @return array { scanned, has_name, has_email, has_phone, qualifies, flagged, version }
+	 */
+	public static function scan_counts() {
+		global $wpdb;
+		$calls_table = $wpdb->prefix . 'phoneease_calls';
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT ai_summary, is_qualified_lead FROM %i
+				 WHERE is_test_call = 0
+				   AND deleted_at IS NULL
+				   AND persona != 'onboarding'
+				   AND ai_summary IS NOT NULL AND ai_summary != ''",
+				$calls_table
+			)
+		);
+
+		$c = array(
+			'scanned'   => 0,
+			'has_name'  => 0,
+			'has_email' => 0,
+			'has_phone' => 0,
+			'qualifies' => 0,
+			'flagged'   => 0,
+			'version'   => defined( 'SITESTAFFR_VERSION' ) ? SITESTAFFR_VERSION : '',
+		);
+
+		foreach ( (array) $rows as $row ) {
+			++$c['scanned'];
+			if ( (int) $row->is_qualified_lead === 1 ) {
+				++$c['flagged'];
+			}
+			$f = self::parse_contact_from_summary( $row->ai_summary );
+			if ( '' !== $f['name'] ) {
+				++$c['has_name'];
+			}
+			if ( '' !== $f['email'] && is_email( $f['email'] ) ) {
+				++$c['has_email'];
+			}
+			if ( '' !== $f['phone'] ) {
+				++$c['has_phone'];
+			}
+			if ( self::is_qualified( $f ) ) {
+				++$c['qualifies'];
+			}
+		}
+
+		return $c;
 	}
 
 	/**
@@ -441,7 +769,8 @@ class SiteStaffr_Leads {
 			if ( ! self::is_qualified( $fields ) ) {
 				continue;
 			}
-			$email = is_email( $fields['email'] ) ? strtolower( $fields['email'] ) : '';
+			$email    = is_email( $fields['email'] ) ? strtolower( $fields['email'] ) : '';
+			$interest = self::derive_interest( $fields['reason'], $row->ai_summary );
 			$wpdb->update(
 				$calls_table,
 				array(
@@ -449,7 +778,7 @@ class SiteStaffr_Leads {
 					'lead_name'         => substr( sanitize_text_field( $fields['name'] ), 0, 191 ),
 					'lead_phone'        => substr( sanitize_text_field( $fields['phone'] ), 0, 64 ),
 					'lead_email'        => substr( sanitize_email( $email ), 0, 191 ),
-					'lead_interest'     => substr( sanitize_text_field( $fields['reason'] ), 0, 255 ),
+					'lead_interest'     => sanitize_text_field( $interest ),
 				),
 				array( 'id' => (int) $row->id ),
 				array( '%d', '%s', '%s', '%s', '%s' ),
@@ -457,6 +786,38 @@ class SiteStaffr_Leads {
 			);
 			++$flagged;
 		}
+
+		// Second pass: (re)derive "what they wanted" for already-flagged leads whose
+		// interest is empty OR was stored truncated by an earlier version (ends with
+		// the ellipsis marker). Re-derives the full intent from the stored recap.
+		// Captured short reasons (no ellipsis) are left untouched.
+		$ellipsis_like = '%' . $wpdb->esc_like( '…' ) . '%';
+		$missing_interest = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, ai_summary FROM %i
+				 WHERE is_qualified_lead = 1
+				   AND ( lead_interest IS NULL OR lead_interest = '' OR lead_interest LIKE %s )
+				   AND ai_summary IS NOT NULL AND ai_summary != ''",
+				$calls_table,
+				$ellipsis_like
+			)
+		);
+		foreach ( (array) $missing_interest as $row ) {
+			$interest = self::derive_interest( '', $row->ai_summary );
+			if ( '' === $interest ) {
+				continue;
+			}
+			$wpdb->update(
+				$calls_table,
+				array( 'lead_interest' => sanitize_text_field( $interest ) ),
+				array( 'id' => (int) $row->id ),
+				array( '%s' ),
+				array( '%d' )
+			);
+		}
+
+		// Historical flags/interest changed — drop cached completed-cycle results.
+		self::bump_cache_generation();
 
 		if ( $flagged > 0 ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Leads: Backfilled ' . $flagged . ' qualified lead(s) from conversation history.' );

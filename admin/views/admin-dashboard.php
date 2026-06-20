@@ -33,7 +33,7 @@ if ( 'view' === $sitestaffr_action ) {
 }
 
 $sitestaffr_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ( isset( $sitestaffr_default_view ) ? $sitestaffr_default_view : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing; strict allowlist below.
-if ( in_array( $sitestaffr_view, array( 'all', 'trash', 'banned' ), true ) ) {
+if ( in_array( $sitestaffr_view, array( 'all', 'leads', 'trash', 'banned' ), true ) ) {
     include_once SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-calls-list.php';
     return;
 }

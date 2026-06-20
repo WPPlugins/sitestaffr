@@ -834,6 +834,32 @@
     font-size: 13px !important;
 }
 
+/* "Open shareable page" sits next to the search form. Mirror the search form's
+   wrapper (same 6px bottom padding, centered) and give the button the same 30px
+   height as the search input so they line up exactly. */
+.sitestaffr-tab-controls .sitestaffr-tab-leadlink {
+    display: flex;
+    align-items: center;
+    padding-bottom: 6px;
+    flex: 0 0 auto;
+}
+.sitestaffr-tab-controls .sitestaffr-view-leads-btn {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+    margin: 0 !important;
+}
+.sitestaffr-tab-controls .sitestaffr-view-leads-btn .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+}
+
 /* Empty Trash — red destructive action styling */
 .sitestaffr-tab-controls .sitestaffr-tab-empty-trash {
     color: #b32d2e !important;

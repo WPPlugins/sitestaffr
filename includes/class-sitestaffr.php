@@ -199,6 +199,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
 
         /**
+         * Blog Review & Publish — no-login review/edit/publish route.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-review.php';
+
+        /**
          * Content Chunker - Extracts and chunks post/page content for RAG embedding.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-content-chunker.php';
@@ -436,6 +441,7 @@ class SiteStaffr {
         $transcript_viewer = new SiteStaffr_Transcript_Viewer();
         $this->loader->add_action( 'template_redirect', $transcript_viewer, 'maybe_render_transcript' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Leads', 'maybe_render_leads_page' );
+        $this->loader->add_action( 'template_redirect', 'SiteStaffr_Blog_Review', 'maybe_render_review' );
     }
 
     /**

@@ -6,7 +6,8 @@
  * branded look, with leads-specific table styling in sitestaffr-leads-viewer.css.
  *
  * Expects (from SiteStaffr_Leads::maybe_render_leads_page):
- *   $leads, $business_name, $logo_url, $csv_url
+ *   $leads, $business_name, $logo_url, $csv_url, $cycle_label,
+ *   $prev_cycle_url, $next_cycle_url, $leads_diag
  *
  * @package SiteStaffr
  */
@@ -30,14 +31,17 @@ $sitestaffr_page_title = ! empty( $business_name )
 	<title><?php echo esc_html( $sitestaffr_page_title ); ?></title>
 	<?php wp_head(); ?>
 </head>
-<body>
+<body class="sitestaffr-leads-page">
 
 	<!-- Top Bar (contained) -->
 	<div class="sitestaffr-tv-topbar">
 		<div class="sitestaffr-tv-topbar-inner">
 			<img src="<?php echo esc_url( $logo_url ); ?>" alt="SiteStaffr">
 			<?php if ( $sitestaffr_lead_count > 0 ) : ?>
-				<a href="<?php echo esc_url( $csv_url ); ?>" class="sitestaffr-leads-csv-btn"><?php echo esc_html__( 'Download CSV', 'sitestaffr' ); ?></a>
+				<span class="sitestaffr-leads-actions">
+					<button type="button" onclick="window.print()" class="sitestaffr-tv-print-btn"><?php echo esc_html__( 'Print / Download PDF', 'sitestaffr' ); ?></button>
+					<a href="<?php echo esc_url( $csv_url ); ?>" class="sitestaffr-leads-csv-btn"><?php echo esc_html__( 'Download CSV', 'sitestaffr' ); ?></a>
+				</span>
 			<?php endif; ?>
 		</div>
 	</div>
@@ -55,17 +59,50 @@ $sitestaffr_page_title = ! empty( $business_name )
 				<h2><?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?></h2>
 			</div>
 			<div class="sitestaffr-tv-card-body">
-				<p class="sitestaffr-leads-subhead">
-					<span class="sitestaffr-leads-count">
-						<?php
-						/* translators: %d: number of leads */
-						echo esc_html( sprintf( _n( '%d lead', '%d leads', $sitestaffr_lead_count, 'sitestaffr' ), $sitestaffr_lead_count ) );
-						?>
+				<div class="sitestaffr-leads-cyclenav">
+					<?php if ( ! empty( $prev_cycle_url ) ) : ?>
+						<a class="sitestaffr-leads-cyclenav-btn" href="<?php echo esc_url( $prev_cycle_url ); ?>" rel="nofollow">&larr; <?php echo esc_html__( 'Previous cycle', 'sitestaffr' ); ?></a>
+					<?php else : ?>
+						<span class="sitestaffr-leads-cyclenav-btn is-disabled">&larr; <?php echo esc_html__( 'Previous cycle', 'sitestaffr' ); ?></span>
+					<?php endif; ?>
+
+					<span class="sitestaffr-leads-cyclenav-label">
+						<strong><?php echo esc_html( $cycle_label ); ?></strong>
+						<span class="sitestaffr-leads-count">
+							<?php
+							/* translators: %d: number of leads in this billing cycle */
+							echo esc_html( sprintf( _n( '%d lead', '%d leads', $sitestaffr_lead_count, 'sitestaffr' ), $sitestaffr_lead_count ) );
+							?>
+						</span>
 					</span>
-				</p>
+
+					<?php if ( ! empty( $next_cycle_url ) ) : ?>
+						<a class="sitestaffr-leads-cyclenav-btn" href="<?php echo esc_url( $next_cycle_url ); ?>" rel="nofollow"><?php echo esc_html__( 'Next cycle', 'sitestaffr' ); ?> &rarr;</a>
+					<?php else : ?>
+						<span class="sitestaffr-leads-cyclenav-btn is-disabled"><?php echo esc_html__( 'Next cycle', 'sitestaffr' ); ?> &rarr;</span>
+					<?php endif; ?>
+				</div>
+
+				<?php if ( ! empty( $leads_diag ) && is_array( $leads_diag ) ) : ?>
+					<p class="sitestaffr-leads-subhead" style="font-size:13px;color:#555;">
+						<?php
+						echo esc_html( sprintf(
+							/* translators: counts only, no contact data */
+							__( 'Diagnostic (v%1$s): scanned %2$d conversations — name detected in %3$d, email in %4$d, phone in %5$d; %6$d qualify, %7$d currently flagged.', 'sitestaffr' ),
+							$leads_diag['version'],
+							$leads_diag['scanned'],
+							$leads_diag['has_name'],
+							$leads_diag['has_email'],
+							$leads_diag['has_phone'],
+							$leads_diag['qualifies'],
+							$leads_diag['flagged']
+						) );
+						?>
+					</p>
+				<?php endif; ?>
 
 				<?php if ( 0 === $sitestaffr_lead_count ) : ?>
-					<p class="sitestaffr-tv-empty"><?php echo esc_html__( 'No qualified leads captured yet.', 'sitestaffr' ); ?></p>
+					<p class="sitestaffr-tv-empty"><?php echo esc_html__( 'No qualified leads in this billing cycle.', 'sitestaffr' ); ?></p>
 				<?php else : ?>
 					<table class="sitestaffr-leads-table">
 						<thead>

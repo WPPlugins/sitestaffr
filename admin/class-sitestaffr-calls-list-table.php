@@ -36,13 +36,22 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     private $is_trash = false;
 
     /**
+     * Whether this table is displaying qualified leads only.
+     *
+     * @var bool
+     */
+    private $is_leads = false;
+
+    /**
      * Constructor.
      *
      * @since    1.0.0
-     * @param    array    $args    Optional. Accepts 'trash' => true to show trashed items.
+     * @param    array    $args    Optional. Accepts 'trash' => true to show trashed
+     *                             items, or 'leads' => true to show qualified leads.
      */
     public function __construct( $args = array() ) {
         $this->is_trash = ! empty( $args['trash'] );
+        $this->is_leads = ! empty( $args['leads'] );
 
         parent::__construct( array(
             'singular' => 'call',
@@ -156,6 +165,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                          ( isset( $_GET['order'] ) ? sanitize_text_field( wp_unslash( $_GET['order'] ) ) : 'DESC' ),
             'search'   => $search,
             'trash'    => $this->is_trash,
+            'qualified_lead' => $this->is_leads,
         );
         // phpcs:enable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing
 

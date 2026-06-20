@@ -1,4 +1,76 @@
 /* Qualified Leads page — extends the transcript-viewer base styles (sitestaffr-tv-*). */
+
+/* Wider than the 800px transcript/PDF shell — the leads table needs room. */
+.sitestaffr-leads-page .sitestaffr-tv-topbar-inner,
+.sitestaffr-leads-page .sitestaffr-tv-container {
+	max-width: 1100px;
+}
+
+/* Billing-cycle navigator. */
+.sitestaffr-leads-cyclenav {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 0 16px;
+	flex-wrap: wrap;
+}
+.sitestaffr-leads-cyclenav-label {
+	text-align: center;
+	color: #004D40;
+	font-size: 15px;
+}
+.sitestaffr-leads-cyclenav-label .sitestaffr-leads-count {
+	margin-left: 10px;
+}
+.sitestaffr-leads-cyclenav-btn {
+	display: inline-block;
+	padding: 8px 16px;
+	border-radius: 8px;
+	background: #E0F7FA;
+	color: #00838F;
+	text-decoration: none;
+	font-weight: 600;
+	font-size: 14px;
+	white-space: nowrap;
+}
+.sitestaffr-leads-cyclenav-btn:hover { background: #b8ecf2; }
+.sitestaffr-leads-cyclenav-btn.is-disabled {
+	background: transparent;
+	color: #bbb;
+	cursor: default;
+}
+
+/* Top-bar action buttons (PDF + CSV). */
+.sitestaffr-leads-actions {
+	display: inline-flex;
+	gap: 10px;
+	align-items: center;
+}
+
+/* Print / PDF: hide controls, keep the cycle label + table, print colors. */
+@media print {
+	.sitestaffr-leads-page .sitestaffr-tv-topbar-inner,
+	.sitestaffr-leads-page .sitestaffr-tv-container {
+		max-width: 100%;
+	}
+	.sitestaffr-leads-actions,
+	.sitestaffr-leads-csv-btn,
+	.sitestaffr-leads-cyclenav-btn {
+		display: none !important;
+	}
+	.sitestaffr-leads-cyclenav {
+		justify-content: flex-start;
+	}
+	.sitestaffr-leads-table th {
+		background: #E0F7FA !important;
+		print-color-adjust: exact;
+		-webkit-print-color-adjust: exact;
+	}
+	.sitestaffr-leads-table tr {
+		page-break-inside: avoid;
+	}
+}
 .sitestaffr-leads-subhead {
 	margin: 0 0 14px;
 }

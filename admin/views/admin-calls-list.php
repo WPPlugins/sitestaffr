@@ -26,10 +26,13 @@ $current_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view']
 // phpcs:disable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing -- search params read below.
 $is_trash_view = ( 'trash' === $current_view );
 $is_banned_view = ( 'banned' === $current_view );
+$is_leads_view = ( 'leads' === $current_view );
 
 // Create the appropriate list table instance
 if ( $is_trash_view ) {
     $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'trash' => true ) );
+} elseif ( $is_leads_view ) {
+    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'leads' => true ) );
 } else {
     $calls_list_table = new SiteStaffr_Calls_List_Table();
 }
@@ -45,6 +48,7 @@ $business_name = isset( $settings['business_name'] ) ? stripslashes( $settings['
 // Build tab URLs (server-side) with nonce verification.
 $base_url = admin_url( 'admin.php?page=sitestaffr' );
 $all_url = wp_nonce_url( add_query_arg( 'view', 'all', $base_url ), 'sitestaffr_view' );
+$leads_url = wp_nonce_url( add_query_arg( 'view', 'leads', $base_url ), 'sitestaffr_view' );
 $trash_url = wp_nonce_url( add_query_arg( 'view', 'trash', $base_url ), 'sitestaffr_view' );
 $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sitestaffr_view' );
 ?>
@@ -94,8 +98,11 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
     <!-- Tab Navigation with inline search -->
     <nav class="nav-tab-wrapper sitestaffr-tabs-with-search">
         <div class="sitestaffr-tab-links">
-            <a href="<?php echo esc_url( $all_url ); ?>" class="nav-tab <?php echo ( ! $is_trash_view && ! $is_banned_view ) ? 'nav-tab-active' : ''; ?>" id="tab-all-calls">
+            <a href="<?php echo esc_url( $all_url ); ?>" class="nav-tab <?php echo ( ! $is_trash_view && ! $is_banned_view && ! $is_leads_view ) ? 'nav-tab-active' : ''; ?>" id="tab-all-calls">
                 <?php echo esc_html__( 'All Conversations', 'sitestaffr' ); ?>
+            </a>
+            <a href="<?php echo esc_url( $leads_url ); ?>" class="nav-tab <?php echo $is_leads_view ? 'nav-tab-active' : ''; ?>" id="tab-leads">
+                <?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?>
             </a>
             <a href="<?php echo esc_url( $trash_url ); ?>" class="nav-tab <?php echo $is_trash_view ? 'nav-tab-active' : ''; ?>" id="tab-trash">
                 <?php echo esc_html__( 'Trash', 'sitestaffr' ); ?>
@@ -108,18 +115,20 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
             </a>
         </div>
         <div class="sitestaffr-tab-controls">
-            <?php if ( ! $is_trash_view && ! $is_banned_view && class_exists( 'SiteStaffr_Leads' ) ) : ?>
-            <a href="<?php echo esc_url( SiteStaffr_Leads::get_page_url() ); ?>" target="_blank" rel="noopener noreferrer" class="button sitestaffr-view-leads-btn">
-                <span class="dashicons dashicons-groups" aria-hidden="true" style="margin-top:4px;"></span>
-                <?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?>
-            </a>
+            <?php if ( $is_leads_view && class_exists( 'SiteStaffr_Leads' ) ) : ?>
+            <span class="sitestaffr-tab-leadlink">
+                <a href="<?php echo esc_url( SiteStaffr_Leads::get_page_url() ); ?>" target="_blank" rel="noopener noreferrer" class="button sitestaffr-view-leads-btn">
+                    <span class="dashicons dashicons-external" aria-hidden="true"></span>
+                    <?php echo esc_html__( 'Open shareable page', 'sitestaffr' ); ?>
+                </a>
+            </span>
             <?php endif; ?>
             <?php if ( ! $is_trash_view && ! $is_banned_view ) : ?>
             <form method="post" class="sitestaffr-tab-search" id="sitestaffr-tab-search-form">
                 <input type="hidden" name="page" value="<?php echo esc_attr( 'sitestaffr' ); ?>" />
-                <input type="hidden" name="view" value="<?php echo esc_attr( 'all' ); ?>" />
+                <input type="hidden" name="view" value="<?php echo esc_attr( $is_leads_view ? 'leads' : 'all' ); ?>" />
                 <input type="search" name="s" value="<?php echo esc_attr( $current_search ); ?>" placeholder="<?php echo esc_attr__( 'Search...', 'sitestaffr' ); ?>" />
-                <input type="submit" class="button" value="<?php echo esc_attr__( 'Search Conversations', 'sitestaffr' ); ?>" />
+                <input type="submit" class="button" value="<?php echo esc_attr( $is_leads_view ? __( 'Search Leads', 'sitestaffr' ) : __( 'Search Conversations', 'sitestaffr' ) ); ?>" />
             </form>
             <?php endif; ?>
             <?php if ( $is_trash_view && $trash_count > 0 ) : ?>
@@ -204,6 +213,24 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
         </div>
 
     </div><!-- #tab-content-banned-numbers -->
+
+    <?php elseif ( $is_leads_view ) : ?>
+    <!-- Qualified Leads Tab Content -->
+    <div id="tab-content-leads" class="sitestaffr-tab-content active">
+
+        <p class="sitestaffr-leads-tab-intro">
+            <?php echo esc_html__( 'Conversations that captured a name plus a phone or email. This is the same data shown on the shareable leads page linked from your notification emails.', 'sitestaffr' ); ?>
+        </p>
+
+        <form method="post" id="sitestaffr-leads-list-form">
+            <?php
+            echo '<input type="hidden" name="page" value="' . esc_attr( 'sitestaffr' ) . '" />';
+            echo '<input type="hidden" name="view" value="' . esc_attr( 'leads' ) . '" />';
+            $calls_list_table->display();
+            ?>
+        </form>
+
+    </div><!-- #tab-content-leads -->
 
     <?php else : ?>
     <!-- All Calls Tab Content -->

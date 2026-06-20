@@ -238,6 +238,7 @@ class SiteStaffr_Call_Manager {
             'date_to'         => '',
             'trash'           => false,
             'include_deleted' => false,
+            'qualified_lead'  => false,
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -277,6 +278,11 @@ class SiteStaffr_Call_Manager {
         if ( $args['is_test_call'] !== '' ) {
             $where[] = 'is_test_call = %d';
             $where_values[] = (int) $args['is_test_call'];
+        }
+
+        // Filter to qualified leads only (Qualified Leads tab).
+        if ( ! empty( $args['qualified_lead'] ) ) {
+            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
         }
 
         // Search in AI summary (primary) and session_id (secondary)
@@ -361,6 +367,7 @@ class SiteStaffr_Call_Manager {
             'date_to'         => '',
             'trash'           => false,
             'include_deleted' => false,
+            'qualified_lead'  => false,
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -400,6 +407,11 @@ class SiteStaffr_Call_Manager {
         if ( $args['is_test_call'] !== '' ) {
             $where[] = 'is_test_call = %d';
             $where_values[] = (int) $args['is_test_call'];
+        }
+
+        // Filter to qualified leads only (Qualified Leads tab).
+        if ( ! empty( $args['qualified_lead'] ) ) {
+            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
         }
 
         // Search in AI summary (primary) and session_id (secondary)
@@ -611,12 +623,24 @@ class SiteStaffr_Call_Manager {
                  recording_url = NULL,
                  ai_summary = NULL,
                  ai_followup = NULL,
+                 is_qualified_lead = 0,
+                 lead_name = NULL,
+                 lead_phone = NULL,
+                 lead_email = NULL,
+                 lead_interest = NULL,
                  purged_at = %s
              WHERE id IN (" . $in_clause . ')',
             ...$purge_values
         );
 
-        return $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+        $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+
+        // Purging clears lead PII — invalidate cached completed-cycle results.
+        if ( class_exists( 'SiteStaffr_Leads' ) ) {
+            SiteStaffr_Leads::bump_cache_generation();
+        }
+
+        return $result;
     }
 
     /**
@@ -646,7 +670,14 @@ class SiteStaffr_Call_Manager {
             ...$trash_values
         );
 
-        return $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+        $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+
+        // Trashing can remove a lead from a past (cached) cycle — invalidate.
+        if ( class_exists( 'SiteStaffr_Leads' ) ) {
+            SiteStaffr_Leads::bump_cache_generation();
+        }
+
+        return $result;
     }
 
     /**
@@ -675,7 +706,14 @@ class SiteStaffr_Call_Manager {
             ...$call_ids
         );
 
-        return $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+        $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+
+        // Restoring can re-add a lead to a past (cached) cycle — invalidate.
+        if ( class_exists( 'SiteStaffr_Leads' ) ) {
+            SiteStaffr_Leads::bump_cache_generation();
+        }
+
+        return $result;
     }
 
     /**

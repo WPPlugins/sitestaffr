@@ -210,6 +210,82 @@ $admin = $this;
             </section>
             <?php endif; ?>
 
+            <!-- Conversation email notifications (this agent's own recipients; the
+                 Blog agent has its own separate list on the Blog Settings tab). -->
+            <section class="sitestaffr-settings-card sitestaffr-settings-card-email sitestaffr-email-notifications">
+                <header class="sitestaffr-settings-card-header">
+                    <h2>
+                        <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Email Notification Settings', 'sitestaffr' ); ?>
+                    </h2>
+                </header>
+                <div class="sitestaffr-settings-card-body">
+                <?php
+                $sitestaffr_notif_settings    = get_option( 'sitestaffr_settings', array() );
+                $notifications_enabled  = ! isset( $sitestaffr_notif_settings['email_notifications_enabled'] ) || $sitestaffr_notif_settings['email_notifications_enabled'];
+                $notification_email     = ! empty( $sitestaffr_notif_settings['notification_email'] ) ? $sitestaffr_notif_settings['notification_email'] : get_option( 'admin_email' );
+                $notification_cc_emails = ! empty( $sitestaffr_notif_settings['notification_cc_emails'] ) ? $sitestaffr_notif_settings['notification_cc_emails'] : '';
+                ?>
+                <div class="sitestaffr-email-layout">
+                    <div class="sitestaffr-email-primary">
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr_email_notifications_enabled"><?php esc_html_e( 'Enable Notifications', 'sitestaffr' ); ?></label>
+                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'When enabled, SiteStaffr sends an email recap after each completed conversation, including summary and follow-up details, with a button to view full conversation details.', 'sitestaffr' ); ?>">
+                                    <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                                </span>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <label class="sitestaffr-email-checkbox-label">
+                                    <input type="checkbox" id="sitestaffr_email_notifications_enabled" name="sitestaffr_email_notifications_enabled" value="1" <?php checked( $notifications_enabled ); ?> />
+                                    <?php esc_html_e( 'Send email notifications when conversations are completed', 'sitestaffr' ); ?>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr_notification_email"><?php esc_html_e( 'Notification Email', 'sitestaffr' ); ?></label>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <input type="email" id="sitestaffr_notification_email" name="sitestaffr_notification_email" value="<?php echo esc_attr( $notification_email ); ?>" class="regular-text" placeholder="your@email.com" />
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr_notification_cc_emails"><?php esc_html_e( 'Additional Emails (CC)', 'sitestaffr' ); ?></label>
+                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Separate multiple emails with commas. Up to 5 additional addresses can be CC\'d, and each address will receive new message notifications.', 'sitestaffr' ); ?>">
+                                    <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                                </span>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <input type="text" id="sitestaffr_notification_cc_emails" name="sitestaffr_notification_cc_emails" value="<?php echo esc_attr( $notification_cc_emails ); ?>" class="regular-text sitestaffr-notification-cc-input" placeholder="manager@example.com, team@example.com" />
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row sitestaffr-email-row-actions">
+                            <button type="button" id="sitestaffr-save-notification-settings" class="button button-primary">
+                                <span class="dashicons dashicons-saved"></span>
+                                <span class="sitestaffr-save-notif-text"><?php esc_html_e( 'Save Notification Settings', 'sitestaffr' ); ?></span>
+                            </button>
+                            <span id="sitestaffr-notif-save-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>
+                        </div>
+                    </div>
+
+                    <aside class="sitestaffr-email-test-panel">
+                        <h3><?php esc_html_e( 'Test Email Notifications', 'sitestaffr' ); ?></h3>
+                        <p><?php esc_html_e( 'Send a test email to verify your notification settings are working correctly.', 'sitestaffr' ); ?></p>
+                        <button type="button" id="sitestaffr-send-test-email" class="button button-secondary">
+                            <span class="dashicons dashicons-email"></span>
+                            <?php esc_html_e( 'Send Test Email', 'sitestaffr' ); ?>
+                        </button>
+                        <span id="sitestaffr-test-email-status" class="sitestaffr-inline-status"></span>
+                    </aside>
+                </div>
+                </div>
+            </section>
+
         </div>
     </div>
 

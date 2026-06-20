@@ -832,3 +832,10 @@
     transform: translateX(20px);
 }
 
+
+/* Autopilot delivery choice (publish vs review) — added 1.28.0 */
+.sitestaffr-blog-radio-group { display: flex; flex-direction: column; gap: 8px; }
+.sitestaffr-blog-radio-group-label { font-weight: 600; color: #004D40; margin-bottom: 2px; }
+.sitestaffr-blog-radio-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid #e0e0e0; border-radius: 8px; cursor: pointer; }
+.sitestaffr-blog-radio-row:hover { background: #E0F7FA; }
+.sitestaffr-blog-radio-row input { margin-top: 2px; }

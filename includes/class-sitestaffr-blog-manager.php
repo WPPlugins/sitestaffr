@@ -270,13 +270,17 @@ class SiteStaffr_Blog_Manager {
         $meta_desc  = ! empty( $post_data['meta_description'] ) ? sanitize_text_field( $post_data['meta_description'] ) : '';
         $focus_kw   = ! empty( $post_data['target_keyword'] ) ? sanitize_text_field( $post_data['target_keyword'] ) : '';
 
+        // Meta description goes through the shared resolver (also used by the
+        // no-login review handler) so the Yoast/RankMath/fallback key mapping
+        // lives in exactly one place. Title and focus keyword stay inline — they
+        // are written only here.
+        if ( $meta_desc ) {
+            self::set_seo_meta_description( $wp_post_id, $meta_desc );
+        }
         if ( defined( 'WPSEO_VERSION' ) ) {
             // Yoast SEO.
             if ( $meta_title ) {
                 update_post_meta( $wp_post_id, '_yoast_wpseo_title', $meta_title );
-            }
-            if ( $meta_desc ) {
-                update_post_meta( $wp_post_id, '_yoast_wpseo_metadesc', $meta_desc );
             }
             if ( $focus_kw ) {
                 update_post_meta( $wp_post_id, '_yoast_wpseo_focuskw', $focus_kw );
@@ -286,9 +290,6 @@ class SiteStaffr_Blog_Manager {
             if ( $meta_title ) {
                 update_post_meta( $wp_post_id, 'rank_math_title', $meta_title );
             }
-            if ( $meta_desc ) {
-                update_post_meta( $wp_post_id, 'rank_math_description', $meta_desc );
-            }
             if ( $focus_kw ) {
                 update_post_meta( $wp_post_id, 'rank_math_focus_keyword', $focus_kw );
             }
@@ -296,9 +297,6 @@ class SiteStaffr_Blog_Manager {
             // No SEO plugin — store in custom meta as fallback.
             if ( $meta_title ) {
                 update_post_meta( $wp_post_id, '_sitestaffr_meta_title', $meta_title );
-            }
-            if ( $meta_desc ) {
-                update_post_meta( $wp_post_id, '_sitestaffr_meta_description', $meta_desc );
             }
             if ( $focus_kw ) {
                 update_post_meta( $wp_post_id, '_sitestaffr_meta_keyword', $focus_kw );
@@ -374,6 +372,89 @@ class SiteStaffr_Blog_Manager {
         ) );
 
         return $wp_post_id;
+    }
+
+    /**
+     * Resolve the post-meta key that holds the SEO meta description for the
+     * active SEO plugin (Yoast → RankMath → SiteStaffr fallback).
+     *
+     * Single source for the detection chain, shared by create_wp_draft() and the
+     * no-login review handler so the mapping never drifts.
+     *
+     * @since 1.28.0
+     * @return string Meta key.
+     */
+    public static function seo_meta_description_key() {
+        if ( defined( 'WPSEO_VERSION' ) ) {
+            return '_yoast_wpseo_metadesc';
+        }
+        if ( defined( 'RANK_MATH_VERSION' ) ) {
+            return 'rank_math_description';
+        }
+        return '_sitestaffr_meta_description';
+    }
+
+    /**
+     * Read the SEO meta description from the active SEO plugin's key.
+     *
+     * @since 1.28.0
+     * @param int $post_id WordPress post ID.
+     * @return string
+     */
+    public static function get_seo_meta_description( $post_id ) {
+        return (string) get_post_meta( (int) $post_id, self::seo_meta_description_key(), true );
+    }
+
+    /**
+     * Resolve the post-meta key that holds the SEO meta TITLE for the active SEO
+     * plugin (Yoast → RankMath → SiteStaffr fallback).
+     *
+     * @since 1.28.0
+     * @return string
+     */
+    public static function seo_meta_title_key() {
+        if ( defined( 'WPSEO_VERSION' ) ) {
+            return '_yoast_wpseo_title';
+        }
+        if ( defined( 'RANK_MATH_VERSION' ) ) {
+            return 'rank_math_title';
+        }
+        return '_sitestaffr_meta_title';
+    }
+
+    /**
+     * Read the SEO meta title from the active SEO plugin's key.
+     *
+     * @since 1.28.0
+     * @param int $post_id WordPress post ID.
+     * @return string
+     */
+    public static function get_seo_meta_title( $post_id ) {
+        return (string) get_post_meta( (int) $post_id, self::seo_meta_title_key(), true );
+    }
+
+    /**
+     * Write the SEO meta title to the active SEO plugin's key.
+     *
+     * @since 1.28.0
+     * @param int    $post_id WordPress post ID.
+     * @param string $title   Meta title.
+     * @return void
+     */
+    public static function set_seo_meta_title( $post_id, $title ) {
+        update_post_meta( (int) $post_id, self::seo_meta_title_key(), sanitize_text_field( $title ) );
+    }
+
+    /**
+     * Write the SEO meta description to the active SEO plugin's key.
+     *
+     * @since 1.28.0
+     * @param int    $post_id WordPress post ID.
+     * @param string $desc    Meta description.
+     * @return void
+     */
+    public static function set_seo_meta_description( $post_id, $desc ) {
+        update_post_meta( (int) $post_id, self::seo_meta_description_key(), sanitize_text_field( $desc ) );
     }
 
     /**
@@ -1346,6 +1427,7 @@ class SiteStaffr_Blog_Manager {
             'language'           => get_locale(),
             'autopilot_enabled'  => false,
             'auto_publish'       => true,
+            'review_by_email'    => false,
             'image_generation'   => false,
             'schedule_days'      => array( 'tuesday', 'thursday' ),
             'schedule_time'      => '09:00',

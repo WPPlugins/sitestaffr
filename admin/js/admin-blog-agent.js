@@ -418,6 +418,7 @@
                 var actionsHtml = '';
                 if (draft.status === 'complete' && draft.post_status === 'draft' && draft.wp_post_id) {
                     actionsHtml += '<button type="button" class="button button-small button-primary sitestaffr-blog-row-publish" data-post-id="' + draft.wp_post_id + '">' + sitestaffrBlogData.i18n.publish + '</button> ';
+                    actionsHtml += '<button type="button" class="button button-small sitestaffr-blog-email-review" data-sitestaffr-email="review_link" data-id="' + draft.wp_post_id + '">' + sitestaffrBlogData.i18n.emailReviewLink + '</button> ';
                 }
                 if (draft.edit_url) {
                     actionsHtml += '<a href="' + draft.edit_url + '" class="button button-small">' + sitestaffrBlogData.i18n.editDraft + '</a> ';
@@ -539,7 +540,7 @@
                 word_count_target: $('#sitestaffr-blog-wc-target').val(),
                 language: $('#sitestaffr-blog-language').val(),
                 autopilot_enabled: $('#sitestaffr-blog-autopilot').is(':checked') ? 1 : 0,
-                auto_publish: $('#sitestaffr-blog-auto-publish').is(':checked') ? 1 : 0,
+                autopilot_delivery: $('input[name="autopilot_delivery"]:checked').val() || 'publish',
                 image_generation: $('#sitestaffr-blog-image-gen').is(':checked') ? 1 : 0,
                 'schedule_days[]': scheduleDays,
                 schedule_time: $('#sitestaffr-blog-schedule-time').val()

@@ -339,6 +339,12 @@ t										<?php // translators: %d: confidence percentage. ?>
 							</button>
 						</div>
 						<div class="pe-quick-action">
+							<button type="button" class="pe-action-link pe-action-email-conversation" data-sitestaffr-email="conversation" data-id="<?php echo esc_attr( $call_id ); ?>">
+								<span class="dashicons dashicons-email-alt"></span>
+								<?php esc_html_e( 'Email Conversation', 'sitestaffr' ); ?>
+							</button>
+						</div>
+						<div class="pe-quick-action">
 							<button type="button" class="pe-action-link pe-action-delete" data-call-id="<?php echo esc_attr( $call_id ); ?>">
 								<span class="dashicons dashicons-trash"></span>
 								<?php esc_html_e( 'Delete Conversation', 'sitestaffr' ); ?>

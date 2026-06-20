@@ -44,6 +44,16 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		// Get optional custom email address from request
 		$custom_email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : null;
 
+		// Which agent the test is for, so the email itself says which one arrived.
+		$source = isset( $_POST['source'] ) ? sanitize_key( wp_unslash( $_POST['source'] ) ) : '';
+		if ( 'blog' === $source ) {
+			$agent_label = __( 'Blog Agent', 'sitestaffr' );
+		} elseif ( 'voice' === $source ) {
+			$agent_label = __( 'Voice & Text Agent', 'sitestaffr' );
+		} else {
+			$agent_label = '';
+		}
+
 		// Load the email notifications class if not already loaded
 		if ( ! class_exists( 'SiteStaffr_Email_Notifications' ) ) {
 			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
@@ -51,7 +61,7 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 		// Send test email
 		$email_handler = new SiteStaffr_Email_Notifications();
-		$sent          = $email_handler->send_test_email( $custom_email );
+		$sent          = $email_handler->send_test_email( $custom_email, $agent_label );
 
 		if ( $sent ) {
 			$settings  = get_option( 'sitestaffr_settings', array() );
@@ -367,6 +377,242 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 
 		return $valid_emails;
+	}
+
+	/**
+	 * The configured notification recipient set (primary + CC), deduped.
+	 *
+	 * Source of truth for the "Email Conversation" / "Email Review Link" pickers,
+	 * so those actions can only ever target addresses the owner already trusts.
+	 *
+	 * @since 1.28.0
+	 * @return array<int,string>
+	 */
+	public function get_configured_recipients() {
+		$settings = get_option( 'sitestaffr_settings', array() );
+		$primary  = ! empty( $settings['notification_email'] )
+			? sanitize_email( $settings['notification_email'] )
+			: sanitize_email( get_option( 'admin_email' ) );
+
+		$list = array();
+		if ( $primary && is_email( $primary ) ) {
+			$list[] = $primary;
+		}
+		$cc = $this->parse_notification_email_list(
+			isset( $settings['notification_cc_emails'] ) ? $settings['notification_cc_emails'] : ''
+		);
+		foreach ( $cc as $cc_email ) {
+			$list[] = $cc_email;
+		}
+		return $this->merge_unique_email_recipients( $list );
+	}
+
+	/**
+	 * The Blog agent's own recipient set (primary + CC), deduped. Blog emails go
+	 * here ONLY — fully separate from conversation recipients, with NO fallback.
+	 * Empty when no blog email is configured (then no blog emails are sent).
+	 *
+	 * @since 1.28.0
+	 * @return array<int,string>
+	 */
+	public function get_blog_recipients() {
+		$blog    = get_option( 'sitestaffr_blog_notifications', array() );
+		$primary = ! empty( $blog['email'] ) ? sanitize_email( $blog['email'] ) : '';
+
+		$list = array();
+		if ( $primary && is_email( $primary ) ) {
+			$list[] = $primary;
+		}
+		$cc = $this->parse_notification_email_list( isset( $blog['cc'] ) ? $blog['cc'] : '' );
+		foreach ( $cc as $cc_email ) {
+			$list[] = $cc_email;
+		}
+		return $this->merge_unique_email_recipients( $list );
+	}
+
+	/**
+	 * Keep only requested addresses that are in a given allowed recipient set.
+	 *
+	 * The Email actions are not an open relay: a request can only resolve to
+	 * addresses the owner already configured (conversation set or blog set).
+	 *
+	 * @since 1.28.0
+	 * @param array $requested Raw requested emails from the picker.
+	 * @param array $allowed   The allowed recipient set to validate against.
+	 * @return array<int,string>
+	 */
+	private function filter_requested_recipients( $requested, $allowed ) {
+		$allowed_lc = array_map( 'strtolower', (array) $allowed );
+		$out        = array();
+		foreach ( (array) $requested as $candidate ) {
+			$email = sanitize_email( (string) $candidate );
+			if ( $email && is_email( $email ) && in_array( strtolower( $email ), $allowed_lc, true ) ) {
+				$out[] = $email;
+			}
+		}
+		return $this->merge_unique_email_recipients( $out );
+	}
+
+	/**
+	 * AJAX: save the Blog agent's own notification recipients (separate from the
+	 * conversation recipients).
+	 *
+	 * @since 1.28.0
+	 * @return void
+	 */
+	public function ajax_save_blog_notification_settings() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$enabled = isset( $_POST['enabled'] ) ? (bool) absint( wp_unslash( $_POST['enabled'] ) ) : true;
+		$email   = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+		$cc_raw  = isset( $_POST['cc_emails'] ) ? sanitize_textarea_field( wp_unslash( $_POST['cc_emails'] ) ) : '';
+
+		$email_input = isset( $_POST['email'] ) ? sanitize_text_field( wp_unslash( $_POST['email'] ) ) : '';
+		if ( ! empty( $email_input ) && empty( $email ) ) {
+			wp_send_json_error( array( 'message' => __( 'Please enter a valid email address.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$invalid_cc = array();
+		$cc_emails  = $this->parse_notification_email_list( $cc_raw, $invalid_cc );
+		if ( ! empty( $invalid_cc ) ) {
+			wp_send_json_error( array(
+				/* translators: %s: invalid email values */
+				'message' => sprintf( __( 'Please enter valid CC email address(es): %s', 'sitestaffr' ), implode( ', ', array_slice( $invalid_cc, 0, 3 ) ) ),
+			) );
+			return;
+		}
+		if ( count( $cc_emails ) > 5 ) {
+			wp_send_json_error( array( 'message' => __( 'You can add up to 5 CC email addresses.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		// Drop a CC that duplicates the primary.
+		$primary_norm = strtolower( $email );
+		if ( '' !== $primary_norm ) {
+			$cc_emails = array_values( array_filter( $cc_emails, function ( $e ) use ( $primary_norm ) {
+				return strtolower( $e ) !== $primary_norm;
+			} ) );
+		}
+		$cc_string = ! empty( $cc_emails ) ? implode( ', ', $cc_emails ) : '';
+
+		// Stored in a DEDICATED option (not the shared sitestaffr_settings array) so
+		// the blog recipients can never be clobbered by another settings writer.
+		update_option( 'sitestaffr_blog_notifications', array(
+			'enabled' => $enabled,
+			'email'   => $email,
+			'cc'      => $cc_string,
+		), false );
+
+		wp_send_json_success( array(
+			'message'   => __( 'Notification settings saved.', 'sitestaffr' ),
+			'enabled'   => $enabled,
+			'email'     => $email,
+			'cc_emails' => $cc_string,
+		) );
+	}
+
+	/**
+	 * AJAX: manually email a conversation's notification to selected recipients.
+	 *
+	 * @since 1.28.0
+	 * @return void
+	 */
+	public function ajax_email_conversation() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$call_id    = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
+		$requested  = isset( $_POST['recipients'] ) ? (array) wp_unslash( $_POST['recipients'] ) : array();
+		$recipients = $this->filter_requested_recipients( $requested, $this->get_configured_recipients() );
+
+		if ( ! $call_id ) {
+			wp_send_json_error( array( 'message' => __( 'Missing conversation.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( empty( $recipients ) ) {
+			wp_send_json_error( array( 'message' => __( 'Choose at least one recipient.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! class_exists( 'SiteStaffr_Email_Notifications' ) ) {
+			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
+		}
+		$handler = new SiteStaffr_Email_Notifications();
+		$sent    = $handler->send_call_notification( $call_id, '', $recipients );
+
+		if ( $sent ) {
+			wp_send_json_success(
+				array(
+					/* translators: %d: number of recipients */
+					'message' => sprintf( _n( 'Conversation emailed to %d recipient.', 'Conversation emailed to %d recipients.', count( $recipients ), 'sitestaffr' ), count( $recipients ) ),
+				)
+			);
+		} else {
+			$detail = $handler->get_last_mail_error();
+			wp_send_json_error( array( 'message' => __( 'Failed to email the conversation.', 'sitestaffr' ) . ( $detail ? ' ' . $detail : '' ) ) );
+		}
+	}
+
+	/**
+	 * AJAX: manually email a draft's review link to selected recipients.
+	 *
+	 * @since 1.28.0
+	 * @return void
+	 */
+	public function ajax_email_review_link() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$post_id    = isset( $_POST['post_id'] ) ? absint( wp_unslash( $_POST['post_id'] ) ) : 0;
+		$requested  = isset( $_POST['recipients'] ) ? (array) wp_unslash( $_POST['recipients'] ) : array();
+		$recipients = $this->filter_requested_recipients( $requested, $this->get_blog_recipients() );
+
+		if ( ! $post_id || ! class_exists( 'SiteStaffr_Blog_Review' ) || ! SiteStaffr_Blog_Review::is_blog_agent_post( $post_id ) ) {
+			wp_send_json_error( array( 'message' => __( 'Not a Blog Agent post.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( empty( $recipients ) ) {
+			wp_send_json_error( array( 'message' => __( 'Choose at least one recipient.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! class_exists( 'SiteStaffr_Email_Notifications' ) ) {
+			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
+		}
+		$handler = new SiteStaffr_Email_Notifications();
+		$sent    = $handler->send_blog_ready_notification( $post_id, $recipients, true );
+
+		if ( $sent ) {
+			wp_send_json_success(
+				array(
+					/* translators: %d: number of recipients */
+					'message' => sprintf( _n( 'Review link emailed to %d recipient.', 'Review link emailed to %d recipients.', count( $recipients ), 'sitestaffr' ), count( $recipients ) ),
+				)
+			);
+		} else {
+			$detail = $handler->get_last_mail_error();
+			wp_send_json_error( array( 'message' => __( 'Failed to email the review link.', 'sitestaffr' ) . ( $detail ? ' ' . $detail : '' ) ) );
+		}
 	}
 
 	/**

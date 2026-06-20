@@ -74,7 +74,7 @@ class SiteStaffr_Database {
             lead_name VARCHAR(191) NULL,
             lead_phone VARCHAR(64) NULL,
             lead_email VARCHAR(191) NULL,
-            lead_interest VARCHAR(255) NULL,
+            lead_interest TEXT NULL,
             deleted_at DATETIME DEFAULT NULL,
             purged_at DATETIME DEFAULT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1310,7 +1310,7 @@ class SiteStaffr_Database {
             'lead_name'         => 'VARCHAR(191) NULL',
             'lead_phone'        => 'VARCHAR(64) NULL',
             'lead_email'        => 'VARCHAR(191) NULL',
-            'lead_interest'     => 'VARCHAR(255) NULL',
+            'lead_interest'     => 'TEXT NULL',
         );
         foreach ( $lead_columns as $column => $definition ) {
             $exists = $wpdb->get_results(
@@ -1337,6 +1337,20 @@ class SiteStaffr_Database {
             $wpdb->query(
                 $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_is_qualified_lead (is_qualified_lead)', $calls_table )
             );
+        }
+
+        // Widen lead_interest from the original VARCHAR(255) to TEXT so the full
+        // reason is stored without truncation (existing installs created it as VARCHAR).
+        $lead_interest_col = $wpdb->get_results(
+            $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, 'lead_interest' )
+        );
+        if ( ! empty( $lead_interest_col ) && false !== stripos( (string) $lead_interest_col[0]->Type, 'varchar' ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i MODIFY lead_interest TEXT NULL', $calls_table )
+            );
+            if ( false !== $result ) {
+                $upgrades_performed = true;
+            }
         }
 
         return true;

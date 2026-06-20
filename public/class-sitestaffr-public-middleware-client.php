@@ -163,6 +163,28 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
+	 * Blog "post ready to review" email middleware path.
+	 *
+	 * @since 1.28.0
+	 *
+	 * @return string
+	 */
+	public static function path_send_blog_ready_email() {
+		return '/api/email/send-blog-ready';
+	}
+
+	/**
+	 * Blog "post published" email middleware path.
+	 *
+	 * @since 1.28.0
+	 *
+	 * @return string
+	 */
+	public static function path_send_blog_published_email() {
+		return '/api/email/send-blog-published';
+	}
+
+	/**
 	 * Email request middleware timeout in seconds.
 	 *
 	 * @since 0.14.269

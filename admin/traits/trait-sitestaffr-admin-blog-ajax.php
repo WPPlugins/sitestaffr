@@ -307,6 +307,14 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             $wp_post_id  = $job->wp_post_id ? (int) $job->wp_post_id : 0;
             $post_status = $wp_post_id ? (string) get_post_status( $wp_post_id ) : '';
 
+            // Once a post exists for this job, drop it from the list if it has
+            // since been trashed or hard-deleted (from WP admin, the no-login
+            // review page's Discard, anywhere) so deleted posts don't linger in
+            // the Ready/Drafts list. Still-generating jobs (no post yet) stay.
+            if ( $wp_post_id && ( '' === $post_status || 'trash' === $post_status ) ) {
+                continue;
+            }
+
             $draft = array(
                 'id'          => (int) $job->id,
                 'job_id'      => $job->job_id,
@@ -483,7 +491,18 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         } else {
             $blog_settings['autopilot_enabled'] = false;
         }
-        $blog_settings['auto_publish']       = ! empty( $_POST['auto_publish'] );
+        // Autopilot delivery is a single mutually-exclusive choice (Autopilot-only):
+        //  - 'publish' → auto-publish + a "post published" preview email.
+        //  - 'review'  → save as draft + a no-login review/edit/publish email.
+        // Manual posts never trigger an automatic email regardless of this setting.
+        $delivery = isset( $_POST['autopilot_delivery'] ) ? sanitize_key( wp_unslash( $_POST['autopilot_delivery'] ) ) : 'publish';
+        if ( 'review' === $delivery ) {
+            $blog_settings['review_by_email'] = true;
+            $blog_settings['auto_publish']    = false;
+        } else {
+            $blog_settings['review_by_email'] = false;
+            $blog_settings['auto_publish']    = true;
+        }
         $blog_settings['image_generation']   = ! empty( $_POST['image_generation'] );
 
         // Schedule.
@@ -657,8 +676,18 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         // scheduled slot); otherwise everything lands as a draft.
         $blog_settings = SiteStaffr_Blog_Manager::get_settings();
         $auto_publish  = isset( $blog_settings['auto_publish'] ) ? (bool) $blog_settings['auto_publish'] : true;
+        $review_mode   = ! empty( $blog_settings['review_by_email'] );
 
-        $post_status = ( $is_autopilot && $auto_publish ) ? 'publish' : 'draft';
+        // Autopilot delivery is the only path that publishes-on-arrival or emails.
+        // Manual posts always land as a draft (the owner is already in wp-admin),
+        // and never trigger an automatic email.
+        if ( $is_autopilot && $review_mode ) {
+            $post_status = 'draft';
+        } elseif ( $is_autopilot && $auto_publish ) {
+            $post_status = 'publish';
+        } else {
+            $post_status = 'draft';
+        }
 
         $wp_post_id = SiteStaffr_Blog_Manager::create_wp_draft( $row_id, $post, $post_status );
 
@@ -688,6 +717,18 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             'response_payload' => wp_json_encode( $stored ),
             'completed_at'     => current_time( 'mysql' ),
         ) );
+
+        // Autopilot-only emails (manual posts never auto-email). Each sender holds
+        // its own send-once guard. Review → "ready to review" link; auto-publish →
+        // "post published" preview.
+        if ( $is_autopilot && class_exists( 'SiteStaffr_Email_Notifications' ) ) {
+            $notifier = new SiteStaffr_Email_Notifications();
+            if ( $review_mode && 'draft' === $post_status ) {
+                $notifier->send_blog_ready_notification( $wp_post_id );
+            } elseif ( 'publish' === $post_status ) {
+                $notifier->send_blog_published_notification( $wp_post_id );
+            }
+        }
 
         wp_send_json_success( array(
             'wp_post_id' => $wp_post_id,

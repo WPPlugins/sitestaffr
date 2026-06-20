@@ -814,6 +814,14 @@ class SiteStaffr_Admin {
         // Register the combined notification settings save handler
         add_action( 'wp_ajax_sitestaffr_save_notification_settings', array( $this, 'ajax_save_notification_settings' ) );
 
+        // Manual "Email" actions: email a conversation / a draft's review link to
+        // selected (configured) recipients.
+        add_action( 'wp_ajax_sitestaffr_email_conversation', array( $this, 'ajax_email_conversation' ) );
+        add_action( 'wp_ajax_sitestaffr_email_review_link', array( $this, 'ajax_email_review_link' ) );
+
+        // Blog agent's own notification recipients (separate from conversation).
+        add_action( 'wp_ajax_sitestaffr_save_blog_notification_settings', array( $this, 'ajax_save_blog_notification_settings' ) );
+
         // Register AI voice autosave handler (Settings page)
         add_action( 'wp_ajax_sitestaffr_update_ai_voice', array( $this, 'ajax_update_ai_voice' ) );
 
@@ -1333,6 +1341,7 @@ class SiteStaffr_Admin {
 
         // Call Detail page scripts (copy session ID, ban IP, mark unread, delete, report issue).
         if ( $request_call_id > 0 ) {
+            $this->enqueue_email_modal_assets( $this->get_configured_recipients() );
             wp_enqueue_script(
                 $this->plugin_name . '-call-detail',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-call-detail.js',
@@ -1687,7 +1696,31 @@ class SiteStaffr_Admin {
                     'limit' => self::get_custom_instructions_limit( $this->get_current_plan_key() ),
                 ),
             ) );
+            // Notification settings (relocated to the Voice & Behavior tab): save +
+            // test-email handlers, self-contained so they don't collide with the
+            // My AI Agent page's own voice/save script.
+            wp_enqueue_script(
+                $this->plugin_name . '-notification-settings',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-notification-settings.js',
+                array(),
+                SITESTAFFR_VERSION,
+                true
+            );
+            wp_localize_script( $this->plugin_name . '-notification-settings', 'sitestaffrNotifSettings', array(
+                'ajaxurl' => admin_url( 'admin-ajax.php' ),
+                'nonce'   => wp_create_nonce( 'sitestaffr_admin_nonce' ),
+                'i18n'    => array(
+                    'saving'  => __( 'Saving…', 'sitestaffr' ),
+                    'saved'   => __( 'Saved.', 'sitestaffr' ),
+                    'sending' => __( 'Sending…', 'sitestaffr' ),
+                    'sent'    => __( 'Test email sent.', 'sitestaffr' ),
+                    'error'   => __( 'Something went wrong.', 'sitestaffr' ),
+                ),
+            ) );
+
             // Blog Agent JS (GA — always loaded on the My AI Agent page).
+            // The blog draft "Email Review Link" picker uses the BLOG recipient list.
+            $this->enqueue_email_modal_assets( $this->get_blog_recipients() );
             wp_enqueue_script(
                 $this->plugin_name . '-admin-blog-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-blog-agent.js',
@@ -1715,9 +1748,10 @@ class SiteStaffr_Admin {
                         'noDrafts'       => __( 'No posts generated yet. Use the New Post tab to create your first blog post.', 'sitestaffr' ),
                         'noDraftsAutopilot' => __( 'No posts yet — your next Autopilot post will appear here after it generates.', 'sitestaffr' ),
                         'postReady'      => __( '"{title}" is ready ({words} words).', 'sitestaffr' ),
-                        'editDraft'      => __( 'Edit Draft', 'sitestaffr' ),
-                        'deleteDraft'    => __( 'Delete', 'sitestaffr' ),
-                        'publish'        => __( 'Publish', 'sitestaffr' ),
+                        'editDraft'       => __( 'Edit Draft', 'sitestaffr' ),
+                        'deleteDraft'     => __( 'Delete', 'sitestaffr' ),
+                        'publish'         => __( 'Publish', 'sitestaffr' ),
+                        'emailReviewLink' => __( 'Email Review Link', 'sitestaffr' ),
                         'publishing'     => __( 'Publishing...', 'sitestaffr' ),
                         'published'      => __( 'Published!', 'sitestaffr' ),
                         'publishFailed'  => __( 'Publish failed.', 'sitestaffr' ),
@@ -1839,6 +1873,53 @@ class SiteStaffr_Admin {
         foreach ( $scripts_to_remove as $script_handle ) {
             wp_dequeue_script( $script_handle );
         }
+    }
+
+    /**
+     * Enqueue the shared "Email" recipient-picker modal (JS + CSS) and localize
+     * the configured recipient set + nonce. Used by the call-detail Quick Actions
+     * ("Email Conversation") and the Blog agent drafts ("Email Review Link").
+     *
+     * @since 1.28.0
+     */
+    private function enqueue_email_modal_assets( $recipients = null ) {
+        if ( wp_script_is( $this->plugin_name . '-email-modal', 'enqueued' ) ) {
+            return;
+        }
+        if ( null === $recipients ) {
+            $recipients = $this->get_configured_recipients();
+        }
+
+        wp_enqueue_style(
+            $this->plugin_name . '-email-modal',
+            SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-email-modal.css',
+            array(),
+            SITESTAFFR_VERSION
+        );
+        wp_enqueue_script(
+            $this->plugin_name . '-email-modal',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-email-modal.js',
+            array(),
+            SITESTAFFR_VERSION,
+            true
+        );
+        wp_localize_script( $this->plugin_name . '-email-modal', 'sitestaffrEmailModal', array(
+            'ajaxurl'    => admin_url( 'admin-ajax.php' ),
+            'nonce'      => wp_create_nonce( 'sitestaffr_admin_nonce' ),
+            'recipients' => array_values( (array) $recipients ),
+            'i18n'       => array(
+                'conversationTitle' => __( 'Email conversation', 'sitestaffr' ),
+                'reviewTitle'       => __( 'Email review link', 'sitestaffr' ),
+                'choose'            => __( 'Choose who should receive this email.', 'sitestaffr' ),
+                'noRecipients'      => __( 'No notification recipients are configured yet.', 'sitestaffr' ),
+                'send'              => __( 'Send', 'sitestaffr' ),
+                'cancel'            => __( 'Cancel', 'sitestaffr' ),
+                'sending'           => __( 'Sending…', 'sitestaffr' ),
+                'sent'              => __( 'Email sent.', 'sitestaffr' ),
+                'error'             => __( 'Something went wrong.', 'sitestaffr' ),
+                'pickOne'           => __( 'Choose at least one recipient.', 'sitestaffr' ),
+            ),
+        ) );
     }
 
     /**

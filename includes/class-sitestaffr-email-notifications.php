@@ -56,32 +56,44 @@ class SiteStaffr_Email_Notifications {
      * when a call ends with any terminal status (completed, no-answer, failed, busy, canceled).
      *
      * @since    1.0.0
-     * @param    int       $call_id      The call ID to send notification for.
-     * @param    string    $call_status  Optional. The final call status.
+     * @param    int        $call_id      The call ID to send notification for.
+     * @param    string     $call_status  Optional. The final call status.
+     * @param    array|null $recipients   Optional explicit recipient list (from the
+     *                                     "Email Conversation" picker). When given,
+     *                                     these override the configured primary+CC and
+     *                                     the enabled-toggle gate is skipped (the send
+     *                                     is a deliberate manual action).
      * @return   bool                    True if email sent successfully, false otherwise.
      */
-    public function send_call_notification( $call_id, $call_status = '' ) {
+    public function send_call_notification( $call_id, $call_status = '', $recipients = null ) {
         SiteStaffr_Logger::legacy( 'SiteStaffr Email: send_call_notification called for call_id: ' . $call_id . ', status: ' . $call_status );
 
         // Get settings
         $settings = get_option( 'sitestaffr_settings', array() );
 
-        // Check if notifications are enabled
-        if ( isset( $settings['email_notifications_enabled'] ) && ! $settings['email_notifications_enabled'] ) {
+        $manual = is_array( $recipients ) && ! empty( $recipients );
+
+        // Check if notifications are enabled (automatic sends only; a manual
+        // "Email Conversation" is an explicit user action and always sends).
+        if ( ! $manual && isset( $settings['email_notifications_enabled'] ) && ! $settings['email_notifications_enabled'] ) {
             if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
                 SiteStaffr_Logger::legacy( 'SiteStaffr Email: Notifications are disabled in settings' );
             }
             return false;
         }
 
-        // Get recipient email
-        $to = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
+        // Resolve recipients: explicit picker list, else configured primary + CC.
+        if ( $manual ) {
+            list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
+        } else {
+            $to            = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
+            $cc_recipients = $this->get_additional_notification_recipients( $settings, $to );
+        }
 
         if ( empty( $to ) || ! is_email( $to ) ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid notification email configured' );
             return false;
         }
-        $cc_recipients = $this->get_additional_notification_recipients( $settings, $to );
 
         // Get call data
         $call = $this->get_call_data( $call_id );
@@ -135,13 +147,173 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
+     * Send a "post ready to review" email with a no-login review/publish link.
+     *
+     * Fires when a Blog Agent post lands as a draft under review-by-email mode.
+     * Carries a scoped, expiring magic link to the no-login review surface; the
+     * post body stays in WordPress (only title + a short preview travel to the
+     * middleware for the email).
+     *
+     * @since 1.28.0
+     * @param int        $wp_post_id Draft post ID.
+     * @param array|null $recipients Optional explicit recipient list (from the
+     *                               "Email Review Link" picker). Overrides the
+     *                               configured primary+CC when given.
+     * @param bool       $force      When true, send even if already emailed once
+     *                               (a deliberate manual re-send) and ignore the
+     *                               enabled-toggle gate.
+     * @return bool True if the middleware accepted the request.
+     */
+    public function send_blog_ready_notification( $wp_post_id, $recipients = null, $force = false ) {
+        $wp_post_id = absint( $wp_post_id );
+        $post       = $wp_post_id ? get_post( $wp_post_id ) : null;
+        if ( ! $post ) {
+            return false;
+        }
+
+        $manual = is_array( $recipients ) && ! empty( $recipients );
+
+        // Send-once invariant lives with the sender, so every automatic caller gets
+        // it for free. A forced manual send (Email Review Link) bypasses it.
+        if ( ! $force && get_post_meta( $wp_post_id, '_sitestaffr_blog_review_emailed', true ) ) {
+            return true;
+        }
+
+        $settings = get_option( 'sitestaffr_settings', array() );
+
+        // Blog emails target the Blog agent's OWN recipient list (separate from
+        // conversation notifications). The automatic path honors the Blog agent's
+        // own enable toggle; a manual send (Email Review Link) is deliberate and
+        // bypasses it.
+        if ( $manual ) {
+            list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
+        } else {
+            if ( ! $this->blog_notifications_enabled() ) {
+                return false;
+            }
+            list( $to, $cc_recipients ) = $this->resolve_blog_recipients();
+        }
+        if ( empty( $to ) || ! is_email( $to ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid recipient for blog-ready notice' );
+            return false;
+        }
+
+        $review_url = class_exists( 'SiteStaffr_Magic_Link' )
+            ? SiteStaffr_Magic_Link::generate_scoped_url( 'blog-review', $wp_post_id, 'sitestaffr_blog_review', 30 * DAY_IN_SECONDS )
+            : '';
+        if ( '' === $review_url ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: Could not sign blog review link (no secret); skipping notice' );
+            return false;
+        }
+
+        $preview = wp_trim_words( wp_strip_all_tags( $post->post_content ), 40, '…' );
+        $thumb   = get_the_post_thumbnail_url( $wp_post_id, 'large' );
+
+        $email_data = array(
+            'business_name'      => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+            'post_title'         => get_the_title( $wp_post_id ),
+            'post_preview'       => $preview,
+            'featured_image_url' => $thumb ? $thumb : '',
+            'review_url'         => $review_url,
+            'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
+        );
+
+        $result = $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_blog_ready_email(),
+            $to,
+            $email_data,
+            $cc_recipients
+        );
+
+        if ( $result ) {
+            update_post_meta( $wp_post_id, '_sitestaffr_blog_review_emailed', 1 );
+        }
+
+        $recipient_log = $to;
+        if ( ! empty( $cc_recipients ) ) {
+            $recipient_log .= ' +' . count( $cc_recipients ) . ' CC';
+        }
+        SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Email: blog-ready notice for post #%d to %s — %s', $wp_post_id, $recipient_log, $result ? 'SUCCESS' : 'FAILED' ) );
+
+        return $result;
+    }
+
+    /**
+     * Send a "post published" email with a preview when Autopilot auto-publishes.
+     *
+     * Mirrors send_blog_ready_notification() but for a live post: the CTA links to
+     * the published permalink rather than the no-login review surface. Send-once
+     * guarded so an idempotent re-delivery can't double-email.
+     *
+     * @since 1.28.0
+     * @param int $wp_post_id Published post ID.
+     * @return bool True if the middleware accepted the request.
+     */
+    public function send_blog_published_notification( $wp_post_id ) {
+        $wp_post_id = absint( $wp_post_id );
+        $post       = $wp_post_id ? get_post( $wp_post_id ) : null;
+        if ( ! $post ) {
+            return false;
+        }
+
+        if ( get_post_meta( $wp_post_id, '_sitestaffr_blog_published_emailed', true ) ) {
+            return true;
+        }
+
+        // Blog agent's own enable toggle + recipient list (dedicated option).
+        if ( ! $this->blog_notifications_enabled() ) {
+            return false;
+        }
+        list( $to, $cc_recipients ) = $this->resolve_blog_recipients();
+        if ( empty( $to ) || ! is_email( $to ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid recipient for blog-published notice' );
+            return false;
+        }
+
+        $settings = get_option( 'sitestaffr_settings', array() );
+        $preview  = wp_trim_words( wp_strip_all_tags( $post->post_content ), 40, '…' );
+        $thumb    = get_the_post_thumbnail_url( $wp_post_id, 'large' );
+
+        $email_data = array(
+            'business_name'      => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+            'post_title'         => get_the_title( $wp_post_id ),
+            'post_preview'       => $preview,
+            'featured_image_url' => $thumb ? $thumb : '',
+            'view_url'           => get_permalink( $wp_post_id ),
+            'settings_url'       => admin_url( 'admin.php?page=sitestaffr-my-agent' ),
+        );
+
+        $result = $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_blog_published_email(),
+            $to,
+            $email_data,
+            $cc_recipients
+        );
+
+        if ( $result ) {
+            update_post_meta( $wp_post_id, '_sitestaffr_blog_published_emailed', 1 );
+        }
+
+        $recipient_log = $to;
+        if ( ! empty( $cc_recipients ) ) {
+            $recipient_log .= ' +' . count( $cc_recipients ) . ' CC';
+        }
+        SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Email: blog-published notice for post #%d to %s — %s', $wp_post_id, $recipient_log, $result ? 'SUCCESS' : 'FAILED' ) );
+
+        return $result;
+    }
+
+    /**
      * Send test email to verify settings work via middleware.
      *
      * @since    1.0.0
      * @param    string|null    $to    Optional email address to send to.
+     * @param    string         $agent_label Which agent the test is for ("Voice & Text
+     *                                  Agent" / "Blog Agent"), shown in the email so the
+     *                                  recipient knows which test arrived.
      * @return   bool                  True if email sent successfully, false otherwise.
      */
-    public function send_test_email( $to = null ) {
+    public function send_test_email( $to = null, $agent_label = '' ) {
         $this->last_mail_error = '';
         $settings = get_option( 'sitestaffr_settings', array() );
 
@@ -160,6 +332,7 @@ class SiteStaffr_Email_Notifications {
         $email_data = array(
             'business_name'      => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'Your Business',
             'notification_email' => ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : '',
+            'agent_label'        => (string) $agent_label,
             'dashboard_url'      => admin_url( 'admin.php?page=sitestaffr' ),
             'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
             'current_utc'        => gmdate( 'c' ),
@@ -414,6 +587,81 @@ class SiteStaffr_Email_Notifications {
         }
 
         return $normalized;
+    }
+
+    /**
+     * Resolve the Blog agent's own recipients into [primary $to, $cc[]].
+     *
+     * Reads the dedicated `sitestaffr_blog_notifications` option — fully separate
+     * from conversation notifications, with NO fallback. If no blog email is
+     * configured, $to is empty and no blog email is sent anywhere.
+     *
+     * @since 1.28.0
+     * @return array { 0: string $to, 1: array $cc }
+     */
+    private function resolve_blog_recipients() {
+        $blog = get_option( 'sitestaffr_blog_notifications', array() );
+        $to   = ! empty( $blog['email'] ) ? sanitize_email( $blog['email'] ) : '';
+        if ( empty( $to ) || ! is_email( $to ) ) {
+            return array( '', array() );
+        }
+
+        $cc = array();
+        if ( ! empty( $blog['cc'] ) ) {
+            foreach ( $this->parse_notification_email_list( $blog['cc'] ) as $cc_email ) {
+                if ( strtolower( $cc_email ) !== strtolower( $to ) ) {
+                    $cc[] = $cc_email;
+                }
+            }
+            $cc = array_slice( $cc, 0, 5 );
+        }
+        return array( $to, $cc );
+    }
+
+    /**
+     * Whether blog email notifications are enabled (dedicated option).
+     *
+     * @since 1.28.0
+     * @return bool
+     */
+    private function blog_notifications_enabled() {
+        $blog = get_option( 'sitestaffr_blog_notifications', array() );
+        return ! isset( $blog['enabled'] ) || $blog['enabled'];
+    }
+
+    /**
+     * Split an explicit recipient list into [primary $to, $cc[]].
+     *
+     * Used by the manual "Email Conversation" / "Email Review Link" actions: the
+     * first valid address becomes the primary recipient, the rest (deduped, capped
+     * at 5) become CC.
+     *
+     * @since 1.28.0
+     * @param array $recipients Raw recipient emails.
+     * @return array { 0: string $to, 1: array $cc }
+     */
+    private function split_recipients( $recipients ) {
+        $valid = array();
+        $seen  = array();
+        foreach ( (array) $recipients as $candidate ) {
+            $email = sanitize_email( (string) $candidate );
+            if ( empty( $email ) || ! is_email( $email ) ) {
+                continue;
+            }
+            $key = strtolower( $email );
+            if ( isset( $seen[ $key ] ) ) {
+                continue;
+            }
+            $seen[ $key ] = true;
+            $valid[]      = $email;
+        }
+
+        if ( empty( $valid ) ) {
+            return array( '', array() );
+        }
+
+        $to = array_shift( $valid );
+        return array( $to, array_slice( $valid, 0, 5 ) );
     }
 
     /**

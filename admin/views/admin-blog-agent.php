@@ -329,6 +329,9 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                                         <td class="sitestaffr-blog-draft-actions">
                                             <?php if ( ! empty( $job->wp_post_id ) ) : ?>
                                                 <a href="<?php echo esc_url( get_edit_post_link( $job->wp_post_id ) ); ?>" class="button button-small"><?php esc_html_e( 'Edit Draft', 'sitestaffr' ); ?></a>
+                                                <?php if ( 'draft' === get_post_status( $job->wp_post_id ) ) : ?>
+                                                    <button type="button" class="button button-small sitestaffr-blog-email-review" data-sitestaffr-email="review_link" data-id="<?php echo (int) $job->wp_post_id; ?>"><?php esc_html_e( 'Email Review Link', 'sitestaffr' ); ?></button>
+                                                <?php endif; ?>
                                             <?php endif; ?>
                                             <button type="button" class="button button-small button-link-delete sitestaffr-blog-delete" data-id="<?php echo (int) $job->id; ?>"><?php esc_html_e( 'Delete', 'sitestaffr' ); ?></button>
                                         </td>
@@ -455,19 +458,22 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
 
                             <?php /* Topic approval toggle removed 1.23.14 — Skip on the Upcoming Topics list is the rejection mechanism. */ ?>
 
-                            <div class="sitestaffr-blog-form-field sitestaffr-toggle-row">
-                                <label class="sitestaffr-toggle-switch">
-                                    <input type="checkbox" id="sitestaffr-blog-auto-publish" value="1" <?php checked( $blog_settings['auto_publish'] ); ?> />
-                                    <span class="sitestaffr-toggle-slider"></span>
-                                </label>
-                                <div class="sitestaffr-toggle-label">
-                                    <span>
-                                        <?php esc_html_e( 'Auto-publish Autopilot posts', 'sitestaffr' ); ?>
-                                        <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'When disabled, Autopilot posts are saved as drafts for your review.', 'sitestaffr' ); ?>">
-                                            <span class="dashicons dashicons-info" aria-hidden="true"></span>
-                                        </span>
+                            <?php $autopilot_delivery = ! empty( $blog_settings['review_by_email'] ) ? 'review' : 'publish'; ?>
+                            <div class="sitestaffr-blog-form-field sitestaffr-blog-radio-group">
+                                <label class="sitestaffr-blog-radio-group-label">
+                                    <?php esc_html_e( 'When Autopilot generates a post', 'sitestaffr' ); ?>
+                                    <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Choose one: publish automatically (you get an email with a preview), or have us email you a no-login link to review, edit, and publish it yourself.', 'sitestaffr' ); ?>">
+                                        <span class="dashicons dashicons-info" aria-hidden="true"></span>
                                     </span>
-                                </div>
+                                </label>
+                                <label class="sitestaffr-blog-radio-row">
+                                    <input type="radio" name="autopilot_delivery" value="publish" <?php checked( $autopilot_delivery, 'publish' ); ?> />
+                                    <span><?php esc_html_e( 'Publish it automatically and email me a preview', 'sitestaffr' ); ?></span>
+                                </label>
+                                <label class="sitestaffr-blog-radio-row">
+                                    <input type="radio" name="autopilot_delivery" value="review" <?php checked( $autopilot_delivery, 'review' ); ?> />
+                                    <span><?php esc_html_e( 'Email me to review and publish it myself (saved as a draft, no login needed)', 'sitestaffr' ); ?></span>
+                                </label>
                             </div>
                         </div>
                     </div>
@@ -481,6 +487,79 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                         <span id="sitestaffr-blog-settings-status" class="sitestaffr-inline-status"></span>
                     </div>
 
+                </div>
+            </div>
+        </section>
+
+        <!-- Blog email recipients — its own list + enable, separate from conversation
+             notifications. Mirrors the Voice & Text agent's notification card. -->
+        <section class="sitestaffr-settings-card sitestaffr-settings-card-email sitestaffr-email-notifications">
+            <header class="sitestaffr-settings-card-header">
+                <h2>
+                    <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
+                    <?php esc_html_e( 'Email Notification Settings', 'sitestaffr' ); ?>
+                </h2>
+            </header>
+            <div class="sitestaffr-settings-card-body">
+                <?php
+                $sitestaffr_blog_notif = get_option( 'sitestaffr_blog_notifications', array() );
+                $blog_notif_enabled    = ! isset( $sitestaffr_blog_notif['enabled'] ) || $sitestaffr_blog_notif['enabled'];
+                $blog_notif_email      = ! empty( $sitestaffr_blog_notif['email'] ) ? $sitestaffr_blog_notif['email'] : '';
+                $blog_notif_cc         = ! empty( $sitestaffr_blog_notif['cc'] ) ? $sitestaffr_blog_notif['cc'] : '';
+                ?>
+                <div class="sitestaffr-email-layout">
+                    <div class="sitestaffr-email-primary">
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr-blog-notif-enabled"><?php esc_html_e( 'Enable Notifications', 'sitestaffr' ); ?></label>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <label class="sitestaffr-email-checkbox-label">
+                                    <input type="checkbox" id="sitestaffr-blog-notif-enabled" value="1" <?php checked( $blog_notif_enabled ); ?> />
+                                    <?php esc_html_e( 'Send email notifications for blog posts', 'sitestaffr' ); ?>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr-blog-notif-email"><?php esc_html_e( 'Notification Email', 'sitestaffr' ); ?></label>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <input type="email" id="sitestaffr-blog-notif-email" value="<?php echo esc_attr( $blog_notif_email ); ?>" class="regular-text" placeholder="blog@email.com" />
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr-blog-notif-cc"><?php esc_html_e( 'Additional Emails (CC)', 'sitestaffr' ); ?></label>
+                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Separate multiple emails with commas. Up to 5 additional addresses can be CC\'d.', 'sitestaffr' ); ?>">
+                                    <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                                </span>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <input type="text" id="sitestaffr-blog-notif-cc" value="<?php echo esc_attr( $blog_notif_cc ); ?>" class="regular-text sitestaffr-notification-cc-input" placeholder="manager@example.com, team@example.com" />
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row sitestaffr-email-row-actions">
+                            <button type="button" id="sitestaffr-blog-notif-save" class="button button-primary">
+                                <span class="dashicons dashicons-saved"></span>
+                                <span class="sitestaffr-save-notif-text"><?php esc_html_e( 'Save Notification Settings', 'sitestaffr' ); ?></span>
+                            </button>
+                            <span id="sitestaffr-blog-notif-save-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>
+                        </div>
+                    </div>
+
+                    <aside class="sitestaffr-email-test-panel">
+                        <h3><?php esc_html_e( 'Test Email Notifications', 'sitestaffr' ); ?></h3>
+                        <p><?php esc_html_e( 'Send a test email to verify your notification settings are working correctly.', 'sitestaffr' ); ?></p>
+                        <button type="button" id="sitestaffr-blog-notif-test" class="button button-secondary">
+                            <span class="dashicons dashicons-email"></span>
+                            <?php esc_html_e( 'Send Test Email', 'sitestaffr' ); ?>
+                        </button>
+                        <span id="sitestaffr-blog-notif-test-status" class="sitestaffr-inline-status"></span>
+                    </aside>
                 </div>
             </div>
         </section>

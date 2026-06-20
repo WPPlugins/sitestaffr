@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.27.2
+Stable tag: 1.28.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,13 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.28.0 - 2026-06-19 =
+* Added: Review and publish Blog Agent posts straight from an email — a secure, expiring link opens a branded review page where you can edit the title, body, SEO fields, and featured image, then Publish or Discard, all with no WordPress login.
+* Added: Autopilot delivery choice — publish automatically (with a "published" preview email) or hold each post as a draft and send a review link first.
+* Added: A dedicated Blog Agent email recipient list (separate from conversation notifications), a recipient picker for sending review links, and agent-labelled test emails.
+* Fixed: JSON-LD schema no longer shows as raw text on the review page; SEO titles/descriptions are trimmed at a word boundary (no trailing "…"); blog emails use a sharper featured image; deleted posts no longer linger in the drafts list.
+* Changed: The review page opens as a clean read-only preview with an Edit button (taller resizable editor, live image preview, SEO title editing); notification settings moved under My AI Agent → Voice & Behavior.
 
 = 1.27.2 - 2026-06-18 =
 * Changed: The Qualified Leads page now shows your full lead history (newest first) instead of only the current billing cycle, so it's never empty just because a new cycle started.
