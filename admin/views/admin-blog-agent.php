@@ -15,13 +15,20 @@ if ( ! defined( 'WPINC' ) ) {
 }
 
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+// Refresh post + topic budget from the middleware on page load (best-effort) so
+// grants, resets, renewals, and exempt "Unlimited" status show immediately rather
+// than only after a generation.
+if ( class_exists( 'SiteStaffr_AI_Client' ) ) {
+	( new SiteStaffr_AI_Client() )->refresh_blog_budget();
+}
 $blog_settings         = SiteStaffr_Blog_Manager::get_settings();
 $blog_jobs             = SiteStaffr_Blog_Manager::get_all_jobs();
+$topic_unlimited       = ! empty( $blog_settings['topic_unlimited'] );
 $topic_remaining       = max( 0, (int) $blog_settings['topic_budget'] - (int) $blog_settings['topic_budget_used'] );
 $post_budget           = max( 0, (int) $blog_settings['post_budget'] );
 $post_remaining        = max( 0, $post_budget - (int) $blog_settings['post_budget_used'] );
 $has_post_credits      = $post_remaining > 0;
-$has_topic_credits     = $topic_remaining > 0;
+$has_topic_credits     = $topic_unlimited || $topic_remaining > 0;
 $usage_state_class     = $has_post_credits ? '' : 'is-zero';
 // Real billing-cycle reset date supplied by middleware (empty until the first
 // blog response syncs it — then UI copy falls back to generic "this month").
@@ -114,12 +121,16 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             <span>
                 <strong><?php esc_html_e( 'Topics:', 'sitestaffr' ); ?></strong>
                 <?php
-                printf(
-                    /* translators: %1$d: remaining, %2$d: total */
-                    esc_html__( '%1$d of %2$d remaining', 'sitestaffr' ),
-                    $topic_remaining,
-                    (int) $blog_settings['topic_budget']
-                );
+                if ( $topic_unlimited ) {
+                    esc_html_e( 'Unlimited', 'sitestaffr' );
+                } else {
+                    printf(
+                        /* translators: %1$d: remaining, %2$d: total */
+                        esc_html__( '%1$d of %2$d remaining', 'sitestaffr' ),
+                        $topic_remaining,
+                        (int) $blog_settings['topic_budget']
+                    );
+                }
                 ?>
             </span>
             <?php if ( $next_due_label ) : ?>
@@ -311,6 +322,13 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                             </thead>
                             <tbody>
                                 <?php foreach ( $blog_jobs as $job ) : ?>
+                                    <?php
+                                    // Prefer the CURRENT WP post title (reflects any edit); fall back to
+                                    // the original generation topic when there is no post yet.
+                                    $row_title = ( ! empty( $job->wp_post_id ) && get_the_title( $job->wp_post_id ) )
+                                        ? get_the_title( $job->wp_post_id )
+                                        : $job->topic;
+                                    ?>
                                     <tr data-job-id="<?php echo (int) $job->id; ?>">
                                         <td>
                                             <?php if ( 'generating' === $job->status ) : ?>
@@ -323,14 +341,14 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                                                 <span class="sitestaffr-blog-status"><?php echo esc_html( ucfirst( $job->status ) ); ?></span>
                                             <?php endif; ?>
                                         </td>
-                                        <td><?php echo esc_html( $job->topic ); ?></td>
+                                        <td><?php echo esc_html( $row_title ); ?></td>
                                         <td><?php echo esc_html( $job->keyword ); ?></td>
-                                        <td><?php echo esc_html( mysql2date( 'M j, Y g:i a', $job->created_at ) ); ?></td>
+                                        <td><?php echo esc_html( mysql2date( 'M j, g:i a', $job->created_at ) ); ?></td>
                                         <td class="sitestaffr-blog-draft-actions">
                                             <?php if ( ! empty( $job->wp_post_id ) ) : ?>
                                                 <a href="<?php echo esc_url( get_edit_post_link( $job->wp_post_id ) ); ?>" class="button button-small"><?php esc_html_e( 'Edit Draft', 'sitestaffr' ); ?></a>
                                                 <?php if ( 'draft' === get_post_status( $job->wp_post_id ) ) : ?>
-                                                    <button type="button" class="button button-small sitestaffr-blog-email-review" data-sitestaffr-email="review_link" data-id="<?php echo (int) $job->wp_post_id; ?>"><?php esc_html_e( 'Email Review Link', 'sitestaffr' ); ?></button>
+                                                    <button type="button" class="button button-small sitestaffr-blog-email-review" data-sitestaffr-email="review_link" data-id="<?php echo (int) $job->wp_post_id; ?>" title="<?php esc_attr_e( 'Email Review Link', 'sitestaffr' ); ?>" aria-label="<?php esc_attr_e( 'Email Review Link', 'sitestaffr' ); ?>"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></button>
                                                 <?php endif; ?>
                                             <?php endif; ?>
                                             <button type="button" class="button button-small button-link-delete sitestaffr-blog-delete" data-id="<?php echo (int) $job->id; ?>"><?php esc_html_e( 'Delete', 'sitestaffr' ); ?></button>

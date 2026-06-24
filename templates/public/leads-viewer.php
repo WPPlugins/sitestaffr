@@ -38,10 +38,13 @@ $sitestaffr_page_title = ! empty( $business_name )
 		<div class="sitestaffr-tv-topbar-inner">
 			<img src="<?php echo esc_url( $logo_url ); ?>" alt="SiteStaffr">
 			<?php if ( $sitestaffr_lead_count > 0 ) : ?>
-				<span class="sitestaffr-leads-actions">
-					<button type="button" onclick="window.print()" class="sitestaffr-tv-print-btn"><?php echo esc_html__( 'Print / Download PDF', 'sitestaffr' ); ?></button>
-					<a href="<?php echo esc_url( $csv_url ); ?>" class="sitestaffr-leads-csv-btn"><?php echo esc_html__( 'Download CSV', 'sitestaffr' ); ?></a>
-				</span>
+				<details class="sitestaffr-leads-actions">
+					<summary class="sitestaffr-leads-actions-toggle"><?php echo esc_html__( 'Actions', 'sitestaffr' ); ?></summary>
+					<div class="sitestaffr-leads-actions-menu">
+						<button type="button" onclick="window.print()" class="sitestaffr-tv-print-btn"><?php echo esc_html__( 'Print / Download PDF', 'sitestaffr' ); ?></button>
+						<a href="<?php echo esc_url( $csv_url ); ?>" class="sitestaffr-leads-csv-btn"><?php echo esc_html__( 'Download CSV', 'sitestaffr' ); ?></a>
+					</div>
+				</details>
 			<?php endif; ?>
 		</div>
 	</div>
@@ -121,9 +124,9 @@ $sitestaffr_page_title = ! empty( $business_name )
 								$sitestaffr_clean_phone    = preg_replace( '/[^\d+]/', '', (string) $sitestaffr_lead->lead_phone );
 								?>
 								<tr>
-									<td><?php echo esc_html( SiteStaffr_Leads::format_lead_date( $sitestaffr_lead ) ); ?></td>
-									<td><?php echo esc_html( $sitestaffr_lead->lead_name ); ?></td>
-									<td>
+									<td data-label="<?php echo esc_attr__( 'Date', 'sitestaffr' ); ?>"><?php echo esc_html( SiteStaffr_Leads::format_lead_date( $sitestaffr_lead ) ); ?></td>
+									<td data-label="<?php echo esc_attr__( 'Name', 'sitestaffr' ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_name ); ?></td>
+									<td data-label="<?php echo esc_attr__( 'Contact', 'sitestaffr' ); ?>">
 										<?php if ( ! empty( $sitestaffr_lead->lead_phone ) ) : ?>
 											<a href="<?php echo esc_attr( 'tel:' . $sitestaffr_clean_phone ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_phone ); ?></a><br>
 										<?php endif; ?>
@@ -131,8 +134,8 @@ $sitestaffr_page_title = ! empty( $business_name )
 											<a href="<?php echo esc_attr( 'mailto:' . $sitestaffr_lead->lead_email ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_email ); ?></a>
 										<?php endif; ?>
 									</td>
-									<td><?php echo esc_html( $sitestaffr_lead->lead_interest ); ?></td>
-									<td>
+									<td data-label="<?php echo esc_attr__( 'What they wanted', 'sitestaffr' ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_interest ); ?></td>
+									<td data-label="<?php echo esc_attr__( 'Conversation', 'sitestaffr' ); ?>">
 										<?php if ( $sitestaffr_transcript_url ) : ?>
 											<a href="<?php echo esc_url( $sitestaffr_transcript_url ); ?>"><?php echo esc_html__( 'View', 'sitestaffr' ); ?></a>
 										<?php endif; ?>

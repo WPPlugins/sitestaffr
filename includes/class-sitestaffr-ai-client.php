@@ -847,7 +847,70 @@ class SiteStaffr_AI_Client {
 			return new WP_Error( 'topic_suggest_error', 'Middleware error: HTTP ' . $code );
 		}
 
+		// Topics are server-authoritative: the middleware returns the topic budget
+		// snapshot (null = exempt/unlimited). Sync it so the plugin display + gate
+		// reflect the server truth. This is the only writer of topic_budget_used.
+		if ( is_array( $data ) && array_key_exists( 'topics_budget', $data ) ) {
+			SiteStaffr_Blog_Manager::sync_topic_budget_from_middleware( $data['topics_budget'] );
+		}
+
 		return isset( $data['topics'] ) && is_array( $data['topics'] ) ? $data['topics'] : array();
+	}
+
+	/**
+	 * Read-only budget refresh for the Blog Agent page on load.
+	 *
+	 * Pulls the live post + topic budget from the middleware and syncs both, so
+	 * server-side changes (grants, resets, renewals, exempt status) show without
+	 * waiting for a generation. Best-effort: a failure leaves the cached numbers.
+	 *
+	 * @since 1.29.0
+	 * @return bool True on a successful sync, false otherwise.
+	 */
+	public function refresh_blog_budget() {
+		if ( empty( $this->site_token ) ) {
+			return false;
+		}
+
+		$timestamp = time();
+		$body      = array(
+			'site_token' => $this->site_token,
+			'timestamp'  => $timestamp,
+		);
+		$signature = $this->generate_request_signature( $body, $timestamp );
+		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/budget';
+
+		$response = wp_remote_post(
+			$endpoint,
+			array(
+				'headers' => array(
+					'Content-Type'           => 'application/json',
+					'X-SiteStaffr-Signature' => $signature,
+					'X-SiteStaffr-Timestamp' => $timestamp,
+					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+				),
+				'body'    => wp_json_encode( $body ),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return false;
+		}
+
+		$code = wp_remote_retrieve_response_code( $response );
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( 200 !== $code || json_last_error() !== JSON_ERROR_NONE || empty( $data['success'] ) ) {
+			return false;
+		}
+
+		if ( array_key_exists( 'budget', $data ) ) {
+			SiteStaffr_Blog_Manager::sync_budget_from_middleware( $data['budget'] );
+		}
+		if ( array_key_exists( 'topics_budget', $data ) ) {
+			SiteStaffr_Blog_Manager::sync_topic_budget_from_middleware( $data['topics_budget'] );
+		}
+		return true;
 	}
 }
 // phpcs:enable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching

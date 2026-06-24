@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.28.0
+Stable tag: 1.29.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -171,6 +171,16 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 
 == Changelog ==
 
+= 1.29.0 - 2026-06-24 =
+* Added: Your Business Information now writes itself — click Generate Profile and SiteStaffr turns your synced website content into a polished, confident business description (not a hedged summary). It's one editable document: a highlighted Summary your AI receptionist uses on every conversation, plus a Detailed Profile your Blog Agent uses to write posts grounded in your business. The Business Information screen is redesigned into a cleaner two-column layout with full-width, character-counted editors.
+* Added: Blog Agent topic credits are now managed on our servers (like post credits); sites we exempt show "Unlimited", and the Blog Agent page refreshes your post and topic budget the moment it loads.
+* Changed: Better, more varied blog topic suggestions — grounded in live search research, genuinely different angles (no near-duplicates), proper Title Case, and no past-year references. Drafts table polish: the title reflects the post's current title after an edit, the Created column drops the year, and "Email Review Link" is now a compact envelope icon.
+* Fixed: The public "View All Leads" page lays out cleanly on mobile (each lead becomes a labeled card) instead of overflowing the screen. Text chat no longer leaves a visitor on an endless typing indicator if a request stalls.
+* Removed: The dev-only "Diagnose" button on the AI Knowledge page.
+
+= 1.28.1 - 2026-06-19 =
+* Fixed: Text chat now aborts a hung or stalled request after 30 seconds with a clear "please try again" message, instead of leaving the visitor staring at a typing indicator. Re-armed on each streamed chunk, so slow-but-alive responses are never cut off.
+
 = 1.28.0 - 2026-06-19 =
 * Added: Review and publish Blog Agent posts straight from an email — a secure, expiring link opens a branded review page where you can edit the title, body, SEO fields, and featured image, then Publish or Discard, all with no WordPress login.
 * Added: Autopilot delivery choice — publish automatically (with a "published" preview email) or hold each post as a draft and send a review link first.
@@ -335,6 +345,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.29.0 =
+Business Information can now generate itself: click Generate Profile to turn your synced website content into a polished business description your AI receptionist and Blog Agent both use. Blog topic credits are now server-managed (exempt sites show "Unlimited"). Recommended for all sites.
 
 = 1.27.2 =
 The Qualified Leads page now shows your full lead history instead of just the current billing cycle. Recommended for all sites on 1.27.x.

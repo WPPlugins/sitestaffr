@@ -700,7 +700,7 @@ class SiteStaffr_Blog_Manager {
 
         $business_context = array(
             'name'        => isset( $settings['business_name'] ) ? $settings['business_name'] : '',
-            'description' => isset( $settings['business_context'] ) ? $settings['business_context'] : '',
+            'description' => self::get_content_business_description(),
             'brand_color' => (string) $brand_color,
         );
 
@@ -960,12 +960,16 @@ class SiteStaffr_Blog_Manager {
             return false;
         }
 
-        $topic_budget = isset( $blog_settings['topic_budget'] ) ? (int) $blog_settings['topic_budget'] : 16;
-        $topic_used   = isset( $blog_settings['topic_budget_used'] ) ? (int) $blog_settings['topic_budget_used'] : 0;
-        if ( $topic_used >= $topic_budget ) {
-            return false;
+        // Topic budget is server-authoritative; exempt sites are unlimited.
+        $topic_unlimited = ! empty( $blog_settings['topic_unlimited'] );
+        $topic_budget    = isset( $blog_settings['topic_budget'] ) ? (int) $blog_settings['topic_budget'] : 16;
+        $topic_used      = isset( $blog_settings['topic_budget_used'] ) ? (int) $blog_settings['topic_budget_used'] : 0;
+        if ( ! $topic_unlimited ) {
+            if ( $topic_used >= $topic_budget ) {
+                return false;
+            }
+            $shortfall = min( $shortfall, $topic_budget - $topic_used );
         }
-        $shortfall = min( $shortfall, $topic_budget - $topic_used );
 
         $args          = self::build_topic_request_args( $blog_settings, $queue );
         $args['count'] = $shortfall;
@@ -993,12 +997,36 @@ class SiteStaffr_Blog_Manager {
         }
         self::save_topic_queue( $queue );
 
-        // Refetch: save_topic_queue persisted the queue into settings.
-        $blog_settings                      = self::get_settings();
-        $blog_settings['topic_budget_used'] = $topic_used + count( $topics );
-        self::save_settings( $blog_settings );
+        // topic_budget_used is written by sync_topic_budget_from_middleware() from
+        // the suggest response (server-authoritative) — no local increment here.
 
         return true;
+    }
+
+    /**
+     * The business description CONTENT features (blog topics, writing) should use:
+     * the rich Business Profile when present, falling back to the lean identity.
+     * The lean identity stays reserved for the live receptionist prompt.
+     *
+     * @since 1.29.0
+     * @return string
+     */
+    private static function get_content_business_description() {
+        $settings = get_option( 'sitestaffr_settings', array() );
+        if ( ! is_array( $settings ) ) {
+            $settings = array();
+        }
+        // Storage is split: business_context = SUMMARY, business_profile = BODY only. Recombine the
+        // full profile for content features. (Defensively strip a legacy SUMMARY from the body.)
+        $summary = isset( $settings['business_context'] ) ? trim( (string) $settings['business_context'] ) : '';
+        $body    = isset( $settings['business_profile'] ) ? trim( (string) $settings['business_profile'] ) : '';
+        if ( '' !== $body && class_exists( 'SiteStaffr_Admin' ) ) {
+            $body = SiteStaffr_Admin::strip_summary_section( $body );
+        }
+        if ( '' !== $summary && '' !== $body ) {
+            return "SUMMARY\n\n" . $summary . "\n\n" . $body;
+        }
+        return '' !== $body ? $body : $summary;
     }
 
     /**
@@ -1028,7 +1056,7 @@ class SiteStaffr_Blog_Manager {
         return array(
             'business_context' => array(
                 'name'        => isset( $settings['business_name'] ) ? $settings['business_name'] : '',
-                'description' => isset( $settings['business_context'] ) ? $settings['business_context'] : '',
+                'description' => self::get_content_business_description(),
             ),
             'existing_content' => $existing,
             'previous_topics'  => $previous,
@@ -1054,8 +1082,9 @@ class SiteStaffr_Blog_Manager {
         self::maybe_reset_budgets();
         $blog_settings = self::get_settings();
 
-        $topic_used = (int) $blog_settings['topic_budget_used'];
-        if ( $topic_used >= (int) $blog_settings['topic_budget'] ) {
+        // Topic budget is server-authoritative; exempt sites are unlimited.
+        if ( empty( $blog_settings['topic_unlimited'] )
+            && (int) $blog_settings['topic_budget_used'] >= (int) $blog_settings['topic_budget'] ) {
             return new WP_Error( 'topic_budget_exhausted', __( 'No topic credits remain this month.', 'sitestaffr' ) );
         }
 
@@ -1074,9 +1103,8 @@ class SiteStaffr_Blog_Manager {
             return new WP_Error( 'topic_suggest_empty', __( 'The AI did not return a topic. Please try again.', 'sitestaffr' ) );
         }
 
-        $blog_settings                      = self::get_settings();
-        $blog_settings['topic_budget_used'] = $topic_used + 1;
-        self::save_settings( $blog_settings );
+        // topic_budget_used is written by sync_topic_budget_from_middleware() from
+        // the suggest response (server-authoritative) — no local increment here.
 
         return array(
             'topic'     => sanitize_text_field( $topics[0]['topic'] ),
@@ -1137,6 +1165,66 @@ class SiteStaffr_Blog_Manager {
                     $dirty                              = true;
                 }
             }
+        }
+
+        if ( $dirty ) {
+            self::save_settings( $blog_settings );
+        }
+    }
+
+    /**
+     * Sync the topic counter + effective limit from a middleware budget snapshot.
+     *
+     * Mirrors sync_budget_from_middleware for topics (server-authoritative since
+     * the topic-metering migration). The ONLY writer of topic_budget_used. The
+     * middleware sends `topics_budget` on each /topics/suggest response:
+     *   - null  → the site is exempt: unlimited topics (no cap, no block).
+     *   - array → { limit, used, resets_at } metered values.
+     *
+     * @since 1.29.0
+     * @param array|null $topics The `topics_budget` value from the response.
+     */
+    public static function sync_topic_budget_from_middleware( $topics ) {
+        $blog_settings = self::get_settings();
+        $dirty         = false;
+
+        if ( null === $topics ) {
+            // Exempt site → unlimited.
+            if ( empty( $blog_settings['topic_unlimited'] ) ) {
+                $blog_settings['topic_unlimited'] = true;
+                $dirty                            = true;
+            }
+        } elseif ( is_array( $topics ) ) {
+            if ( ! empty( $blog_settings['topic_unlimited'] ) ) {
+                $blog_settings['topic_unlimited'] = false;
+                $dirty                            = true;
+            }
+            if ( isset( $topics['used'] ) && is_numeric( $topics['used'] ) ) {
+                $used = max( 0, (int) $topics['used'] );
+                if ( $used !== (int) $blog_settings['topic_budget_used'] ) {
+                    $blog_settings['topic_budget_used'] = $used;
+                    $dirty                              = true;
+                }
+            }
+            if ( isset( $topics['limit'] ) && is_numeric( $topics['limit'] ) ) {
+                $limit = max( 0, (int) $topics['limit'] );
+                if ( $limit !== (int) $blog_settings['topic_budget_synced'] ) {
+                    $blog_settings['topic_budget_synced'] = $limit;
+                    $dirty                                = true;
+                }
+            }
+            if ( isset( $topics['resets_at'] ) && is_string( $topics['resets_at'] ) ) {
+                $resets_ts = strtotime( $topics['resets_at'] );
+                if ( false !== $resets_ts && $resets_ts > time() ) {
+                    $resets_iso = gmdate( 'Y-m-d\TH:i:s\Z', $resets_ts );
+                    if ( $resets_iso !== $blog_settings['budget_reset_date'] ) {
+                        $blog_settings['budget_reset_date'] = $resets_iso;
+                        $dirty                              = true;
+                    }
+                }
+            }
+        } else {
+            return;
         }
 
         if ( $dirty ) {
@@ -1432,11 +1520,13 @@ class SiteStaffr_Blog_Manager {
             'schedule_days'      => array( 'tuesday', 'thursday' ),
             'schedule_time'      => '09:00',
             'schedule_timezone'  => 'America/New_York',
-            'post_budget_used'   => 0,
-            'topic_budget_used'  => 0,
-            'post_budget_synced' => 0,
-            'budget_reset_date'  => '',
-            'next_due_at'        => '',
+            'post_budget_used'    => 0,
+            'topic_budget_used'   => 0,
+            'post_budget_synced'  => 0,
+            'topic_budget_synced' => 0,
+            'topic_unlimited'     => false,
+            'budget_reset_date'   => '',
+            'next_due_at'         => '',
         );
 
         $blog_settings = wp_parse_args(
@@ -1447,12 +1537,16 @@ class SiteStaffr_Blog_Manager {
         // post_budget is the EFFECTIVE limit (plan + any manual grant). The
         // middleware is the source of truth: it returns the effective limit as
         // budget.limit on each blog response, synced into post_budget_synced.
-        // Fall back to the plan limit before the first sync. topic_budget stays
-        // plan-based (grants apply to posts only).
-        $plan_budget                   = self::get_plan_post_budget();
-        $synced_budget                 = (int) $blog_settings['post_budget_synced'];
-        $blog_settings['post_budget']  = $synced_budget > 0 ? $synced_budget : $plan_budget;
-        $blog_settings['topic_budget'] = 2 * $plan_budget;
+        // Fall back to the plan limit before the first sync. Topics are now
+        // server-authoritative too: the middleware returns the effective topic
+        // limit (2x posts + grant) synced into topic_budget_synced; before the
+        // first sync, fall back to the plan-based 2x. topic_unlimited (exempt
+        // sites) means no cap at all.
+        $plan_budget                    = self::get_plan_post_budget();
+        $synced_budget                  = (int) $blog_settings['post_budget_synced'];
+        $blog_settings['post_budget']   = $synced_budget > 0 ? $synced_budget : $plan_budget;
+        $synced_topic                   = (int) $blog_settings['topic_budget_synced'];
+        $blog_settings['topic_budget']  = $synced_topic > 0 ? $synced_topic : 2 * $plan_budget;
 
         return $blog_settings;
     }

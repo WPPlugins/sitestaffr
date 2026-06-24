@@ -82,9 +82,6 @@ $sitestaffr_embedded = isset( $sitestaffr_embedded ) && $sitestaffr_embedded;
 		<button type="button" class="button" id="unsync-knowledge-btn" disabled style="margin-left: 8px; color: #b32d2e;">
 			<?php esc_html_e( 'Unsync Selected', 'sitestaffr' ); ?>
 		</button>
-		<button type="button" class="button" id="diagnose-knowledge-btn" style="margin-left: 8px;">
-			<?php esc_html_e( 'Diagnose', 'sitestaffr' ); ?>
-		</button>
 		<button type="button" class="button sitestaffr-add-manual-knowledge" id="sitestaffr-add-standalone-knowledge" style="margin-left: 8px;">
 			<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
 			<?php esc_html_e( 'Add Knowledge', 'sitestaffr' ); ?>

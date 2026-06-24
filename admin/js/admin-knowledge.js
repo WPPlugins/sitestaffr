@@ -39,7 +39,6 @@
 		$('#sync-knowledge-btn').on('click', startSync);
 		$('#unsync-knowledge-btn').on('click', startUnsync);
 		$('#resync-changed-btn').on('click', resyncChanged);
-		$('#diagnose-knowledge-btn').on('click', runDiagnostic);
 
 		// --- Manual knowledge form ---
 		$('#sitestaffr-add-standalone-knowledge').on('click', function() {
@@ -469,98 +468,6 @@
 			ids.push(parseInt($(this).val(), 10));
 		});
 		return ids;
-	}
-
-	// --- Diagnostic ---
-
-	function runDiagnostic() {
-		var ids = getCheckedItems();
-		// Use first checked item, or first content item with content.
-		var testId = ids.length > 0 ? ids[0] : (contentItems.length > 0 ? contentItems[0].id : 0);
-		if (!testId) {
-			showError('No pages available to diagnose.');
-			return;
-		}
-
-		$('#sync-status').html('<strong>Running diagnostic on post ' + testId + '...</strong>');
-		var results = [];
-
-		var levels = [
-			{ level: 0, label: 'REST API routing (static response)' },
-			{ level: 1, label: 'DB metadata query' },
-			{ level: 2, label: 'Post content extraction (DB)' },
-			{ level: 3, label: 'Text extraction (DB + rendered page fallback)' },
-			{ level: 4, label: 'Chunking (PHP string split)' },
-			{ level: 5, label: 'Chunk + DB delete old chunks' },
-			{ level: 6, label: 'Chunk + delete + set_transient' },
-			{ level: 99, label: 'Full sync (all operations)' }
-		];
-
-		var current = 0;
-
-		function testNext() {
-			if (current >= levels.length) {
-				var html = '<strong>Diagnostic results (post ' + testId + '):</strong><br>';
-				results.forEach(function(r) {
-					var color = r.ok ? '#065f46' : '#991b1b';
-					html += '<span style="color:' + color + ';">' + (r.ok ? 'PASS' : 'FAIL') + '</span> ' + r.label;
-					if (r.detail) html += ' — ' + r.detail;
-					html += '<br>';
-				});
-				$('#sync-status').html(html);
-				return;
-			}
-
-			var lvl = levels[current];
-			var payload = { post_id: testId, debug_level: lvl.level };
-
-			$.ajax({
-				url: sitestaffr_knowledge.rest_url + 'knowledge/prepare',
-				method: 'POST',
-				contentType: 'application/json',
-				data: JSON.stringify(payload),
-				beforeSend: function(xhr) {
-					xhr.setRequestHeader('X-WP-Nonce', sitestaffr_knowledge.rest_nonce);
-				},
-				success: function(response) {
-					var ok = response.success !== false;
-					var detail = '';
-					if (response.content_bytes) detail = response.content_bytes + ' bytes in DB';
-					if (response.content_length) detail = response.content_length + ' chars loaded';
-					if (response.text_length !== undefined) detail = response.text_length + ' chars' + (response.source ? ' (' + response.source + ')' : '');
-					if (response.total_chunks) detail = response.total_chunks + ' chunks';
-					if (response.total) detail = response.total + ' chunks';
-					if (response.message && !ok) detail = response.message;
-					if (response.fetch_debug) {
-						var fd = response.fetch_debug;
-						var parts = [];
-						if (fd.error) parts.push('fetch error: ' + fd.error);
-						if (fd.http_status) parts.push('HTTP ' + fd.http_status);
-						if (fd.html_length !== undefined) parts.push('html=' + fd.html_length);
-						if (fd.extracted_length !== undefined) parts.push('dom=' + fd.extracted_length);
-						if (fd.regex_fallback_length !== undefined) parts.push('regex=' + fd.regex_fallback_length);
-						if (fd.url) parts.push(fd.url);
-						if (parts.length) detail = (detail ? detail + ' | ' : '') + parts.join(', ');
-					}
-					if (response.debug) detail = (detail ? detail + ', ' : '') + response.debug;
-					results.push({ ok: ok, label: lvl.label, detail: detail });
-					if (!ok) {
-						current = levels.length;
-					} else {
-						current++;
-					}
-					setTimeout(testNext, 300);
-				},
-				error: function(xhr) {
-					results.push({ ok: false, label: lvl.label, detail: 'HTTP ' + xhr.status });
-					// Stop on first failure — subsequent levels will also fail.
-					current = levels.length;
-					testNext();
-				}
-			});
-		}
-
-		testNext();
 	}
 
 	// --- Unsync ---

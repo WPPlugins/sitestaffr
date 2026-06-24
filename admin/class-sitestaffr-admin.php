@@ -67,6 +67,8 @@ class SiteStaffr_Admin {
      * @since 0.14.151
      */
     const BUSINESS_DESCRIPTION_MAX_LENGTH = 5000;
+    const BUSINESS_SUMMARY_MAX_LENGTH = 2000;
+    const BUSINESS_PROFILE_BODY_MAX_LENGTH = 15000;
     const CUSTOM_GREETING_MAX_LENGTH = 250;
     const WEBSITE_SCAN_MAX_REQUESTS = 5;
     const CUSTOM_GREETING_TONE_DEFAULT = 'warm_neutral';
@@ -1087,7 +1089,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-settings',
                 $settings_css_url,
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-settings.css' ),
                 'all'
             );
         }
@@ -1414,7 +1416,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-settings-page',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-page.js',
                 array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/sitestaffr-settings-page.js' ),
                 true
             );
             wp_localize_script( $this->plugin_name . '-settings-page', 'sitestaffrSettingsPageData', array(
@@ -2527,7 +2529,7 @@ class SiteStaffr_Admin {
         // Business Description
         add_settings_field(
             'business_context',
-            __( 'Business Identity', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'A brief identity for your business: what you do, who you serve, and what makes you different. Detailed service info lives in your Knowledge Base.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
+            __( 'Business Identity', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'A brief identity for your business: what you do, who you serve, and what makes you different. Used in every AI conversation, so keep it concise. Detailed service info lives in your Knowledge Base.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
             array( $this, 'render_textarea_field' ),
             'sitestaffr-settings',
             'sitestaffr_business_section',
@@ -2535,6 +2537,19 @@ class SiteStaffr_Admin {
                 'field_id' => 'business_context',
                 'placeholder' => 'e.g., We are a family-owned plumbing business serving the greater Austin area since 1995. We specialize in residential plumbing repairs, installations, and emergency services.',
                 'rows' => 5
+            )
+        );
+
+        add_settings_field(
+            'business_profile',
+            __( 'Detailed Business Profile', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'A detailed profile extracted from your website content — used to plan and write blog posts (not the live conversation). Auto-generated alongside the Identity; edit freely.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
+            array( $this, 'render_textarea_field' ),
+            'sitestaffr-settings',
+            'sitestaffr_business_section',
+            array(
+                'field_id' => 'business_profile',
+                'placeholder' => 'Auto-generated from your synced website content when you click Generate Profile — a detailed, structured profile of what your site actually covers. Edit freely.',
+                'rows' => 12
             )
         );
 
@@ -3104,6 +3119,16 @@ class SiteStaffr_Admin {
             $sanitized['business_context'] = $business_description;
         }
 
+        // Detailed Business Profile body — stored body-only (summary lives in business_context).
+        // Strip any leading SUMMARY defensively so it is never duplicated.
+        if ( isset( $input['business_profile'] ) ) {
+            $body = self::strip_summary_section( sanitize_textarea_field( $input['business_profile'] ) );
+            if ( strlen( $body ) > self::BUSINESS_PROFILE_BODY_MAX_LENGTH ) {
+                $body = substr( $body, 0, self::BUSINESS_PROFILE_BODY_MAX_LENGTH );
+            }
+            $sanitized['business_profile'] = $body;
+        }
+
         if ( isset( $input['custom_greeting'] ) ) {
             $plan_key = $this->get_current_plan_key();
 
@@ -3616,36 +3641,137 @@ class SiteStaffr_Admin {
         $placeholder = isset( $args['placeholder'] ) ? $args['placeholder'] : '';
         $rows = isset( $args['rows'] ) ? intval( $args['rows'] ) : 5;
 
-        // Check standalone option first for business_context, then fall back to settings array
-        if ( $field_id === 'business_context' ) {
+        $is_business_context = ( 'business_context' === $field_id );
+        $is_business_profile = ( 'business_profile' === $field_id );
+
+        // The Summary (business_context) reads the standalone option first; the Detailed Profile
+        // body is the stored full profile with its SUMMARY section stripped (display only — the
+        // summary lives in its own panel and is recombined into business_profile on save).
+        if ( $is_business_context ) {
             $value = get_option( 'sitestaffr_business_description', '' );
             if ( empty( $value ) ) {
                 $value = $this->get_setting( $field_id );
             }
+        } elseif ( $is_business_profile ) {
+            $value = self::strip_summary_section( (string) $this->get_setting( $field_id ) );
         } else {
             $value = $this->get_setting( $field_id );
         }
 
-        $is_business_context = ( 'business_context' === $field_id );
+        // Per-region character cap (summary stays short; the body is the detailed reference).
+        $max_length = 0;
+        $counter_id = '';
+        if ( $is_business_context ) {
+            $max_length = self::BUSINESS_SUMMARY_MAX_LENGTH;
+            $counter_id = 'sitestaffr-business-context-counter';
+        } elseif ( $is_business_profile ) {
+            $max_length = self::BUSINESS_PROFILE_BODY_MAX_LENGTH;
+            $counter_id = 'sitestaffr-business-profile-counter';
+        }
+
         printf(
             '<textarea id="%s" name="sitestaffr_settings[%s]" placeholder="%s" rows="%d" class="large-text"%s>%s</textarea>',
             esc_attr( $field_id ),
             esc_attr( $field_id ),
             esc_attr( $placeholder ),
             intval( $rows ),
-            $is_business_context ? ' maxlength="' . intval( self::BUSINESS_DESCRIPTION_MAX_LENGTH ) . '" data-maxlength="' . intval( self::BUSINESS_DESCRIPTION_MAX_LENGTH ) . '"' : '',
+            $max_length > 0 ? ' maxlength="' . intval( $max_length ) . '" data-maxlength="' . intval( $max_length ) . '"' : '',
             esc_textarea( $value )
         );
 
-        if ( $is_business_context ) {
-            $current_length = strlen( $value );
+        if ( $max_length > 0 ) {
             printf(
-                '<p id="sitestaffr-business-context-counter" class="sitestaffr-char-count" data-maxlength="%d"><span class="sitestaffr-char-current">%d</span> / %d</p>',
-                intval( self::BUSINESS_DESCRIPTION_MAX_LENGTH ),
-                intval( $current_length ),
-                intval( self::BUSINESS_DESCRIPTION_MAX_LENGTH )
+                '<p id="%s" class="sitestaffr-char-count" data-maxlength="%d"><span class="sitestaffr-char-current">%d</span> / %d</p>',
+                esc_attr( $counter_id ),
+                intval( $max_length ),
+                intval( strlen( $value ) ),
+                intval( $max_length )
             );
         }
+    }
+
+    /**
+     * Cache-bust version for an admin asset: plugin version + the file's mtime.
+     *
+     * Ensures CSS/JS edits bust the browser cache even within an unreleased dev version
+     * (where SITESTAFFR_VERSION does not change between rebuilds). Falls back to the plugin
+     * version if the file is missing.
+     *
+     * @param string $relative_path Path under the plugin dir (e.g. admin/css/foo.css).
+     * @return string
+     */
+    private static function asset_version( $relative_path ) {
+        $full  = SITESTAFFR_PLUGIN_DIR . ltrim( $relative_path, '/' );
+        $mtime = file_exists( $full ) ? filemtime( $full ) : 0;
+        return $mtime ? SITESTAFFR_VERSION . '.' . $mtime : SITESTAFFR_VERSION;
+    }
+
+    /**
+     * Strip the leading SUMMARY section from a full Business Profile, returning the body.
+     *
+     * Mirrors the middleware's SUMMARY boundary (the section runs from the `SUMMARY` header to the
+     * next ALL-CAPS header line). Used to show the body region without duplicating the summary.
+     * If there is no `SUMMARY` header (legacy/edited content), the whole string is returned.
+     *
+     * The Detailed Profile is stored body-only (the summary lives in business_context); this also
+     * defensively de-duplicates any legacy full profile on display, save, and content consumption.
+     *
+     * @param string $full_profile
+     * @return string
+     */
+    public static function strip_summary_section( $full_profile ) {
+        $text = trim( (string) str_replace( "\r\n", "\n", $full_profile ) );
+
+        // Repeatedly remove a leading SUMMARY section. The loop also cleans legacy content that
+        // accumulated more than one SUMMARY block (from the earlier recombine round-trip).
+        $guard = 0;
+        while ( '' !== $text && $guard++ < 6 ) {
+            $lines = explode( "\n", $text );
+
+            // First non-empty line — only strip if it is the SUMMARY header.
+            $first = -1;
+            foreach ( $lines as $i => $line ) {
+                if ( '' !== trim( $line ) ) {
+                    $first = $i;
+                    break;
+                }
+            }
+            if ( -1 === $first || 'SUMMARY' !== strtoupper( trim( $lines[ $first ] ) ) ) {
+                break; // Already body-only (or empty).
+            }
+
+            // Body starts at the next ALL-CAPS header line after this SUMMARY.
+            $count = count( $lines );
+            $next  = -1;
+            for ( $j = $first + 1; $j < $count; $j++ ) {
+                if ( self::is_profile_header_line( $lines[ $j ] ) ) {
+                    $next = $j;
+                    break;
+                }
+            }
+            if ( -1 === $next ) {
+                return ''; // Summary only, no body sections.
+            }
+            $text = trim( implode( "\n", array_slice( $lines, $next ) ) );
+            // If the remainder begins with another SUMMARY, the loop strips it too.
+        }
+
+        return $text;
+    }
+
+    /**
+     * Whether a line is an ALL-CAPS profile section header (boundary marker).
+     *
+     * @param string $line
+     * @return bool
+     */
+    private static function is_profile_header_line( $line ) {
+        $t = trim( $line );
+        return '' !== $t
+            && strlen( $t ) <= 60
+            && preg_match( '/[A-Z]/', $t )
+            && ! preg_match( '/[a-z]/', $t )
+            && preg_match( "/^[A-Z0-9 &\/'-]+$/", $t );
     }
 
     /**

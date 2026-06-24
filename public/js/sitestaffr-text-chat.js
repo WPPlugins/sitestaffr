@@ -15,6 +15,12 @@
 
 	var MAX_MESSAGE_LENGTH = 2000;
 	var INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+	// Watchdog: if no NDJSON activity arrives within this window, treat the turn
+	// as failed and tell the visitor, instead of leaving them staring at a
+	// typing indicator forever (Loria Medical 2026-06-19: a transient upstream
+	// error left a visitor waiting ~2 minutes with no response). Re-armed on each
+	// chunk, so a slow-but-alive stream is never cut off.
+	var RESPONSE_TIMEOUT_MS = 30 * 1000;
 
 	// Temporary diagnostic: enable with window.SITESTAFFR_DEBUG = true in DevTools
 	// before opening the chat. Logs every NDJSON event and function call received.
@@ -147,9 +153,15 @@
 		}
 
 		var self = this;
+		var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+		this._abortController = controller;
+		this._failureHandled = false;
+		this._armResponseWatchdog();
+
 		fetch(this.config.ajaxUrl, {
 			method: 'POST',
 			body: formData,
+			signal: controller ? controller.signal : undefined,
 		})
 			.then(function (response) {
 				if (!response.ok) {
@@ -158,6 +170,13 @@
 				return self._readNDJSON(response);
 			})
 			.catch(function (err) {
+				self._clearResponseWatchdog();
+				// If our own watchdog already aborted and reported the failure,
+				// the abort rejects this promise with an AbortError — don't
+				// report a second error on top of the timeout message.
+				if (self._failureHandled && err && err.name === 'AbortError') {
+					return;
+				}
 				self.sending = false;
 				self.callbacks.onStreamEnd();
 				self.callbacks.onError('Something went wrong. Please try again in a moment.');
@@ -165,6 +184,50 @@
 			});
 
 		return true;
+	};
+
+	/**
+	 * Arm (or re-arm) the response watchdog. Called when a turn starts and again
+	 * on every NDJSON chunk, so an actively-streaming response is never cut off
+	 * but a stalled/hung connection is caught.
+	 */
+	SiteStaffrTextChat.prototype._armResponseWatchdog = function () {
+		var self = this;
+		var ms = (this.config && this.config.responseTimeoutMs) || RESPONSE_TIMEOUT_MS;
+		this._clearResponseWatchdog();
+		this._responseTimer = setTimeout(function () {
+			self._onResponseTimeout();
+		}, ms);
+	};
+
+	/**
+	 * Clear the response watchdog timer.
+	 */
+	SiteStaffrTextChat.prototype._clearResponseWatchdog = function () {
+		if (this._responseTimer) {
+			clearTimeout(this._responseTimer);
+			this._responseTimer = null;
+		}
+	};
+
+	/**
+	 * Watchdog fired: no NDJSON activity within the timeout. Abort the request,
+	 * reset the UI, and surface a clear, friendly message so the visitor is
+	 * never left waiting on a silent typing indicator.
+	 */
+	SiteStaffrTextChat.prototype._onResponseTimeout = function () {
+		if (!this.sending) {
+			return;
+		}
+		this._failureHandled = true;
+		this._clearResponseWatchdog();
+		if (this._abortController) {
+			try { this._abortController.abort(); } catch (e) { /* already settled */ }
+		}
+		this.sending = false;
+		this.callbacks.onStreamEnd();
+		this.callbacks.onError('That took longer than expected. Please try again in a moment.');
+		console.error('SiteStaffrTextChat: response watchdog timeout');
 	};
 
 	/**
@@ -180,6 +243,7 @@
 
 		function processChunk(result) {
 			if (result.done) {
+				self._clearResponseWatchdog();
 				// Process any remaining buffer
 				if (buffer.trim()) {
 					self._processLine(buffer.trim(), accumulatedText);
@@ -187,6 +251,9 @@
 				self._onStreamComplete(accumulatedText);
 				return;
 			}
+
+			// Activity received — the stream is alive, so push the watchdog out.
+			self._armResponseWatchdog();
 
 			buffer += decoder.decode(result.value, { stream: true });
 			var lines = buffer.split('\n');
@@ -261,6 +328,7 @@
 	 * @param {string} fullText
 	 */
 	SiteStaffrTextChat.prototype._onStreamComplete = function (fullText) {
+		this._clearResponseWatchdog();
 		this.sending = false;
 		this.callbacks.onStreamEnd();
 

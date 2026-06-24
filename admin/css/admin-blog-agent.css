@@ -192,6 +192,19 @@
     white-space: nowrap;
 }
 
+/* Compact icon-only "Email Review Link" button (envelope). */
+.sitestaffr-blog-draft-actions .sitestaffr-blog-email-review {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.sitestaffr-blog-draft-actions .sitestaffr-blog-email-review .dashicons {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    line-height: 1;
+}
+
 /* Row action buttons: Generate = filled teal, Publish = dark blue, Delete = red,
    Skip = green outline. */
 .sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic {

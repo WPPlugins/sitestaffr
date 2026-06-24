@@ -41,11 +41,59 @@
 	cursor: default;
 }
 
-/* Top-bar action buttons (PDF + CSV). */
-.sitestaffr-leads-actions {
-	display: inline-flex;
-	gap: 10px;
-	align-items: center;
+/* Top-bar actions (PDF + CSV). A <details> disclosure: inline buttons on desktop,
+   a compact "Actions" dropdown on mobile (pure CSS, no JS). */
+.sitestaffr-leads-actions { position: relative; }
+.sitestaffr-leads-actions > summary { list-style: none; }
+.sitestaffr-leads-actions > summary::-webkit-details-marker { display: none; }
+
+/* Desktop: no toggle — show both actions inline regardless of open state. */
+@media (min-width: 601px) {
+	.sitestaffr-leads-actions > summary { display: none; }
+	.sitestaffr-leads-actions .sitestaffr-leads-actions-menu {
+		display: inline-flex !important;
+		gap: 10px;
+		align-items: center;
+	}
+}
+
+/* Mobile: a single "Actions" button that opens a small dropdown panel. */
+@media (max-width: 600px) {
+	.sitestaffr-leads-actions > summary {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		cursor: pointer;
+		background: #1FB6CC;
+		color: #fff;
+		padding: 9px 16px;
+		border-radius: 8px;
+		font-weight: 600;
+		font-size: 14px;
+	}
+	.sitestaffr-leads-actions > summary::after { content: "\25BE"; }
+	.sitestaffr-leads-actions[open] > summary::after { content: "\25B4"; }
+	.sitestaffr-leads-actions[open] .sitestaffr-leads-actions-menu {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		position: absolute;
+		right: 0;
+		top: calc(100% + 8px);
+		z-index: 20;
+		min-width: 210px;
+		padding: 10px;
+		background: #fff;
+		border: 1px solid #e0e0e0;
+		border-radius: 10px;
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.15);
+	}
+	.sitestaffr-leads-actions[open] .sitestaffr-leads-actions-menu .sitestaffr-tv-print-btn,
+	.sitestaffr-leads-actions[open] .sitestaffr-leads-actions-menu .sitestaffr-leads-csv-btn {
+		width: 100%;
+		text-align: center;
+		box-sizing: border-box;
+	}
 }
 
 /* Print / PDF: hide controls, keep the cycle label + table, print colors. */
@@ -111,8 +159,68 @@
 	color: #004D40;
 }
 .sitestaffr-leads-table a { color: #1FB6CC; }
+/* Mobile: the 5-column table overflows on phones — stack each row into a
+   labeled card (headers hidden, each cell prefixed with its column name). */
 @media (max-width: 600px) {
-	.sitestaffr-leads-table { font-size: 13px; }
-	.sitestaffr-leads-table th,
-	.sitestaffr-leads-table td { padding: 8px 8px; }
+	.sitestaffr-leads-page .sitestaffr-tv-container { padding-left: 12px; padding-right: 12px; }
+	.sitestaffr-leads-cyclenav { justify-content: center; }
+	.sitestaffr-leads-table { font-size: 14px; }
+	.sitestaffr-leads-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+	.sitestaffr-leads-table,
+	.sitestaffr-leads-table tbody,
+	.sitestaffr-leads-table td {
+		display: block;
+		width: 100%;
+	}
+	/* Each lead is a distinct card: flex column so the NAME can lead as the
+	   heading (clear anchor to scan by), with a teal accent + separation. */
+	.sitestaffr-leads-table tr {
+		display: flex;
+		flex-direction: column;
+		margin: 0 0 18px;
+		border: 1px solid #d6d6d6;
+		border-left: 4px solid #1FB6CC;
+		border-radius: 10px;
+		overflow: hidden;
+		background: #fff;
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
+	}
+	.sitestaffr-leads-table td {
+		border-bottom: 1px solid #f0f0f0;
+		padding: 9px 14px;
+		text-align: left;
+	}
+	.sitestaffr-leads-table td:last-child { border-bottom: 0; }
+	.sitestaffr-leads-table td::before {
+		content: attr(data-label);
+		display: block;
+		margin-bottom: 2px;
+		color: #6b7c7a;
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	/* NAME becomes the card title: first, prominent, no tiny label. */
+	.sitestaffr-leads-table td[data-label="Name"] {
+		order: -1;
+		background: #f4fbfc;
+		padding: 12px 14px;
+		border-bottom: 1px solid #e0e0e0;
+		font-size: 17px;
+		font-weight: 700;
+		color: #004D40;
+	}
+	.sitestaffr-leads-table td[data-label="Name"]::before { display: none; }
+	/* "View conversation" reads as a clear action. */
+	.sitestaffr-leads-table td[data-label="Conversation"] a {
+		display: inline-block;
+		font-weight: 600;
+	}
 }

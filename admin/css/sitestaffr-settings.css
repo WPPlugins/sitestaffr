@@ -2895,25 +2895,36 @@
 }
 
 /* Business Information: 65/35 split */
+/* Left column (name / phone / hours) is narrower; the Business Profile column is wider. */
 .sitestaffr-settings .sitestaffr-business-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr);
-    gap: 14px;
-    align-items: stretch;
+    grid-template-columns: minmax(360px, 1fr) minmax(0, 1.55fr);
+    gap: 22px;
+    align-items: start;
 }
 
 .sitestaffr-settings .sitestaffr-business-main {
-    display: grid;
-    grid-template-rows: auto auto 1fr;
-    gap: 8px;
-    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
 }
 
+.sitestaffr-settings .sitestaffr-business-profile-col {
+    min-width: 0;
+}
+
+/* Left-column fields stack label-over-input so they read cleanly in the narrow column. */
 .sitestaffr-settings .sitestaffr-business-row {
-    display: grid;
-    grid-template-columns: 200px minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    align-items: stretch;
+}
+
+.sitestaffr-settings .sitestaffr-business-control input {
+    width: 100%;
+    max-width: 100%;
 }
 
 .sitestaffr-settings .sitestaffr-business-label {
@@ -2921,7 +2932,7 @@
     line-height: 1.3;
     font-weight: 600;
     color: #1d2327;
-    padding-top: 8px;
+    padding-top: 0;
 }
 
 .sitestaffr-optional-label {
@@ -2953,23 +2964,6 @@
     height: 100% !important;
 }
 
-.sitestaffr-settings .sitestaffr-business-row-business_context .sitestaffr-business-control textarea {
-    min-height: 210px;
-    height: 100%;
-    resize: vertical;
-    width: 100%;
-}
-
-.sitestaffr-settings .sitestaffr-business-row-business_context {
-    height: 100%;
-}
-
-.sitestaffr-settings .sitestaffr-business-row-business_context .sitestaffr-business-control {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-}
-
 .sitestaffr-settings #sitestaffr-business-context-counter,
 .sitestaffr-settings #sitestaffr-custom-greeting-counter {
     margin: 0;
@@ -2982,9 +2976,140 @@
     color: #d97706;
 }
 
-/* Generate card — sits in the label column below "Business Description" */
+/* Business Profile: Generate action at top, then ONE document card — a dark
+   high-contrast SUMMARY panel above the white DETAILED PROFILE body. */
+/* Profile column header — title left, Generate Profile right, directly above the boxes it fills. */
+.sitestaffr-settings .sitestaffr-profile-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.sitestaffr-settings .sitestaffr-profile-col-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1d2327;
+}
+
+/* In the header the Generate control is a plain inline action, not a bordered card. */
+.sitestaffr-settings .sitestaffr-profile-col-head .sitestaffr-generate-card {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sitestaffr-settings .sitestaffr-profile-col-head #btn-settings-generate-description {
+    width: auto;
+    min-width: 0;
+}
+
+.sitestaffr-settings .sitestaffr-profile-col-head .sitestaffr-gen-progress {
+    width: 80px;
+    flex: 0 0 auto;
+}
+
+.sitestaffr-settings .sitestaffr-profile-col-head .sitestaffr-gen-status {
+    margin: 0;
+}
+
+/* The unified document — summary panel + body read as one card. */
+.sitestaffr-settings .sitestaffr-profile-doc {
+    border: 1px solid #cbd9e3;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 53, 71, 0.07);
+}
+
+.sitestaffr-settings .sitestaffr-profile-region {
+    padding: 14px 16px 16px;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #1d2327;
+}
+
+.sitestaffr-settings .sitestaffr-profile-doc .sitestaffr-profile-region textarea {
+    resize: vertical;
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region .sitestaffr-char-count {
+    margin: 4px 0 0;
+    font-size: 12px;
+    text-align: right;
+    color: #6b7280;
+}
+
+/* SUMMARY — dark deep-teal panel, light text (opposite contrast to the body). */
+.sitestaffr-settings .sitestaffr-profile-region--summary {
+    background: #004046;
+    background: linear-gradient(180deg, #005a62 0%, #003f45 100%);
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--summary .sitestaffr-profile-region-title {
+    color: #ffffff;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--summary textarea {
+    min-height: 150px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.30);
+    border-radius: 6px;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--summary textarea::placeholder {
+    color: rgba(224, 247, 250, 0.6);
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--summary textarea:focus {
+    border-color: #1FB6CC;
+    box-shadow: 0 0 0 1px #1FB6CC;
+    outline: none;
+}
+
+/* Summary counter sits on the dark panel — light text (override the id-scoped gray rule). */
+.sitestaffr-settings .sitestaffr-profile-region--summary #sitestaffr-business-context-counter {
+    color: #b9e6ec;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--summary #sitestaffr-business-context-counter.warning {
+    color: #ffd27a;
+}
+
+/* DETAILED PROFILE — white body region below the summary. */
+.sitestaffr-settings .sitestaffr-profile-region--body {
+    border-top: 1px solid #cbd9e3;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--body textarea {
+    min-height: 280px;
+}
+
+/* Generate card — top of the profile block; fills the document below */
 .sitestaffr-settings .sitestaffr-generate-card {
-    margin-top: 12px;
+    margin-top: 0;
     padding: 10px;
     border: 1px solid #d5e2ec;
     border-radius: 8px;
@@ -3332,9 +3457,10 @@
 }
 
 .sitestaffr-settings .sitestaffr-settings-save-wrap {
-    margin-top: 8px;
+    margin-top: 16px;
     display: flex;
     justify-content: flex-end;
+    align-items: center;
 }
 
 .sitestaffr-settings .sitestaffr-settings-save-wrap .button-primary {
@@ -4094,7 +4220,7 @@
         grid-template-rows: auto auto auto;
     }
 
-    .sitestaffr-settings .sitestaffr-business-row-business_context .sitestaffr-business-control textarea {
+    .sitestaffr-settings .sitestaffr-profile-region textarea {
         min-height: 140px;
     }
 

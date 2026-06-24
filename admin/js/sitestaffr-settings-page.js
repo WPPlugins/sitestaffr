@@ -156,6 +156,7 @@
 			var businessName        = $( 'input[name="sitestaffr_settings\\[business_name\\]"]' ).val();
 			var businessPhone       = $( 'input[name="sitestaffr_settings\\[business_phone\\]"]' ).val();
 			var businessContext     = $( 'textarea[name="sitestaffr_settings\\[business_context\\]"]' ).val();
+			var businessProfile     = $( 'textarea[name="sitestaffr_settings\\[business_profile\\]"]' ).val() || '';
 			var customGreeting      = $( 'input[name="sitestaffr_settings\\[custom_greeting\\]"]' ).val() || '';
 			var customGreetingTone  = $( 'select[name="sitestaffr_settings\\[custom_greeting_tone\\]"]' ).val() || 'warm_neutral';
 			var businessHours       = $( 'input[name="sitestaffr_settings\\[business_hours\\]"]' ).val();
@@ -191,6 +192,7 @@
 					business_name:        businessName,
 					business_phone:       businessPhone,
 					business_context:     businessContext,
+					business_profile:     businessProfile,
 					custom_greeting:      customGreeting,
 					custom_greeting_tone: customGreetingTone,
 					business_hours:       businessHours,
@@ -258,6 +260,33 @@
 
 			$textarea.on( 'input', updateBusinessDescriptionCounter );
 			updateBusinessDescriptionCounter();
+		} )();
+
+		// Detailed Profile body counter (same behavior, separate cap).
+		( function() {
+			var $textarea = $( '#business_profile' );
+			var $counter  = $( '#sitestaffr-business-profile-counter' );
+
+			if ( ! $textarea.length || ! $counter.length ) {
+				return;
+			}
+
+			var maxLength = parseInt( $counter.data( 'maxlength' ), 10 ) || 15000;
+
+			function updateBusinessProfileCounter() {
+				var value = $textarea.val() || '';
+
+				if ( value.length > maxLength ) {
+					value = value.substring( 0, maxLength );
+					$textarea.val( value );
+				}
+
+				$counter.find( '.sitestaffr-char-current' ).text( value.length );
+				$counter.toggleClass( 'warning', value.length > Math.floor( maxLength * 0.9 ) );
+			}
+
+			$textarea.on( 'input', updateBusinessProfileCounter );
+			updateBusinessProfileCounter();
 		} )();
 
 		// ── Custom Greeting Character Counter ───────────────────────────────
@@ -627,7 +656,16 @@
 			var $status           = $( '#sitestaffr-gen-status' );
 			var $progress         = $card.find( '.sitestaffr-gen-progress' );
 			var $textarea         = $( '#business_context' );
+			var $profileTextarea  = $( '#business_profile' );
 			var initialRemaining  = parseInt( $card.data( 'remaining-generations' ), 10 );
+
+			// Populate the Detailed Profile body. The server returns it already body-only
+			// (summary stripped), so the summary shows once — in its own panel.
+			function applyProfile( data ) {
+				if ( data && data.business_profile && $profileTextarea.length ) {
+					$profileTextarea.val( data.business_profile ).trigger( 'input' );
+				}
+			}
 			var limitReached      = ! isNaN( initialRemaining ) && initialRemaining <= 0;
 			var statusTimer       = null;
 
@@ -749,6 +787,7 @@
 								$btn.find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
 								$textarea.val( resp.data.description );
 								$textarea.trigger( 'input' );
+								applyProfile( resp.data );
 								showSuccessCheckmark( d.i18n.descriptionGenerated );
 								if ( resp.data.remaining !== undefined && resp.data.remaining <= 0 ) {
 									limitReached = true;
@@ -779,6 +818,7 @@
 						if ( response.success && response.data && response.data.description ) {
 							$textarea.val( response.data.description );
 							$textarea.trigger( 'input' );
+							applyProfile( response.data );
 							var statusMsg = d.i18n.descriptionGenerated;
 							if ( response.data.extraction_chars ) {
 								statusMsg += ' (' + response.data.extraction_chars.toLocaleString() + ' chars extracted)';

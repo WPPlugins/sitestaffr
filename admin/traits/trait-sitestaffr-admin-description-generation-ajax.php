@@ -181,14 +181,25 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             $save_settings = array();
         }
         $save_settings['business_context'] = $description;
+        // Detailed Business Profile is stored BODY-ONLY (summary lives in business_context);
+        // strip the SUMMARY section so it is never duplicated. Blog Agent combines both at read-time.
+        $profile_body = ! empty( $description_result['business_profile'] )
+            ? self::strip_summary_section( (string) $description_result['business_profile'] )
+            : '';
+        if ( '' !== $profile_body ) {
+            $save_settings['business_profile'] = $profile_body;
+        }
         update_option( 'sitestaffr_settings', $save_settings );
 
         $success_data = array(
-            'message'      => __( 'Business description generated successfully.', 'sitestaffr' ),
+            'message'      => __( 'Business identity generated successfully.', 'sitestaffr' ),
             'description'  => $description,
             'remaining'    => $this->get_remaining_description_generations(),
             'last_updated' => current_time( 'mysql' ),
         );
+        if ( '' !== $profile_body ) {
+            $success_data['business_profile'] = $profile_body;
+        }
         if ( isset( $description_result['extraction_chars'] ) ) {
             $success_data['extraction_chars'] = (int) $description_result['extraction_chars'];
         }
@@ -275,7 +286,11 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
                     );
                 }
                 if ( ! empty( $description ) ) {
-                    return array( 'description' => $description );
+                    // Rich Business Profile (Phase 1) — detailed source of truth for content
+                    // features. Sanitized with a higher cap than the lean identity.
+                    $profile_raw = isset( $summary_result['data']['business_profile'] ) ? (string) $summary_result['data']['business_profile'] : '';
+                    $profile     = '' !== trim( $profile_raw ) ? $this->sanitize_generated_business_description_output( $profile_raw, 20000 ) : '';
+                    return array( 'description' => $description, 'business_profile' => $profile );
                 }
             }
 
@@ -432,7 +447,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * @param string $raw_text Raw model output.
      * @return string
      */
-    private function sanitize_generated_business_description_output( $raw_text ) {
+    private function sanitize_generated_business_description_output( $raw_text, $max_length = 0 ) {
         $text = wp_strip_all_tags( (string) $raw_text );
         $text = html_entity_decode( $text, ENT_QUOTES, 'UTF-8' );
 
@@ -460,8 +475,9 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
 
         $text = trim( $text );
 
-        if ( strlen( $text ) > self::BUSINESS_DESCRIPTION_MAX_LENGTH ) {
-            $text = substr( $text, 0, self::BUSINESS_DESCRIPTION_MAX_LENGTH );
+        $limit = $max_length > 0 ? (int) $max_length : self::BUSINESS_DESCRIPTION_MAX_LENGTH;
+        if ( strlen( $text ) > $limit ) {
+            $text = substr( $text, 0, $limit );
             // Avoid ending mid-word when possible.
             $text = preg_replace( '/\s+\S*$/', '', $text );
             $text = rtrim( $text, " \t\n\r\0\x0B,;:-" );

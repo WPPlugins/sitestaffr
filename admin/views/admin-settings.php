@@ -76,12 +76,13 @@ if ( ! defined( 'WPINC' ) ) {
                                 <?php if ( 'sitestaffr_business_section' === $section_id ) : ?>
                                     <?php
                                     $business_fields = $wp_settings_fields['sitestaffr-settings'][ $section_id ];
-                                    $business_main_order = array( 'business_name', 'business_phone', 'business_context' );
-                                    $hours_field = isset( $business_fields['business_hours'] ) ? $business_fields['business_hours'] : null;
+                                    $hours_field   = isset( $business_fields['business_hours'] ) ? $business_fields['business_hours'] : null;
+                                    $context_field = isset( $business_fields['business_context'] ) ? $business_fields['business_context'] : null;
+                                    $profile_field = isset( $business_fields['business_profile'] ) ? $business_fields['business_profile'] : null;
                                     ?>
                                     <div class="sitestaffr-business-grid">
                                         <div class="sitestaffr-business-main">
-                                            <?php foreach ( $business_main_order as $field_key ) : ?>
+                                            <?php foreach ( array( 'business_name', 'business_phone' ) as $field_key ) : ?>
                                                 <?php if ( empty( $business_fields[ $field_key ] ) ) : ?>
                                                     <?php continue; ?>
                                                 <?php endif; ?>
@@ -91,49 +92,68 @@ if ( ! defined( 'WPINC' ) ) {
                                                         <label for="<?php echo esc_attr( $field_key ); ?>">
                                                             <?php echo wp_kses_post( $field['title'] ); ?>
                                                         </label>
-                                                        <?php if ( 'business_context' === $field_key ) : ?>
-                                                            <?php
-                                                            $remaining_gens = method_exists( $this, 'get_remaining_description_generations' )
-                                                                ? $this->get_remaining_description_generations()
-                                                                : 0;
-                                                            $remaining_gens = max( 0, (int) $remaining_gens );
-                                                            ?>
-                                                            <div
-                                                                class="sitestaffr-generate-card"
-                                                                data-remaining-generations="<?php echo esc_attr( $remaining_gens ); ?>"
-                                                            >
-                                                                <button
-                                                                    type="button"
-                                                                    id="btn-settings-generate-description"
-                                                                    class="button button-secondary sitestaffr-generate-btn"
-                                                                    aria-describedby="sitestaffr-gen-status"
-                                                                    <?php echo $remaining_gens <= 0 ? 'disabled' : ''; ?>
-                                                                >
-                                                                    <span class="sitestaffr-gen-button-ripple" aria-hidden="true"></span>
-                                                                    <span class="dashicons dashicons-update"></span>
-                                                                    <?php esc_html_e( 'Generate Identity', 'sitestaffr' ); ?>
-                                                                </button>
-                                                                <div class="sitestaffr-gen-progress" aria-hidden="true">
-                                                                    <div class="sitestaffr-gen-progress-bar"></div>
-                                                                </div>
-                                                                <p id="sitestaffr-gen-status" class="sitestaffr-gen-status" aria-live="polite"></p>
-                                                            </div>
-                                                        <?php endif; ?>
                                                     </div>
                                                     <div class="sitestaffr-business-control">
                                                         <?php call_user_func( $field['callback'], $field['args'] ); ?>
                                                     </div>
                                                 </div>
                                             <?php endforeach; ?>
+
+                                            <?php if ( $hours_field ) : ?>
+                                                <aside class="sitestaffr-business-hours-panel">
+                                                    <h3><?php echo wp_kses_post( $hours_field['title'] ); ?></h3>
+                                                    <div class="sitestaffr-business-hours-control">
+                                                        <?php call_user_func( $hours_field['callback'], $hours_field['args'] ); ?>
+                                                    </div>
+                                                </aside>
+                                            <?php endif; ?>
                                         </div>
 
-                                        <?php if ( $hours_field ) : ?>
-                                            <aside class="sitestaffr-business-hours-panel">
-                                                <h3><?php echo wp_kses_post( $hours_field['title'] ); ?></h3>
-                                                <div class="sitestaffr-business-hours-control">
-                                                    <?php call_user_func( $hours_field['callback'], $hours_field['args'] ); ?>
+                                        <?php if ( $context_field ) : ?>
+                                            <?php
+                                            $remaining_gens = method_exists( $this, 'get_remaining_description_generations' )
+                                                ? max( 0, (int) $this->get_remaining_description_generations() )
+                                                : 0;
+                                            ?>
+                                            <div class="sitestaffr-business-profile-col">
+                                                <div class="sitestaffr-profile-col-head">
+                                                    <span class="sitestaffr-profile-col-title"><?php esc_html_e( 'Business Profile', 'sitestaffr' ); ?></span>
+                                                    <div class="sitestaffr-generate-card" data-remaining-generations="<?php echo esc_attr( $remaining_gens ); ?>">
+                                                        <button
+                                                            type="button"
+                                                            id="btn-settings-generate-description"
+                                                            class="button button-secondary sitestaffr-generate-btn"
+                                                            aria-describedby="sitestaffr-gen-status"
+                                                            <?php echo $remaining_gens <= 0 ? 'disabled' : ''; ?>
+                                                        >
+                                                            <span class="sitestaffr-gen-button-ripple" aria-hidden="true"></span>
+                                                            <span class="dashicons dashicons-update"></span>
+                                                            <?php esc_html_e( 'Generate Profile', 'sitestaffr' ); ?>
+                                                        </button>
+                                                        <div class="sitestaffr-gen-progress" aria-hidden="true">
+                                                            <div class="sitestaffr-gen-progress-bar"></div>
+                                                        </div>
+                                                        <p id="sitestaffr-gen-status" class="sitestaffr-gen-status" aria-live="polite"></p>
+                                                    </div>
                                                 </div>
-                                            </aside>
+                                                <div class="sitestaffr-profile-doc">
+                                                        <div class="sitestaffr-profile-region sitestaffr-profile-region--summary">
+                                                            <div class="sitestaffr-profile-region-head">
+                                                                <label class="sitestaffr-profile-region-title" for="business_context"><?php esc_html_e( 'Summary', 'sitestaffr' ); ?></label>
+                                                            </div>
+                                                            <?php call_user_func( $context_field['callback'], $context_field['args'] ); ?>
+                                                        </div>
+
+                                                        <?php if ( $profile_field ) : ?>
+                                                            <div class="sitestaffr-profile-region sitestaffr-profile-region--body">
+                                                                <div class="sitestaffr-profile-region-head">
+                                                                    <label class="sitestaffr-profile-region-title" for="business_profile"><?php esc_html_e( 'Detailed Profile', 'sitestaffr' ); ?></label>
+                                                                </div>
+                                                                <?php call_user_func( $profile_field['callback'], $profile_field['args'] ); ?>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
                                         <?php endif; ?>
                                     </div>
                                     <div class="sitestaffr-business-guidance-modal" data-sitestaffr-guidance-modal hidden>
@@ -167,7 +187,7 @@ if ( ! defined( 'WPINC' ) ) {
                             <?php if ( 'sitestaffr_business_section' === $section_id ) : ?>
                                 <div class="sitestaffr-settings-save-wrap">
                                     <button type="button" id="sitestaffr-save-business-settings" class="button button-primary sitestaffr-settings-save-button">
-                                        <span class="dashicons dashicons-saved"  aria-hidden="true"></span>
+                                        <span class="dashicons dashicons-saved" aria-hidden="true"></span>
                                         <span class="sitestaffr-save-business-text"><?php esc_html_e( 'Update Business Information', 'sitestaffr' ); ?></span>
                                     </button>
                                     <span id="sitestaffr-business-save-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>

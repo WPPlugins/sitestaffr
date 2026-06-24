@@ -63,6 +63,16 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$description_result   = $this->sanitize_business_description( $business_context_raw );
 		$business_context     = $description_result['value'];
 
+		// Detailed Business Profile body — stored body-only (summary lives in business_context).
+		// Strip any leading SUMMARY defensively so it is never duplicated.
+		$business_profile_raw = isset( $_POST['business_profile'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized below.
+			? wp_unslash( $_POST['business_profile'] )
+			: '';
+		$business_profile = self::strip_summary_section( sanitize_textarea_field( $business_profile_raw ) );
+		if ( strlen( $business_profile ) > self::BUSINESS_PROFILE_BODY_MAX_LENGTH ) {
+			$business_profile = substr( $business_profile, 0, self::BUSINESS_PROFILE_BODY_MAX_LENGTH );
+		}
+
 		$plan_key               = $this->get_current_plan_key();
 		$custom_greeting_result = array(
 			'value'     => '',
@@ -140,6 +150,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$settings['business_name']         = $business_name;
 		$settings['business_phone']        = $business_phone;
 		$settings['business_context']      = $business_context;
+		$settings['business_profile']      = $business_profile;
 		$settings['business_hours']        = $business_hours;
 		$settings['custom_greeting']       = $custom_greeting;
 		$settings['custom_greeting_tone']  = $custom_greeting_tone;
