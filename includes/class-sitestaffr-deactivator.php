@@ -70,6 +70,7 @@ class SiteStaffr_Deactivator {
 		// Clear scheduled events (autopilot reschedules itself on reactivation
 		// via the settings save / next tick).
 		wp_clear_scheduled_hook( 'sitestaffr_blog_autopilot_tick' );
+		wp_clear_scheduled_hook( 'sitestaffr_blog_index_rebuild' );
 
 		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );

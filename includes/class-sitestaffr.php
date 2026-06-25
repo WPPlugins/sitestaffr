@@ -235,6 +235,18 @@ class SiteStaffr {
             }
         } );
 
+        // Keep the Blog Agent content index (de-dup + internal-link source of
+        // truth, all post types incl. CPTs) fresh: invalidate on any publish /
+        // edit / status change, with a daily cron as the backstop rebuild.
+        add_action( 'save_post', array( 'SiteStaffr_Blog_Manager', 'clear_content_index_cache' ) );
+        add_action( 'transition_post_status', array( 'SiteStaffr_Blog_Manager', 'clear_content_index_cache' ) );
+        add_action( SiteStaffr_Blog_Manager::CONTENT_INDEX_CRON, array( 'SiteStaffr_Blog_Manager', 'rebuild_content_index' ) );
+        add_action( 'admin_init', function () {
+            if ( ! wp_next_scheduled( SiteStaffr_Blog_Manager::CONTENT_INDEX_CRON ) ) {
+                wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', SiteStaffr_Blog_Manager::CONTENT_INDEX_CRON );
+            }
+        } );
+
         // Front-end spacing for generated FAQ sections (only on posts that contain one).
         add_action( 'wp_enqueue_scripts', array( 'SiteStaffr_Blog_Manager', 'enqueue_faq_styles' ) );
 

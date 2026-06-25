@@ -749,7 +749,134 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Build the internal-link candidate list (published posts/pages + signals).
+     * Option key for the cached site-content index.
+     *
+     * @since 1.29.4
+     * @var string
+     */
+    const CONTENT_INDEX_OPTION = 'sitestaffr_blog_content_index';
+
+    /**
+     * Cron hook for the daily content-index rebuild backstop.
+     *
+     * @since 1.29.4
+     * @var string
+     */
+    const CONTENT_INDEX_CRON = 'sitestaffr_blog_index_rebuild';
+
+    /**
+     * Post types that make up the site-content index.
+     *
+     * Every PUBLIC post type — so the planner can de-dup against (and link to)
+     * custom post types like a clinic's procedures, not just core post/page.
+     * The exclusion list drops WordPress noise (attachments, menu items,
+     * block/template internals) that isn't real published content.
+     *
+     * @since 1.29.4
+     * @return array<int,string> Post-type slugs.
+     */
+    public static function get_indexable_post_types() {
+        $public_types = get_post_types( array( 'public' => true ), 'names' );
+
+        $excluded = array(
+            'attachment',
+            'revision',
+            'nav_menu_item',
+            'custom_css',
+            'customize_changeset',
+            'oembed_cache',
+            'user_request',
+            'wp_block',
+            'wp_template',
+            'wp_template_part',
+            'wp_global_styles',
+            'wp_navigation',
+            'wp_font_family',
+            'wp_font_face',
+        );
+
+        $types = array_values( array_diff( array_values( $public_types ), $excluded ) );
+
+        /**
+         * Filter the post types included in the Blog Agent content index.
+         *
+         * @since 1.29.4
+         * @param array $types Post-type slugs.
+         */
+        return apply_filters( 'sitestaffr_blog_indexable_post_types', $types );
+    }
+
+    /**
+     * Comprehensive, cached index of ALL published content on the site.
+     *
+     * One lightweight source of truth ({ title, type, url }, titles-only — no
+     * excerpt) covering every public post type, so topic de-dup sees the whole
+     * site including CPTs. Cached in a WP option; invalidated on
+     * save_post/transition_post_status and rebuilt on a daily cron backstop.
+     * Titles never leave the WP DB beyond the title string (content-privacy).
+     *
+     * @since 1.29.4
+     * @return array<int,array{title:string,type:string,url:string}>
+     */
+    public static function get_published_content_index() {
+        $cached = get_option( self::CONTENT_INDEX_OPTION, false );
+        if ( is_array( $cached ) ) {
+            return $cached;
+        }
+        return self::rebuild_content_index();
+    }
+
+    /**
+     * Rebuild and cache the site-content index.
+     *
+     * @since 1.29.4
+     * @param int $limit Max entries (newest first).
+     * @return array<int,array{title:string,type:string,url:string}>
+     */
+    public static function rebuild_content_index( $limit = 500 ) {
+        $limit = max( 1, (int) $limit );
+        $posts = get_posts(
+            array(
+                'post_type'      => self::get_indexable_post_types(),
+                'post_status'    => 'publish',
+                'posts_per_page' => $limit,
+                'orderby'        => 'date',
+                'order'          => 'DESC',
+            )
+        );
+
+        $index = array();
+        foreach ( $posts as $post_obj ) {
+            $title = trim( wp_strip_all_tags( get_the_title( $post_obj ) ) );
+            if ( '' === $title ) {
+                continue;
+            }
+            $index[] = array(
+                'title' => $title,
+                'type'  => $post_obj->post_type,
+                'url'   => wp_make_link_relative( get_permalink( $post_obj ) ),
+            );
+        }
+
+        update_option( self::CONTENT_INDEX_OPTION, $index, false );
+        return $index;
+    }
+
+    /**
+     * Invalidate the cached content index.
+     *
+     * Hooked to save_post / transition_post_status so a publish, edit, or
+     * status change re-warms the index on the next read (and the daily cron
+     * keeps it fresh as a backstop).
+     *
+     * @since 1.29.4
+     */
+    public static function clear_content_index_cache() {
+        delete_option( self::CONTENT_INDEX_OPTION );
+    }
+
+    /**
+     * Build the internal-link candidate list (published content + signals).
      *
      * @since 1.24.0
      * @return array<int,array>
@@ -758,7 +885,7 @@ class SiteStaffr_Blog_Manager {
         $existing_content = array();
         $posts_pages      = get_posts(
             array(
-                'post_type'      => array( 'post', 'page' ),
+                'post_type'      => self::get_indexable_post_types(),
                 'post_status'    => 'publish',
                 'posts_per_page' => 50,
             )
@@ -774,11 +901,12 @@ class SiteStaffr_Blog_Manager {
         // get_post_meta() calls hit the cache instead of the database.
         update_postmeta_cache( $page_ids );
 
-        // Find which of these pages are parents of published child pages.
+        // Find which of these pages are parents of published children (any
+        // public type — hierarchical CPTs and pages alike).
         global $wpdb;
         $placeholders   = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $raw_parents    = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type = 'page' AND post_parent != 0 AND post_parent IN ({$placeholders})", $page_ids ) );
+        $raw_parents    = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_parent != 0 AND post_parent IN ({$placeholders})", $page_ids ) );
         $parent_ids_map = array_flip( array_map( 'intval', $raw_parents ) );
 
         foreach ( $posts_pages as $post_obj ) {
@@ -811,6 +939,35 @@ class SiteStaffr_Blog_Manager {
         }
 
         return $existing_content;
+    }
+
+    /**
+     * Lightweight list of ALL published titles across the site, for topic de-dup.
+     *
+     * Derived from the comprehensive content index, so it spans EVERY public post
+     * type — including custom post types (e.g. a clinic's procedures), which the
+     * old post+page-only query missed. get_existing_content_candidates() is capped
+     * at the 50 most recent (it carries excerpts for internal-link ranking), so on
+     * established sites older content fell outside its window and the planner could
+     * re-suggest a topic the site already covers. Titles only; no content leaves
+     * the site beyond the title string (content-privacy).
+     *
+     * @since 1.29.4
+     * @param int $limit Max titles to return.
+     * @return array<int,string>
+     */
+    public static function get_all_published_titles( $limit = 200 ) {
+        $limit = max( 1, (int) $limit );
+        $clean = array();
+        foreach ( self::get_published_content_index() as $entry ) {
+            $title = isset( $entry['title'] ) ? trim( (string) $entry['title'] ) : '';
+            if ( '' !== $title ) {
+                $clean[] = $title;
+            }
+        }
+
+        $clean = array_values( array_unique( $clean ) );
+        return array_slice( $clean, 0, $limit );
     }
 
     /**
@@ -1101,6 +1258,7 @@ class SiteStaffr_Blog_Manager {
                 'description' => self::get_content_business_description(),
             ),
             'existing_content' => $existing,
+            'existing_titles'  => self::get_all_published_titles( 200 ),
             'previous_topics'  => $previous,
             'preferences'      => array(
                 'tone'     => isset( $blog_settings['tone'] ) ? $blog_settings['tone'] : 'professional',

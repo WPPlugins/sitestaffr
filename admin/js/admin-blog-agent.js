@@ -672,9 +672,18 @@
             // fire concurrent requests that clobber each other's queue writes.
             $('.sitestaffr-blog-skip-topic').prop('disabled', true);
 
+            // Show a spinner on the clicked button: the server generates a fresh
+            // replacement topic (an AI call), so give the owner clear feedback that
+            // work is happening rather than a silently greyed-out button.
+            var originalBtnHtml = $btn.html();
+            $btn.addClass('is-skipping').html(
+                '<span class="sitestaffr-blog-skip-spinner dashicons dashicons-update" aria-hidden="true"></span>' + sitestaffrBlogData.i18n.skipping
+            );
+
             var releaseAndEnable = function() {
                 skipInProgress = false;
                 $('.sitestaffr-blog-skip-topic').prop('disabled', false);
+                $btn.removeClass('is-skipping').html(originalBtnHtml);
             };
 
             $.post(ajaxurl, {

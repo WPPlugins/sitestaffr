@@ -283,6 +283,16 @@
     to { transform: rotate(360deg); }
 }
 
+/* Spinner on a topic Skip button while its replacement is being generated. */
+.sitestaffr-blog-skip-spinner {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    margin-right: 4px;
+    vertical-align: middle;
+    animation: sitestaffr-blog-tab-spin 1.2s linear infinite;
+}
+
 .sitestaffr-blog-status {
     display: inline-flex;
     align-items: center;

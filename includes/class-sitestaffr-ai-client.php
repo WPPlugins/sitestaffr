@@ -813,6 +813,7 @@ class SiteStaffr_AI_Client {
 			'site_token'       => $this->site_token,
 			'business_context' => isset( $args['business_context'] ) ? $args['business_context'] : array(),
 			'existing_content' => isset( $args['existing_content'] ) ? $args['existing_content'] : array(),
+			'existing_titles'  => isset( $args['existing_titles'] ) ? $args['existing_titles'] : array(),
 			'previous_topics'  => isset( $args['previous_topics'] ) ? $args['previous_topics'] : array(),
 			'count'            => isset( $args['count'] ) ? max( 1, min( 8, (int) $args['count'] ) ) : 8,
 			'preferences'      => isset( $args['preferences'] ) ? $args['preferences'] : array(),

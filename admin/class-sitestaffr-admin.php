@@ -1769,6 +1769,7 @@ class SiteStaffr_Admin {
                         'generatedPosts'   => __( 'Generated Posts', 'sitestaffr' ),
                         'publishes'        => __( 'Publishes (ET)', 'sitestaffr' ),
                         'skip'             => __( 'Skip', 'sitestaffr' ),
+                        'skipping'         => __( 'Skipping...', 'sitestaffr' ),
                         'edit'             => __( 'Edit', 'sitestaffr' ),
                         'save'             => __( 'Save', 'sitestaffr' ),
                         'cancel'           => __( 'Cancel', 'sitestaffr' ),
