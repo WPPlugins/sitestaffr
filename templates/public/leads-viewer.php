@@ -137,7 +137,10 @@ $sitestaffr_page_title = ! empty( $business_name )
 									<td data-label="<?php echo esc_attr__( 'What they wanted', 'sitestaffr' ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_interest ); ?></td>
 									<td data-label="<?php echo esc_attr__( 'Conversation', 'sitestaffr' ); ?>">
 										<?php if ( $sitestaffr_transcript_url ) : ?>
-											<a href="<?php echo esc_url( $sitestaffr_transcript_url ); ?>"><?php echo esc_html__( 'View', 'sitestaffr' ); ?></a>
+											<a class="sitestaffr-leads-view" href="<?php echo esc_url( $sitestaffr_transcript_url ); ?>">
+												<span class="sitestaffr-leads-view-short"><?php echo esc_html__( 'View', 'sitestaffr' ); ?></span>
+												<span class="sitestaffr-leads-view-full"><?php echo esc_html__( 'View Conversation', 'sitestaffr' ); ?></span>
+											</a>
 										<?php endif; ?>
 									</td>
 								</tr>

@@ -933,54 +933,104 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Top up the local topic queue from the middleware's stateless suggester.
+     * Seed the cycle-start topic slate — ONCE per billing cycle.
      *
-     * The queue is held at one month of posts for the plan (the post budget),
-     * fetching only the shortfall, so a skip is replaced by exactly one fresh
-     * suggestion on the next refresh. The plan's topic budget (2x posts) caps
-     * total fetches, which is what makes liberal skipping finite: a full
-     * initial slate plus one replacement per post/skip.
+     * Mario's model (2026-06-24): the queue is seeded with one slate of
+     * plan_post_budget topics at the start of the cycle; after that it is
+     * maintained strictly one-for-one by Skip/post-generation (see
+     * replace_consumed_topic), never
+     * batch-filled on page load. Keyed on the billing-cycle reset date so it
+     * reseeds when the cycle rolls over. The plan's topic budget (3x posts) is the
+     * hard cap on total generations, enforced authoritatively by the middleware.
      *
      * @since 1.24.0
-     * @return bool Whether new topics were added.
+     * @return bool Whether new topics were seeded.
      */
     public static function replenish_topics() {
+        self::maybe_reset_budgets();
         $blog_settings = self::get_settings();
 
-        $queue      = self::get_topic_queue();
+        $cycle_key  = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
+        $seeded_for = isset( $blog_settings['topic_cycle_seeded_for'] ) ? (string) $blog_settings['topic_cycle_seeded_for'] : null;
+        if ( $seeded_for === $cycle_key ) {
+            return false; // already seeded this cycle — no batch top-up.
+        }
+
         $actionable = 0;
-        foreach ( $queue as $topic ) {
+        foreach ( self::get_topic_queue() as $topic ) {
             if ( isset( $topic['status'] ) && in_array( $topic['status'], array( 'queued', 'approved' ), true ) ) {
                 $actionable++;
             }
         }
+        $shortfall = max( 0, self::get_plan_post_budget() - $actionable );
 
-        $shortfall = self::get_plan_post_budget() - $actionable;
-        if ( $shortfall < 1 ) {
-            return false;
-        }
+        $at_cap = empty( $blog_settings['topic_unlimited'] )
+            && (int) $blog_settings['topic_budget_used'] >= (int) $blog_settings['topic_budget'];
 
-        // Topic budget is server-authoritative; exempt sites are unlimited.
-        $topic_unlimited = ! empty( $blog_settings['topic_unlimited'] );
-        $topic_budget    = isset( $blog_settings['topic_budget'] ) ? (int) $blog_settings['topic_budget'] : 16;
-        $topic_used      = isset( $blog_settings['topic_budget_used'] ) ? (int) $blog_settings['topic_budget_used'] : 0;
-        if ( ! $topic_unlimited ) {
-            if ( $topic_used >= $topic_budget ) {
+        if ( $shortfall > 0 && ! $at_cap ) {
+            if ( 0 === self::enqueue_topics( $shortfall ) ) {
+                // Fetch failed entirely — leave the cycle unseeded so the next
+                // load retries instead of locking the user out for the cycle.
                 return false;
             }
-            $shortfall = min( $shortfall, $topic_budget - $topic_used );
         }
 
+        $blog_settings                           = self::get_settings();
+        $blog_settings['topic_cycle_seeded_for'] = $cycle_key;
+        self::save_settings( $blog_settings );
+        return $shortfall > 0 && ! $at_cap;
+    }
+
+    /**
+     * Replace exactly ONE consumed topic with a fresh suggestion (1 credit), if the
+     * cycle's topic budget allows. A topic is "consumed" when it's skipped OR used
+     * to generate a post — either way it leaves the queue, so it's replaced
+     * one-for-one. The middleware clamps generation to the remaining budget, so
+     * this never overshoots the cap; at the cap it adds nothing (the queue shrinks).
+     *
+     * @since 1.29.1
+     * @return int Topics added (0 or 1).
+     */
+    public static function replace_consumed_topic() {
+        return self::enqueue_topics( 1 );
+    }
+
+    /**
+     * Fetch up to $count fresh topics from the middleware and append them to the
+     * queue. Respects the local cap as a courtesy (the middleware is the real
+     * authority and clamps to the remaining budget). The suggest response syncs
+     * topic_budget_used, so usage stays server-authoritative.
+     *
+     * @since 1.29.1
+     * @param int $count Topics to request.
+     * @return int Topics actually added.
+     */
+    private static function enqueue_topics( $count ) {
+        $count         = (int) $count;
+        $blog_settings = self::get_settings();
+
+        if ( empty( $blog_settings['topic_unlimited'] ) ) {
+            $remaining = (int) $blog_settings['topic_budget'] - (int) $blog_settings['topic_budget_used'];
+            if ( $remaining < 1 ) {
+                return 0;
+            }
+            $count = min( $count, $remaining );
+        }
+        if ( $count < 1 ) {
+            return 0;
+        }
+
+        $queue         = self::get_topic_queue();
         $args          = self::build_topic_request_args( $blog_settings, $queue );
-        $args['count'] = $shortfall;
+        $args['count'] = $count;
 
         $ai_client = new SiteStaffr_AI_Client();
         $topics    = $ai_client->suggest_blog_topics( $args );
-
         if ( is_wp_error( $topics ) || empty( $topics ) ) {
-            return false;
+            return 0;
         }
 
+        $added = 0;
         foreach ( $topics as $suggestion ) {
             if ( empty( $suggestion['topic'] ) || empty( $suggestion['keyword'] ) ) {
                 continue;
@@ -994,13 +1044,15 @@ class SiteStaffr_Blog_Manager {
                 'created_at' => current_time( 'mysql' ),
                 'used_at'    => null,
             );
+            $added++;
         }
-        self::save_topic_queue( $queue );
+        if ( $added > 0 ) {
+            self::save_topic_queue( $queue );
+        }
 
         // topic_budget_used is written by sync_topic_budget_from_middleware() from
         // the suggest response (server-authoritative) — no local increment here.
-
-        return true;
+        return $added;
     }
 
     /**
@@ -1396,6 +1448,10 @@ class SiteStaffr_Blog_Manager {
                 'preferences' => $preferences,
                 'autopilot'   => true,
             ) );
+
+            // The topic became a post — it left the queue, so pull a fresh one
+            // one-for-one (same as a skip), up to the cycle's topic budget.
+            self::replace_consumed_topic();
         } finally {
             delete_transient( 'sitestaffr_autopilot_lock' );
             self::reschedule_autopilot();
@@ -1526,6 +1582,7 @@ class SiteStaffr_Blog_Manager {
             'topic_budget_synced' => 0,
             'topic_unlimited'     => false,
             'budget_reset_date'   => '',
+            'topic_cycle_seeded_for' => '',
             'next_due_at'         => '',
         );
 
@@ -1539,14 +1596,14 @@ class SiteStaffr_Blog_Manager {
         // budget.limit on each blog response, synced into post_budget_synced.
         // Fall back to the plan limit before the first sync. Topics are now
         // server-authoritative too: the middleware returns the effective topic
-        // limit (2x posts + grant) synced into topic_budget_synced; before the
-        // first sync, fall back to the plan-based 2x. topic_unlimited (exempt
+        // limit (3x posts + grant) synced into topic_budget_synced; before the
+        // first sync, fall back to the plan-based 3x. topic_unlimited (exempt
         // sites) means no cap at all.
         $plan_budget                    = self::get_plan_post_budget();
         $synced_budget                  = (int) $blog_settings['post_budget_synced'];
         $blog_settings['post_budget']   = $synced_budget > 0 ? $synced_budget : $plan_budget;
         $synced_topic                   = (int) $blog_settings['topic_budget_synced'];
-        $blog_settings['topic_budget']  = $synced_topic > 0 ? $synced_topic : 2 * $plan_budget;
+        $blog_settings['topic_budget']  = $synced_topic > 0 ? $synced_topic : 3 * $plan_budget;
 
         return $blog_settings;
     }

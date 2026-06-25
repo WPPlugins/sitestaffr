@@ -96,28 +96,61 @@
 	}
 }
 
-/* Print / PDF: hide controls, keep the cycle label + table, print colors. */
+/* Print / PDF: a wide 5-column table overflows the page edge. Reflow each lead
+   into a stacked, labeled block (like the mobile card) so it fits the paper
+   width and reads as a clean document, not a spreadsheet dump. */
 @media print {
-	.sitestaffr-leads-page .sitestaffr-tv-topbar-inner,
-	.sitestaffr-leads-page .sitestaffr-tv-container {
-		max-width: 100%;
-	}
+	/* Keep the logo top bar (branding); drop the interactive controls. */
 	.sitestaffr-leads-actions,
-	.sitestaffr-leads-csv-btn,
 	.sitestaffr-leads-cyclenav-btn {
 		display: none !important;
 	}
-	.sitestaffr-leads-cyclenav {
-		justify-content: flex-start;
+	.sitestaffr-leads-page .sitestaffr-tv-topbar-inner,
+	.sitestaffr-leads-page .sitestaffr-tv-container { max-width: 100%; padding: 0; }
+	.sitestaffr-leads-cyclenav { justify-content: flex-start; }
+
+	/* Hide the column head and stack each row into a block that fits the page. */
+	.sitestaffr-leads-table thead {
+		position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
 	}
-	.sitestaffr-leads-table th {
-		background: #E0F7FA !important;
-		print-color-adjust: exact;
-		-webkit-print-color-adjust: exact;
+	.sitestaffr-leads-table,
+	.sitestaffr-leads-table tbody,
+	.sitestaffr-leads-table tr,
+	.sitestaffr-leads-table td {
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
 	}
 	.sitestaffr-leads-table tr {
+		border: 1px solid #cfcfcf;
+		border-radius: 6px;
+		margin: 0 0 12px;
+		padding: 4px 0;
 		page-break-inside: avoid;
 	}
+	.sitestaffr-leads-table td {
+		border: 0;
+		padding: 3px 14px;
+	}
+	.sitestaffr-leads-table td::before {
+		content: attr(data-label);
+		display: block;
+		color: #555;
+		font-size: 9px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	.sitestaffr-leads-table td[data-label="Name"] {
+		font-size: 15px;
+		font-weight: 700;
+		color: #004D40;
+		padding-top: 8px;
+	}
+	.sitestaffr-leads-table td[data-label="Name"]::before { display: none; }
+	/* A transcript link is dead on paper — leave it out of the printed copy. */
+	.sitestaffr-leads-table td[data-label="Conversation"] { display: none; }
+	.sitestaffr-leads-table a { color: #000; text-decoration: none; }
 }
 .sitestaffr-leads-subhead {
 	margin: 0 0 14px;
@@ -159,6 +192,9 @@
 	color: #004D40;
 }
 .sitestaffr-leads-table a { color: #1FB6CC; }
+/* Desktop shows the compact "View"; the full "View Conversation" label is a
+   mobile-only button (see the mobile block below). */
+.sitestaffr-leads-view-full { display: none; }
 /* Mobile: the 5-column table overflows on phones — stack each row into a
    labeled card (headers hidden, each cell prefixed with its column name). */
 @media (max-width: 600px) {
@@ -179,13 +215,12 @@
 		width: 100%;
 	}
 	/* Each lead is a distinct card: flex column so the NAME can lead as the
-	   heading (clear anchor to scan by), with a teal accent + separation. */
+	   heading (clear anchor to scan by), with separation between cards. */
 	.sitestaffr-leads-table tr {
 		display: flex;
 		flex-direction: column;
 		margin: 0 0 18px;
 		border: 1px solid #d6d6d6;
-		border-left: 4px solid #1FB6CC;
 		border-radius: 10px;
 		overflow: hidden;
 		background: #fff;
@@ -218,9 +253,23 @@
 		color: #004D40;
 	}
 	.sitestaffr-leads-table td[data-label="Name"]::before { display: none; }
-	/* "View conversation" reads as a clear action. */
-	.sitestaffr-leads-table td[data-label="Conversation"] a {
-		display: inline-block;
+	/* Conversation: drop the tiny label and make the link a full-width button
+	   reading "View Conversation". */
+	.sitestaffr-leads-table td[data-label="Conversation"] { padding-top: 4px; }
+	.sitestaffr-leads-table td[data-label="Conversation"]::before { display: none; }
+	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view {
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
+		text-align: center;
+		background: #1FB6CC;
+		color: #fff;
+		padding: 11px 16px;
+		border-radius: 8px;
 		font-weight: 600;
+		text-decoration: none;
 	}
+	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view:hover { background: #00838F; }
+	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view-short { display: none; }
+	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view-full { display: inline; }
 }

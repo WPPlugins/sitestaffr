@@ -156,6 +156,9 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         if ( $from_queue ) {
             SiteStaffr_Blog_Manager::update_topic_status( $topic_id, 'used' );
+            // The topic became a post — replace it one-for-one (same as a skip),
+            // up to the cycle's topic budget.
+            SiteStaffr_Blog_Manager::replace_consumed_topic();
         }
 
         wp_send_json_success( array(
@@ -855,6 +858,11 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             wp_send_json_error( array( 'message' => __( 'Topic not found.', 'sitestaffr' ) ) );
             return;
         }
+
+        // One-for-one: a skip generates exactly ONE replacement (1 topic credit),
+        // unless the cycle's topic budget is exhausted — then the queue shrinks and
+        // fresh topics return at the next billing cycle. No batch top-up.
+        SiteStaffr_Blog_Manager::replace_consumed_topic();
 
         wp_send_json_success();
     }
