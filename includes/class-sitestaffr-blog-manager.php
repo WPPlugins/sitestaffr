@@ -933,28 +933,23 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Seed the cycle-start topic slate — ONCE per billing cycle.
+     * Keep the upcoming-topics queue topped up to the plan's slate size.
      *
-     * Mario's model (2026-06-24): the queue is seeded with one slate of
-     * plan_post_budget topics at the start of the cycle; after that it is
-     * maintained strictly one-for-one by Skip/post-generation (see
-     * replace_consumed_topic), never
-     * batch-filled on page load. Keyed on the billing-cycle reset date so it
-     * reseeds when the cycle rolls over. The plan's topic budget (3x posts) is the
-     * hard cap on total generations, enforced authoritatively by the middleware.
+     * Mario's model (2026-06-24): show a slate of plan_post_budget topics, where
+     * each Skip or post-generation replaces exactly one (the snappy path is
+     * replace_consumed_topic). This is the safety net: it fetches only the
+     * shortfall, so steady-state it stays one-for-one, but it ALSO self-heals if the
+     * queue ever falls below the slate (a failed replacement, an earlier race) —
+     * which a one-time seed could not (it would leave the list stuck short for the
+     * rest of the cycle). The plan's topic budget (3x posts) is the hard cap; the
+     * middleware clamps each fetch to the remaining budget and we stop at the cap.
      *
      * @since 1.24.0
-     * @return bool Whether new topics were seeded.
+     * @return bool Whether new topics were added.
      */
     public static function replenish_topics() {
         self::maybe_reset_budgets();
         $blog_settings = self::get_settings();
-
-        $cycle_key  = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
-        $seeded_for = isset( $blog_settings['topic_cycle_seeded_for'] ) ? (string) $blog_settings['topic_cycle_seeded_for'] : null;
-        if ( $seeded_for === $cycle_key ) {
-            return false; // already seeded this cycle — no batch top-up.
-        }
 
         $actionable = 0;
         foreach ( self::get_topic_queue() as $topic ) {
@@ -962,23 +957,18 @@ class SiteStaffr_Blog_Manager {
                 $actionable++;
             }
         }
-        $shortfall = max( 0, self::get_plan_post_budget() - $actionable );
-
-        $at_cap = empty( $blog_settings['topic_unlimited'] )
-            && (int) $blog_settings['topic_budget_used'] >= (int) $blog_settings['topic_budget'];
-
-        if ( $shortfall > 0 && ! $at_cap ) {
-            if ( 0 === self::enqueue_topics( $shortfall ) ) {
-                // Fetch failed entirely — leave the cycle unseeded so the next
-                // load retries instead of locking the user out for the cycle.
-                return false;
-            }
+        $shortfall = self::get_plan_post_budget() - $actionable;
+        if ( $shortfall < 1 ) {
+            return false;
         }
 
-        $blog_settings                           = self::get_settings();
-        $blog_settings['topic_cycle_seeded_for'] = $cycle_key;
-        self::save_settings( $blog_settings );
-        return $shortfall > 0 && ! $at_cap;
+        // At the cap (server-authoritative; exempt sites are unlimited), don't fetch.
+        if ( empty( $blog_settings['topic_unlimited'] )
+            && (int) $blog_settings['topic_budget_used'] >= (int) $blog_settings['topic_budget'] ) {
+            return false;
+        }
+
+        return self::enqueue_topics( $shortfall ) > 0;
     }
 
     /**
@@ -1582,7 +1572,6 @@ class SiteStaffr_Blog_Manager {
             'topic_budget_synced' => 0,
             'topic_unlimited'     => false,
             'budget_reset_date'   => '',
-            'topic_cycle_seeded_for' => '',
             'next_due_at'         => '',
         );
 
