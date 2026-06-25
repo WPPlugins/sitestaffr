@@ -245,31 +245,22 @@
 	/* NAME becomes the card title: first, prominent, no tiny label. */
 	.sitestaffr-leads-table td[data-label="Name"] {
 		order: -1;
-		background: #f4fbfc;
+		background: #004D40;
 		padding: 12px 14px;
 		border-bottom: 1px solid #e0e0e0;
 		font-size: 17px;
 		font-weight: 700;
-		color: #004D40;
+		color: #fff;
 	}
 	.sitestaffr-leads-table td[data-label="Name"]::before { display: none; }
-	/* Conversation: drop the tiny label and make the link a full-width button
-	   reading "View Conversation". */
-	.sitestaffr-leads-table td[data-label="Conversation"] { padding-top: 4px; }
+	/* Conversation: drop the tiny label; show "View Conversation" as a plain
+	   text link (not a button). */
 	.sitestaffr-leads-table td[data-label="Conversation"]::before { display: none; }
 	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view {
-		display: block;
-		width: 100%;
-		box-sizing: border-box;
-		text-align: center;
-		background: #1FB6CC;
-		color: #fff;
-		padding: 11px 16px;
-		border-radius: 8px;
 		font-weight: 600;
-		text-decoration: none;
+		color: #1FB6CC;
+		text-decoration: underline;
 	}
-	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view:hover { background: #00838F; }
 	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view-short { display: none; }
 	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view-full { display: inline; }
 }

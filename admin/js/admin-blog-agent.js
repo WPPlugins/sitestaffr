@@ -560,13 +560,15 @@
         });
     }
 
-    function refreshUpcomingTopics() {
+    function refreshUpcomingTopics(done) {
+        var finish = function() { if (typeof done === 'function') { done(); } };
         $.post(ajaxurl, {
             action: 'sitestaffr_blog_get_topics',
             nonce: sitestaffrBlogData.nonces.blog
         }, function(response) {
             if (!response.success || !response.data.topics || !response.data.topics.length) {
                 $('#sitestaffr-blog-upcoming').remove();
+                finish();
                 return;
             }
 
@@ -613,10 +615,16 @@
             } else {
                 $('#sitestaffr-blog-drafts-list').before(html);
             }
-        });
+            finish();
+        }).fail(finish);
     }
 
     function initTopicActions() {
+        // Skips mutate the saved topic queue (mark skipped + add one replacement).
+        // Firing several at once races on that read-modify-write and topics get
+        // lost, so we serialize: only one skip runs at a time.
+        var skipInProgress = false;
+
         $(document).on('click', '.sitestaffr-blog-generate-topic', function() {
             if (!confirm(sitestaffrBlogData.i18n.confirmGenerateTopic)) return;
 
@@ -654,11 +662,20 @@
         });
 
         $(document).on('click', '.sitestaffr-blog-skip-topic', function() {
+            if (skipInProgress) return; // one skip at a time — see note above.
             if (!confirm(sitestaffrBlogData.i18n.confirmSkipTopic)) return;
 
+            skipInProgress = true;
             var $btn = $(this);
             var topicId = $btn.data('id');
-            $btn.prop('disabled', true);
+            // Disable EVERY skip button while one is in flight so rapid clicks can't
+            // fire concurrent requests that clobber each other's queue writes.
+            $('.sitestaffr-blog-skip-topic').prop('disabled', true);
+
+            var releaseAndEnable = function() {
+                skipInProgress = false;
+                $('.sitestaffr-blog-skip-topic').prop('disabled', false);
+            };
 
             $.post(ajaxurl, {
                 action: 'sitestaffr_blog_skip_topic',
@@ -670,12 +687,16 @@
                         $(this).remove();
                         // Reload the queue: the replacement topic fetched by the
                         // server appears immediately with refreshed publish slots.
-                        refreshUpcomingTopics();
+                        // Release the lock only once the queue has re-rendered.
+                        refreshUpcomingTopics(releaseAndEnable);
                     });
                 } else {
-                    $btn.prop('disabled', false);
+                    releaseAndEnable();
                     alert(response.data && response.data.message ? response.data.message : 'Failed to skip topic.');
                 }
+            }).fail(function() {
+                releaseAndEnable();
+                alert('Failed to skip topic.');
             });
         });
 
