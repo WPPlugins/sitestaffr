@@ -284,6 +284,20 @@
 }
 
 /* ==========================================================================
+   ADMIN SIDEBAR MENU ICON — active/hover state
+   The icon is a base64 SVG data-URI (add_menu_page), so WP renders it as a
+   background-image on the `.wp-menu-image` div — there is NO <img>. Target the
+   div itself and whiten with a filter (the embedded raster can't be `fill`ed).
+   ========================================================================== */
+
+#adminmenu #toplevel_page_sitestaffr:hover .wp-menu-image,
+#adminmenu #toplevel_page_sitestaffr.wp-has-current-submenu .wp-menu-image,
+#adminmenu #toplevel_page_sitestaffr.current .wp-menu-image {
+    filter: brightness(0) invert(1);
+    opacity: 1;
+}
+
+/* ==========================================================================
    ICON UTILITIES
    ========================================================================== */
 

@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.29.4
+Stable tag: 1.31.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,16 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.31.0 - 2026-07-03 =
+* Added: Report an Issue can include a secure conversation link — a pre-checked consent checkbox attaches an expiring (14-day) view link served directly from your own website so SiteStaffr support can see exactly what the AI did. Conversation content never leaves your site; uncheck the box to send the report without it.
+* Added: Welcome email — completing the setup wizard sends a one-time "you're live" email with what to expect next and quick links to your dashboard, settings, and leads.
+* Fixed: Privacy hardening — visitor contact details, transcripts, and AI summaries are no longer included in any data sent to SiteStaffr's servers for notifications or issue reports.
+* Fixed: More reliable lead capture — final contact updates save on additional exit paths, with recovery for previously missed leads.
+* Fixed: Cleaner lead data — AI-captured names are title-cased and phone numbers normalized to XXX-XXX-XXXX; existing leads are backfilled on upgrade.
+* Fixed: Leads page can no longer be served stale by page caches (explicit no-cache contract, including LiteSpeed hosts).
+* Fixed: Leads page Actions / Download-PDF button stays visible on desktop and tablet.
+* Changed: Qualified Leads PDF prints the visitor's name above the date.
 
 = 1.29.4 - 2026-06-25 =
 * Added: Blog Agent now indexes your whole site — including custom post types (e.g. a clinic's procedures) — so topic suggestions are de-duplicated against, and can link to, all of your published content instead of just standard posts and pages. Fewer near-duplicate topics and smarter internal links on established sites.
@@ -361,6 +371,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Email notifications for new conversations.
 
 == Upgrade Notice ==
+
+= 1.31.0 =
+Privacy hardening (no conversation content or contact details sent to SiteStaffr servers), more reliable and cleaner lead capture, actionable issue reports via a secure expiring conversation link (with consent), and a welcome email on setup completion. Recommended for all sites.
 
 = 1.29.4 =
 Blog Agent now sees your whole site — including custom post types — for smarter, less-duplicative topic suggestions and internal links, plus a broader-but-accurate topic strategy. Recommended for all sites using the Blog Agent.

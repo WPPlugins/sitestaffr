@@ -423,7 +423,7 @@ class SiteStaffr_Admin {
     /**
      * Voice IDs allowed per billing plan.
      *
-     * Trial unlocks all voices as a teaser. Paid tiers are progressively gated.
+     * Trial gets the two starter voices; paid tiers unlock progressively more.
      *
      * @since 0.14.267
      * @var array<string, string[]>
@@ -4891,6 +4891,13 @@ class SiteStaffr_Admin {
             if ( $is_final_wizard_save ) {
                 // Set standalone setup completion flag (prevents blocking on next page load)
                 update_option( 'sitestaffr_setup_completed', true );
+
+                /**
+                 * Fires when the setup wizard has been completed and settings saved.
+                 *
+                 * @since 1.31.0
+                 */
+                do_action( 'sitestaffr_setup_wizard_completed' );
             }
 
             wp_send_json_success(

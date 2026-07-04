@@ -390,6 +390,12 @@ t										<?php // translators: %d: confidence percentage. ?>
 				<label for="sitestaffr-report-issue-note"><?php esc_html_e( 'Note (optional)', 'sitestaffr' ); ?></label>
 				<textarea id="sitestaffr-report-issue-note" rows="3" maxlength="1000" placeholder="<?php esc_attr_e( 'Describe what went wrong...', 'sitestaffr' ); ?>"></textarea>
 			</div>
+			<div class="sitestaffr-form-field sitestaffr-report-issue-consent">
+				<label for="sitestaffr-report-issue-include-link">
+					<input type="checkbox" id="sitestaffr-report-issue-include-link" checked="checked" />
+					<?php esc_html_e( 'Include a secure link to this conversation so SiteStaffr support can review it (expires in 14 days)', 'sitestaffr' ); ?>
+				</label>
+			</div>
 		</div>
 		<div class="sitestaffr-modal-footer">
 			<button type="button" class="button sitestaffr-modal-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>

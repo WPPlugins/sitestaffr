@@ -398,6 +398,9 @@ class SiteStaffr {
         // Priority 10, accepts 2 arguments: $call_id, $call_status
         $this->loader->add_action( 'sitestaffr_call_completed', $email_notifications, 'send_call_notification', 10, 2 );
 
+        // One-time welcome email when the setup wizard finishes (send-once guarded)
+        $this->loader->add_action( 'sitestaffr_setup_wizard_completed', $email_notifications, 'send_welcome_email' );
+
     }
 
     /**

@@ -154,6 +154,9 @@ class SiteStaffr_Setup_API {
 		$updated = update_option( 'sitestaffr_settings', $settings );
 
 		if ( $updated || get_option( 'sitestaffr_settings' ) === $settings ) {
+			/** This action is documented in admin/class-sitestaffr-admin.php */
+			do_action( 'sitestaffr_setup_wizard_completed' );
+
 			return new WP_REST_Response( array(
 				'success' => true,
 				'message' => __( 'Setup wizard completed successfully.', 'sitestaffr' ),

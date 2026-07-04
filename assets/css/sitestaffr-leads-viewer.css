@@ -41,58 +41,80 @@
 	cursor: default;
 }
 
-/* Top-bar actions (PDF + CSV). A <details> disclosure: inline buttons on desktop,
-   a compact "Actions" dropdown on mobile (pure CSS, no JS). */
+/* Top-bar actions (PDF + CSV). Desktop (>=601px) shows both buttons inline;
+   narrower widths collapse them into a compact "Actions" dropdown. Pure CSS.
+   The menu is a SIBLING of the <details>, not a child, so it is never subject
+   to the browser's closed-<details> content hiding. (Modern Chrome hides closed
+   <details> content via ::details-content/content-visibility, which
+   display:!important CANNOT reveal -- so a *child* menu stayed invisible on
+   desktop/tablet, where the toggle is hidden and the <details> never opens.)
+   As a sibling it displays reliably inline on desktop, and the mobile dropdown
+   is driven by [open] via the ~ sibling combinator. */
 .sitestaffr-leads-actions { position: relative; }
-.sitestaffr-leads-actions > summary { list-style: none; }
-.sitestaffr-leads-actions > summary::-webkit-details-marker { display: none; }
 
-/* Desktop: no toggle — show both actions inline regardless of open state. */
+/* The compact "Actions" toggle (shown below the desktop breakpoint). */
+.sitestaffr-leads-actions-toggle-wrap > summary {
+	list-style: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+	background: #1FB6CC;
+	color: #fff;
+	padding: 9px 16px;
+	border-radius: 8px;
+	font-weight: 600;
+	font-size: 14px;
+}
+.sitestaffr-leads-actions-toggle-wrap > summary::-webkit-details-marker { display: none; }
+.sitestaffr-leads-actions-toggle-wrap > summary::after { content: "\25BE"; }
+.sitestaffr-leads-actions-toggle-wrap[open] > summary::after { content: "\25B4"; }
+
+/* Both action buttons render at the SAME size (the Print <button> and the CSV
+   <a> otherwise inherit different padding/font from their base classes). */
+.sitestaffr-leads-actions-menu .sitestaffr-tv-print-btn,
+.sitestaffr-leads-actions-menu .sitestaffr-leads-csv-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 9px 18px;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.4;
+	border-radius: 8px;
+	box-sizing: border-box;
+}
+
+/* Menu: hidden until the toggle opens, then a dropdown panel. */
+.sitestaffr-leads-actions-menu { display: none; }
+.sitestaffr-leads-actions-toggle-wrap[open] ~ .sitestaffr-leads-actions-menu {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	position: absolute;
+	right: 0;
+	top: calc(100% + 8px);
+	z-index: 20;
+	min-width: 210px;
+	padding: 10px;
+	background: #fff;
+	border: 1px solid #e0e0e0;
+	border-radius: 10px;
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.15);
+}
+.sitestaffr-leads-actions-toggle-wrap[open] ~ .sitestaffr-leads-actions-menu .sitestaffr-tv-print-btn,
+.sitestaffr-leads-actions-toggle-wrap[open] ~ .sitestaffr-leads-actions-menu .sitestaffr-leads-csv-btn {
+	width: 100%;
+}
+
+/* Desktop (>=601px): hide the toggle, show both actions inline. The menu is a
+   plain sibling <div> here, so it always renders (no <details> hiding). */
 @media (min-width: 601px) {
-	.sitestaffr-leads-actions > summary { display: none; }
-	.sitestaffr-leads-actions .sitestaffr-leads-actions-menu {
+	.sitestaffr-leads-actions-toggle-wrap { display: none; }
+	.sitestaffr-leads-actions-menu {
 		display: inline-flex !important;
 		gap: 10px;
 		align-items: center;
-	}
-}
-
-/* Mobile: a single "Actions" button that opens a small dropdown panel. */
-@media (max-width: 600px) {
-	.sitestaffr-leads-actions > summary {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		cursor: pointer;
-		background: #1FB6CC;
-		color: #fff;
-		padding: 9px 16px;
-		border-radius: 8px;
-		font-weight: 600;
-		font-size: 14px;
-	}
-	.sitestaffr-leads-actions > summary::after { content: "\25BE"; }
-	.sitestaffr-leads-actions[open] > summary::after { content: "\25B4"; }
-	.sitestaffr-leads-actions[open] .sitestaffr-leads-actions-menu {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		position: absolute;
-		right: 0;
-		top: calc(100% + 8px);
-		z-index: 20;
-		min-width: 210px;
-		padding: 10px;
-		background: #fff;
-		border: 1px solid #e0e0e0;
-		border-radius: 10px;
-		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.15);
-	}
-	.sitestaffr-leads-actions[open] .sitestaffr-leads-actions-menu .sitestaffr-tv-print-btn,
-	.sitestaffr-leads-actions[open] .sitestaffr-leads-actions-menu .sitestaffr-leads-csv-btn {
-		width: 100%;
-		text-align: center;
-		box-sizing: border-box;
 	}
 }
 
@@ -115,13 +137,17 @@
 	}
 	.sitestaffr-leads-table,
 	.sitestaffr-leads-table tbody,
-	.sitestaffr-leads-table tr,
 	.sitestaffr-leads-table td {
 		display: block;
 		width: 100%;
 		box-sizing: border-box;
 	}
+	/* Flex column so order:-1 on Name can hoist it above Date in the PDF. */
 	.sitestaffr-leads-table tr {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		box-sizing: border-box;
 		border: 1px solid #cfcfcf;
 		border-radius: 6px;
 		margin: 0 0 12px;
@@ -142,6 +168,7 @@
 		letter-spacing: 0.04em;
 	}
 	.sitestaffr-leads-table td[data-label="Name"] {
+		order: -1;
 		font-size: 15px;
 		font-weight: 700;
 		color: #004D40;

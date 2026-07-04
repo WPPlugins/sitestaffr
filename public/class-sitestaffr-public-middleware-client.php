@@ -185,6 +185,17 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
+	 * Welcome email (setup wizard completed) middleware path.
+	 *
+	 * @since 1.31.0
+	 *
+	 * @return string
+	 */
+	public static function path_send_welcome_email() {
+		return '/api/email/send-welcome';
+	}
+
+	/**
 	 * Email request middleware timeout in seconds.
 	 *
 	 * @since 0.14.269
@@ -1901,6 +1912,9 @@ class SiteStaffr_Public_Middleware_Client {
 			$created_at_value = gmdate( 'c' );
 		}
 
+		// PHI remediation (P0): contact values are stored in WP-side phoneease_calls
+		// only — the middleware must never receive them. Send only the non-PII
+		// success signal (success_reason) so Firestore stays PHI-free.
 		$payload = array(
 			'account_id'      => (string) $account_id,
 			'installation_id' => (string) $installation_id,
@@ -1909,13 +1923,6 @@ class SiteStaffr_Public_Middleware_Client {
 			'success_reason'  => $success_reason,
 			'created_at'      => $created_at_value,
 		);
-
-		if ( '' !== $normalized_email ) {
-			$payload['contact_email'] = $normalized_email;
-		}
-		if ( '' !== $normalized_phone ) {
-			$payload['contact_phone'] = $normalized_phone;
-		}
 
 		return array(
 			'success'        => '' !== $success_reason,

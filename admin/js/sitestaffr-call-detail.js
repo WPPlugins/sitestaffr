@@ -185,6 +185,7 @@
             $reportModal.css('display', 'flex').attr('aria-hidden', 'false');
             $('#sitestaffr-report-issue-type').val('');
             $('#sitestaffr-report-issue-note').val('');
+            $('#sitestaffr-report-issue-include-link').prop('checked', true);
             $('.sitestaffr-report-issue-error').hide().text('');
             $('.sitestaffr-report-issue-submit').prop('disabled', false).text(d.i18n.submitReport);
         }
@@ -239,6 +240,7 @@
                     call_id: String($('.pe-action-report').data('call-id') || '').trim(),
                     issue_type: issueType,
                     note: note,
+                    include_link: $('#sitestaffr-report-issue-include-link').is(':checked') ? '1' : '0',
                     nonce: d.ajaxNonce
                 }
             }).done(function(response) {

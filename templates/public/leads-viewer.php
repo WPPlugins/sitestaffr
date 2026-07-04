@@ -38,13 +38,15 @@ $sitestaffr_page_title = ! empty( $business_name )
 		<div class="sitestaffr-tv-topbar-inner">
 			<img src="<?php echo esc_url( $logo_url ); ?>" alt="SiteStaffr">
 			<?php if ( $sitestaffr_lead_count > 0 ) : ?>
-				<details class="sitestaffr-leads-actions">
-					<summary class="sitestaffr-leads-actions-toggle"><?php echo esc_html__( 'Actions', 'sitestaffr' ); ?></summary>
+				<div class="sitestaffr-leads-actions">
+					<details class="sitestaffr-leads-actions-toggle-wrap">
+						<summary class="sitestaffr-leads-actions-toggle"><?php echo esc_html__( 'Actions', 'sitestaffr' ); ?></summary>
+					</details>
 					<div class="sitestaffr-leads-actions-menu">
 						<button type="button" onclick="window.print()" class="sitestaffr-tv-print-btn"><?php echo esc_html__( 'Print / Download PDF', 'sitestaffr' ); ?></button>
 						<a href="<?php echo esc_url( $csv_url ); ?>" class="sitestaffr-leads-csv-btn"><?php echo esc_html__( 'Download CSV', 'sitestaffr' ); ?></a>
 					</div>
-				</details>
+				</div>
 			<?php endif; ?>
 		</div>
 	</div>

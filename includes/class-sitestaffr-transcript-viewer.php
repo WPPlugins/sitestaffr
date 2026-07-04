@@ -52,7 +52,17 @@ class SiteStaffr_Transcript_Viewer {
 		// Sanitize inputs.
 		$call_id   = absint( wp_unslash( $_GET['sitestaffr_transcript'] ) );
 		$signature = sanitize_text_field( wp_unslash( $_GET['sig'] ) );
+		$expiry    = isset( $_GET['exp'] ) ? absint( wp_unslash( $_GET['exp'] ) ) : 0;
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		// Private signed surface: never page-cache and never index — same
+		// contract as the leads viewer (applies to error pages too).
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		do_action( 'litespeed_control_set_nocache', 'sitestaffr transcript viewer' );
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow', true );
 
 		if ( ! $call_id || empty( $signature ) ) {
 			status_header( 403 );
@@ -63,8 +73,28 @@ class SiteStaffr_Transcript_Viewer {
 			);
 		}
 
-		// Verify HMAC signature.
-		if ( ! SiteStaffr_Magic_Link::verify( $call_id, $signature ) ) {
+		// Verify HMAC signature. Links with an exp param are expiring
+		// report-issue share links (scoped signature, 1.31.0); links without
+		// are the original non-expiring owner-notification links.
+		if ( $expiry > 0 ) {
+			if ( $expiry < time() ) {
+				status_header( 410 );
+				wp_die(
+					esc_html__( 'This conversation link has expired. Ask the client to submit a new report to generate a fresh link.', 'sitestaffr' ),
+					esc_html__( 'Link Expired', 'sitestaffr' ),
+					array( 'response' => 410 )
+				);
+			}
+
+			if ( ! SiteStaffr_Magic_Link::verify_scoped( 'transcript-view', $call_id, $expiry, $signature ) ) {
+				status_header( 403 );
+				wp_die(
+					esc_html__( 'This transcript link is invalid or has expired.', 'sitestaffr' ),
+					esc_html__( 'Invalid Link', 'sitestaffr' ),
+					array( 'response' => 403 )
+				);
+			}
+		} elseif ( ! SiteStaffr_Magic_Link::verify( $call_id, $signature ) ) {
 			status_header( 403 );
 			wp_die(
 				esc_html__( 'This transcript link is invalid or has expired.', 'sitestaffr' ),

@@ -595,10 +595,13 @@
 				this.greetingComplete = false; // Reset greeting flag for new conversation
 				this.conversationStartTime = Date.now(); // Track conversation start time
 
-				// Register unload safety net so transcript/billing is saved even if
+				// Register unload safety nets so transcript/billing is saved even if
 				// the visitor reloads, closes tab, or navigates away mid-call.
+				// pagehide is added for bfcache/mobile parity with the text-chat save triggers.
 				this._boundBeforeUnload = this._onBeforeUnload.bind(this);
+				this._boundPageHide = this._onBeforeUnload.bind(this);
 				window.addEventListener('beforeunload', this._boundBeforeUnload);
+				window.addEventListener('pagehide', this._boundPageHide);
 
 				this.silenceChecksSent = 0;
 				this.utteranceViolationCount = 0;
@@ -2502,11 +2505,15 @@
 
 			this.inConversation = false;
 
-			// Remove unload safety net BEFORE the async save to prevent beacon
+			// Remove unload safety nets BEFORE the async save to prevent beacon
 			// from racing with the normal save path.
 			if (this._boundBeforeUnload) {
 				window.removeEventListener('beforeunload', this._boundBeforeUnload);
 				this._boundBeforeUnload = null;
+			}
+			if (this._boundPageHide) {
+				window.removeEventListener('pagehide', this._boundPageHide);
+				this._boundPageHide = null;
 			}
 
 			// Step 1: Release screen wake lock (allow screen sleep again)

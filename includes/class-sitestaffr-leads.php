@@ -56,6 +56,58 @@ class SiteStaffr_Leads {
 	}
 
 	/**
+	 * Title-case an AI-captured name without mangling deliberate casing.
+	 *
+	 * Uppercases the first letter of each word segment (segments start at the
+	 * beginning, after whitespace, a hyphen, an apostrophe, or a period) and
+	 * collapses runs of whitespace. Never lowercases, so "McDonald", "MIKE",
+	 * and "DeShawn" pass through untouched: "mike C." → "Mike C.".
+	 *
+	 * @param string $name Captured name.
+	 * @return string
+	 */
+	public static function normalize_name( $name ) {
+		$collapsed = preg_replace( '/\s+/u', ' ', (string) $name );
+		if ( null === $collapsed ) {
+			return trim( (string) $name ); // Invalid UTF-8: keep as-entered.
+		}
+		$name = trim( $collapsed );
+		if ( '' === $name ) {
+			return '';
+		}
+		$to_upper = function_exists( 'mb_strtoupper' ) ? 'mb_strtoupper' : 'strtoupper';
+		return preg_replace_callback(
+			"/(^|[\\s\\-'’.])(\\p{Ll})/u",
+			function ( $m ) use ( $to_upper ) {
+				return $m[1] . $to_upper( $m[2] );
+			},
+			$name
+		);
+	}
+
+	/**
+	 * Canonicalize a captured phone number to XXX-XXX-XXXX when unambiguous.
+	 *
+	 * Ten digits (optionally behind a +1 / leading 1) format as XXX-XXX-XXXX;
+	 * anything else — international numbers, extensions, short input — is
+	 * returned as entered so no detail is lost to formatting.
+	 *
+	 * @param string $phone Captured phone number.
+	 * @return string
+	 */
+	public static function normalize_phone( $phone ) {
+		$phone  = trim( (string) $phone );
+		$digits = preg_replace( '/\D+/', '', $phone );
+		if ( 11 === strlen( $digits ) && '1' === $digits[0] ) {
+			$digits = substr( $digits, 1 );
+		}
+		if ( 10 === strlen( $digits ) ) {
+			return substr( $digits, 0, 3 ) . '-' . substr( $digits, 3, 3 ) . '-' . substr( $digits, 6 );
+		}
+		return $phone;
+	}
+
+	/**
 	 * Flag a completed conversation as a qualified lead when it meets the bar.
 	 *
 	 * Hooked to `sitestaffr_call_completed`. Excludes onboarding-persona and test
@@ -69,7 +121,17 @@ class SiteStaffr_Leads {
 	 */
 	public static function maybe_flag_qualified_lead( $call_id, $status = '', $contact_fields = array() ) {
 		$call_id = absint( $call_id );
-		if ( ! $call_id || ! self::is_qualified( $contact_fields ) ) {
+		if ( ! $call_id ) {
+			return;
+		}
+		if ( ! self::is_qualified( $contact_fields ) ) {
+			SiteStaffr_Logger::legacy( sprintf(
+				'SiteStaffr Leads: skip call %d — not qualified (name=%s phone=%s email=%s)',
+				$call_id,
+				( ! empty( $contact_fields['name'] ) ) ? 'yes' : 'no',
+				( ! empty( $contact_fields['phone'] ) ) ? 'yes' : 'no',
+				( ! empty( $contact_fields['email'] ) ) ? 'yes' : 'no'
+			) );
 			return;
 		}
 
@@ -92,8 +154,8 @@ class SiteStaffr_Leads {
 		if ( '' !== $email && ! is_email( $email ) ) {
 			$email = '';
 		}
-		$phone    = isset( $contact_fields['phone'] ) ? trim( (string) $contact_fields['phone'] ) : '';
-		$name     = isset( $contact_fields['name'] ) ? trim( (string) $contact_fields['name'] ) : '';
+		$phone    = isset( $contact_fields['phone'] ) ? self::normalize_phone( $contact_fields['phone'] ) : '';
+		$name     = isset( $contact_fields['name'] ) ? self::normalize_name( $contact_fields['name'] ) : '';
 		// "What they wanted": captured reason, else the recap's intent line.
 		$interest = self::derive_interest(
 			isset( $contact_fields['reason'] ) ? $contact_fields['reason'] : '',
@@ -496,6 +558,15 @@ class SiteStaffr_Leads {
 		if ( ! isset( $_GET['sitestaffr_leads'] ) || ! isset( $_GET['token'] ) ) {
 			return;
 		}
+
+		// Live lead data must never be page-cached. nocache_headers() below covers
+		// header-honoring caches; the constant + action opt out of WP page-cache
+		// plugins (LiteSpeed et al.) by contract, since aggressive host edges have
+		// been seen serving stale plugin pages despite response headers.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		do_action( 'litespeed_control_set_nocache', 'sitestaffr leads viewer' );
 		$token  = sanitize_text_field( wp_unslash( $_GET['token'] ) );
 		$format = isset( $_GET['format'] ) ? sanitize_key( wp_unslash( $_GET['format'] ) ) : '';
 		$want_diag    = isset( $_GET['diag'] );
@@ -604,9 +675,13 @@ class SiteStaffr_Leads {
 	 * leading proper-noun name); v5 derives a "what they wanted" interest from the
 	 * recap when no explicit reason was captured; v6 backfills that interest onto
 	 * already-flagged leads whose interest was left empty by an earlier version;
-	 * v7 re-derives interest in full (earlier versions stored a truncated value).
+	 * v7 re-derives interest in full (earlier versions stored a truncated value);
+	 * v8 re-scans all unqualified rows to recover voice + text leads whose
+	 * contact was captured in the recap but never flagged (P0 HIPAA lead recovery);
+	 * v9 normalizes already-stored lead names/phones (title-case, XXX-XXX-XXXX) so
+	 * historic rows match the write-time normalization added alongside it.
 	 */
-	const BACKFILL_VERSION = 7;
+	const BACKFILL_VERSION = 9;
 
 	/**
 	 * Best-effort extraction of name/phone/email/reason from a stored AI recap.
@@ -775,8 +850,8 @@ class SiteStaffr_Leads {
 				$calls_table,
 				array(
 					'is_qualified_lead' => 1,
-					'lead_name'         => substr( sanitize_text_field( $fields['name'] ), 0, 191 ),
-					'lead_phone'        => substr( sanitize_text_field( $fields['phone'] ), 0, 64 ),
+					'lead_name'         => substr( sanitize_text_field( self::normalize_name( $fields['name'] ) ), 0, 191 ),
+					'lead_phone'        => substr( sanitize_text_field( self::normalize_phone( $fields['phone'] ) ), 0, 64 ),
 					'lead_email'        => substr( sanitize_email( $email ), 0, 191 ),
 					'lead_interest'     => sanitize_text_field( $interest ),
 				),
@@ -812,6 +887,37 @@ class SiteStaffr_Leads {
 				array( 'lead_interest' => sanitize_text_field( $interest ) ),
 				array( 'id' => (int) $row->id ),
 				array( '%s' ),
+				array( '%d' )
+			);
+		}
+
+		// Third pass (v9): normalize already-stored lead names/phones so historic
+		// rows match write-time normalization. Both helpers are idempotent and
+		// conservative (ambiguous phones pass through as-entered), so re-running
+		// on clean rows is a no-op; only changed values are written back.
+		$flagged_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, lead_name, lead_phone FROM %i
+				 WHERE is_qualified_lead = 1
+				   AND ( ( lead_name IS NOT NULL AND lead_name != '' )
+				      OR ( lead_phone IS NOT NULL AND lead_phone != '' ) )",
+				$calls_table
+			)
+		);
+		foreach ( (array) $flagged_rows as $row ) {
+			$clean_name  = substr( self::normalize_name( (string) $row->lead_name ), 0, 191 );
+			$clean_phone = substr( self::normalize_phone( (string) $row->lead_phone ), 0, 64 );
+			if ( $clean_name === (string) $row->lead_name && $clean_phone === (string) $row->lead_phone ) {
+				continue;
+			}
+			$wpdb->update(
+				$calls_table,
+				array(
+					'lead_name'  => $clean_name,
+					'lead_phone' => $clean_phone,
+				),
+				array( 'id' => (int) $row->id ),
+				array( '%s', '%s' ),
 				array( '%d' )
 			);
 		}

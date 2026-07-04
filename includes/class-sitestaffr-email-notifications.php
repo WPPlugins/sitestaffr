@@ -304,6 +304,52 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
+     * Send a one-time welcome email after the setup wizard completes.
+     *
+     * Fires on the sitestaffr_setup_wizard_completed action. Send-once guarded
+     * by an option so re-running the wizard never re-sends; a failed send leaves
+     * the guard unset so the next wizard completion retries.
+     *
+     * @since 1.31.0
+     * @return bool True if the middleware accepted the request.
+     */
+    public function send_welcome_email() {
+        if ( get_option( 'sitestaffr_welcome_email_sent' ) ) {
+            return true;
+        }
+
+        $settings = get_option( 'sitestaffr_settings', array() );
+
+        $to = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
+        if ( empty( $to ) || ! is_email( $to ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid recipient for welcome email' );
+            return false;
+        }
+
+        $email_data = array(
+            'business_name'      => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+            'notification_email' => $to,
+            'dashboard_url'      => admin_url( 'admin.php?page=sitestaffr' ),
+            'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            'leads_url'          => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
+        );
+
+        $result = $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_welcome_email(),
+            $to,
+            $email_data
+        );
+
+        if ( $result ) {
+            update_option( 'sitestaffr_welcome_email_sent', 1, false );
+        }
+
+        SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Email: welcome email to %s — %s', $to, $result ? 'SUCCESS' : 'FAILED' ) );
+
+        return $result;
+    }
+
+    /**
      * Send test email to verify settings work via middleware.
      *
      * @since    1.0.0

@@ -141,10 +141,19 @@
 			// Event listeners
 			this.button.addEventListener('click', () => this.handleButtonClick());
 
-			// beforeunload for chat save
-			window.addEventListener('beforeunload', () => {
+			// Save chat on unload/hide — three complementary triggers so mobile bfcache and hard
+			// closes don't silently drop the conversation. All three call the same saveViaBeacon()
+			// which has an internal double-save guard (this.saved).
+			const _saveChat = () => {
 				if (this.chatInstance && !this.chatInstance.ended) {
 					this.chatInstance.saveViaBeacon();
+				}
+			};
+			window.addEventListener('beforeunload', _saveChat);
+			window.addEventListener('pagehide', _saveChat);
+			document.addEventListener('visibilitychange', () => {
+				if (document.visibilityState === 'hidden') {
+					_saveChat();
 				}
 			});
 
