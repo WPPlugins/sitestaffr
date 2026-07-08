@@ -178,6 +178,119 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Import a delivered post payload into WordPress.
+     *
+     * Single import path shared by the middleware's signed push
+     * (ajax_blog_receive_post) and the pull-delivery poller (pickup_poll) —
+     * the caller authenticates; this method only imports. Idempotent per
+     * job_id via the local jobs row: a job that already produced a draft
+     * returns it without duplicating or draining budget twice.
+     *
+     * @since 1.32.0
+     * @param  array $data Decoded delivery payload (job_id, post, autopilot?).
+     * @return array|WP_Error array( wp_post_id, status, duplicate ) or error.
+     */
+    public static function import_delivered_post( $data ) {
+        if ( empty( $data ) || empty( $data['post'] ) || empty( $data['post']['title'] ) ) {
+            return new WP_Error( 'missing_post_data', 'Missing post data.' );
+        }
+
+        $job_id = isset( $data['job_id'] ) ? sanitize_text_field( $data['job_id'] ) : '';
+        $post   = $data['post'];
+
+        $existing = '' !== $job_id ? self::get_job_by_job_id( $job_id ) : null;
+
+        // The autopilot flag comes from OUR job row, recorded when the cron tick
+        // requested generation — never from the middleware payload, which carries
+        // no authority over publish behavior. (Payload flag kept as fallback for
+        // in-flight jobs from older versions.)
+        $is_autopilot = ! empty( $data['autopilot'] );
+        if ( $existing && ! empty( $existing->request_payload ) ) {
+            $request_payload = json_decode( $existing->request_payload, true );
+            if ( is_array( $request_payload ) && array_key_exists( 'autopilot', $request_payload ) ) {
+                $is_autopilot = ! empty( $request_payload['autopilot'] );
+            }
+        }
+        if ( $existing && ! empty( $existing->wp_post_id ) ) {
+            return array(
+                'wp_post_id' => (int) $existing->wp_post_id,
+                'status'     => get_post_status( (int) $existing->wp_post_id ) ?: 'draft',
+                'duplicate'  => true,
+            );
+        }
+
+        if ( $existing ) {
+            $row_id = (int) $existing->id;
+        } else {
+            $topic   = isset( $post['title'] ) ? sanitize_text_field( $post['title'] ) : '';
+            $keyword = isset( $post['target_keyword'] ) ? sanitize_text_field( $post['target_keyword'] ) : '';
+            $row_id  = self::create_job( $job_id, $topic, $keyword, $data );
+        }
+        if ( ! $row_id ) {
+            return new WP_Error( 'job_record_failed', 'Failed to save job record.' );
+        }
+
+        // Determine post status. Autopilot posts publish immediately at receive
+        // time when auto_publish is on (the cron tick already fired at the
+        // scheduled slot); otherwise everything lands as a draft. Autopilot
+        // delivery is the only path that publishes-on-arrival or emails.
+        $blog_settings = self::get_settings();
+        $auto_publish  = isset( $blog_settings['auto_publish'] ) ? (bool) $blog_settings['auto_publish'] : true;
+        $review_mode   = ! empty( $blog_settings['review_by_email'] );
+
+        if ( $is_autopilot && $review_mode ) {
+            $post_status = 'draft';
+        } elseif ( $is_autopilot && $auto_publish ) {
+            $post_status = 'publish';
+        } else {
+            $post_status = 'draft';
+        }
+
+        $wp_post_id = self::create_wp_draft( $row_id, $post, $post_status );
+
+        if ( is_wp_error( $wp_post_id ) ) {
+            self::update_job( $row_id, 'failed' );
+            return $wp_post_id;
+        }
+
+        // Post budget is NOT drained here. The middleware is the source of truth
+        // for the post count (effective limit = plan + grant, enforced via
+        // countPostsSince); the plugin's post_budget_used is synced from each
+        // blog response in sync_budget_from_middleware(). Incrementing locally
+        // here is what double-counted. Topic budget is drained when suggestions
+        // are fetched (replenish), not here.
+
+        // Persist the job record WITHOUT the raw image bytes — the image is
+        // already in the media library, so keeping the multi-MB data URL in the
+        // database would just bloat it.
+        $stored = $data;
+        if ( isset( $stored['post']['featured_image_url'] ) ) {
+            $stored['post']['featured_image_url'] = '';
+        }
+        self::update_job( $row_id, 'complete', array(
+            'response_payload' => wp_json_encode( $stored ),
+            'completed_at'     => current_time( 'mysql' ),
+        ) );
+
+        // Autopilot-only emails (manual posts never auto-email). Each sender holds
+        // its own send-once guard.
+        if ( $is_autopilot && class_exists( 'SiteStaffr_Email_Notifications' ) ) {
+            $notifier = new SiteStaffr_Email_Notifications();
+            if ( $review_mode && 'draft' === $post_status ) {
+                $notifier->send_blog_ready_notification( $wp_post_id );
+            } elseif ( 'publish' === $post_status ) {
+                $notifier->send_blog_published_notification( $wp_post_id );
+            }
+        }
+
+        return array(
+            'wp_post_id' => $wp_post_id,
+            'status'     => $post_status,
+            'duplicate'  => false,
+        );
+    }
+
+    /**
      * Create a WordPress draft post from middleware response.
      *
      * @param int   $job_id_row Row ID in blog_posts table.
@@ -316,10 +429,19 @@ class SiteStaffr_Blog_Manager {
             $has_seo_schema = defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' );
             if ( ! $has_seo_schema && is_array( $schema_data ) ) {
                 $schema_html = "\n" . '<script type="application/ld+json">' . wp_json_encode( $schema_data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . '</script>';
+
+                // The pull-delivery poller imports via cron (no user), where kses
+                // strips <script> and leaves the schema as visible raw JSON in the
+                // post body (sandbox draft 75, 2026-07-07). The push path imports
+                // as an admin with unfiltered_html and never filtered this — so
+                // bypass kses here for parity. Safe: server-generated JSON we just
+                // encoded ourselves on an HMAC-authenticated import path.
+                kses_remove_filters();
                 wp_update_post( array(
                     'ID'           => $wp_post_id,
                     'post_content' => get_post_field( 'post_content', $wp_post_id ) . $schema_html,
                 ) );
+                kses_init_filters();
             }
         }
 
@@ -989,19 +1111,109 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Persist the topic queue, trimming history to the newest 50 entries.
+     * Persist the topic queue. Actionable and reserve rows are never trimmed
+     * (they ARE the reservoir); consumed history (used/skipped/superseded) is
+     * capped at the newest 40 so previous-topic dedup context stays bounded.
      *
      * @since 1.24.0
      * @param array $queue Topic entries.
      */
     private static function save_topic_queue( $queue ) {
-        $queue = array_values( $queue );
-        if ( count( $queue ) > 50 ) {
-            $queue = array_slice( $queue, -50 );
+        $queue   = array_values( $queue );
+        $live    = array();
+        $history = array();
+        foreach ( $queue as $topic ) {
+            $status = isset( $topic['status'] ) ? $topic['status'] : '';
+            if ( in_array( $status, array( 'queued', 'approved', 'reserve' ), true ) ) {
+                $live[] = $topic;
+            } else {
+                $history[] = $topic;
+            }
+        }
+        if ( count( $history ) > 40 ) {
+            $history = array_slice( $history, -40 );
         }
         $blog_settings                = self::get_settings();
-        $blog_settings['topic_queue'] = $queue;
+        $blog_settings['topic_queue'] = array_merge( $history, $live );
         self::save_settings( $blog_settings );
+    }
+
+    /**
+     * Visible slate size — 8 for every plan (display only; the post budget is
+     * what actually gates generation). Reservoir rows sit behind it as
+     * status 'reserve' and are promoted instantly on Skip/Generate.
+     *
+     * @since 1.32.0
+     */
+    const VISIBLE_SLATE = 8;
+
+    /**
+     * Count queue rows by status group.
+     *
+     * @since 1.32.0
+     * @return array { actionable: int, reserve: int }
+     */
+    public static function count_topic_pool() {
+        $counts = array(
+            'actionable' => 0,
+            'reserve'    => 0,
+        );
+        foreach ( self::get_topic_queue() as $topic ) {
+            $status = isset( $topic['status'] ) ? $topic['status'] : '';
+            if ( in_array( $status, array( 'queued', 'approved' ), true ) ) {
+                $counts['actionable']++;
+            } elseif ( 'reserve' === $status ) {
+                $counts['reserve']++;
+            }
+        }
+        return $counts;
+    }
+
+    /**
+     * Promote reserve topics into the visible slate — the instant, free path
+     * that replaced the per-skip middleware call. Each candidate passes
+     * draw-time dedup against the site's CURRENT published titles (content
+     * published after the batch was planned must not be re-covered); colliding
+     * rows are marked superseded and the next reserve is tried.
+     *
+     * @since 1.32.0
+     * @param int $count How many to promote.
+     * @return int Topics actually promoted.
+     */
+    public static function promote_from_reserve( $count = 1 ) {
+        $count = max( 1, (int) $count );
+        $queue = self::get_topic_queue();
+
+        $published = array();
+        foreach ( self::get_all_published_titles( 300 ) as $title ) {
+            $published[ strtolower( trim( (string) $title ) ) ] = true;
+        }
+
+        $promoted = 0;
+        $changed  = false;
+        foreach ( $queue as &$topic ) {
+            if ( $promoted >= $count ) {
+                break;
+            }
+            if ( ! isset( $topic['status'] ) || 'reserve' !== $topic['status'] ) {
+                continue;
+            }
+            $title_key = strtolower( trim( isset( $topic['topic'] ) ? (string) $topic['topic'] : '' ) );
+            if ( '' === $title_key || isset( $published[ $title_key ] ) ) {
+                $topic['status'] = 'superseded';
+                $changed         = true;
+                continue;
+            }
+            $topic['status'] = 'queued';
+            $promoted++;
+            $changed = true;
+        }
+        unset( $topic );
+
+        if ( $changed ) {
+            self::save_topic_queue( $queue );
+        }
+        return $promoted;
     }
 
     /**
@@ -1106,76 +1318,97 @@ class SiteStaffr_Blog_Manager {
      */
     public static function replenish_topics() {
         self::maybe_reset_budgets();
-        $blog_settings = self::get_settings();
 
-        $actionable = 0;
-        foreach ( self::get_topic_queue() as $topic ) {
-            if ( isset( $topic['status'] ) && in_array( $topic['status'], array( 'queued', 'approved' ), true ) ) {
-                $actionable++;
-            }
-        }
-        $shortfall = self::get_plan_post_budget() - $actionable;
-        if ( $shortfall < 1 ) {
-            return false;
+        // Instant path first: fill the visible slate from the reserve.
+        $pool      = self::count_topic_pool();
+        $shortfall = self::VISIBLE_SLATE - $pool['actionable'];
+        if ( $shortfall > 0 && $pool['reserve'] > 0 ) {
+            self::promote_from_reserve( $shortfall );
+            $pool = self::count_topic_pool();
         }
 
-        // At the cap (server-authoritative; exempt sites are unlimited), don't fetch.
-        if ( empty( $blog_settings['topic_unlimited'] )
-            && (int) $blog_settings['topic_budget_used'] >= (int) $blog_settings['topic_budget'] ) {
-            return false;
+        // Reservoir low → plan a fresh batch in the background (a batch run
+        // takes ~30-60s; page loads and skips must never wait on it).
+        if ( $pool['actionable'] + $pool['reserve'] < self::VISIBLE_SLATE ) {
+            self::schedule_reservoir_refill();
         }
 
-        return self::enqueue_topics( $shortfall ) > 0;
+        return $pool['actionable'] >= self::VISIBLE_SLATE;
     }
 
     /**
-     * Replace exactly ONE consumed topic with a fresh suggestion (1 credit), if the
-     * cycle's topic budget allows. A topic is "consumed" when it's skipped OR used
-     * to generate a post — either way it leaves the queue, so it's replaced
-     * one-for-one. The middleware clamps generation to the remaining budget, so
-     * this never overshoots the cap; at the cap it adds nothing (the queue shrinks).
+     * Replace a consumed topic instantly from the reserve — free, no API call.
+     * A topic is "consumed" when it's skipped OR used to generate a post.
+     * Tops up the whole visible slate (self-healing) and schedules a background
+     * batch replan when the reservoir is running low.
      *
      * @since 1.29.1
-     * @return int Topics added (0 or 1).
+     * @return int Topics promoted.
      */
     public static function replace_consumed_topic() {
-        return self::enqueue_topics( 1 );
+        $pool      = self::count_topic_pool();
+        $promoted  = 0;
+        $shortfall = self::VISIBLE_SLATE - $pool['actionable'];
+        if ( $shortfall > 0 ) {
+            $promoted = self::promote_from_reserve( $shortfall );
+        }
+        $pool = self::count_topic_pool();
+        if ( $pool['actionable'] + $pool['reserve'] < self::VISIBLE_SLATE ) {
+            self::schedule_reservoir_refill();
+        }
+        return $promoted;
     }
 
     /**
-     * Fetch up to $count fresh topics from the middleware and append them to the
-     * queue. Respects the local cap as a courtesy (the middleware is the real
-     * authority and clamps to the remaining budget). The suggest response syncs
-     * topic_budget_used, so usage stays server-authoritative.
+     * Queue a background reservoir refill (single cron event, deduped).
      *
-     * @since 1.29.1
-     * @param int $count Topics to request.
+     * @since 1.32.0
+     */
+    public static function schedule_reservoir_refill() {
+        if ( ! wp_next_scheduled( 'sitestaffr_blog_reservoir_refill' ) ) {
+            wp_schedule_single_event( time() + 10, 'sitestaffr_blog_reservoir_refill' );
+        }
+    }
+
+    /**
+     * Fetch a strategically planned reservoir batch (up to 40 topics with
+     * pillar quotas + set-shape validation, planned server-side in ONE session)
+     * and store it: the visible slate fills first, the rest lands as reserve.
+     * Old un-promoted reserve rows are superseded — a fresh plan replaces a
+     * stale one, it doesn't stack on top.
+     *
+     * Topic credits are retired: the middleware rate-limits batch replans
+     * (~20h apart, waived when the reservoir is empty) instead of metering
+     * per-topic draws.
+     *
+     * @since 1.32.0
      * @return int Topics actually added.
      */
-    private static function enqueue_topics( $count ) {
-        $count         = (int) $count;
+    public static function fetch_reservoir_batch() {
         $blog_settings = self::get_settings();
-
-        if ( empty( $blog_settings['topic_unlimited'] ) ) {
-            $remaining = (int) $blog_settings['topic_budget'] - (int) $blog_settings['topic_budget_used'];
-            if ( $remaining < 1 ) {
-                return 0;
-            }
-            $count = min( $count, $remaining );
-        }
-        if ( $count < 1 ) {
-            return 0;
-        }
-
         $queue         = self::get_topic_queue();
-        $args          = self::build_topic_request_args( $blog_settings, $queue );
-        $args['count'] = $count;
+        $pool          = self::count_topic_pool();
+
+        $args                    = self::build_topic_request_args( $blog_settings, $queue );
+        $args['count']           = 40;
+        $args['batch']           = true;
+        $args['reservoir_empty'] = ( 0 === $pool['actionable'] + $pool['reserve'] );
 
         $ai_client = new SiteStaffr_AI_Client();
         $topics    = $ai_client->suggest_blog_topics( $args );
         if ( is_wp_error( $topics ) || empty( $topics ) ) {
             return 0;
         }
+
+        // The new plan supersedes any stale reserve rows (visible topics stay).
+        foreach ( $queue as &$stale ) {
+            if ( isset( $stale['status'] ) && 'reserve' === $stale['status'] ) {
+                $stale['status'] = 'superseded';
+            }
+        }
+        unset( $stale );
+
+        $slate_room = max( 0, self::VISIBLE_SLATE - $pool['actionable'] );
 
         $added = 0;
         foreach ( $topics as $suggestion ) {
@@ -1187,7 +1420,9 @@ class SiteStaffr_Blog_Manager {
                 'topic'      => sanitize_text_field( $suggestion['topic'] ),
                 'keyword'    => sanitize_text_field( $suggestion['keyword'] ),
                 'rationale'  => isset( $suggestion['rationale'] ) ? sanitize_text_field( $suggestion['rationale'] ) : '',
-                'status'     => 'approved',
+                'pillar'     => isset( $suggestion['pillar'] ) ? sanitize_text_field( $suggestion['pillar'] ) : '',
+                'shape'      => isset( $suggestion['shape'] ) ? sanitize_text_field( $suggestion['shape'] ) : '',
+                'status'     => $added < $slate_room ? 'approved' : 'reserve',
                 'created_at' => current_time( 'mysql' ),
                 'used_at'    => null,
             );
@@ -1197,8 +1432,6 @@ class SiteStaffr_Blog_Manager {
             self::save_topic_queue( $queue );
         }
 
-        // topic_budget_used is written by sync_topic_budget_from_middleware() from
-        // the suggest response (server-authoritative) — no local increment here.
         return $added;
     }
 
@@ -1251,6 +1484,12 @@ class SiteStaffr_Blog_Manager {
                 'keyword' => isset( $topic['keyword'] ) ? $topic['keyword'] : '',
             );
         }
+        // The middleware rejects previous_topics above 50 entries; with the
+        // reservoir the full queue (reserve + history) can exceed that — send
+        // the newest 50, which covers everything still relevant for dedup.
+        if ( count( $previous ) > 50 ) {
+            $previous = array_slice( $previous, -50 );
+        }
 
         return array(
             'business_context' => array(
@@ -1268,10 +1507,11 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * One on-demand topic suggestion for the New Post form (1 topic credit).
+     * One on-demand topic suggestion for the New Post form (free).
      *
-     * Unlike replenish_topics() this never touches the queue — the suggestion
-     * goes straight back to the caller to prefill the form fields.
+     * Draws instantly from the reservoir when a reserve topic is available
+     * (consuming it), falling back to a single middleware suggestion for
+     * re-rolls or an empty reservoir. Never touches the visible slate.
      *
      * @since 1.24.0
      * @param array $extra_previous Topics already shown in the form, so a
@@ -1282,11 +1522,31 @@ class SiteStaffr_Blog_Manager {
         self::maybe_reset_budgets();
         $blog_settings = self::get_settings();
 
-        // Topic budget is server-authoritative; exempt sites are unlimited.
-        if ( empty( $blog_settings['topic_unlimited'] )
-            && (int) $blog_settings['topic_budget_used'] >= (int) $blog_settings['topic_budget'] ) {
-            return new WP_Error( 'topic_budget_exhausted', __( 'No topic credits remain this month.', 'sitestaffr' ) );
+        // Instant path: hand out the next reserve topic (skipping any the
+        // caller has already seen this session).
+        $seen = array();
+        foreach ( (array) $extra_previous as $prev ) {
+            if ( ! empty( $prev['topic'] ) ) {
+                $seen[ strtolower( trim( (string) $prev['topic'] ) ) ] = true;
+            }
         }
+        $queue = self::get_topic_queue();
+        foreach ( $queue as &$topic ) {
+            if ( isset( $topic['status'] ) && 'reserve' === $topic['status']
+                && ! isset( $seen[ strtolower( trim( (string) $topic['topic'] ) ) ] ) ) {
+                $topic['status']  = 'used';
+                $topic['used_at'] = current_time( 'mysql' );
+                $drawn            = $topic;
+                unset( $topic );
+                self::save_topic_queue( $queue );
+                return array(
+                    'topic'     => sanitize_text_field( $drawn['topic'] ),
+                    'keyword'   => isset( $drawn['keyword'] ) ? sanitize_text_field( $drawn['keyword'] ) : '',
+                    'rationale' => isset( $drawn['rationale'] ) ? sanitize_text_field( $drawn['rationale'] ) : '',
+                );
+            }
+        }
+        unset( $topic );
 
         $args          = self::build_topic_request_args( $blog_settings, self::get_topic_queue() );
         $args['count'] = 1;
@@ -1531,6 +1791,47 @@ class SiteStaffr_Blog_Manager {
      *
      * @since 1.24.0
      */
+    /**
+     * Pull-delivery poller: import any posts whose middleware push could not
+     * land (host bot-protection). Runs every 5 minutes via WP-Cron; a silent
+     * no-op when nothing is parked or the site token is missing (fail-closed
+     * until the middleware endpoint exists). ACK deletes the parked payload
+     * middleware-side.
+     *
+     * @since 1.32.0
+     */
+    public static function pickup_poll() {
+        // Re-entrancy guard, same pattern as the autopilot tick.
+        if ( get_transient( 'sitestaffr_pickup_poll_lock' ) ) {
+            return;
+        }
+        set_transient( 'sitestaffr_pickup_poll_lock', 1, 4 * MINUTE_IN_SECONDS );
+
+        try {
+            $client  = new SiteStaffr_AI_Client();
+            $pending = $client->get_pending_deliveries();
+            if ( is_wp_error( $pending ) || empty( $pending ) ) {
+                return;
+            }
+
+            foreach ( $pending as $job ) {
+                if ( empty( $job['payload'] ) || ! is_array( $job['payload'] ) || empty( $job['job_id'] ) ) {
+                    continue;
+                }
+
+                $result = self::import_delivered_post( $job['payload'] );
+                if ( is_wp_error( $result ) ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr Blog: pickup import failed for ' . sanitize_text_field( $job['job_id'] ) . ' — ' . $result->get_error_message() );
+                    continue;
+                }
+
+                $client->ack_delivery( sanitize_text_field( $job['job_id'] ) );
+            }
+        } finally {
+            delete_transient( 'sitestaffr_pickup_poll_lock' );
+        }
+    }
+
     public static function run_autopilot_tick() {
         // Re-entrancy guard: WP-Cron can fire concurrently under traffic.
         if ( get_transient( 'sitestaffr_autopilot_lock' ) ) {

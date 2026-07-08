@@ -205,12 +205,22 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $status = isset( $result['status'] ) ? $result['status'] : 'generating';
 
         if ( 'complete' === $status ) {
-            // The signed webhook is the ONLY content channel: the draft is created
-            // by the server-to-server push (which survives the admin page being
-            // closed), never by this poll. The status response carries no post or
-            // image content — completion is detected via the local row's wp_post_id.
+            // The signed push (or the pull poller, when the host blocks the push)
+            // is the content channel: the draft is created there, never by this
+            // poll. The status response carries no post or image content —
+            // completion is detected via the local row's wp_post_id.
             $row        = SiteStaffr_Blog_Manager::get_job( $row_id );
             $wp_post_id = ( $row && ! empty( $row->wp_post_id ) ) ? (int) $row->wp_post_id : 0;
+
+            // Push failed but the post is parked middleware-side (pull-fallback):
+            // pick it up NOW instead of waiting for the 5-minute cron, so the
+            // in-browser flow (progress → preview lightbox) works identically on
+            // hosts whose bot protection blocks the push.
+            if ( ! $wp_post_id && empty( $result['delivered'] ) ) {
+                SiteStaffr_Blog_Manager::pickup_poll();
+                $row        = SiteStaffr_Blog_Manager::get_job( $row_id );
+                $wp_post_id = ( $row && ! empty( $row->wp_post_id ) ) ? (int) $row->wp_post_id : 0;
+            }
 
             if ( $wp_post_id ) {
                 // Title/word count/image state come from the delivered payload stored
@@ -626,117 +636,17 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         $data = json_decode( $raw_body, true );
 
-        if ( empty( $data ) || empty( $data['post'] ) || empty( $data['post']['title'] ) ) {
-            wp_send_json_error( array( 'message' => 'Missing post data.' ) );
+        // The import core lives in SiteStaffr_Blog_Manager::import_delivered_post()
+        // — shared with the pull-delivery poller. This handler only authenticates
+        // (above) and translates the result to a JSON response.
+        $result = SiteStaffr_Blog_Manager::import_delivered_post( is_array( $data ) ? $data : array() );
+
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
             return;
         }
 
-        $job_id = isset( $data['job_id'] ) ? sanitize_text_field( $data['job_id'] ) : '';
-        $post   = $data['post'];
-
-        // This server-push is the sole place a draft gets created (for manual and
-        // autopilot alike), so completion no longer depends on the admin browser.
-        // Both manual AND autopilot jobs created a local row at request time
-        // (autopilot via the cron tick). Idempotent: if this job already produced
-        // a draft, return it without creating a duplicate or draining budget twice
-        // (the manual status poll may also arrive).
-        $existing = '' !== $job_id ? SiteStaffr_Blog_Manager::get_job_by_job_id( $job_id ) : null;
-
-        // The autopilot flag comes from OUR job row, recorded when the cron tick
-        // requested generation — never from the middleware payload, which carries
-        // no authority over publish behavior. (Payload flag kept as fallback for
-        // in-flight jobs from older versions.)
-        $is_autopilot = ! empty( $data['autopilot'] );
-        if ( $existing && ! empty( $existing->request_payload ) ) {
-            $request_payload = json_decode( $existing->request_payload, true );
-            if ( is_array( $request_payload ) && array_key_exists( 'autopilot', $request_payload ) ) {
-                $is_autopilot = ! empty( $request_payload['autopilot'] );
-            }
-        }
-        if ( $existing && ! empty( $existing->wp_post_id ) ) {
-            wp_send_json_success( array(
-                'wp_post_id' => (int) $existing->wp_post_id,
-                'status'     => get_post_status( (int) $existing->wp_post_id ) ?: 'draft',
-                'duplicate'  => true,
-            ) );
-            return;
-        }
-
-        if ( $existing ) {
-            $row_id = (int) $existing->id;
-        } else {
-            $topic   = isset( $post['title'] ) ? sanitize_text_field( $post['title'] ) : '';
-            $keyword = isset( $post['target_keyword'] ) ? sanitize_text_field( $post['target_keyword'] ) : '';
-            $row_id  = SiteStaffr_Blog_Manager::create_job( $job_id, $topic, $keyword, $data );
-        }
-        if ( ! $row_id ) {
-            wp_send_json_error( array( 'message' => 'Failed to save job record.' ) );
-            return;
-        }
-
-        // Determine post status. Autopilot posts publish immediately at receive
-        // time when auto_publish is on (the cron tick already fired at the
-        // scheduled slot); otherwise everything lands as a draft.
-        $blog_settings = SiteStaffr_Blog_Manager::get_settings();
-        $auto_publish  = isset( $blog_settings['auto_publish'] ) ? (bool) $blog_settings['auto_publish'] : true;
-        $review_mode   = ! empty( $blog_settings['review_by_email'] );
-
-        // Autopilot delivery is the only path that publishes-on-arrival or emails.
-        // Manual posts always land as a draft (the owner is already in wp-admin),
-        // and never trigger an automatic email.
-        if ( $is_autopilot && $review_mode ) {
-            $post_status = 'draft';
-        } elseif ( $is_autopilot && $auto_publish ) {
-            $post_status = 'publish';
-        } else {
-            $post_status = 'draft';
-        }
-
-        $wp_post_id = SiteStaffr_Blog_Manager::create_wp_draft( $row_id, $post, $post_status );
-
-        if ( is_wp_error( $wp_post_id ) ) {
-            SiteStaffr_Blog_Manager::update_job( $row_id, 'failed' );
-            wp_send_json_error( array( 'message' => $wp_post_id->get_error_message() ) );
-            return;
-        }
-
-        // Post budget is NOT drained here. The middleware is the source of truth
-        // for the post count (effective limit = plan + grant, enforced via
-        // countPostsSince); the plugin's post_budget_used is synced from each
-        // blog response in SiteStaffr_Blog_Manager::sync_budget_from_middleware().
-        // Incrementing locally here is what double-counted (request-time sync +
-        // this increment = drains 2 per post). Topic budget is drained when
-        // suggestions are fetched (replenish), not here.
-
-        // Persist the job record WITHOUT the raw image bytes — the image is
-        // already in the media library, so keeping the multi-MB data URL in the
-        // database would just bloat it. The small featured_image_error flag is
-        // retained for diagnostics.
-        $stored = $data;
-        if ( isset( $stored['post']['featured_image_url'] ) ) {
-            $stored['post']['featured_image_url'] = '';
-        }
-        SiteStaffr_Blog_Manager::update_job( $row_id, 'complete', array(
-            'response_payload' => wp_json_encode( $stored ),
-            'completed_at'     => current_time( 'mysql' ),
-        ) );
-
-        // Autopilot-only emails (manual posts never auto-email). Each sender holds
-        // its own send-once guard. Review → "ready to review" link; auto-publish →
-        // "post published" preview.
-        if ( $is_autopilot && class_exists( 'SiteStaffr_Email_Notifications' ) ) {
-            $notifier = new SiteStaffr_Email_Notifications();
-            if ( $review_mode && 'draft' === $post_status ) {
-                $notifier->send_blog_ready_notification( $wp_post_id );
-            } elseif ( 'publish' === $post_status ) {
-                $notifier->send_blog_published_notification( $wp_post_id );
-            }
-        }
-
-        wp_send_json_success( array(
-            'wp_post_id' => $wp_post_id,
-            'status'     => $post_status,
-        ) );
+        wp_send_json_success( $result );
     }
 
     /**
@@ -791,7 +701,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
     }
 
     /**
-     * Suggest one topic for the New Post form (costs 1 topic credit).
+     * Suggest one topic for the New Post form (free — drawn from the reservoir
+     * when available).
      *
      * @since 1.24.0
      */
@@ -823,12 +734,10 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        $blog_settings = SiteStaffr_Blog_Manager::get_settings();
         wp_send_json_success( array(
-            'topic'         => $suggestion['topic'],
-            'keyword'       => $suggestion['keyword'],
-            'rationale'     => $suggestion['rationale'],
-            'topics_left'   => max( 0, (int) $blog_settings['topic_budget'] - (int) $blog_settings['topic_budget_used'] ),
+            'topic'     => $suggestion['topic'],
+            'keyword'   => $suggestion['keyword'],
+            'rationale' => $suggestion['rationale'],
         ) );
     }
 
@@ -859,9 +768,9 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // One-for-one: a skip generates exactly ONE replacement (1 topic credit),
-        // unless the cycle's topic budget is exhausted — then the queue shrinks and
-        // fresh topics return at the next billing cycle. No batch top-up.
+        // Skips are free: the replacement promotes instantly from the local
+        // reservoir (no API call); a background batch replan is scheduled when
+        // the reservoir runs low.
         SiteStaffr_Blog_Manager::replace_consumed_topic();
 
         wp_send_json_success();

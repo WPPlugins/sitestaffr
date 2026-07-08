@@ -226,6 +226,29 @@ class SiteStaffr {
         // state lives in this site's own database.
         add_action( 'sitestaffr_blog_autopilot_tick', array( 'SiteStaffr_Blog_Manager', 'run_autopilot_tick' ) );
 
+        // Pull-delivery poller: recovers posts whose middleware push was blocked
+        // by host bot-protection (parked middleware-side, 24h TTL). Every 5 min.
+        add_filter( 'cron_schedules', function ( $schedules ) { // phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval -- 5 min is the pull-delivery SLA.
+            if ( ! isset( $schedules['sitestaffr_five_minutes'] ) ) {
+                $schedules['sitestaffr_five_minutes'] = array(
+                    'interval' => 5 * MINUTE_IN_SECONDS,
+                    'display'  => __( 'Every 5 minutes (SiteStaffr)', 'sitestaffr' ),
+                );
+            }
+            return $schedules;
+        } );
+        add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'pickup_poll' ) );
+
+        // Reservoir refill: single background event scheduled whenever the
+        // topic pool runs low (batch planning takes ~30-60s middleware-side —
+        // never on a page load or skip).
+        add_action( 'sitestaffr_blog_reservoir_refill', array( 'SiteStaffr_Blog_Manager', 'fetch_reservoir_batch' ) );
+        add_action( 'admin_init', function () {
+            if ( ! wp_next_scheduled( 'sitestaffr_blog_pickup_poll' ) ) {
+                wp_schedule_event( time() + MINUTE_IN_SECONDS, 'sitestaffr_five_minutes', 'sitestaffr_blog_pickup_poll' );
+            }
+        } );
+
         // Self-heal: deactivation clears the cron event; re-arm it on the next
         // admin visit if autopilot is enabled but no tick is scheduled.
         add_action( 'admin_init', function () {

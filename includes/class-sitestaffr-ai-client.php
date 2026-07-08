@@ -793,6 +793,101 @@ class SiteStaffr_AI_Client {
 	}
 
 	/**
+	 * Pull parked deliveries (pull-fallback for hosts whose bot protection
+	 * blocks the middleware's signed push). Returns pending jobs or WP_Error.
+	 *
+	 * @since 1.32.0
+	 * @return array|WP_Error Array of array( job_id, payload, image_dropped ).
+	 */
+	public function get_pending_deliveries() {
+		if ( empty( $this->site_token ) ) {
+			return new WP_Error( 'missing_site_token', 'Site token not configured.' );
+		}
+
+		$timestamp = time();
+		$body      = array(
+			'site_token' => $this->site_token,
+			'timestamp'  => $timestamp,
+		);
+
+		$signature = $this->generate_request_signature( $body, $timestamp );
+		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/jobs/pending';
+
+		$response = wp_remote_post(
+			$endpoint,
+			array(
+				'headers' => array(
+					'Content-Type'           => 'application/json',
+					'X-SiteStaffr-Signature' => $signature,
+					'X-SiteStaffr-Timestamp' => $timestamp,
+					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+				),
+				'body'    => wp_json_encode( $body ),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code = wp_remote_retrieve_response_code( $response );
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( 200 !== $code || JSON_ERROR_NONE !== json_last_error() ) {
+			return new WP_Error( 'blog_pending_error', 'Middleware error: HTTP ' . $code );
+		}
+
+		return isset( $data['jobs'] ) && is_array( $data['jobs'] ) ? $data['jobs'] : array();
+	}
+
+	/**
+	 * Confirm a pulled delivery was imported — the middleware deletes the
+	 * parked payload immediately on ACK.
+	 *
+	 * @since 1.32.0
+	 * @param  string $job_id Middleware job id.
+	 * @return bool
+	 */
+	public function ack_delivery( $job_id ) {
+		if ( empty( $this->site_token ) || '' === (string) $job_id ) {
+			return false;
+		}
+
+		$timestamp = time();
+		$body      = array(
+			'site_token' => $this->site_token,
+			'job_id'     => (string) $job_id,
+			'timestamp'  => $timestamp,
+		);
+
+		$signature = $this->generate_request_signature( $body, $timestamp );
+		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/jobs/ack';
+
+		$response = wp_remote_post(
+			$endpoint,
+			array(
+				'headers' => array(
+					'Content-Type'           => 'application/json',
+					'X-SiteStaffr-Signature' => $signature,
+					'X-SiteStaffr-Timestamp' => $timestamp,
+					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+				),
+				'body'    => wp_json_encode( $body ),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return false;
+		}
+
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		return 200 === wp_remote_retrieve_response_code( $response ) && ! empty( $data['success'] );
+	}
+
+	/**
 	 * Request stateless topic suggestions from the middleware.
 	 *
 	 * The middleware turns the supplied context into a topic list and stores
@@ -809,16 +904,23 @@ class SiteStaffr_AI_Client {
 		}
 
 		$timestamp = time();
+		$batch     = ! empty( $args['batch'] );
 		$body = array(
 			'site_token'       => $this->site_token,
 			'business_context' => isset( $args['business_context'] ) ? $args['business_context'] : array(),
 			'existing_content' => isset( $args['existing_content'] ) ? $args['existing_content'] : array(),
 			'existing_titles'  => isset( $args['existing_titles'] ) ? $args['existing_titles'] : array(),
 			'previous_topics'  => isset( $args['previous_topics'] ) ? $args['previous_topics'] : array(),
-			'count'            => isset( $args['count'] ) ? max( 1, min( 8, (int) $args['count'] ) ) : 8,
+			// Reservoir batches plan up to 40 topics in one strategic session;
+			// the legacy path stays capped at 8 per request.
+			'count'            => isset( $args['count'] ) ? max( 1, min( $batch ? 40 : 8, (int) $args['count'] ) ) : ( $batch ? 40 : 8 ),
 			'preferences'      => isset( $args['preferences'] ) ? $args['preferences'] : array(),
 			'timestamp'        => $timestamp,
 		);
+		if ( $batch ) {
+			$body['batch']           = true;
+			$body['reservoir_empty'] = ! empty( $args['reservoir_empty'] );
+		}
 
 		$signature = $this->generate_request_signature( $body, $timestamp );
 		$endpoint  = rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/blog/topics/suggest';
@@ -833,7 +935,11 @@ class SiteStaffr_AI_Client {
 					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
 				),
 				'body'    => wp_json_encode( $body ),
-				'timeout' => 60,
+				// A reservoir batch is one full planning session (research +
+				// two selection passes) — measured ~57s on the first live run,
+				// too close to 60. Batches run on background cron, so the
+				// longer wait costs nothing.
+				'timeout' => $batch ? 180 : 60,
 			)
 		);
 

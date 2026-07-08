@@ -71,6 +71,7 @@ class SiteStaffr_Deactivator {
 		// via the settings save / next tick).
 		wp_clear_scheduled_hook( 'sitestaffr_blog_autopilot_tick' );
 		wp_clear_scheduled_hook( 'sitestaffr_blog_index_rebuild' );
+		wp_clear_scheduled_hook( 'sitestaffr_blog_pickup_poll' );
 
 		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );

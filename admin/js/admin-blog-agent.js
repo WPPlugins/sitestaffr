@@ -3,6 +3,7 @@
 
     var BLOG_TAB_STORAGE_KEY = 'sitestaffr_blog_tab';
     var pollTimer = null;
+    var completeRetries = 0;
     var currentJobId = null;
     var currentRowId = null;
     var currentImageGeneration = sitestaffrBlogData.settings && sitestaffrBlogData.settings.image_generation;
@@ -144,6 +145,7 @@
 
     function startPolling() {
         stopPolling();
+        completeRetries = 0;
         pollTimer = setInterval(function() {
             checkStatus();
         }, 7000);
@@ -181,15 +183,25 @@
                 var data = response.data;
 
                 if (data.status === 'complete') {
+                    // On hosts whose bot protection blocks the middleware's push,
+                    // the draft arrives via the pull-fallback a few seconds after
+                    // "complete" — keep polling briefly instead of giving up, so
+                    // the preview lightbox still opens.
+                    if (!data.edit_url && completeRetries < 8) {
+                        completeRetries++;
+                        updateProgress(100, sitestaffrBlogData.i18n.finalizing || sitestaffrBlogData.i18n.complete);
+                        return;
+                    }
+
                     stopPolling();
                     setTabGenerating(false);
                     updateProgress(100, sitestaffrBlogData.i18n.complete);
 
                     refreshDrafts();
 
-                    // The draft + image are created by the signed webhook, but the
-                    // poll now also carries the stored body HTML and the media-library
-                    // image URL, so we can reopen the preview lightbox on completion.
+                    // The draft + image are created by the signed webhook (or the
+                    // pull-fallback pickup), and the poll carries the stored body
+                    // HTML + media-library image URL to rebuild the preview lightbox.
                     setTimeout(function() {
                         if (data.edit_url) {
                             showCompletionMessage(data.title, data.edit_url, data.word_count, data.image_generation_failed);

@@ -23,12 +23,11 @@ if ( class_exists( 'SiteStaffr_AI_Client' ) ) {
 }
 $blog_settings         = SiteStaffr_Blog_Manager::get_settings();
 $blog_jobs             = SiteStaffr_Blog_Manager::get_all_jobs();
-$topic_unlimited       = ! empty( $blog_settings['topic_unlimited'] );
-$topic_remaining       = max( 0, (int) $blog_settings['topic_budget'] - (int) $blog_settings['topic_budget_used'] );
+// Topic credits retired (reservoir, 1.32.0): topics are unlimited for every
+// plan — the middleware rate-limits reservoir replans instead.
 $post_budget           = max( 0, (int) $blog_settings['post_budget'] );
 $post_remaining        = max( 0, $post_budget - (int) $blog_settings['post_budget_used'] );
 $has_post_credits      = $post_remaining > 0;
-$has_topic_credits     = $topic_unlimited || $topic_remaining > 0;
 $usage_state_class     = $has_post_credits ? '' : 'is-zero';
 // Real billing-cycle reset date supplied by middleware (empty until the first
 // blog response syncs it — then UI copy falls back to generic "this month").
@@ -117,33 +116,16 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                 ?>
             </span>
         </div>
-        <div class="sitestaffr-blog-usage-secondary">
-            <span>
-                <strong><?php esc_html_e( 'Topics:', 'sitestaffr' ); ?></strong>
-                <?php
-                if ( $topic_unlimited ) {
-                    esc_html_e( 'Unlimited', 'sitestaffr' );
-                } else {
-                    printf(
-                        /* translators: %1$d: remaining, %2$d: total */
-                        esc_html__( '%1$d of %2$d remaining', 'sitestaffr' ),
-                        $topic_remaining,
-                        (int) $blog_settings['topic_budget']
-                    );
-                }
-                ?>
-            </span>
-            <?php if ( $next_due_label ) : ?>
+        <?php if ( $next_due_label ) : ?>
+            <div class="sitestaffr-blog-usage-secondary">
                 <span>
                     <strong><?php esc_html_e( 'Next Autopilot run:', 'sitestaffr' ); ?></strong>
                     <?php echo esc_html( $next_due_label ); ?>
                 </span>
-            <?php endif; ?>
-        </div>
+            </div>
+        <?php endif; ?>
         <?php if ( ! $has_post_credits ) : ?>
             <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( 'You have used all monthly Blog Agent post credits. New manual posts are paused until credits reset.', 'sitestaffr' ); ?></p>
-        <?php elseif ( ! $has_topic_credits ) : ?>
-            <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( 'You have used all monthly topic credits. Manual posts still work, but Autopilot topic generation may pause until credits reset.', 'sitestaffr' ); ?></p>
         <?php endif; ?>
     </section>
 
