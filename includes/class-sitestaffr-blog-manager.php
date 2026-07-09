@@ -864,10 +864,53 @@ class SiteStaffr_Blog_Manager {
             'keyword'          => $keyword,
             'business_context' => $business_context,
             'existing_content' => $existing_content,
+            'recently_linked'  => self::get_recently_linked_urls(),
             'categories'       => $existing_categories,
             'tags'             => $existing_tags,
             'preferences'      => $preferences,
         );
+    }
+
+    /**
+     * Internal URLs the most recent posts already link to, so the middleware
+     * can rotate link candidates instead of reusing the same conversion pages
+     * in every generated post. Drafts count: with review-by-email (or any
+     * manual review) recent generations sit unpublished — rotation must see
+     * their links too or consecutive drafts all pick the same pages.
+     *
+     * @since 1.33.0
+     * @return string[] Up to 30 own-site URLs.
+     */
+    public static function get_recently_linked_urls() {
+        $recent = get_posts( array(
+            'post_status'    => array( 'publish', 'draft' ),
+            'post_type'      => 'post',
+            'posts_per_page' => 10,
+            'orderby'        => 'date',
+            'order'          => 'DESC',
+        ) );
+
+        $home_host = wp_parse_url( home_url(), PHP_URL_HOST );
+        $urls      = array();
+        foreach ( $recent as $post ) {
+            if ( ! preg_match_all( '/href=["\']([^"\']+)["\']/i', (string) $post->post_content, $matches ) ) {
+                continue;
+            }
+            foreach ( $matches[1] as $href ) {
+                $host = wp_parse_url( $href, PHP_URL_HOST );
+                // Own-site links only: relative hrefs or absolute ones on this host.
+                if ( null !== $host && $host !== $home_host ) {
+                    continue;
+                }
+                $path = wp_parse_url( $href, PHP_URL_PATH );
+                if ( empty( $path ) || '/' === $path ) {
+                    continue;
+                }
+                $urls[ untrailingslashit( strtolower( $path ) ) ] = true;
+            }
+        }
+
+        return array_slice( array_keys( $urls ), 0, 30 );
     }
 
     /**
@@ -1189,9 +1232,14 @@ class SiteStaffr_Blog_Manager {
             $published[ strtolower( trim( (string) $title ) ) ] = true;
         }
 
-        $promoted = 0;
-        $changed  = false;
-        foreach ( $queue as &$topic ) {
+        // Promoted topics are MOVED to the end of the queue so replacements
+        // always render at the bottom of the Upcoming Topics list (the list
+        // displays in storage order) — a new topic never jumps ahead of topics
+        // the owner has already seen.
+        $promoted_rows = array();
+        $promoted      = 0;
+        $changed       = false;
+        foreach ( $queue as $i => $topic ) {
             if ( $promoted >= $count ) {
                 break;
             }
@@ -1200,18 +1248,19 @@ class SiteStaffr_Blog_Manager {
             }
             $title_key = strtolower( trim( isset( $topic['topic'] ) ? (string) $topic['topic'] : '' ) );
             if ( '' === $title_key || isset( $published[ $title_key ] ) ) {
-                $topic['status'] = 'superseded';
-                $changed         = true;
+                $queue[ $i ]['status'] = 'superseded';
+                $changed               = true;
                 continue;
             }
             $topic['status'] = 'queued';
+            $promoted_rows[] = $topic;
+            unset( $queue[ $i ] );
             $promoted++;
             $changed = true;
         }
-        unset( $topic );
 
         if ( $changed ) {
-            self::save_topic_queue( $queue );
+            self::save_topic_queue( array_merge( array_values( $queue ), $promoted_rows ) );
         }
         return $promoted;
     }
@@ -1392,6 +1441,10 @@ class SiteStaffr_Blog_Manager {
         $args                    = self::build_topic_request_args( $blog_settings, $queue );
         $args['count']           = 40;
         $args['batch']           = true;
+        // reservoir_low waives the server's 20h replan limit (30min floor still
+        // applies) whenever the pool can't fill the visible slate — a draining
+        // queue must never sit starved for hours (live 2026-07-08).
+        $args['reservoir_low']   = ( $pool['actionable'] + $pool['reserve'] < self::VISIBLE_SLATE );
         $args['reservoir_empty'] = ( 0 === $pool['actionable'] + $pool['reserve'] );
 
         $ai_client = new SiteStaffr_AI_Client();
@@ -1479,6 +1532,15 @@ class SiteStaffr_Blog_Manager {
 
         $previous = array();
         foreach ( $queue as $topic ) {
+            // SUPERSEDED rows are excluded: the owner never saw them (they were
+            // internal replacement casualties), so blocking new suggestions on
+            // them starves every subsequent batch — live 2026-07-08, keep-rates
+            // collapsed 15→2 as superseded rows piled into the dedup context.
+            // Everything the owner actually saw (visible, skipped, used) and
+            // the live reserve still dedup normally.
+            if ( isset( $topic['status'] ) && 'superseded' === $topic['status'] ) {
+                continue;
+            }
             $previous[] = array(
                 'topic'   => isset( $topic['topic'] ) ? $topic['topic'] : '',
                 'keyword' => isset( $topic['keyword'] ) ? $topic['keyword'] : '',
@@ -1830,6 +1892,37 @@ class SiteStaffr_Blog_Manager {
         } finally {
             delete_transient( 'sitestaffr_pickup_poll_lock' );
         }
+    }
+
+    /**
+     * Fail job rows stuck 'generating' past the timeout.
+     *
+     * The middleware pipeline runs as a background promise in its serving
+     * instance; a Cloud Run deploy (or crash) mid-generation kills it silently
+     * and the row would sit 'generating' forever (live case 2026-07-09). Runs
+     * on the 5-minute pickup cron. Safe with late deliveries: the import path
+     * finds the row by job_id and completes it, so a payload that survives
+     * after all still self-heals a swept row.
+     *
+     * @since 1.33.0
+     * @return int Rows marked failed.
+     */
+    public static function sweep_stuck_jobs() {
+        global $wpdb;
+
+        $cutoff = gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - 30 * MINUTE_IN_SECONDS );
+        $swept  = $wpdb->query(
+            $wpdb->prepare(
+                "UPDATE {$wpdb->prefix}sitestaffr_blog_posts SET status = 'failed' WHERE status = 'generating' AND created_at < %s",
+                $cutoff
+            )
+        );
+
+        if ( $swept ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Blog: stuck-job sweep failed ' . (int) $swept . ' generation(s) older than 30 minutes.' );
+        }
+
+        return (int) $swept;
     }
 
     public static function run_autopilot_tick() {

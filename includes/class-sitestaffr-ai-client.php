@@ -919,6 +919,7 @@ class SiteStaffr_AI_Client {
 		);
 		if ( $batch ) {
 			$body['batch']           = true;
+			$body['reservoir_low']   = ! empty( $args['reservoir_low'] );
 			$body['reservoir_empty'] = ! empty( $args['reservoir_empty'] );
 		}
 

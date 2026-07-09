@@ -238,6 +238,11 @@ class SiteStaffr {
             return $schedules;
         } );
         add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'pickup_poll' ) );
+        // Same 5-min cadence: fail rows stuck 'generating' >30 min (a middleware
+        // deploy mid-generation kills its background pipeline silently; the row
+        // must not hang forever). A payload that survives after all still
+        // self-heals a swept row via the import path.
+        add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'sweep_stuck_jobs' ) );
 
         // Reservoir refill: single background event scheduled whenever the
         // topic pool runs low (batch planning takes ~30-60s middleware-side —
