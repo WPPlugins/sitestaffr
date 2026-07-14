@@ -33,10 +33,11 @@ $usage_state_class     = $has_post_credits ? '' : 'is-zero';
 // blog response syncs it — then UI copy falls back to generic "this month").
 $budget_reset_label    = '';
 $budget_reset_raw      = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
+$blog_display_tz       = new DateTimeZone( 'America/New_York' );
 if ( '' !== $budget_reset_raw ) {
     $budget_reset_ts = strtotime( $budget_reset_raw );
     if ( false !== $budget_reset_ts ) {
-        $budget_reset_label = wp_date( (string) get_option( 'date_format', 'F j, Y' ), $budget_reset_ts );
+        $budget_reset_label = wp_date( (string) get_option( 'date_format', 'F j, Y' ), $budget_reset_ts, $blog_display_tz );
     }
 }
 $next_due_label        = '';
@@ -72,7 +73,7 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
     if ( $next_due_timestamp ) {
         // Literal "ET" instead of the PHP T token: rendering is always
         // America/New_York, and EDT/EST flip-flopping confuses owners.
-        $next_due_label = wp_date( 'M j, Y g:i a', $next_due_timestamp, new DateTimeZone( 'America/New_York' ) ) . ' ET';
+        $next_due_label = wp_date( 'M j, Y g:i a', $next_due_timestamp, $blog_display_tz ) . ' ET';
     }
 }
 ?>
@@ -117,10 +118,25 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             </span>
         </div>
         <?php if ( $next_due_label ) : ?>
+            <?php
+            // Autopilot's next topic = the head of the approved queue (read-only
+            // peek; pop happens at generation time).
+            $next_topic_label = '';
+            foreach ( SiteStaffr_Blog_Manager::get_topic_queue() as $queued_topic ) {
+                $queued_status = isset( $queued_topic['status'] ) ? (string) $queued_topic['status'] : '';
+                if ( in_array( $queued_status, array( 'approved', 'queued' ), true ) && ! empty( $queued_topic['topic'] ) ) {
+                    $next_topic_label = (string) $queued_topic['topic'];
+                    break;
+                }
+            }
+            ?>
             <div class="sitestaffr-blog-usage-secondary">
                 <span>
                     <strong><?php esc_html_e( 'Next Autopilot run:', 'sitestaffr' ); ?></strong>
                     <?php echo esc_html( $next_due_label ); ?>
+                    <?php if ( '' !== $next_topic_label ) : ?>
+                        <span class="sitestaffr-blog-next-topic">&rarr; &ldquo;<?php echo esc_html( $next_topic_label ); ?>&rdquo;</span>
+                    <?php endif; ?>
                 </span>
             </div>
         <?php endif; ?>
@@ -129,24 +145,25 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
         <?php endif; ?>
     </section>
 
-    <div class="sitestaffr-agent-tabs" role="tablist" aria-label="<?php esc_attr_e( 'Blog Agent tabs', 'sitestaffr' ); ?>">
-        <button type="button" role="tab" class="sitestaffr-agent-tab is-active" aria-selected="true" aria-controls="blog-tab-new-post" id="blog-tab-btn-new-post"><?php esc_html_e( 'New Post', 'sitestaffr' ); ?></button>
-        <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-drafts" id="blog-tab-btn-drafts" tabindex="-1">
-            <?php esc_html_e( 'Drafts', 'sitestaffr' ); ?>
-            <?php
-            $draft_count = count( array_filter( $blog_jobs, function( $j ) {
-                return in_array( $j->status, array( 'complete', 'generating' ), true );
-            } ) );
-            if ( $draft_count > 0 ) :
-            ?>
+    <?php
+    // Autopilot era: land on what the agent is doing — Pipeline is the default tab.
+    $draft_count = count( array_filter( $blog_jobs, function( $j ) {
+        return in_array( $j->status, array( 'complete', 'generating' ), true );
+    } ) );
+    ?>
+    <div class="sitestaffr-agent-tabs" role="tablist" data-tab-storage="sitestaffr_blog_tab" aria-label="<?php esc_attr_e( 'Blog Agent tabs', 'sitestaffr' ); ?>">
+        <button type="button" role="tab" class="sitestaffr-agent-tab is-active" aria-selected="true" aria-controls="blog-tab-drafts" id="blog-tab-btn-drafts">
+            <?php esc_html_e( 'Pipeline', 'sitestaffr' ); ?>
+            <?php if ( $draft_count > 0 ) : ?>
                 <span class="sitestaffr-blog-tab-count"><?php echo (int) $draft_count; ?></span>
             <?php endif; ?>
         </button>
+        <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-new-post" id="blog-tab-btn-new-post" tabindex="-1"><?php esc_html_e( 'New Post', 'sitestaffr' ); ?></button>
         <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-settings" id="blog-tab-btn-settings" tabindex="-1"><?php esc_html_e( 'Settings', 'sitestaffr' ); ?></button>
     </div>
 
     <!-- New Post Tab -->
-    <div id="blog-tab-new-post" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-new-post">
+    <div id="blog-tab-new-post" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-new-post" hidden>
         <section class="sitestaffr-settings-card">
             <header class="sitestaffr-settings-card-header">
                 <h2>
@@ -163,7 +180,7 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                         <div class="sitestaffr-blog-form-field">
                             <label for="sitestaffr-blog-topic">
                                 <?php esc_html_e( 'Topic', 'sitestaffr' ); ?>
-                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'No ideas? Click Suggest topic and the AI proposes a topic and keyword for you (uses 1 topic credit). Click again for a different suggestion.', 'sitestaffr' ); ?>">
+                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'No ideas? Click Suggest topic and the AI proposes a topic and keyword for you. Click again for a different suggestion.', 'sitestaffr' ); ?>">
                                     <span class="dashicons dashicons-info" aria-hidden="true"></span>
                                 </span>
                             </label>
@@ -275,8 +292,8 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
         </section>
     </div>
 
-    <!-- Drafts Tab -->
-    <div id="blog-tab-drafts" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-drafts" hidden>
+    <!-- Pipeline Tab (default) -->
+    <div id="blog-tab-drafts" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-drafts">
         <section class="sitestaffr-settings-card">
             <header class="sitestaffr-settings-card-header">
                 <h2>
@@ -290,7 +307,12 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             <div class="sitestaffr-settings-card-body">
                 <div id="sitestaffr-blog-drafts-list">
                     <?php if ( empty( $blog_jobs ) ) : ?>
-                        <p class="sitestaffr-blog-empty"><?php esc_html_e( 'No posts generated yet. Use the New Post tab to create your first blog post.', 'sitestaffr' ); ?></p>
+                        <div class="sitestaffr-blog-empty sitestaffr-blog-pipeline-empty">
+                            <p><?php esc_html_e( 'No posts generated yet. Your first post is one topic away.', 'sitestaffr' ); ?></p>
+                            <button type="button" class="button button-primary sitestaffr-blog-goto-new-post">
+                                <?php esc_html_e( 'Write your first post', 'sitestaffr' ); ?>
+                            </button>
+                        </div>
                     <?php else : ?>
                         <table class="widefat sitestaffr-blog-drafts-table">
                             <thead>
@@ -303,35 +325,63 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                                 </tr>
                             </thead>
                             <tbody>
+                                <?php
+                                // Warm the post cache once — otherwise every row pays
+                                // separate get_post lookups for title/status/permalink.
+                                $pipeline_post_ids = array_filter( array_map( function ( $j ) {
+                                    return (int) $j->wp_post_id;
+                                }, $blog_jobs ) );
+                                if ( ! empty( $pipeline_post_ids ) ) {
+                                    _prime_post_caches( $pipeline_post_ids, false, false );
+                                }
+                                ?>
                                 <?php foreach ( $blog_jobs as $job ) : ?>
                                     <?php
                                     // Prefer the CURRENT WP post title (reflects any edit); fall back to
                                     // the original generation topic when there is no post yet.
-                                    $row_title = ( ! empty( $job->wp_post_id ) && get_the_title( $job->wp_post_id ) )
-                                        ? get_the_title( $job->wp_post_id )
-                                        : $job->topic;
+                                    $row_post_title = ! empty( $job->wp_post_id ) ? get_the_title( $job->wp_post_id ) : '';
+                                    $row_title      = '' !== $row_post_title ? $row_post_title : $job->topic;
+
+                                    // Real lifecycle: merge job status with the WP post status so a
+                                    // published post reads Published, not "Ready".
+                                    $row_post_status = ! empty( $job->wp_post_id ) ? get_post_status( $job->wp_post_id ) : false;
+                                    $row_is_published = ( 'publish' === $row_post_status );
+
+                                    // Failure reason: stored middleware payload when present, else the
+                                    // stuck-job sweep explanation (shared with the AJAX renderer).
+                                    $row_fail_reason = ( 'failed' === $job->status ) ? $this->extract_blog_fail_reason( $job ) : '';
                                     ?>
                                     <tr data-job-id="<?php echo (int) $job->id; ?>">
-                                        <td>
+                                        <td data-colname="<?php esc_attr_e( 'Status', 'sitestaffr' ); ?>">
                                             <?php if ( 'generating' === $job->status ) : ?>
                                                 <span class="sitestaffr-blog-status is-generating"><span class="spinner is-active" style="float:none;margin:0 4px 0 0;"></span><?php esc_html_e( 'Generating', 'sitestaffr' ); ?></span>
+                                            <?php elseif ( 'complete' === $job->status && $row_is_published ) : ?>
+                                                <span class="sitestaffr-blog-status is-published"><?php esc_html_e( 'Published', 'sitestaffr' ); ?></span>
+                                            <?php elseif ( 'complete' === $job->status && 'draft' === $row_post_status ) : ?>
+                                                <span class="sitestaffr-blog-status is-complete"><?php esc_html_e( 'Ready for review', 'sitestaffr' ); ?></span>
                                             <?php elseif ( 'complete' === $job->status ) : ?>
                                                 <span class="sitestaffr-blog-status is-complete"><?php esc_html_e( 'Ready', 'sitestaffr' ); ?></span>
                                             <?php elseif ( 'failed' === $job->status ) : ?>
-                                                <span class="sitestaffr-blog-status is-failed"><?php esc_html_e( 'Failed', 'sitestaffr' ); ?></span>
+                                                <span class="sitestaffr-blog-status is-failed" title="<?php echo esc_attr( $row_fail_reason ); ?>"><?php esc_html_e( 'Failed', 'sitestaffr' ); ?><span class="dashicons dashicons-info-outline" aria-hidden="true"></span></span>
                                             <?php else : ?>
                                                 <span class="sitestaffr-blog-status"><?php echo esc_html( ucfirst( $job->status ) ); ?></span>
                                             <?php endif; ?>
                                         </td>
-                                        <td><?php echo esc_html( $row_title ); ?></td>
-                                        <td><?php echo esc_html( $job->keyword ); ?></td>
-                                        <td><?php echo esc_html( mysql2date( 'M j, g:i a', $job->created_at ) ); ?></td>
+                                        <td data-colname="<?php esc_attr_e( 'Topic', 'sitestaffr' ); ?>"><?php echo esc_html( $row_title ); ?></td>
+                                        <td data-colname="<?php esc_attr_e( 'Keyword', 'sitestaffr' ); ?>"><?php echo esc_html( $job->keyword ); ?></td>
+                                        <td data-colname="<?php esc_attr_e( 'Created', 'sitestaffr' ); ?>"><?php echo esc_html( SiteStaffr_Blog_Manager::format_job_created_at( $job->created_at ) ); ?></td>
                                         <td class="sitestaffr-blog-draft-actions">
+                                            <?php if ( $row_is_published ) : ?>
+                                                <a href="<?php echo esc_url( get_permalink( $job->wp_post_id ) ); ?>" target="_blank" rel="noopener" class="button button-small"><?php esc_html_e( 'View live', 'sitestaffr' ); ?></a>
+                                            <?php endif; ?>
                                             <?php if ( ! empty( $job->wp_post_id ) ) : ?>
-                                                <a href="<?php echo esc_url( get_edit_post_link( $job->wp_post_id ) ); ?>" class="button button-small"><?php esc_html_e( 'Edit Draft', 'sitestaffr' ); ?></a>
-                                                <?php if ( 'draft' === get_post_status( $job->wp_post_id ) ) : ?>
+                                                <a href="<?php echo esc_url( get_edit_post_link( $job->wp_post_id ) ); ?>" class="button button-small"><?php echo $row_is_published ? esc_html__( 'Edit', 'sitestaffr' ) : esc_html__( 'Edit Draft', 'sitestaffr' ); ?></a>
+                                                <?php if ( 'draft' === $row_post_status ) : ?>
                                                     <button type="button" class="button button-small sitestaffr-blog-email-review" data-sitestaffr-email="review_link" data-id="<?php echo (int) $job->wp_post_id; ?>" title="<?php esc_attr_e( 'Email Review Link', 'sitestaffr' ); ?>" aria-label="<?php esc_attr_e( 'Email Review Link', 'sitestaffr' ); ?>"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></button>
                                                 <?php endif; ?>
+                                            <?php endif; ?>
+                                            <?php if ( 'failed' === $job->status && $has_post_credits ) : ?>
+                                                <button type="button" class="button button-small sitestaffr-blog-retry" data-topic="<?php echo esc_attr( $job->topic ); ?>" data-keyword="<?php echo esc_attr( $job->keyword ); ?>"><?php esc_html_e( 'Retry', 'sitestaffr' ); ?></button>
                                             <?php endif; ?>
                                             <button type="button" class="button button-small button-link-delete sitestaffr-blog-delete" data-id="<?php echo (int) $job->id; ?>"><?php esc_html_e( 'Delete', 'sitestaffr' ); ?></button>
                                         </td>
@@ -497,7 +547,7 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             <header class="sitestaffr-settings-card-header">
                 <h2>
                     <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
-                    <?php esc_html_e( 'Email Notification Settings', 'sitestaffr' ); ?>
+                    <?php esc_html_e( 'Blog Post Notifications', 'sitestaffr' ); ?>
                 </h2>
             </header>
             <div class="sitestaffr-settings-card-body">

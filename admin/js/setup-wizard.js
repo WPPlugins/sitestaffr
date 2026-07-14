@@ -64,7 +64,6 @@
 
         // DOM elements
         var btnNext       = document.getElementById('btn-next');
-        var btnBack       = document.getElementById('btn-back');
         var wizardNav     = document.getElementById('wizard-nav');
         var backToStep1Btn = document.getElementById('back-to-step-1');
         var backToStep2Btn = document.getElementById('back-to-step-2');
@@ -173,7 +172,6 @@
 
         function updateNavButtons() {
             if (currentStep === 1) {
-                if (btnBack) btnBack.style.display = 'none';
                 if (btnNext) {
                     btnNext.innerHTML = d.i18n.next + ' <span class="dashicons dashicons-arrow-right-alt"></span>';
                     btnNext.disabled = false;
@@ -200,15 +198,14 @@
                 return false;
             }
 
-            if (!businessPhone) {
-                showError('business-phone-step1', d.i18n.businessPhoneRequired);
-                return false;
-            }
-
-            var phoneDigits = businessPhone.replace(/\D/g, '');
-            if (phoneDigits.length !== 10) {
-                showError('business-phone-step1', d.i18n.invalidPhone);
-                return false;
+            // Phone is optional and format-flexible (international-friendly):
+            // when provided, just sanity-check it has enough digits.
+            if (businessPhone) {
+                var phoneDigits = businessPhone.replace(/\D/g, '');
+                if (phoneDigits.length < 7) {
+                    showError('business-phone-step1', d.i18n.invalidPhone);
+                    return false;
+                }
             }
 
             var businessEmail = document.getElementById('business-email-step1').value.trim();
@@ -274,13 +271,19 @@
                     try {
                         var response = JSON.parse(xhr.responseText);
                         if (response.success) {
-                            ensureSiteRegistered(function() { goToStep(2); });
+                            ensureSiteRegistered(function() {
+                                goToStep(2);
+                                maybeStartBackgroundScan();
+                            });
                         } else {
                             alert(d.i18n.saveError);
                         }
                     } catch (e) {
                         // Still advance if response parsing fails
-                        ensureSiteRegistered(function() { goToStep(2); });
+                        ensureSiteRegistered(function() {
+                            goToStep(2);
+                            maybeStartBackgroundScan();
+                        });
                     }
                 } else {
                     alert(d.i18n.saveError);
@@ -304,15 +307,8 @@
             });
         }
 
-        // Back button
-        if (btnBack) {
-            btnBack.addEventListener('click', function(e) {
-                e.preventDefault();
-                if (currentStep > 1) {
-                    goToStep(currentStep - 1);
-                }
-            });
-        }
+        // Back navigation is unified on the per-step back links (the old
+        // global Previous button was a duplicate and is gone from the markup).
 
         // ===================================================================
         // Step 2: Plan Selection
@@ -364,22 +360,20 @@
             xhr.send(formData);
         }
 
+        // The four plan cards share one handler: the free trial just advances,
+        // the paid plans go to hosted checkout.
         var planButtons = document.querySelectorAll('.sitestaffr-plan-select-btn');
         planButtons.forEach(function(btn) {
-            btn.addEventListener('click', function() {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
                 selectedPlan = this.getAttribute('data-plan');
+                if (selectedPlan === 'free') {
+                    goToStep(3);
+                    return;
+                }
                 startHostedCheckout(selectedPlan);
             });
         });
-
-        var freeTrialLink = document.getElementById('start-free-trial');
-        if (freeTrialLink) {
-            freeTrialLink.addEventListener('click', function(e) {
-                e.preventDefault();
-                selectedPlan = 'free';
-                goToStep(3);
-            });
-        }
 
         if (backToStep1Btn) {
             backToStep1Btn.addEventListener('click', function(e) {
@@ -446,26 +440,26 @@
         function showWizardComplete() {
             var stepEl = document.getElementById('wizard-step-3');
             if (stepEl) {
+                // "Meet your agent" — skippable live test. The tokenized link
+                // flags the session is_test_call so it stays out of stats,
+                // leads, and notification emails.
+                var meetAgentHtml = '';
+                if (d.testWidgetUrl) {
+                    meetAgentHtml =
+                        '<a href="' + d.testWidgetUrl + '" target="_blank" rel="noopener" class="sitestaffr-btn-dashboard">' +
+                        '<span class="dashicons dashicons-microphone"></span> ' + d.i18n.meetYourAgent +
+                        '</a>' +
+                        '<p class="sitestaffr-meet-agent-note">' + d.i18n.meetYourAgentNote + '</p>';
+                }
+
                 stepEl.innerHTML =
                     '<div class="sitestaffr-step-content sitestaffr-completion">' +
                     '<div class="sitestaffr-success-icon"><span class="dashicons dashicons-yes-alt"></span></div>' +
                     '<h2>' + d.i18n.allSet + '</h2>' +
                     '<p class="sitestaffr-step-description">' + d.i18n.allSetDesc + '</p>' +
-                    '<div class="sitestaffr-next-steps">' +
-                    '<div class="sitestaffr-next-step">' +
-                    '<span class="sitestaffr-next-step-number">1</span>' +
-                    '<span class="sitestaffr-next-step-text">' + d.i18n.nextStep1 + '</span>' +
-                    '</div>' +
-                    '<div class="sitestaffr-next-step">' +
-                    '<span class="sitestaffr-next-step-number">2</span>' +
-                    '<span class="sitestaffr-next-step-text">' + d.i18n.nextStep2 + '</span>' +
-                    '</div>' +
-                    '</div>' +
-                    '<a href="' + d.widgetSettingsUrl + '" class="sitestaffr-btn-dashboard">' +
-                    '<span class="dashicons dashicons-admin-customizer"></span> ' + d.i18n.customizeWidget +
-                    '</a>' +
+                    meetAgentHtml +
                     '<a href="' + d.dashboardUrl + '" class="sitestaffr-btn-dashboard-secondary">' +
-                    '<span class="sitestaffr-dashboard-link-text">' + d.i18n.goToDashboard + '</span> <span class="dashicons dashicons-arrow-right-alt2"></span>' +
+                    '<span class="sitestaffr-dashboard-link-text">' + d.i18n.skipToDashboard + '</span> <span class="dashicons dashicons-arrow-right-alt2"></span>' +
                     '</a>' +
                     '</div>';
             }
@@ -484,14 +478,29 @@
             }
         }
 
+        // Step-3 validation speaks inline; no native dialogs on the last step.
+        var step3Error = document.getElementById('wizard-step3-error');
+
+        function showStep3Error(message) {
+            step3Error.textContent = message;
+            step3Error.style.display = 'block';
+            step3Error.scrollIntoView({ block: 'nearest' });
+        }
+
+        function clearStep3Error() {
+            if (step3Error) step3Error.style.display = 'none';
+        }
+
         // Save & Finish button — save enhancement data, then complete
         var saveEnhancementBtn = document.getElementById('save-enhancement');
         if (saveEnhancementBtn) {
             saveEnhancementBtn.addEventListener('click', function() {
+                clearStep3Error();
+
                 var hoursValue = '';
                 var selectedHoursRadio = document.querySelector('input[name="business_hours_option"]:checked');
                 if (!selectedHoursRadio) {
-                    alert(d.i18n.selectHours);
+                    showStep3Error(d.i18n.selectHours);
                     return;
                 }
                 if (selectedHoursRadio.value === 'custom') {
@@ -511,11 +520,14 @@
                     description = generatedText.textContent.trim();
                 }
 
-                if (!description) {
+                // A scan still in flight must not block setup: finish with no
+                // description, and the owner generates or writes one later from
+                // Settings (the note under the scan says exactly that).
+                if (!description && scanState !== 'running') {
                     if (manualContainer && manualContainer.style.display !== 'none') {
-                        alert(d.i18n.addDescription);
+                        showStep3Error(d.i18n.addDescription);
                     } else {
-                        alert(d.i18n.generateDescription);
+                        showStep3Error(d.i18n.generateDescription);
                     }
                     return;
                 }
@@ -566,29 +578,15 @@
         // Phone Number Formatting
         // ===================================================================
 
+        // Phone stays free-form (no US-only input mask — international numbers
+        // are welcome). Blur just sanity-checks the digit count when non-empty.
         var phoneFieldStep1 = document.getElementById('business-phone-step1');
         if (phoneFieldStep1) {
-            phoneFieldStep1.addEventListener('input', function() {
-                var value = this.value.replace(/\D/g, '');
-
-                if (value.length > 0) {
-                    if (value.length <= 3) {
-                        value = '(' + value;
-                    } else if (value.length <= 6) {
-                        value = '(' + value.substring(0, 3) + ') ' + value.substring(3);
-                    } else {
-                        value = '(' + value.substring(0, 3) + ') ' + value.substring(3, 6) + '-' + value.substring(6, 10);
-                    }
-                }
-
-                this.value = value;
-            });
-
             phoneFieldStep1.addEventListener('blur', function() {
                 var phone   = this.value.replace(/\D/g, '');
                 var errorEl = document.getElementById('business-phone-error');
 
-                if (phone.length > 0 && phone.length !== 10) {
+                if (phone.length > 0 && phone.length < 7) {
                     if (errorEl) errorEl.style.display = 'block';
                     this.style.borderColor = '#d63638';
                 } else {
@@ -707,8 +705,15 @@
         var generatedContainer = document.getElementById('generated-description');
         var generatedTextEl = document.getElementById('generated-text');
 
+        // Where the identity scan stands: 'idle' | 'running' | 'done' | 'manual'.
+        // While it is running the owner can still finish — see the Save & Finish
+        // handler — so a slow scan never dead-ends setup.
+        var scanState = 'idle';
+        var syncedPageCount = 0;
+
         function showManualDescription(prefillFromGenerated) {
             var manualTextarea = document.getElementById('business_description');
+            scanState = 'manual';
             if (generatedContainer) generatedContainer.style.display = 'none';
             if (manualEntry) manualEntry.style.display = 'block';
 
@@ -722,288 +727,210 @@
         }
 
         function showGeneratedDescription(text) {
+            scanState = 'done';
             if (generatedTextEl && typeof text === 'string') {
                 generatedTextEl.textContent = text;
             }
             if (manualEntry) manualEntry.style.display = 'none';
             if (generatedContainer) generatedContainer.style.display = 'block';
+
+            // Lead with the pages, not the paragraph: owners read the paragraph as
+            // "everything the AI knows" when the page count is only a caption.
+            var title = document.getElementById('generated-title');
+            if (title && syncedPageCount > 0) {
+                title.textContent = (d.i18n.readPagesTitle || 'Your agent read %d pages of your site')
+                    .replace('%d', syncedPageCount);
+            }
+            var source = document.getElementById('generated-source');
+            if (source && syncedPageCount > 0) {
+                source.textContent = (d.i18n.learnedFromPages || '')
+                    .replace('%d', syncedPageCount);
+            }
+
+            // The description is clamped; only offer to expand it when there is
+            // actually more to read.
+            var wrap = document.getElementById('generated-text-wrap');
+            var toggle = document.getElementById('btn-toggle-generated');
+            if (wrap && toggle) {
+                wrap.classList.add('is-clamped');
+                toggle.style.display = (wrap.scrollHeight > wrap.clientHeight + 1) ? '' : 'none';
+                toggle.textContent = d.i18n.readFullDescription || 'Read full description';
+            }
+        }
+
+        var toggleGeneratedBtn = document.getElementById('btn-toggle-generated');
+        if (toggleGeneratedBtn) {
+            toggleGeneratedBtn.addEventListener('click', function() {
+                var wrap = document.getElementById('generated-text-wrap');
+                if (!wrap) return;
+                var clamped = wrap.classList.toggle('is-clamped');
+                this.textContent = clamped
+                    ? (d.i18n.readFullDescription || 'Read full description')
+                    : (d.i18n.showLessDescription || 'Show less');
+            });
         }
 
         var scanBtn = document.getElementById('btn-scan-website');
         var scanHero = document.getElementById('scan-hero');
+        var scanPollTimer = null;
+
+        /**
+         * The identity job runs on the SERVER (cron), so the site keeps being learned
+         * even if the owner reloads, closes the tab, or quits the browser. The wizard
+         * only starts it and reports its progress.
+         */
+        function maybeStartBackgroundScan() {
+            if (scanState !== 'idle') {
+                return;
+            }
+            triggerScan();
+        }
+
+        function identityAjax(action) {
+            return new Promise(function(resolve, reject) {
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', d.ajaxUrl, true);
+                xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+                xhr.timeout = 30000;
+                xhr.onload = function() {
+                    try {
+                        resolve(JSON.parse(xhr.responseText));
+                    } catch (e) {
+                        reject(new Error('Invalid response'));
+                    }
+                };
+                xhr.onerror = function() { reject(new Error('Request failed')); };
+                xhr.ontimeout = function() { reject(new Error('Request timed out')); };
+                xhr.send('action=' + encodeURIComponent(action) + '&nonce=' + encodeURIComponent(d.identityJobNonce));
+            });
+        }
+
+        function showScanProgress() {
+            var showcase = document.getElementById('scan-showcase');
+            if (scanHero) scanHero.style.display = 'none';
+            if (showcase) showcase.style.display = 'block';
+            if (scanBtn) scanBtn.disabled = true;
+        }
+
+        function renderJobProgress(job) {
+            var statusText = document.getElementById('scan-status-text');
+            var statusDetail = document.getElementById('scan-status-detail');
+            var progressBar = document.getElementById('scan-progress-bar');
+
+            if (progressBar) progressBar.style.width = (job.percent || 5) + '%';
+
+            if (statusText) {
+                if (job.status === 'generating') {
+                    statusText.textContent = d.i18n.scanWriting || 'Writing your business description...';
+                } else if (job.total > 0) {
+                    statusText.textContent = (d.i18n.scanLearning || 'Learning your website: page %1 of %2...')
+                        .replace('%1', Math.min(job.done + 1, job.total))
+                        .replace('%2', job.total);
+                } else {
+                    statusText.textContent = d.i18n.scanPreparing || 'Finding your best pages...';
+                }
+            }
+            if (statusDetail) statusDetail.textContent = job.current || '';
+        }
+
+        function handleJobFailure(job) {
+            scanState = 'idle';
+            var showcase = document.getElementById('scan-showcase');
+            if (showcase) showcase.style.display = 'none';
+            if (scanBtn) scanBtn.disabled = false;
+
+            if (job && job.error_code === 'scan_rate_limited') {
+                if (scanHero) scanHero.style.display = '';
+                showStep3Error(job.error || d.i18n.scanRateLimited || 'Generation limit reached.');
+                return;
+            }
+
+            // Anything else: fall back to writing it by hand, with the reason shown.
+            showManualDescription(false);
+            showStep3Error((job && job.error) || d.i18n.scanFailed || 'We could not learn your website automatically. Please write a short description below.');
+        }
+
+        function applyJobState(job) {
+            if (!job || !job.status) return;
+
+            if (job.status === 'done') {
+                scanState = 'done';
+                syncedPageCount = job.synced || 0;
+                if (scanPollTimer) { clearTimeout(scanPollTimer); scanPollTimer = null; }
+                if (scanBtn) scanBtn.disabled = false;
+                var showcase = document.getElementById('scan-showcase');
+                if (showcase) showcase.style.display = 'none';
+                if (job.description) {
+                    showGeneratedDescription(job.description);
+                } else {
+                    showManualDescription(false);
+                }
+                return;
+            }
+
+            if (job.status === 'failed') {
+                if (scanPollTimer) { clearTimeout(scanPollTimer); scanPollTimer = null; }
+                handleJobFailure(job);
+                return;
+            }
+
+            // queued | syncing | generating: still working.
+            scanState = 'running';
+            showScanProgress();
+            renderJobProgress(job);
+            scheduleJobPoll();
+        }
+
+        function scheduleJobPoll() {
+            if (scanPollTimer) clearTimeout(scanPollTimer);
+            scanPollTimer = setTimeout(pollJob, 2500);
+        }
+
+        function pollJob() {
+            identityAjax('sitestaffr_identity_job_status')
+                .then(function(resp) {
+                    if (resp && resp.success) {
+                        applyJobState(resp.data);
+                    } else {
+                        scheduleJobPoll();
+                    }
+                })
+                .catch(function() { scheduleJobPoll(); });
+        }
 
         function triggerScan() {
-                var showcase = document.getElementById('scan-showcase');
-                var statusText = document.getElementById('scan-status-text');
-                var statusDetail = document.getElementById('scan-status-detail');
-                var progressBar = document.getElementById('scan-progress-bar');
+            scanState = 'running';
+            showScanProgress();
+            renderJobProgress({ percent: 5, total: 0, done: 0, status: 'queued' });
 
-                if (scanHero) scanHero.style.display = 'none';
-                if (showcase) showcase.style.display = 'block';
-                scanBtn.disabled = true;
-
-                if (statusText) statusText.textContent = 'Preparing your content...';
-                if (progressBar) progressBar.style.width = '5%';
-
-                // Phase 1: Auto-sync — get candidates, prepare, embed.
-                var restBase = (d.restUrl || '/wp-json/sitestaffr/v1/').replace(/\/$/, '');
-
-                function restRequest(endpoint, method, body) {
-                    return new Promise(function(resolve, reject) {
-                        var xhr = new XMLHttpRequest();
-                        xhr.open(method, restBase + endpoint, true);
-                        xhr.setRequestHeader('Content-Type', 'application/json');
-                        xhr.setRequestHeader('X-WP-Nonce', d.restNonce);
-                        xhr.timeout = 90000;
-                        xhr.onload = function() {
-                            try {
-                                resolve(JSON.parse(xhr.responseText));
-                            } catch (e) {
-                                reject(new Error('Invalid response'));
-                            }
-                        };
-                        xhr.onerror = function() { reject(new Error('Request failed')); };
-                        xhr.ontimeout = function() { reject(new Error('Request timed out')); };
-                        if (body) {
-                            xhr.send(JSON.stringify(body));
-                        } else {
-                            xhr.send();
-                        }
-                    });
-                }
-
-                // Step 1: Get auto-sync candidates from the server.
-                if (statusText) statusText.textContent = 'Finding your best pages...';
-
-                restRequest('/knowledge/auto-sync-candidates', 'GET', null)
-                    .then(function(resp) {
-                        if (!resp.success || !resp.candidates || resp.candidates.length === 0) {
-                            throw new Error('no_content');
-                        }
-
-                        // Rate limit pre-check — bail before syncing if no generations remain.
-                        if (resp.remaining_generations !== null && resp.remaining_generations !== undefined && resp.remaining_generations <= 0) {
-                            throw new Error('rate_limited');
-                        }
-
-                        var candidates = resp.candidates;
-                        var totalPosts = candidates.length;
-                        var postsDone = 0;
-                        var syncResults = { synced: 0, skipped: 0, failed: 0, details: [] };
-
-                        if (statusText) statusText.textContent = 'Analyzing ' + totalPosts + ' pages...';
-                        if (progressBar) progressBar.style.width = '10%';
-
-                        // Step 2: For each candidate, prepare then embed batches.
-                        function syncNextPost() {
-                            if (postsDone >= totalPosts) {
-                                // All posts synced — move to Phase 2.
-                                console.warn('[SiteStaffr] Sync complete:', syncResults.synced + ' synced, ' + syncResults.skipped + ' skipped, ' + syncResults.failed + ' failed', syncResults.details);
-                                if (progressBar) progressBar.style.width = '70%';
-                                generateDescription();
-                                return;
-                            }
-
-                            var postId = candidates[postsDone].id;
-                            var postTitle = candidates[postsDone].title;
-                            var pct = 10 + Math.round((postsDone / totalPosts) * 55);
-                            if (progressBar) progressBar.style.width = pct + '%';
-                            if (statusDetail) statusDetail.textContent = postTitle;
-
-                            // Prepare (chunk) the post.
-                            restRequest('/knowledge/prepare', 'POST', { post_id: postId })
-                                .then(function(prepResp) {
-                                    if (!prepResp.success || !prepResp.total) {
-                                        syncResults.skipped++;
-                                        syncResults.details.push({ title: postTitle, status: 'skipped', reason: prepResp.message || 'no chunks' });
-                                        postsDone++;
-                                        syncNextPost();
-                                        return;
-                                    }
-
-                                    var chunkTotal = prepResp.total;
-                                    var chunksDone = 0;
-                                    var BATCH_SIZE = 10;
-
-                                    function embedNextBatch() {
-                                        if (chunksDone >= chunkTotal) {
-                                            syncResults.synced++;
-                                            syncResults.details.push({ title: postTitle, status: 'synced', chunks: chunkTotal });
-                                            postsDone++;
-                                            syncNextPost();
-                                            return;
-                                        }
-
-                                        var batchEnd = Math.min(chunksDone + BATCH_SIZE, chunkTotal);
-                                        var indices = [];
-                                        for (var i = chunksDone; i < batchEnd; i++) {
-                                            indices.push(i);
-                                        }
-                                        var isLast = (batchEnd >= chunkTotal);
-
-                                        restRequest('/knowledge/embed-batch', 'POST', {
-                                            post_id: postId,
-                                            chunk_indices: indices,
-                                            is_last: isLast,
-                                            text_only: true
-                                        })
-                                            .then(function(embedResp) {
-                                                chunksDone = batchEnd;
-                                                setTimeout(embedNextBatch, 300);
-                                            })
-                                            .catch(function(err) {
-                                                syncResults.details.push({ title: postTitle, status: 'embed_failed', error: err.message });
-                                                chunksDone = batchEnd;
-                                                setTimeout(embedNextBatch, 300);
-                                            });
-                                    }
-
-                                    embedNextBatch();
-                                })
-                                .catch(function(err) {
-                                    syncResults.failed++;
-                                    syncResults.details.push({ title: postTitle, status: 'prepare_failed', error: err.message });
-                                    postsDone++;
-                                    syncNextPost();
-                                });
-                        }
-
-                        syncNextPost();
-                    })
-                    .catch(function(err) {
-                        if (showcase) showcase.style.display = 'none';
-                        scanBtn.disabled = false;
-
-                        if (err.message === 'rate_limited') {
-                            alert(d.i18n.scanRateLimited || 'You\'ve reached the daily limit for description generations. Please try again tomorrow.');
-                            if (scanHero) scanHero.style.display = '';
-                        } else if (err.message === 'no_content') {
-                            alert('Your website doesn\'t have enough text content for auto-generation. Please write your description manually below.');
-                            showManualDescription(false);
-                        } else {
-                            alert('Failed to analyze your website. Please try again or write your description manually.');
-                            showManualDescription(false);
-                        }
-                    });
-
-                // Phase 2: Generate identity from synced chunks.
-                function generateDescription() {
-                    if (statusText) statusText.textContent = 'Generating your business identity...';
-                    if (statusDetail) statusDetail.textContent = '';
-                    if (progressBar) progressBar.style.width = '75%';
-
-                    var genStartedAt = Math.floor(Date.now() / 1000);
-
-                    var xhr = new XMLHttpRequest();
-                    xhr.open('POST', d.ajaxUrl, true);
-                    xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-                    xhr.timeout = 300000;
-
-                    // Progress updates while generating.
-                    var genTimer = setTimeout(function() {
-                        if (statusText) statusText.textContent = 'Writing your business description...';
-                        if (progressBar) progressBar.style.width = '85%';
-                    }, 10000);
-
-                    var genTimer2 = setTimeout(function() {
-                        if (statusText) statusText.textContent = 'Almost done — finalizing...';
-                        if (progressBar) progressBar.style.width = '92%';
-                    }, 30000);
-
-                    xhr.onload = function() {
-                        clearTimeout(genTimer);
-                        clearTimeout(genTimer2);
-                        if (showcase) showcase.style.display = 'none';
-                        if (progressBar) progressBar.style.width = '100%';
-                        scanBtn.disabled = false;
-
-                        var response = null;
-                        try {
-                            response = JSON.parse(xhr.responseText);
-                        } catch (e) {
-                            alert(d.i18n.scanParseError || 'Failed to parse response.');
-                            showManualDescription(false);
-                            return;
-                        }
-
-                        if (response && response.success && response.data && response.data.description) {
-                            showGeneratedDescription(response.data.description);
-                            return;
-                        }
-
-                        var serverMessage = '';
-                        if (response && response.data && typeof response.data === 'object') {
-                            serverMessage = response.data.message || '';
-                        } else if (response && typeof response.data === 'string') {
-                            serverMessage = response.data;
-                        }
-
-                        if (response && response.data && response.data.error_code === 'scan_rate_limited') {
-                            alert(serverMessage || 'Generation limit reached.');
-                            if (scanHero) scanHero.style.display = '';
-                            return;
-                        }
-
-                        alert(serverMessage || 'Failed to generate description. Please try again or write manually.');
-                        showManualDescription(false);
-                    };
-
-                    xhr.onerror = function() {
-                        clearTimeout(genTimer);
-                        clearTimeout(genTimer2);
-                        // Server may still be processing — try recovery polling.
-                        if (statusText) statusText.textContent = 'Checking for saved description...';
-                        pollForRecovery(genStartedAt, 12);
-                    };
-
-                    xhr.ontimeout = function() {
-                        clearTimeout(genTimer);
-                        clearTimeout(genTimer2);
-                        if (statusText) statusText.textContent = 'Checking for saved description...';
-                        pollForRecovery(genStartedAt, 12);
-                    };
-
-                    var formBody = 'action=sitestaffr_generate_business_description';
-                    formBody += '&nonce=' + encodeURIComponent(d.generateDescriptionNonce);
-                    xhr.send(formBody);
-                }
-
-                // Recovery polling (reused from existing code).
-                function pollForRecovery(since, attemptsLeft) {
-                    if (attemptsLeft <= 0) {
-                        if (showcase) showcase.style.display = 'none';
-                        scanBtn.disabled = false;
-                        alert(d.i18n.scanConnectionError || 'Connection lost. Please try again.');
-                        showManualDescription(false);
-                        return;
+            identityAjax('sitestaffr_start_identity_job')
+                .then(function(resp) {
+                    if (resp && resp.success) {
+                        applyJobState(resp.data);
+                    } else {
+                        handleJobFailure(resp && resp.data);
                     }
-                    var pollXhr = new XMLHttpRequest();
-                    pollXhr.open('POST', d.ajaxUrl, true);
-                    pollXhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-                    pollXhr.timeout = 10000;
-                    pollXhr.onload = function() {
-                        var resp = null;
-                        try { resp = JSON.parse(pollXhr.responseText); } catch (e) { /* ignore */ }
-                        if (resp && resp.success && resp.data && resp.data.description) {
-                            if (showcase) showcase.style.display = 'none';
-                            scanBtn.disabled = false;
-                            showGeneratedDescription(resp.data.description);
-                        } else {
-                            setTimeout(function() { pollForRecovery(since, attemptsLeft - 1); }, 5000);
-                        }
-                    };
-                    pollXhr.onerror = function() {
-                        setTimeout(function() { pollForRecovery(since, attemptsLeft - 1); }, 5000);
-                    };
-                    pollXhr.ontimeout = function() {
-                        setTimeout(function() { pollForRecovery(since, attemptsLeft - 1); }, 5000);
-                    };
-                    var pollBody = 'action=sitestaffr_check_fresh_description';
-                    pollBody += '&nonce=' + encodeURIComponent(d.generateDescriptionNonce);
-                    pollBody += '&since=' + since;
-                    pollXhr.send(pollBody);
-                }
+                })
+                .catch(function() {
+                    handleJobFailure({ error: d.i18n.connectionError });
+                });
         }
+
+        // Returning to the wizard mid-job (reload, new tab, tomorrow): pick the job up
+        // wherever the server has got to.
+        function resumeIdentityJob() {
+            identityAjax('sitestaffr_identity_job_status')
+                .then(function(resp) {
+                    if (!resp || !resp.success || !resp.data) return;
+                    var job = resp.data;
+                    if (job.status === 'idle') return;
+                    if (job.status === 'done' && !job.description) return;
+                    applyJobState(job);
+                })
+                .catch(function() {});
+        }
+
+        resumeIdentityJob();
 
         if (scanBtn) {
             scanBtn.addEventListener('click', function(e) {
@@ -1016,6 +943,7 @@
                 if (scanBtn && !scanBtn.disabled) triggerScan();
             });
         }
+
 
         var editBtn = document.getElementById('btn-edit-generated');
         if (editBtn) {

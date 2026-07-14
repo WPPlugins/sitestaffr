@@ -64,7 +64,7 @@
         });
 
         // Ban IP button
-        $('.sitestaffr-ban-ip-btn').on('click', function() {
+        $('.sitestaffr-ban-ip-btn').on('click', async function() {
             var $btn = $(this);
             var identifier = String($btn.data('identifier') || '').trim();
             var callId = String($btn.data('call-id') || '').trim();
@@ -72,7 +72,11 @@
                 return;
             }
 
-            if (!confirm(d.i18n.confirmBan + '\n\n' + identifier)) {
+            var banOk = await window.SiteStaffrModal.confirm({
+                message: d.i18n.confirmBan + ' ' + identifier,
+                danger: true
+            });
+            if (!banOk) {
                 return;
             }
 
@@ -85,7 +89,7 @@
                 data: {
                     action: 'sitestaffr_ban_visitor',
                     identifier: identifier,
-                    reason: 'Banned from call details (Call #' + callId + ')',
+                    reason: 'Banned from conversation details (Conversation #' + callId + ')',
                     nonce: d.banNonce
                 }
             }).done(function(response) {
@@ -100,7 +104,7 @@
                 );
 
                 if (isSuccess) {
-                    $btn.replaceWith('<span class="sitestaffr-status-badge sitestaffr-status-new">' + d.i18n.banned + '</span>');
+                    $btn.replaceWith('<span class="sitestaffr-status-badge sitestaffr-status-banned">' + d.i18n.banned + '</span>');
                 } else {
                     $btn.prop('disabled', false).text(originalText);
                 }
@@ -113,7 +117,7 @@
         });
 
         // Mark as unread
-        $('.pe-action-unread').on('click', function() {
+        $('.sitestaffr-action-unread').on('click', function() {
             var $btn = $(this);
             var callId = String($btn.data('call-id') || '').trim();
             if (!callId) return;
@@ -141,13 +145,16 @@
             });
         });
 
-        // Delete call
-        $('.pe-action-delete').on('click', function() {
+        // Move to trash
+        $('.sitestaffr-action-delete').on('click', async function() {
             var $btn = $(this);
             var callId = String($btn.data('call-id') || '').trim();
             if (!callId) return;
 
-            if (!confirm(d.i18n.confirmDelete)) {
+            var trashOk = await window.SiteStaffrModal.confirm({
+                message: d.i18n.confirmDelete
+            });
+            if (!trashOk) {
                 return;
             }
 
@@ -178,43 +185,35 @@
             });
         });
 
-        // Report Issue modal
+        // Report Issue modal — chrome (Esc, backdrop, close X, focus trap,
+        // focus-return) comes from the shared component.
         var $reportModal = $('#sitestaffr-report-issue-modal');
-
-        function openReportModal() {
-            $reportModal.css('display', 'flex').attr('aria-hidden', 'false');
-            $('#sitestaffr-report-issue-type').val('');
-            $('#sitestaffr-report-issue-note').val('');
-            $('#sitestaffr-report-issue-include-link').prop('checked', true);
-            $('.sitestaffr-report-issue-error').hide().text('');
-            $('.sitestaffr-report-issue-submit').prop('disabled', false).text(d.i18n.submitReport);
-        }
+        var reportController = $reportModal.length && window.SiteStaffrModal
+            ? window.SiteStaffrModal.enhance($reportModal[0], {
+                onOpen: function() {
+                    $('#sitestaffr-report-issue-type').val('');
+                    $('#sitestaffr-report-issue-note').val('');
+                    $('#sitestaffr-report-issue-include-link').prop('checked', true);
+                    $('.sitestaffr-report-issue-error').hide().text('');
+                    $('.sitestaffr-report-issue-submit').prop('disabled', false).text(d.i18n.submitReport);
+                }
+            })
+            : null;
 
         function closeReportModal() {
-            if (document.activeElement && $reportModal[0].contains(document.activeElement)) {
-                document.activeElement.blur();
+            if (reportController) {
+                reportController.close();
             }
-            $reportModal.css('display', 'none').attr('aria-hidden', 'true');
         }
 
-        $('.pe-action-report').on('click', function() {
-            openReportModal();
+        $('.sitestaffr-action-report').on('click', function() {
+            if (reportController) {
+                reportController.open();
+            }
         });
 
-        $reportModal.on('click', '.sitestaffr-modal-close, .sitestaffr-modal-cancel', function() {
+        $reportModal.on('click', '.sitestaffr-modal-cancel', function() {
             closeReportModal();
-        });
-
-        $reportModal.on('click', function(e) {
-            if ($(e.target).hasClass('sitestaffr-modal-overlay')) {
-                closeReportModal();
-            }
-        });
-
-        $(document).on('keydown', function(e) {
-            if (e.key === 'Escape' && $reportModal.is(':visible')) {
-                closeReportModal();
-            }
         });
 
         $('.sitestaffr-report-issue-submit').on('click', function() {
@@ -237,7 +236,7 @@
                 type: 'POST',
                 data: {
                     action: 'sitestaffr_report_issue',
-                    call_id: String($('.pe-action-report').data('call-id') || '').trim(),
+                    call_id: String($('.sitestaffr-action-report').data('call-id') || '').trim(),
                     issue_type: issueType,
                     note: note,
                     include_link: $('#sitestaffr-report-issue-include-link').is(':checked') ? '1' : '0',
@@ -260,10 +259,56 @@
             });
         });
 
+        // Copy the shareable transcript link (the tokenized viewer page).
+        $('.sitestaffr-action-share').on('click', function() {
+            var $btn = $(this);
+            var url = String($btn.data('share-url') || '');
+            if (!url || !navigator.clipboard) return;
+            navigator.clipboard.writeText(url).then(function() {
+                var $label = $btn.contents().last();
+                var original = $label.text();
+                $label.replaceWith(' ' + d.i18n.copied);
+                setTimeout(function() {
+                    $btn.contents().last().replaceWith(' ' + original);
+                }, 1500);
+            }).catch(function() {});
+        });
+
+        // Captured Lead — click-to-copy contact fields
+        $('.sitestaffr-lead-copy').on('click', function() {
+            var $el = $(this);
+            var value = String($el.data('copy') || '');
+            if (!value || !navigator.clipboard) return;
+            navigator.clipboard.writeText(value).then(function() {
+                $el.addClass('is-copied');
+                setTimeout(function() { $el.removeClass('is-copied'); }, 1500);
+            }).catch(function() {});
+        });
+
+        // Copy the recap as plain text (more useful than a full transcript dump).
+        $('.sitestaffr-copy-recap-btn').on('click', function() {
+            var $btn = $(this);
+            var text = $('.sitestaffr-summary-body').text().replace(/\n{3,}/g, '\n\n').trim();
+            if (!text || !navigator.clipboard) return;
+            navigator.clipboard.writeText(text).then(function() {
+                var original = $btn.html();
+                $btn.text(d.i18n.copied);
+                setTimeout(function() { $btn.html(original); }, 1500);
+            }).catch(function() {});
+        });
+
+        // Jump to the latest message in long transcripts
+        $('.sitestaffr-jump-latest-btn').on('click', function() {
+            var $items = $('.sitestaffr-transcript-item');
+            if ($items.length) {
+                $items.last()[0].scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }
+        });
+
         // Mobile accordion: toggle transcript and session details
         $('.sitestaffr-mobile-toggle').on('click', function() {
             var $btn = $(this);
-            var $card = $btn.closest('.sitestaffr-detail-card, .pe-business-info-card');
+            var $card = $btn.closest('.sitestaffr-detail-card, .sitestaffr-detail-side-card');
             var isExpanded = $card.hasClass('is-expanded');
 
             $card.toggleClass('is-expanded');

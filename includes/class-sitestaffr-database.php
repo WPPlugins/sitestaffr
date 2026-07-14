@@ -55,6 +55,7 @@ class SiteStaffr_Database {
             session_id VARCHAR(128) NOT NULL,
             service_type VARCHAR(20) NOT NULL DEFAULT 'phone',
             persona VARCHAR(50) NOT NULL DEFAULT 'default',
+            ended_by VARCHAR(20) NULL,
             from_number VARCHAR(20) NULL,
             to_number VARCHAR(20) NULL,
             visitor_ip VARCHAR(45) NULL,
@@ -75,6 +76,8 @@ class SiteStaffr_Database {
             lead_phone VARCHAR(64) NULL,
             lead_email VARCHAR(191) NULL,
             lead_interest TEXT NULL,
+            source_page_url TEXT NULL,
+            source_page_title VARCHAR(255) NULL,
             deleted_at DATETIME DEFAULT NULL,
             purged_at DATETIME DEFAULT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1140,6 +1143,32 @@ class SiteStaffr_Database {
             }
         }
 
+        // Add ended_by column if it doesn't exist (chat-ended indicator, 1.25.0).
+        // No index: only read per-row on the detail view and email notification.
+        $has_ended_by = $wpdb->get_results(
+            $wpdb->prepare(
+                'SHOW COLUMNS FROM %i LIKE %s',
+                $calls_table,
+                'ended_by'
+            )
+        );
+
+        if ( empty( $has_ended_by ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare(
+                    'ALTER TABLE %i ADD COLUMN ended_by VARCHAR(20) NULL AFTER persona',
+                    $calls_table
+                )
+            );
+
+            if ( false === $result ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add ended_by column - ' . $wpdb->last_error );
+            } else {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added ended_by column to calls table' );
+                $upgrades_performed = true;
+            }
+        }
+
         // Run WebRTC support migration (v0.12.22)
         // Adds service_type column and makes phone fields nullable
         $webrtc_migration_performed = self::migrate_webrtc_support();
@@ -1330,6 +1359,30 @@ class SiteStaffr_Database {
                 }
             }
         }
+        // ── Conversation source page (where on the site the widget was opened) ──
+        $source_page_columns = array(
+            'source_page_url'   => 'TEXT NULL',
+            'source_page_title' => 'VARCHAR(255) NULL',
+        );
+        foreach ( $source_page_columns as $column => $definition ) {
+            $exists = $wpdb->get_results(
+                $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, $column )
+            );
+            if ( empty( $exists ) ) {
+                // Column definitions are constant strings from the array above (not user input).
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $result = $wpdb->query(
+                    $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN ' . $column . ' ' . $definition, $calls_table )
+                );
+                if ( false === $result ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add ' . $column . ' column to calls table - ' . $wpdb->last_error );
+                } else {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added ' . $column . ' column to calls table' );
+                    $upgrades_performed = true;
+                }
+            }
+        }
+
         $qlead_index = $wpdb->get_results(
             $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_is_qualified_lead'", $calls_table )
         );

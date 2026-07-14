@@ -18,6 +18,59 @@ if ( ! defined( 'WPINC' ) ) {
 trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 	/**
+	 * AJAX: Settings → Account & Connection middleware health check.
+	 *
+	 * @since 1.34.0
+	 * @return void
+	 */
+	public function ajax_test_mw_connection() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$middleware_url = defined( 'SITESTAFFR_MIDDLEWARE_URL' )
+			? SITESTAFFR_MIDDLEWARE_URL
+			: get_option( 'sitestaffr_middleware_url', '' );
+
+		if ( empty( $middleware_url ) ) {
+			wp_send_json_error( array( 'message' => __( 'No service URL is configured.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$started  = microtime( true );
+		$response = wp_remote_get( trailingslashit( $middleware_url ) . 'health', array( 'timeout' => 10 ) );
+		$latency  = (int) round( ( microtime( true ) - $started ) * 1000 );
+
+		if ( is_wp_error( $response ) ) {
+			wp_send_json_error( array(
+				/* translators: %s: connection error detail. */
+				'message' => sprintf( __( 'Could not reach the SiteStaffr service (%s).', 'sitestaffr' ), $response->get_error_message() ),
+			) );
+			return;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( 200 !== $code ) {
+			wp_send_json_error( array(
+				/* translators: %d: HTTP status code. */
+				'message' => sprintf( __( 'Service responded with HTTP %d.', 'sitestaffr' ), $code ),
+			) );
+			return;
+		}
+
+		wp_send_json_success( array(
+			/* translators: %d: round-trip time in milliseconds. */
+			'message' => sprintf( __( 'Connected — service healthy (%dms).', 'sitestaffr' ), $latency ),
+		) );
+	}
+
+	/**
 	 * AJAX handler to save all Business Information fields from the Settings page.
 	 *
 	 * Handles the Business Name, Business Phone, Business Description, Business Hours,

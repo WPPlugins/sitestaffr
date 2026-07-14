@@ -53,6 +53,9 @@ class SiteStaffr_Public_Ajax_Router {
 		require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-knowledge-search-handler.php';
 		self::register_static_route_pair( 'sitestaffr_knowledge_search', 'SiteStaffr_Knowledge_Search_Handler', 'ajax_knowledge_search' );
 
+		// Test-mode flagging for "Test your widget" sessions (token-authenticated).
+		self::register_static_route_pair( 'sitestaffr_flag_test_session', 'SiteStaffr_Test_Mode', 'ajax_flag_test_session' );
+
 		// Nonce refresh — returns fresh nonces for page-cached environments (LiteSpeed, etc.).
 		add_action( 'wp_ajax_sitestaffr_refresh_nonces', array( __CLASS__, 'ajax_refresh_nonces' ) );
 		add_action( 'wp_ajax_nopriv_sitestaffr_refresh_nonces', array( __CLASS__, 'ajax_refresh_nonces' ) );

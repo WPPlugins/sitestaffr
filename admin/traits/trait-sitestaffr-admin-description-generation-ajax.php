@@ -129,29 +129,115 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             set_time_limit( 120 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged
         }
 
-        $rate_limit_result = $this->check_description_gen_rate_limit();
-        if ( is_wp_error( $rate_limit_result ) ) {
+        $result = $this->generate_and_store_business_identity();
+
+        if ( is_wp_error( $result ) ) {
+            $status = ( 'scan_rate_limited' === $result->get_error_code() ) ? 429 : 200;
             wp_send_json_error(
                 array(
-                    'message'    => $rate_limit_result->get_error_message(),
-                    'error_code' => $rate_limit_result->get_error_code(),
+                    'message'    => $result->get_error_message(),
+                    'error_code' => $result->get_error_code(),
                 ),
-                429
+                $status
             );
             return;
+        }
+
+        wp_send_json_success( $result );
+    }
+
+    /**
+     * Start the background identity job (learn the site + write the identity).
+     *
+     * Returns immediately; the work runs on cron so it completes whether or not the
+     * owner stays on the page.
+     *
+     * @return void
+     */
+    public function ajax_start_identity_job() {
+        check_ajax_referer( 'sitestaffr_identity_job', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ), 403 );
+            return;
+        }
+
+        wp_send_json_success( self::identity_job_payload( SiteStaffr_Identity_Job::start() ) );
+    }
+
+    /**
+     * Poll the background identity job.
+     *
+     * @return void
+     */
+    public function ajax_identity_job_status() {
+        check_ajax_referer( 'sitestaffr_identity_job', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ), 403 );
+            return;
+        }
+
+        wp_send_json_success( self::identity_job_payload( SiteStaffr_Identity_Job::get_state() ) );
+    }
+
+    /**
+     * Shape job state for the browser: progress, and the description once written.
+     *
+     * @param array $state Job state.
+     * @return array
+     */
+    private static function identity_job_payload( array $state ) {
+        $status     = isset( $state['status'] ) ? (string) $state['status'] : 'idle';
+        $total      = isset( $state['total_posts'] ) ? (int) $state['total_posts'] : 0;
+        $done       = isset( $state['posts_done'] ) ? (int) $state['posts_done'] : 0;
+
+        // Sync is the bulk of the wait; generation is the tail.
+        $percent = 5;
+        if ( $total > 0 ) {
+            $percent = 10 + (int) round( ( $done / $total ) * 60 );
+        }
+        if ( 'generating' === $status ) {
+            $percent = 80;
+        }
+        if ( 'done' === $status ) {
+            $percent = 100;
+        }
+
+        return array(
+            'status'      => $status,
+            'percent'     => min( 100, max( 0, $percent ) ),
+            'total'       => $total,
+            'done'        => $done,
+            'synced'      => isset( $state['synced'] ) ? (int) $state['synced'] : 0,
+            'current'     => isset( $state['current'] ) ? (string) $state['current'] : '',
+            'error'       => isset( $state['error'] ) ? (string) $state['error'] : '',
+            'error_code'  => isset( $state['error_code'] ) ? (string) $state['error_code'] : '',
+            'description' => ( 'done' === $status ) ? (string) get_option( 'sitestaffr_business_description', '' ) : '',
+        );
+    }
+
+    /**
+     * Generate the business identity from synced knowledge and store it.
+     *
+     * The rate limit, sanitizing and the option writes live here so the AJAX
+     * handler and the background identity job (SiteStaffr_Identity_Job, which runs
+     * on cron and must survive the owner closing the tab) share one path.
+     *
+     * @return array|WP_Error Success payload, or WP_Error on failure.
+     */
+    public function generate_and_store_business_identity() {
+        $rate_limit_result = $this->check_description_gen_rate_limit();
+        if ( is_wp_error( $rate_limit_result ) ) {
+            return $rate_limit_result;
         }
 
         $settings      = get_option( 'sitestaffr_settings', array() );
         $business_name = is_array( $settings ) && isset( $settings['business_name'] ) ? $settings['business_name'] : '';
 
         $description_result = $this->generate_business_description_from_knowledge( $business_name );
-
         if ( is_wp_error( $description_result ) ) {
-            wp_send_json_error( array(
-                'message'    => $description_result->get_error_message(),
-                'error_code' => $description_result->get_error_code(),
-            ) );
-            return;
+            return $description_result;
         }
 
         $description_raw       = isset( $description_result['description'] ) ? $description_result['description'] : '';
@@ -159,18 +245,16 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         $description           = $description_sanitized['value'];
 
         if ( empty( $description ) ) {
-            wp_send_json_error( array( 'message' => __( 'Unable to generate a business description from this website.', 'sitestaffr' ) ) );
-            return;
+            return new WP_Error(
+                'empty_description',
+                __( 'Unable to generate a business description from this website.', 'sitestaffr' )
+            );
         }
 
         // Increment rate limit only on successful generation.
         $increment_result = $this->increment_description_gen_rate_limit();
         if ( is_wp_error( $increment_result ) ) {
-            wp_send_json_error( array(
-                'message'    => $increment_result->get_error_message(),
-                'error_code' => $increment_result->get_error_code(),
-            ), 429 );
-            return;
+            return $increment_result;
         }
 
         // Save generated description (timestamp used by recovery endpoint).
@@ -203,7 +287,8 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         if ( isset( $description_result['extraction_chars'] ) ) {
             $success_data['extraction_chars'] = (int) $description_result['extraction_chars'];
         }
-        wp_send_json_success( $success_data );
+
+        return $success_data;
     }
 
     /**

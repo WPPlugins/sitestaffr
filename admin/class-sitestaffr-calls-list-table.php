@@ -68,10 +68,11 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
      */
     public function get_columns() {
         return array(
-            'cb'          => '<input type="checkbox" />',
-            'status'      => __( 'Status', 'sitestaffr' ),
-            'created_at'  => __( 'Date/Time', 'sitestaffr' ),
-            'from_number' => __( 'Summary', 'sitestaffr' ),
+            'cb'            => '<input type="checkbox" />',
+            'status'        => __( 'Status', 'sitestaffr' ),
+            'created_at'    => __( 'Date/Time', 'sitestaffr' ),
+            'from_number'   => __( 'Summary', 'sitestaffr' ),
+            'channel'       => __( 'Channel', 'sitestaffr' ),
             'call_duration' => __( 'Duration', 'sitestaffr' ),
         );
     }
@@ -86,6 +87,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         return array(
             'created_at'    => array( 'created_at', true ),
             'call_duration' => array( 'call_duration', false ),
+            'channel'       => array( 'channel', false ),
         );
     }
 
@@ -155,6 +157,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                          ( isset( $_GET['filter_date_to'] ) ? sanitize_text_field( wp_unslash( $_GET['filter_date_to'] ) ) : '' );
         $search = isset( $_POST['s'] ) ? sanitize_text_field( wp_unslash( $_POST['s'] ) ) :
                  ( isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '' );
+        $filter_channel = isset( $_POST['filter_channel'] ) ? sanitize_key( wp_unslash( $_POST['filter_channel'] ) ) :
+                         ( isset( $_GET['filter_channel'] ) ? sanitize_key( wp_unslash( $_GET['filter_channel'] ) ) : '' );
+        $filter_has_lead = ! empty( $_POST['filter_has_lead'] ) || ! empty( $_GET['filter_has_lead'] );
 
         $args = array(
             'per_page' => $per_page,
@@ -173,6 +178,14 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         if ( ! $this->is_trash ) {
             if ( $filter_status ) {
                 $args['status'] = $filter_status;
+            }
+
+            if ( in_array( $filter_channel, array( 'voice', 'text', 'widget', 'button' ), true ) ) {
+                $args['channel'] = $filter_channel;
+            }
+
+            if ( $filter_has_lead ) {
+                $args['has_lead'] = true;
             }
 
             if ( $filter_read === 'new' ) {
@@ -225,6 +238,13 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             $row_classes[] = 'sitestaffr-row-new';
         }
 
+        // De-emphasize zero-info rows (abandoned/no-summary sessions) so real
+        // conversations scan instantly.
+        $has_summary = isset( $item->ai_summary ) && '' !== trim( (string) $item->ai_summary );
+        if ( ! $has_summary && (int) $item->call_duration < 30 ) {
+            $row_classes[] = 'sitestaffr-row-muted';
+        }
+
         $class_attr = ! empty( $row_classes ) ? ' class="' . esc_attr( implode( ' ', $row_classes ) ) . '"' : '';
         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $class_attr is built from esc_attr() above
         echo '<tr' . $class_attr . '>';
@@ -267,6 +287,11 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             } else {
                 $badges .= '<span class="sitestaffr-status-badge sitestaffr-status-new">' . __( 'New', 'sitestaffr' ) . '</span>';
             }
+        }
+
+        // Captured-lead badge — at-a-glance lead visibility without a dedicated column.
+        if ( SiteStaffr_Leads::is_captured( $item ) ) {
+            $badges .= '<span class="sitestaffr-lead-badge">' . esc_html__( 'Lead', 'sitestaffr' ) . '</span>';
         }
 
         return $badges;
@@ -365,17 +390,19 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                 'sitestaffr_permanent_delete_' . $item->id
             );
             $actions['permanent_delete'] = sprintf(
-                '<a href="%s" onclick="return confirm(\'%s\')" class="submitdelete">%s</a>',
+                '<a href="%s" data-sitestaffr-confirm="%s" data-sitestaffr-confirm-danger class="submitdelete">%s</a>',
                 esc_url( $permanent_delete_url ),
-                esc_js( __( 'Are you sure you want to permanently delete this conversation? This cannot be undone.', 'sitestaffr' ) ),
+                esc_attr( __( 'Are you sure you want to permanently delete this conversation? This cannot be undone.', 'sitestaffr' ) ),
                 __( 'Delete Permanently', 'sitestaffr' )
             );
         } else {
-            // Normal view: View, Mark as Read/Unread, Delete (trash)
+            // Normal view: View, Mark as Read/Unread, Delete (trash).
+            // ctx keeps the detail page's prev/next navigation inside this tab.
             $view_url = wp_nonce_url( add_query_arg( array(
                 'page'    => 'sitestaffr',
                 'action'  => 'view',
                 'call_id' => $item->id,
+                'ctx'     => $this->is_leads ? 'leads' : 'all',
             ), admin_url( 'admin.php' ) ), 'sitestaffr_view_call' );
             $actions['view'] = sprintf(
                 '<a href="%s">%s</a>',
@@ -419,14 +446,28 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                 'sitestaffr_delete_' . $item->id
             );
             $actions['delete'] = sprintf(
-                '<a href="%s" onclick="return confirm(\'%s\')">%s</a>',
+                '<a href="%s" data-sitestaffr-confirm="%s">%s</a>',
                 esc_url( $delete_url ),
-                esc_js( __( 'Are you sure you want to move this conversation to trash?', 'sitestaffr' ) ),
+                esc_attr( __( 'Are you sure you want to move this conversation to trash?', 'sitestaffr' ) ),
                 __( 'Trash', 'sitestaffr' )
             );
         }
 
         return $summary_html . $this->row_actions( $actions );
+    }
+
+    /**
+     * Column channel — voice/text × widget/button from service_type.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    protected function column_channel( $item ) {
+        $label = SiteStaffr_Call_Manager::get_channel_label( isset( $item->service_type ) ? (string) $item->service_type : '' );
+        if ( '' === $label ) {
+            return '<span aria-hidden="true">&#8212;</span>';
+        }
+        return '<span class="sitestaffr-channel-label">' . esc_html( $label ) . '</span>';
     }
 
     /**
@@ -474,6 +515,21 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     }
 
     /**
+     * On an empty Trash the toolbar has no filters and no bulk actions (nothing
+     * to act on), so it renders as an empty white strip. Skip it entirely in
+     * that case. When there ARE trashed items, keep the standard toolbar so its
+     * bulk actions and the `bulk-calls` nonce stay intact.
+     *
+     * @param string $which Top or bottom.
+     */
+    protected function display_tablenav( $which ) {
+        if ( $this->is_trash && ! $this->has_items() ) {
+            return;
+        }
+        parent::display_tablenav( $which );
+    }
+
+    /**
      * Extra table navigation (filters).
      *
      * @since    1.0.0
@@ -496,6 +552,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                                ( isset( $_GET['filter_date_from'] ) ? sanitize_text_field( wp_unslash( $_GET['filter_date_from'] ) ) : '' );
             $filter_date_to = isset( $_POST['filter_date_to'] ) ? sanitize_text_field( wp_unslash( $_POST['filter_date_to'] ) ) :
                              ( isset( $_GET['filter_date_to'] ) ? sanitize_text_field( wp_unslash( $_GET['filter_date_to'] ) ) : '' );
+            $filter_channel = isset( $_POST['filter_channel'] ) ? sanitize_key( wp_unslash( $_POST['filter_channel'] ) ) :
+                             ( isset( $_GET['filter_channel'] ) ? sanitize_key( wp_unslash( $_GET['filter_channel'] ) ) : '' );
+            $filter_has_lead = ! empty( $_POST['filter_has_lead'] ) || ! empty( $_GET['filter_has_lead'] );
             // phpcs:enable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing
             ?>
             <div class="alignleft actions">
@@ -504,6 +563,21 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                     <option value="new" <?php selected( $filter_read, 'new' ); ?>><?php esc_html_e( 'New', 'sitestaffr' ); ?></option>
                     <option value="read" <?php selected( $filter_read, 'read' ); ?>><?php esc_html_e( 'Read', 'sitestaffr' ); ?></option>
                 </select>
+
+                <select name="filter_channel">
+                    <option value=""><?php esc_html_e( 'All Channels', 'sitestaffr' ); ?></option>
+                    <option value="voice" <?php selected( $filter_channel, 'voice' ); ?>><?php esc_html_e( 'Voice', 'sitestaffr' ); ?></option>
+                    <option value="text" <?php selected( $filter_channel, 'text' ); ?>><?php esc_html_e( 'Text chat', 'sitestaffr' ); ?></option>
+                    <option value="widget" <?php selected( $filter_channel, 'widget' ); ?>><?php esc_html_e( 'Widget placement', 'sitestaffr' ); ?></option>
+                    <option value="button" <?php selected( $filter_channel, 'button' ); ?>><?php esc_html_e( 'Button placement', 'sitestaffr' ); ?></option>
+                </select>
+
+                <?php if ( ! $this->is_leads ) : // Every row on the Leads tab is already a lead. ?>
+                <label class="sitestaffr-filter-has-lead">
+                    <input type="checkbox" name="filter_has_lead" value="1" <?php checked( $filter_has_lead ); ?> />
+                    <?php esc_html_e( 'Has lead', 'sitestaffr' ); ?>
+                </label>
+                <?php endif; ?>
 
                 <select name="filter_date" id="sitestaffr-filter-date">
                     <option value=""><?php esc_html_e( 'All Time', 'sitestaffr' ); ?></option>
@@ -538,6 +612,116 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         } else {
             esc_html_e( 'No conversations found.', 'sitestaffr' );
         }
+    }
+}
+
+/**
+ * Banned users list table — server-rendered like its sibling tabs
+ * (replaces the old JS-injected second rendering model).
+ *
+ * @since 1.34.0
+ */
+class SiteStaffr_Banned_List_Table extends WP_List_Table {
+
+    /**
+     * Constructor.
+     */
+    public function __construct() {
+        parent::__construct( array(
+            'singular' => 'ban',
+            'plural'   => 'bans',
+            'ajax'     => false,
+        ) );
+    }
+
+    /**
+     * Columns.
+     *
+     * @return array
+     */
+    public function get_columns() {
+        return array(
+            'identifier' => __( 'IP / Identifier', 'sitestaffr' ),
+            'type'       => __( 'Type', 'sitestaffr' ),
+            'date'       => __( 'Banned Date', 'sitestaffr' ),
+            'reason'     => __( 'Reason', 'sitestaffr' ),
+        );
+    }
+
+    /**
+     * Load bans.
+     */
+    public function prepare_items() {
+        $this->_column_headers = array( $this->get_columns(), array(), array() );
+        $this->items = class_exists( 'SiteStaffr_Ban_Manager' ) ? SiteStaffr_Ban_Manager::get_bans() : array();
+    }
+
+    /**
+     * No bulk actions, filters, or pagination on this table — skip the toolbar
+     * rows entirely so they don't render as empty white strips.
+     *
+     * @param string $which Top or bottom.
+     */
+    protected function display_tablenav( $which ) {
+        // Intentionally render nothing.
+    }
+
+    /**
+     * Identifier column with the Unban row action.
+     *
+     * @param array $item Ban row.
+     * @return string
+     */
+    protected function column_identifier( $item ) {
+        $unban_url = wp_nonce_url(
+            add_query_arg( array(
+                'page'    => 'sitestaffr',
+                'view'    => 'banned',
+                'action'  => 'unban_single',
+                'call_id' => 0,
+                'ban_key' => rawurlencode( $item['key'] ),
+            ), admin_url( 'admin.php' ) ),
+            'sitestaffr_unban'
+        );
+
+        $actions = array(
+            'unban' => sprintf(
+                '<a href="%s" data-sitestaffr-confirm="%s">%s</a>',
+                esc_url( $unban_url ),
+                esc_attr( __( 'Remove this ban? The visitor will be able to start conversations again.', 'sitestaffr' ) ),
+                __( 'Unban', 'sitestaffr' )
+            ),
+        );
+
+        return '<strong>' . esc_html( $item['display'] ? $item['display'] : $item['identifier'] ) . '</strong>' . $this->row_actions( $actions );
+    }
+
+    /**
+     * Default column output.
+     *
+     * @param array  $item        Ban row.
+     * @param string $column_name Column key.
+     * @return string
+     */
+    protected function column_default( $item, $column_name ) {
+        switch ( $column_name ) {
+            case 'type':
+                return esc_html( ucfirst( (string) $item['type'] ) );
+            case 'date':
+                return esc_html( (string) $item['date'] );
+            case 'reason':
+                return '' !== trim( (string) $item['reason'] )
+                    ? esc_html( $item['reason'] )
+                    : '<span aria-hidden="true">&#8212;</span>';
+        }
+        return '';
+    }
+
+    /**
+     * Empty state.
+     */
+    public function no_items() {
+        esc_html_e( 'No banned users. Visitors you ban will appear here.', 'sitestaffr' );
     }
 }
 // phpcs:enable WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended

@@ -128,16 +128,28 @@ class SiteStaffr_Deactivator {
 		}
 
 		wp_enqueue_style(
-			'sitestaffr-deactivation-modal',
-			SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-deactivation-modal.css',
+			'sitestaffr-modal',
+			SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-modal.css',
 			array(),
 			SITESTAFFR_VERSION
 		);
+		wp_enqueue_style(
+			'sitestaffr-deactivation-modal',
+			SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-deactivation-modal.css',
+			array( 'sitestaffr-modal' ),
+			SITESTAFFR_VERSION
+		);
+
+		// Shared modal component supplies the dialog chrome (focus trap, Esc,
+		// focus-return, popup-block notice).
+		if ( class_exists( 'SiteStaffr_Admin' ) ) {
+			SiteStaffr_Admin::enqueue_modal_component();
+		}
 
 		wp_enqueue_script(
 			'sitestaffr-deactivation-modal',
 			SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-deactivation-modal.js',
-			array(),
+			array( 'sitestaffr-modal' ),
 			SITESTAFFR_VERSION,
 			true
 		);

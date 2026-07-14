@@ -743,6 +743,33 @@ class SiteStaffr_Knowledge_Manager {
     }
 
     /**
+     * Top knowledge sections by retrieval hit count.
+     *
+     * @param int $limit Max rows.
+     * @return array<int,array{post_title:string,chunk_title:string,hit_count:int}>
+     */
+    public static function get_top_chunks( $limit = 5 ) {
+        global $wpdb;
+        $table = SiteStaffr_Database::get_knowledge_table();
+        $limit = max( 1, absint( $limit ) );
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                'SELECT post_title, chunk_title, hit_count FROM %i
+                 WHERE hit_count > 0
+                 ORDER BY hit_count DESC
+                 LIMIT %d',
+                $table,
+                $limit
+            ),
+            ARRAY_A
+        );
+
+        return is_array( $rows ) ? $rows : array();
+    }
+
+    /**
      * Cosine similarity between two vectors.
      *
      * @param array $a Vector A.
@@ -849,6 +876,21 @@ class SiteStaffr_Knowledge_Manager {
         );
 
         return is_array( $results ) ? $results : array();
+    }
+
+    /**
+     * Count hand-added knowledge entries (source = manual).
+     *
+     * @return int
+     */
+    public static function count_manual_chunks() {
+        global $wpdb;
+        $table = SiteStaffr_Database::get_knowledge_table();
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        return (int) $wpdb->get_var(
+            $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE source = %s', $table, 'manual' )
+        );
     }
 
     /**

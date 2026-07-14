@@ -18,7 +18,7 @@ if ( ! defined( 'WPINC' ) ) {
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 ?>
 
-<div class="wrap sitestaffr-settings">
+<div class="wrap sitestaffr-wrap sitestaffr-settings">
     <?php
     $sitestaffr_page_title = __( 'Settings', 'sitestaffr' );
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
@@ -35,11 +35,11 @@ if ( ! defined( 'WPINC' ) ) {
     settings_errors( 'sitestaffr_settings', false, true );
     ?>
 
-    <form method="post" action="options.php" class="sitestaffr-settings-form">
-        <?php
-        // Output security fields
-        settings_fields( 'sitestaffr_settings_group' );
-        ?>
+    <?php
+    // The real save is the AJAX "Update Business Information" button — the old
+    // options.php <form> shell never submitted, so it's a plain container now.
+    ?>
+    <div class="sitestaffr-settings-form">
 
         <div class="sitestaffr-settings-layout">
             <?php
@@ -95,6 +95,9 @@ if ( ! defined( 'WPINC' ) ) {
                                                     </div>
                                                     <div class="sitestaffr-business-control">
                                                         <?php call_user_func( $field['callback'], $field['args'] ); ?>
+                                                        <?php if ( 'business_phone' === $field_key ) : ?>
+                                                            <p class="description"><?php esc_html_e( 'Shared with visitors who ask to call you. Your AI never dials it.', 'sitestaffr' ); ?></p>
+                                                        <?php endif; ?>
                                                     </div>
                                                 </div>
                                             <?php endforeach; ?>
@@ -141,14 +144,21 @@ if ( ! defined( 'WPINC' ) ) {
                                                             <div class="sitestaffr-profile-region-head">
                                                                 <label class="sitestaffr-profile-region-title" for="business_context"><?php esc_html_e( 'Summary', 'sitestaffr' ); ?></label>
                                                             </div>
+                                                            <p class="sitestaffr-profile-region-help">
+                                                                <?php esc_html_e( 'Your voice and chat agent keeps this in mind in every conversation. Keep it short — services, prices and policies come from your knowledge base.', 'sitestaffr' ); ?>
+                                                                <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent&tab=knowledge' ) ); ?>"><?php esc_html_e( 'What your agent knows', 'sitestaffr' ); ?></a>
+                                                            </p>
                                                             <?php call_user_func( $context_field['callback'], $context_field['args'] ); ?>
                                                         </div>
 
                                                         <?php if ( $profile_field ) : ?>
                                                             <div class="sitestaffr-profile-region sitestaffr-profile-region--body">
                                                                 <div class="sitestaffr-profile-region-head">
-                                                                    <label class="sitestaffr-profile-region-title" for="business_profile"><?php esc_html_e( 'Detailed Profile', 'sitestaffr' ); ?></label>
+                                                                    <label class="sitestaffr-profile-region-title" for="business_profile"><?php esc_html_e( 'Detailed Profile (Blog Agent)', 'sitestaffr' ); ?></label>
                                                                 </div>
+                                                                <p class="sitestaffr-profile-region-help">
+                                                                    <?php esc_html_e( 'Used by the Blog Agent to plan and write posts. Your voice and chat agent does not read this — it answers from the Summary above and your knowledge base.', 'sitestaffr' ); ?>
+                                                                </p>
                                                                 <?php call_user_func( $profile_field['callback'], $profile_field['args'] ); ?>
                                                             </div>
                                                         <?php endif; ?>
@@ -199,9 +209,76 @@ if ( ! defined( 'WPINC' ) ) {
                 endforeach;
             endif;
             ?>
+
+            <?php
+            // ── Account & Connection — the first production-visible service-
+            // connection surface (Diagnostics is dev-build-only).
+            $sitestaffr_account_id      = (string) get_option( 'sitestaffr_account_id', '' );
+            $sitestaffr_installation_id = (string) get_option( 'sitestaffr_installation_id', '' );
+            $sitestaffr_is_registered   = ( '' !== $sitestaffr_account_id || '' !== $sitestaffr_installation_id );
+            $sitestaffr_db_version      = (string) get_option( 'sitestaffr_db_version', '' );
+            ?>
+            <section class="sitestaffr-settings-card sitestaffr-settings-card-account">
+                <header class="sitestaffr-settings-card-header">
+                    <h2>
+                        <span class="dashicons dashicons-admin-network" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Account & Connection', 'sitestaffr' ); ?>
+                    </h2>
+                </header>
+                <div class="sitestaffr-settings-card-body">
+                    <div class="sitestaffr-account-grid">
+                        <div class="sitestaffr-account-field">
+                            <label><?php esc_html_e( 'Registration', 'sitestaffr' ); ?></label>
+                            <p>
+                                <?php if ( $sitestaffr_is_registered ) : ?>
+                                    <span class="sitestaffr-account-status is-registered"><?php esc_html_e( 'Registered', 'sitestaffr' ); ?></span>
+                                <?php else : ?>
+                                    <span class="sitestaffr-account-status is-unregistered"><?php esc_html_e( 'Not registered', 'sitestaffr' ); ?></span>
+                                    <span class="description"><?php esc_html_e( 'Run the setup wizard to register this site.', 'sitestaffr' ); ?></span>
+                                <?php endif; ?>
+                            </p>
+                        </div>
+
+                        <?php if ( '' !== $sitestaffr_account_id ) : ?>
+                        <div class="sitestaffr-account-field">
+                            <label><?php esc_html_e( 'Account ID', 'sitestaffr' ); ?></label>
+                            <p>
+                                <code class="sitestaffr-call-sid-code sitestaffr-account-id-code" title="<?php esc_attr_e( 'Click to copy', 'sitestaffr' ); ?>"><?php echo esc_html( $sitestaffr_account_id ); ?></code>
+                            </p>
+                            <p class="description"><?php esc_html_e( 'Include this when contacting SiteStaffr support.', 'sitestaffr' ); ?></p>
+                        </div>
+                        <?php endif; ?>
+
+                        <div class="sitestaffr-account-field">
+                            <label><?php esc_html_e( 'Service Connection', 'sitestaffr' ); ?></label>
+                            <p>
+                                <button type="button" class="button" id="sitestaffr-test-connection">
+                                    <span class="dashicons dashicons-update" aria-hidden="true"></span>
+                                    <?php esc_html_e( 'Test connection', 'sitestaffr' ); ?>
+                                </button>
+                                <span id="sitestaffr-test-connection-status" class="sitestaffr-inline-status"></span>
+                            </p>
+                        </div>
+
+                        <div class="sitestaffr-account-field">
+                            <label><?php esc_html_e( 'Versions', 'sitestaffr' ); ?></label>
+                            <p>
+                                <?php
+                                echo esc_html( sprintf(
+                                    /* translators: 1: plugin version, 2: database schema version */
+                                    __( 'Plugin %1$s · Database %2$s', 'sitestaffr' ),
+                                    SITESTAFFR_VERSION,
+                                    '' !== $sitestaffr_db_version ? $sitestaffr_db_version : SITESTAFFR_VERSION
+                                ) );
+                                ?>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
         </div>
 
-    </form>
+    </div>
 
     <!-- Settings page JS enqueued via class-sitestaffr-admin.php (sitestaffr-settings-page.js) -->
     <!-- Email Notification Settings moved to My AI Agent → Voice & Behavior (each agent owns its notifications). -->

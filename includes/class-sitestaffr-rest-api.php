@@ -1055,7 +1055,7 @@ class SiteStaffr_REST_API {
 				'is_billable'  => 0,
 				'billable_minutes' => 0,
 				'is_read'      => 0,
-				'is_test_call' => 0,
+				'is_test_call' => SiteStaffr_Test_Mode::claim_pending( $session_id ) ? 1 : 0,
 				'created_at'   => current_time( 'mysql' ),
 			),
 			array(

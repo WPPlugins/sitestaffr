@@ -71,23 +71,25 @@
 		} );
 
 		// ── Guidance Modal ───────────────────────────────────────────────────
+		// Chrome (Esc, focus trap, focus-return, scroll lock) comes from the
+		// shared component; the backdrop element keeps its own close trigger.
 
-		var $guidanceModal = $( '[data-sitestaffr-guidance-modal]' );
+		var guidanceEl = document.querySelector( '[data-sitestaffr-guidance-modal]' );
+		var guidanceController = guidanceEl && window.SiteStaffrModal
+			? window.SiteStaffrModal.enhance( guidanceEl, {
+				card: '.sitestaffr-business-guidance-dialog'
+			} )
+			: null;
 
 		$( '[data-sitestaffr-guidance-open]' ).on( 'click', function() {
-			$guidanceModal.removeAttr( 'hidden' ).addClass( 'is-open' );
-			$( 'body' ).addClass( 'sitestaffr-modal-open' );
+			if ( guidanceController ) {
+				guidanceController.open();
+			}
 		} );
 
 		$( '[data-sitestaffr-guidance-close]' ).on( 'click', function() {
-			$guidanceModal.removeClass( 'is-open' ).attr( 'hidden', true );
-			$( 'body' ).removeClass( 'sitestaffr-modal-open' );
-		} );
-
-		$( document ).on( 'keydown', function( event ) {
-			if ( event.key === 'Escape' && $guidanceModal.hasClass( 'is-open' ) ) {
-				$guidanceModal.removeClass( 'is-open' ).attr( 'hidden', true );
-				$( 'body' ).removeClass( 'sitestaffr-modal-open' );
+			if ( guidanceController ) {
+				guidanceController.close();
 			}
 		} );
 
@@ -865,4 +867,66 @@
 
 	} );
 
+} )( jQuery );
+
+// Account & Connection (Settings rebuild, spec 9): copy account ID +
+// middleware health check.
+( function( $ ) {
+	'use strict';
+
+	var d = window.sitestaffrSettingsPageData;
+	if ( ! d ) {
+		return;
+	}
+
+	$( document ).ready( function() {
+		// Click-to-copy account ID (mirrors the session-id copy pattern).
+		$( '.sitestaffr-account-id-code' ).on( 'click', function() {
+			var $code = $( this );
+			var value = $code.text();
+			if ( ! navigator.clipboard ) {
+				return;
+			}
+			navigator.clipboard.writeText( value ).then( function() {
+				var original = value;
+				$code.text( d.i18n.copied );
+				setTimeout( function() {
+					$code.text( original );
+				}, 1500 );
+			} ).catch( function() {} );
+		} );
+
+		// Middleware health check.
+		$( '#sitestaffr-test-connection' ).on( 'click', function() {
+			var $btn = $( this );
+			var status = window.SiteStaffrSaveUX
+				? window.SiteStaffrSaveUX.status( '#sitestaffr-test-connection-status' )
+				: null;
+
+			$btn.prop( 'disabled', true );
+			if ( status ) {
+				status.saving( d.i18n.testingConnection );
+			}
+
+			$.post( ajaxurl, {
+				action: 'sitestaffr_test_mw_connection',
+				nonce: d.nonces.admin
+			} ).done( function( response ) {
+				var message = response && response.data && response.data.message ? response.data.message : '';
+				if ( response && response.success ) {
+					if ( status ) {
+						status.saved( message );
+					}
+				} else if ( status ) {
+					status.error( message || d.i18n.connectionError );
+				}
+			} ).fail( function() {
+				if ( status ) {
+					status.error( d.i18n.connectionError );
+				}
+			} ).always( function() {
+				$btn.prop( 'disabled', false );
+			} );
+		} );
+	} );
 } )( jQuery );

@@ -239,6 +239,8 @@ class SiteStaffr_Call_Manager {
             'trash'           => false,
             'include_deleted' => false,
             'qualified_lead'  => false,
+            'channel'         => '',    // voice | text | widget | button
+            'has_lead'        => false,
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -246,6 +248,18 @@ class SiteStaffr_Call_Manager {
         $table_name = $wpdb->prefix . 'phoneease_calls';
         $where = array( '1=1' );
         $where_values = array();
+
+        // Channel filter: mode (voice/text) or placement (widget/button),
+        // both derived from stored service_type values.
+        $channel_where = self::channel_where_fragment( $args['channel'] );
+        if ( '' !== $channel_where ) {
+            $where[] = $channel_where;
+        }
+
+        // "Has lead" filter (captured-contact conversations only).
+        if ( ! empty( $args['has_lead'] ) ) {
+            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
+        }
 
         // Soft-delete and purge filtering
         if ( ! $args['include_deleted'] ) {
@@ -328,6 +342,12 @@ class SiteStaffr_Call_Manager {
             case 'call_duration':
                 $order_clause = 'ORDER BY `call_duration` ' . $order_direction;
                 break;
+            case 'lead':
+                $order_clause = 'ORDER BY `is_qualified_lead` ' . $order_direction . ', `created_at` DESC';
+                break;
+            case 'channel':
+                $order_clause = 'ORDER BY `service_type` ' . $order_direction . ', `created_at` DESC';
+                break;
             default:
                 $order_clause = 'ORDER BY `created_at` ' . $order_direction;
                 break;
@@ -345,6 +365,68 @@ class SiteStaffr_Call_Manager {
         );
 
         return $wpdb->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- fully prepared above.
+    }
+
+    /**
+     * WHERE fragment (literal SQL, no user data) for a channel filter key.
+     *
+     * The 'widget' bucket includes the legacy service_type values
+     * ('web', 'widget', '', NULL) — same rule as the Usage page's channel
+     * pills, so "Widget" means the same thing on both surfaces.
+     *
+     * @param string $channel voice | text | widget | button.
+     * @return string
+     */
+    private static function channel_where_fragment( $channel ) {
+        switch ( $channel ) {
+            case 'voice':
+                return "service_type IN ('webrtc', 'webrtc_widget', 'webrtc_button', 'phone')";
+            case 'text':
+                return "service_type IN ('chat_widget', 'chat_button')";
+            case 'widget':
+                return "(service_type IN ('webrtc', 'webrtc_widget', 'chat_widget', 'web', 'widget', '') OR service_type IS NULL)";
+            case 'button':
+                return "service_type IN ('webrtc_button', 'chat_button')";
+        }
+        return '';
+    }
+
+    /**
+     * Human-readable channel label for a stored service_type.
+     *
+     * @param string $service_type Stored service_type value.
+     * @return string
+     */
+    public static function get_channel_label( $service_type ) {
+        $labels = array(
+            'webrtc'        => __( 'Voice · Widget', 'sitestaffr' ),
+            'webrtc_widget' => __( 'Voice · Widget', 'sitestaffr' ),
+            'webrtc_button' => __( 'Voice · Button', 'sitestaffr' ),
+            'chat_widget'   => __( 'Text · Widget', 'sitestaffr' ),
+            'chat_button'   => __( 'Text · Button', 'sitestaffr' ),
+            'phone'         => __( 'Voice', 'sitestaffr' ),
+        );
+        return isset( $labels[ $service_type ] ) ? $labels[ $service_type ] : '';
+    }
+
+    /**
+     * Mark every unread (non-trashed) conversation as read.
+     *
+     * @return int Rows updated.
+     */
+    public static function mark_all_read() {
+        global $wpdb;
+        $table_name = $wpdb->prefix . 'phoneease_calls';
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- no caching layer for admin list state.
+        $updated = $wpdb->query(
+            $wpdb->prepare(
+                'UPDATE %i SET is_read = 1 WHERE (is_read = 0 OR is_read IS NULL) AND deleted_at IS NULL AND purged_at IS NULL',
+                $table_name
+            )
+        );
+
+        return (int) $updated;
     }
 
     /**
@@ -368,6 +450,8 @@ class SiteStaffr_Call_Manager {
             'trash'           => false,
             'include_deleted' => false,
             'qualified_lead'  => false,
+            'channel'         => '',
+            'has_lead'        => false,
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -375,6 +459,15 @@ class SiteStaffr_Call_Manager {
         $table_name = $wpdb->prefix . 'phoneease_calls';
         $where = array( '1=1' );
         $where_values = array();
+
+        $channel_where = self::channel_where_fragment( $args['channel'] );
+        if ( '' !== $channel_where ) {
+            $where[] = $channel_where;
+        }
+
+        if ( ! empty( $args['has_lead'] ) ) {
+            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
+        }
 
         // Soft-delete and purge filtering
         if ( ! $args['include_deleted'] ) {

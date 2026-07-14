@@ -74,7 +74,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
                 $message = sprintf(
                     /* translators: %s: localized reset date */
                     __( 'Post budget reached. Credits reset on %s.', 'sitestaffr' ),
-                    wp_date( (string) get_option( 'date_format', 'F j, Y' ), $reset_ts )
+                    wp_date( (string) get_option( 'date_format', 'F j, Y' ), $reset_ts, new DateTimeZone( 'America/New_York' ) )
                 );
             } else {
                 $message = __( 'Monthly post budget reached. Try again next month.', 'sitestaffr' );
@@ -316,6 +316,14 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $jobs = SiteStaffr_Blog_Manager::get_all_jobs();
         $drafts = array();
 
+        // Warm the post cache once for the whole list (title/status/permalink).
+        $job_post_ids = array_filter( array_map( function ( $j ) {
+            return (int) $j->wp_post_id;
+        }, $jobs ) );
+        if ( ! empty( $job_post_ids ) ) {
+            _prime_post_caches( $job_post_ids, false, false );
+        }
+
         foreach ( $jobs as $job ) {
             $wp_post_id  = $job->wp_post_id ? (int) $job->wp_post_id : 0;
             $post_status = $wp_post_id ? (string) get_post_status( $wp_post_id ) : '';
@@ -334,16 +342,40 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
                 'topic'       => $job->topic,
                 'keyword'     => $job->keyword,
                 'status'      => $job->status,
-                'created_at'  => $job->created_at,
+                'created_at'  => SiteStaffr_Blog_Manager::format_job_created_at( $job->created_at ),
                 'wp_post_id'  => $wp_post_id ? $wp_post_id : null,
                 'post_status' => $post_status,
                 'view_url'    => ( 'publish' === $post_status ) ? get_permalink( $wp_post_id ) : '',
                 'edit_url'    => $wp_post_id ? get_edit_post_link( $wp_post_id, 'raw' ) : '',
+                'fail_reason' => ( 'failed' === $job->status ) ? $this->extract_blog_fail_reason( $job ) : '',
             );
             $drafts[] = $draft;
         }
 
         wp_send_json_success( array( 'drafts' => $drafts ) );
+    }
+
+    /**
+     * Human-readable failure reason for a failed generation job.
+     *
+     * Prefers an error/message field from the stored middleware payload;
+     * falls back to the stuck-job-sweep explanation.
+     *
+     * @param object $job Job row.
+     * @return string
+     */
+    private function extract_blog_fail_reason( $job ) {
+        if ( ! empty( $job->response_payload ) ) {
+            $payload = json_decode( (string) $job->response_payload, true );
+            if ( is_array( $payload ) ) {
+                foreach ( array( 'error', 'message', 'reason' ) as $reason_key ) {
+                    if ( ! empty( $payload[ $reason_key ] ) && is_string( $payload[ $reason_key ] ) ) {
+                        return $payload[ $reason_key ];
+                    }
+                }
+            }
+        }
+        return __( 'Generation didn\'t finish — it timed out or the service was interrupted. Retry to try again.', 'sitestaffr' );
     }
 
     /**

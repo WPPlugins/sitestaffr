@@ -9,6 +9,13 @@
 	var contentItems = [];
 	var isSyncing = false;
 
+	// Component-styled replacement for the native alert().
+	function notify(message) {
+		if (window.SiteStaffrModal) {
+			window.SiteStaffrModal.alertDialog({ message: message });
+		}
+	}
+
 	function init() {
 		logDiagnostics();
 		loadContentList();
@@ -39,6 +46,24 @@
 		$('#sync-knowledge-btn').on('click', startSync);
 		$('#unsync-knowledge-btn').on('click', startUnsync);
 		$('#resync-changed-btn').on('click', resyncChanged);
+		$('#knowledge-filter-text').on('input', applyFilters);
+		$('#knowledge-filter-status').on('change', applyFilters);
+		$('#knowledge-hero-cta, #sitestaffr-knows-manage').on('click', function() {
+			expandFirstGroup();
+			var target = document.getElementById('knowledge-content-sections');
+			if (target && target.scrollIntoView) {
+				target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			}
+		});
+
+		// The "What your agent knows" panel drives the existing controls below it.
+		$('#sitestaffr-knows-add').on('click', function() {
+			$('#sitestaffr-add-standalone-knowledge').trigger('click');
+			var form = document.getElementById('sitestaffr-manual-knowledge-form');
+			if (form && form.scrollIntoView) {
+				form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			}
+		});
 
 		// --- Manual knowledge form ---
 		$('#sitestaffr-add-standalone-knowledge').on('click', function() {
@@ -56,7 +81,7 @@
 			var title = $('#sitestaffr-manual-title').val().trim();
 			var text  = $('#sitestaffr-manual-text').val().trim();
 			if (!text) {
-				alert('Knowledge text is required.');
+				notify('Knowledge text is required.');
 				return;
 			}
 			var $btn = $(this).prop('disabled', true).text('Saving...');
@@ -73,10 +98,10 @@
 					$('#sitestaffr-manual-text').val('');
 					loadContentList();
 				} else {
-					alert(response.data && response.data.message ? response.data.message : 'Failed to save.');
+					notify(response.data && response.data.message ? response.data.message : 'Failed to save.');
 				}
 			}).fail(function() {
-				alert('Request failed. Please try again.');
+				notify('Request failed. Please try again.');
 			}).always(function() {
 				$btn.prop('disabled', false).text('Save');
 			});
@@ -84,24 +109,30 @@
 
 		$(document).on('click', '.sitestaffr-delete-manual-chunk', function() {
 			var chunkId = $(this).data('chunk-id');
-			if (!chunkId || !confirm('Delete this manual knowledge entry?')) return;
+			if (!chunkId) return;
 			var $chunkEl = $(this).closest('.sitestaffr-manual-chunk-item');
-			$.post(sitestaffr_knowledge.ajax_url, {
-				action:   'sitestaffr_delete_manual_knowledge',
-				nonce:    sitestaffr_knowledge.manual_nonce,
-				chunk_id: chunkId
-			}, function(response) {
-				if (response.success) {
-					if ($chunkEl.length) {
-						$chunkEl.fadeOut(200, function() { $(this).remove(); });
+			window.SiteStaffrModal.confirm({
+				message: 'Delete this manual knowledge entry?',
+				danger: true
+			}).then(function(ok) {
+				if (!ok) return;
+				$.post(sitestaffr_knowledge.ajax_url, {
+					action:   'sitestaffr_delete_manual_knowledge',
+					nonce:    sitestaffr_knowledge.manual_nonce,
+					chunk_id: chunkId
+				}, function(response) {
+					if (response.success) {
+						if ($chunkEl.length) {
+							$chunkEl.fadeOut(200, function() { $(this).remove(); });
+						} else {
+							loadContentList();
+						}
 					} else {
-						loadContentList();
+						notify(response.data && response.data.message ? response.data.message : 'Delete failed.');
 					}
-				} else {
-					alert(response.data && response.data.message ? response.data.message : 'Delete failed.');
-				}
-			}).fail(function() {
-				alert('Request failed. Please try again.');
+				}).fail(function() {
+					notify('Request failed. Please try again.');
+				});
 			});
 		});
 
@@ -127,7 +158,7 @@
 
 			if ($preview.is(':visible')) {
 				$preview.slideUp(150);
-				$(this).text('View chunks');
+				$(this).text('View sections');
 				return;
 			}
 
@@ -149,33 +180,33 @@
 							var hitBadge = '';
 							if (chunk.source === 'manual') {
 								badge = ' <span class="sitestaffr-chunk-badge sitestaffr-chunk-manual">Manual</span>';
-								deleteBtn = ' <button type="button" class="button-link sitestaffr-delete-manual-chunk" data-chunk-id="' + chunk.id + '" style="color: #b32d2e;">Delete</button>';
+								deleteBtn = ' <button type="button" class="button-link sitestaffr-delete-manual-chunk" data-chunk-id="' + chunk.id + '">Delete</button>';
 							}
 							if (chunk.hit_count > 0) {
 								hitBadge = ' <span class="sitestaffr-chunk-badge sitestaffr-chunk-hits" title="Search hits">' + chunk.hit_count + ' hit' + (chunk.hit_count !== 1 ? 's' : '') + '</span>';
 							}
-							var $item = $('<div class="sitestaffr-manual-chunk-item" style="margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #f0f0f0;">');
-							var $header = $('<div style="font-weight: 600; margin-bottom: 4px;">');
-							$header.append('Chunk ' + i + ' (' + $('<span>').text(chunk.post_title).html() + ')' + badge + hitBadge + deleteBtn);
+							var $item = $('<div class="sitestaffr-manual-chunk-item">');
+							var $header = $('<div class="sitestaffr-chunk-item-header">');
+							$header.append('Section ' + i + ' (' + $('<span>').text(chunk.post_title).html() + ')' + badge + hitBadge + deleteBtn);
 							if (chunk.chunk_title) {
-								var $aiTitle = $('<div style="font-weight: 500; color: #00838F; font-size: 12px; margin-bottom: 4px;">');
+								var $aiTitle = $('<div class="sitestaffr-chunk-ai-title">');
 								$aiTitle.text('AI title: ' + chunk.chunk_title);
 								$header.append($aiTitle);
 							}
-							var $body = $('<div style="white-space: pre-wrap; word-break: break-word;">').text(chunk.content);
+							var $body = $('<div class="sitestaffr-chunk-item-body">').text(chunk.content);
 							$item.append($header).append($body);
 							$preview.append($item);
 						});
 						$preview.slideDown(150);
-						$link.text('Hide chunks');
+						$link.text('Hide sections');
 					} else {
-						$preview.text('No chunks found.').slideDown(150);
-						$link.text('Hide chunks');
+						$preview.text('No sections found.').slideDown(150);
+						$link.text('Hide sections');
 					}
 				},
 				error: function() {
-					$preview.text('Failed to load chunks.').slideDown(150);
-					$link.text('Hide chunks');
+					$preview.text('Failed to load sections.').slideDown(150);
+					$link.text('Hide sections');
 				}
 			});
 		});
@@ -257,11 +288,95 @@
 				contentItems = response.data.items;
 				renderContentList(response.data.items);
 				updateStats(response.data.stats);
+				updateFirstSyncHero(response.data.stats);
+				updateModeRecommendation(response.data.items);
+				renderTopChunks(response.data.top_chunks || []);
+				$('#knowledge-filters').show();
 			} else {
 				showError(response.data.message || 'Failed to load content.');
 			}
 		}).fail(function() {
 			showError('Failed to load content list.');
+		});
+	}
+
+	// First-sync hero: shown until anything is synced; CTA opens the first group.
+	function updateFirstSyncHero(stats) {
+		var nothingSynced = !stats || !stats.total_posts;
+		$('#knowledge-hero').toggle(nothingSynced);
+		if (nothingSynced) {
+			// Open the first content group so choosing pages is one step away.
+			expandFirstGroup();
+		}
+	}
+
+	function expandFirstGroup() {
+		var $first = $('#knowledge-content-sections .sitestaffr-knowledge-section').first();
+		var $list = $first.find('.content-list');
+		if ($list.length && !$list.is(':visible')) {
+			$list.show();
+			$first.find('.toggle-arrow').css('transform', 'rotate(90deg)');
+		}
+	}
+
+	// Recommend a Knowledge Mode from how much content the site has.
+	// Many detailed pages -> Page Expert; a handful -> Search. Radio stays
+	// the override — this is a hint, never an auto-switch.
+	function updateModeRecommendation(items) {
+		var pageExpert = (items || []).length >= 15;
+		$('#knowledge-reco-page').prop('hidden', !pageExpert);
+		$('#knowledge-reco-search').prop('hidden', pageExpert);
+	}
+
+	// "Most-used knowledge" mini-panel: top sections by retrieval hits.
+	function renderTopChunks(chunks) {
+		var $panel = $('#knowledge-top-chunks');
+		var $list = $('#knowledge-top-chunks-list');
+		if (!chunks.length) {
+			$panel.hide();
+			return;
+		}
+		$list.empty();
+		chunks.forEach(function(chunk) {
+			var title = chunk.chunk_title || chunk.post_title || '(untitled)';
+			var $li = $('<li>');
+			$li.append($('<span class="sitestaffr-top-chunk-title">').text(title));
+			$li.append($('<span class="sitestaffr-chunk-badge sitestaffr-chunk-hits">').text(chunk.hit_count + ' hit' + (chunk.hit_count !== 1 ? 's' : '')));
+			$list.append($li);
+		});
+		$panel.show();
+	}
+
+	// --- Filter-as-you-type + status filter ---
+
+	function applyFilters() {
+		var text = ($('#knowledge-filter-text').val() || '').toLowerCase().trim();
+		var status = $('#knowledge-filter-status').val() || '';
+		var filtering = text !== '' || status !== '';
+
+		$('#knowledge-content-sections .sitestaffr-knowledge-section').each(function() {
+			var $section = $(this);
+			var visibleCount = 0;
+			$section.find('.content-item').each(function() {
+				var $item = $(this);
+				var title = ($item.find('.title').text() || '').toLowerCase();
+				var itemStatus = $item.attr('data-status') || '';
+				var show = (text === '' || title.indexOf(text) !== -1) &&
+					(status === '' || itemStatus === status);
+				$item.toggle(show);
+				if (show) visibleCount++;
+			});
+			// While filtering: open groups with matches, hide empty ones.
+			if (filtering) {
+				$section.toggle(visibleCount > 0);
+				var $list = $section.find('.content-list');
+				if (visibleCount > 0 && !$list.is(':visible')) {
+					$list.show();
+					$section.find('.toggle-arrow').css('transform', 'rotate(90deg)');
+				}
+			} else {
+				$section.show();
+			}
 		});
 	}
 
@@ -291,12 +406,12 @@
 			var containerId = type + '-list';
 
 			var section = '<div class="sitestaffr-knowledge-section">' +
-				'<h2 class="sitestaffr-knowledge-section-toggle" style="cursor: pointer; user-select: none;">' +
-				'<span class="toggle-arrow" style="display: inline-block; transition: transform 0.2s; margin-right: 4px;">&#9654;</span>' +
-				'<label style="cursor: pointer;" onclick="event.stopPropagation();">' +
+				'<h2 class="sitestaffr-knowledge-section-toggle">' +
+				'<span class="toggle-arrow">&#9654;</span>' +
+				'<label onclick="event.stopPropagation();">' +
 				'<input type="checkbox" class="select-all-group" data-group="' + type + '">' +
 				' ' + $('<span>').text(label).html() +
-				' <span style="font-weight: normal; color: #666; font-size: 13px;">(' + count + ')</span>' +
+				' <span class="sitestaffr-knowledge-section-count">(' + count + ')</span>' +
 				'</label></h2>' +
 				'<div class="content-list" id="' + containerId + '" style="display: none;"></div>' +
 				'</div>';
@@ -334,19 +449,19 @@
 			success: function(response) {
 				var chunks = (response.success && response.chunks) ? response.chunks : [];
 				var $section = $('<div class="sitestaffr-knowledge-section" id="sitestaffr-manual-knowledge-section">');
-				var $header = $('<h2 class="sitestaffr-knowledge-section-toggle" style="cursor: pointer; user-select: none;">');
+				var $header = $('<h2 class="sitestaffr-knowledge-section-toggle">');
 				$header.html(
-					'<span class="toggle-arrow" style="display: inline-block; transition: transform 0.2s; margin-right: 4px;">&#9654;</span>' +
-					'Manual Knowledge <span style="font-weight: normal; color: #666; font-size: 13px;">(' + chunks.length + ')</span>'
+					'<span class="toggle-arrow">&#9654;</span>' +
+					'Manual Knowledge <span class="sitestaffr-knowledge-section-count">(' + chunks.length + ')</span>'
 				);
-				var $list = $('<div class="content-list" style="display: none; padding-top: 4px;">');
+				var $list = $('<div class="content-list" style="display: none;">');
 
 				if (chunks.length === 0) {
 					$list.html('<p class="empty">No manual knowledge entries yet. Use the Add Knowledge button above.</p>');
 				} else {
 					chunks.forEach(function(chunk) {
-						var $item = $('<div class="sitestaffr-manual-chunk-item content-item" style="flex-direction: column; align-items: flex-start;" data-chunk-id="' + chunk.id + '">');
-						var $row = $('<div style="display: flex; align-items: center; gap: 8px; width: 100%;">');
+						var $item = $('<div class="sitestaffr-manual-chunk-item content-item" data-chunk-id="' + chunk.id + '">');
+						var $row = $('<div class="sitestaffr-manual-chunk-row">');
 						var hitBadge = chunk.hit_count > 0
 							? ' <span class="sitestaffr-chunk-badge sitestaffr-chunk-hits" title="Search hits">' + chunk.hit_count + ' hit' + (chunk.hit_count !== 1 ? 's' : '') + '</span>'
 							: '';
@@ -354,9 +469,9 @@
 							$('<span>').text(chunk.post_title).html() +
 							' <span class="sitestaffr-chunk-badge sitestaffr-chunk-manual">Manual</span>' + hitBadge
 						);
-						var $del = $('<button type="button" class="button-link sitestaffr-delete-manual-chunk" style="color: #b32d2e; margin-left: auto;">Delete</button>').data('chunk-id', chunk.id);
+						var $del = $('<button type="button" class="button-link sitestaffr-delete-manual-chunk">Delete</button>').data('chunk-id', chunk.id);
 						$row.append($title).append($del);
-						var $body = $('<div style="font-size: 12px; color: #555; margin-top: 4px; white-space: pre-wrap; word-break: break-word;">').text(chunk.content);
+						var $body = $('<div class="sitestaffr-manual-chunk-body">').text(chunk.content);
 						$item.append($row).append($body);
 						$list.append($item);
 					});
@@ -386,18 +501,19 @@
 		}
 
 		items.forEach(function(item) {
-			var modified = item.modified ? new Date(item.modified).toLocaleDateString() : '';
-			var viewLink = item.status === 'synced' ? ' <a href="#" class="view-chunks-link" data-id="' + item.id + '" style="font-size: 12px; margin-left: 8px;">View chunks</a>' : '';
+			// Server sends a preformatted Eastern Time date string.
+			var modified = item.modified || '';
+			var viewLink = item.status === 'synced' ? ' <a href="#" class="view-chunks-link" data-id="' + item.id + '">View sections</a>' : '';
 			var staleBadge = item.status === 'stale' ? ' <span class="sitestaffr-stale-badge">' + STATUS_LABELS.stale + '</span>' : '';
 			var statusLabel = STATUS_LABELS[item.status] || item.status;
 			var html = '<div class="content-item" data-id="' + item.id + '" data-status="' + item.status + '">' +
 				'<label>' +
 				'<input type="checkbox" value="' + item.id + '">' +
-				'<span class="status-dot ' + item.status + '" title="' + statusLabel + '"></span>' +
+				'<span class="sitestaffr-sync-dot ' + item.status + '" title="' + statusLabel + '"></span>' +
 				'<span class="title">' + $('<span>').text(item.title || '(no title)').html() + viewLink + staleBadge + '</span>' +
 				'</label>' +
 				'<span class="modified">' + modified + '</span>' +
-				'<div class="chunk-preview" data-id="' + item.id + '" style="display:none; margin: 8px 0 8px 28px; padding: 10px; background: #f9f9f9; border: 1px solid #e0e0e0; border-radius: 4px; font-size: 13px; max-height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;"></div>' +
+				'<div class="chunk-preview" data-id="' + item.id + '" style="display:none;"></div>' +
 				'</div>';
 			$container.append(html);
 		});
@@ -406,7 +522,8 @@
 	function updateStats(stats) {
 		$('#stat-chunks').text(stats.total_chunks || 0);
 		$('#stat-posts').text(stats.total_posts || 0);
-		$('#stat-last-sync').text(stats.last_synced ? new Date(stats.last_synced).toLocaleDateString() : 'Never');
+		// Server sends a preformatted Eastern Time date string.
+		$('#stat-last-sync').text(stats.last_synced ? stats.last_synced : 'Never');
 	}
 
 	// Surface pages that were edited after their last sync (status 'stale').
@@ -483,29 +600,34 @@
 
 		if (syncedIds.length === 0 || isSyncing) return;
 
-		if (!confirm('Remove knowledge chunks for ' + syncedIds.length + ' item(s)? This cannot be undone.')) return;
+		window.SiteStaffrModal.confirm({
+			message: 'Remove synced knowledge for ' + syncedIds.length + ' item(s)? This cannot be undone.',
+			danger: true
+		}).then(function(ok) {
+			if (!ok || isSyncing) return;
 
-		$('#sync-status').text('Removing...');
+			$('#sync-status').text('Removing...');
 
-		$.ajax({
-			url: sitestaffr_knowledge.rest_url + 'knowledge/unsync',
-			method: 'POST',
-			contentType: 'application/json',
-			data: JSON.stringify({ post_ids: syncedIds }),
-			beforeSend: function(xhr) {
-				xhr.setRequestHeader('X-WP-Nonce', sitestaffr_knowledge.rest_nonce);
-			},
-			success: function(response) {
-				if (response.success) {
-					$('#sync-status').text('Removed ' + (response.removed || syncedIds.length) + ' item(s).');
-					loadContentList();
-				} else {
-					$('#sync-status').html('<span style="color: #991b1b;">' + (response.message || 'Unsync failed.') + '</span>');
+			$.ajax({
+				url: sitestaffr_knowledge.rest_url + 'knowledge/unsync',
+				method: 'POST',
+				contentType: 'application/json',
+				data: JSON.stringify({ post_ids: syncedIds }),
+				beforeSend: function(xhr) {
+					xhr.setRequestHeader('X-WP-Nonce', sitestaffr_knowledge.rest_nonce);
+				},
+				success: function(response) {
+					if (response.success) {
+						$('#sync-status').text('Removed ' + (response.removed || syncedIds.length) + ' item(s).');
+						loadContentList();
+					} else {
+						$('#sync-status').html('<span style="color: #991b1b;">' + (response.message || 'Unsync failed.') + '</span>');
+					}
+				},
+				error: function() {
+					$('#sync-status').html('<span style="color: #991b1b;">Unsync request failed.</span>');
 				}
-			},
-			error: function() {
-				$('#sync-status').html('<span style="color: #991b1b;">Unsync request failed.</span>');
-			}
+			});
 		});
 	}
 
@@ -572,7 +694,7 @@
 							$('#progress-fill').css('width', pct + '%');
 							var $doneItem = $('.content-item[data-id="' + postId + '"]');
 							$doneItem.attr('data-status', 'synced');
-							$doneItem.find('.status-dot').removeClass('stale unsynced').addClass('synced');
+							$doneItem.find('.sitestaffr-sync-dot').removeClass('stale unsynced').addClass('synced');
 							$doneItem.find('.sitestaffr-stale-badge').remove();
 							updateStaleAlert();
 							postsDone++;
@@ -589,7 +711,7 @@
 
 						updateProgress(
 							'Post ' + (postsDone + 1) + '/' + totalPosts +
-							' \u2014 chunks ' + (chunksDone + 1) + '-' + batchEnd + '/' + chunkTotal
+							' \u2014 sections ' + (chunksDone + 1) + '-' + batchEnd + '/' + chunkTotal
 						);
 
 						$.ajax({
@@ -655,9 +777,9 @@
 		$('#progress-fill').css('width', '100%');
 
 		if (errors.length > 0) {
-			$('#sync-status').html('<span style="color: #991b1b;">' + errors.length + ' error(s). ' + totalChunks + ' chunks indexed.</span>');
+			$('#sync-status').html('<span style="color: #991b1b;">' + errors.length + ' error(s). ' + totalChunks + ' sections indexed.</span>');
 		} else {
-			$('#sync-status').text('Done! ' + totalChunks + ' chunks indexed.');
+			$('#sync-status').text('Done! ' + totalChunks + ' sections indexed.');
 		}
 
 		$('#sync-knowledge-btn').text('Sync Knowledge');

@@ -68,6 +68,7 @@
 		};
 		this.startTime = null;
 		this.ended = false;
+		this._endedBy = null;
 		this.sending = false;
 		this.saved = false;
 		this.muted = false;
@@ -94,6 +95,10 @@
 	SiteStaffrTextChat.prototype.start = function () {
 		this.startTime = Date.now();
 		this._resetInactivityTimer();
+
+		if (window._sitestaffrTestMode) {
+			window._sitestaffrTestMode.flag(this.sessionId, this.config.ajaxUrl);
+		}
 
 		// GTM dataLayer: text conversation started
 		(window.dataLayer = window.dataLayer || []).push(Object.assign({
@@ -408,6 +413,13 @@
 			return;
 		}
 		this.ended = true;
+		// ended_by contract: ambiguous ends (cap/entitlement contact forms, unknown)
+		// stay null deliberately — never guess. end_session is voice-only.
+		if (reason === 'inactivity') {
+			this._endedBy = 'timed_out';
+		} else if (reason === 'visitor_close') {
+			this._endedBy = 'visitor_left';
+		}
 		this._clearInactivityTimer();
 		this._save();
 	};
@@ -450,6 +462,11 @@
 		formData.append('conversation_mode', 'text');
 		formData.append('persona', this.config.persona || 'default');
 		formData.append('contact_fields', JSON.stringify(this.contactMemory));
+		formData.append('page_url', window.location.href);
+		formData.append('page_title', document.title || '');
+		if (this._endedBy) {
+			formData.append('ended_by', this._endedBy);
+		}
 		if (this.submissionSource) {
 			formData.append('submission_source', this.submissionSource);
 		}
@@ -488,6 +505,10 @@
 		params.append('conversation_mode', 'text');
 		params.append('persona', this.config.persona || 'default');
 		params.append('contact_fields', JSON.stringify(this.contactMemory));
+		params.append('page_url', window.location.href);
+		params.append('page_title', document.title || '');
+		// Beacon fires when the visitor leaves the page mid-chat.
+		params.append('ended_by', 'visitor_left');
 		if (this.submissionSource) {
 			params.append('submission_source', this.submissionSource);
 		}

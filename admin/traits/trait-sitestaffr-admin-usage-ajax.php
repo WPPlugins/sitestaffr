@@ -35,6 +35,7 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 
 		$section      = isset( $_POST['section'] ) ? sanitize_key( wp_unslash( $_POST['section'] ) ) : '';
 		$channel      = isset( $_POST['channel'] ) ? sanitize_key( wp_unslash( $_POST['channel'] ) ) : 'all';
+		$metric       = isset( $_POST['metric'] ) ? sanitize_key( wp_unslash( $_POST['metric'] ) ) : 'conversations';
 		$cycle_offset = isset( $_POST['cycle_offset'] ) ? absint( wp_unslash( $_POST['cycle_offset'] ) ) : 0;
 
 		if ( ! in_array( $section, array( 'chart', 'recent' ), true ) ) {
@@ -44,6 +45,19 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 
 		if ( ! in_array( $channel, array( 'all', 'widget', 'button' ), true ) ) {
 			$channel = 'all';
+		}
+
+		if ( ! in_array( $metric, array( 'conversations', 'minutes' ), true ) ) {
+			$metric = 'conversations';
+		}
+
+		// Minutes = the billed quantity; aggregate billed minutes per day.
+		// Both fragments are constant literals — no request data reaches SQL.
+		$agg_expr     = 'COUNT(*)';
+		$metric_where = '';
+		if ( 'minutes' === $metric ) {
+			$agg_expr     = 'SUM(COALESCE(NULLIF(billable_minutes, 0), GREATEST(0, FLOOR(call_duration / 60))))';
+			$metric_where = ' AND is_billable = 1 AND call_duration >= 30';
 		}
 
 		global $wpdb;
@@ -63,12 +77,12 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 			if ( 'button' === $channel ) {
 				$volume_rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT DATE(created_at) AS day_key, COUNT(*) AS total
+						"SELECT DATE(created_at) AS day_key, {$agg_expr} AS total
 						 FROM {$calls_table}
 						 WHERE created_at >= %s
 						 AND created_at <= %s
 						 AND (is_test_call = 0 OR is_test_call IS NULL)
-						 AND minute_quota_exceeded = 0
+						 AND minute_quota_exceeded = 0{$metric_where}
 						 AND service_type IN (%s, %s)
 						 GROUP BY DATE(created_at)
 						 ORDER BY day_key ASC",
@@ -81,12 +95,12 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 			} elseif ( 'widget' === $channel ) {
 				$volume_rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT DATE(created_at) AS day_key, COUNT(*) AS total
+						"SELECT DATE(created_at) AS day_key, {$agg_expr} AS total
 						 FROM {$calls_table}
 						 WHERE created_at >= %s
 						 AND created_at <= %s
 						 AND (is_test_call = 0 OR is_test_call IS NULL)
-						 AND minute_quota_exceeded = 0
+						 AND minute_quota_exceeded = 0{$metric_where}
 						 AND (service_type IN (%s, %s, %s, %s, %s, %s) OR service_type IS NULL)
 						 GROUP BY DATE(created_at)
 						 ORDER BY day_key ASC",
@@ -103,12 +117,12 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 			} else {
 				$volume_rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT DATE(created_at) AS day_key, COUNT(*) AS total
+						"SELECT DATE(created_at) AS day_key, {$agg_expr} AS total
 						 FROM {$calls_table}
 						 WHERE created_at >= %s
 						 AND created_at <= %s
 						 AND (is_test_call = 0 OR is_test_call IS NULL)
-						 AND minute_quota_exceeded = 0
+						 AND minute_quota_exceeded = 0{$metric_where}
 						 GROUP BY DATE(created_at)
 						 ORDER BY day_key ASC",
 						$period_start_dt,
@@ -144,7 +158,7 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 			wp_send_json_success(
 				array(
 					'section' => 'chart',
-					'html'    => $this->render_usage_volume_chart_html( $chart_labels, $chart_values ),
+					'html'    => $this->render_usage_volume_chart_html( $chart_labels, $chart_values, $metric ),
 				)
 			);
 		}
@@ -380,17 +394,25 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 	}
 
 	/**
-	 * Render conversation volume chart fragment HTML.
+	 * Render daily trend chart fragment HTML (conversations or billed minutes).
 	 *
 	 * @since 0.14.27
 	 * @param array<int,string> $chart_labels Label list.
 	 * @param array<int,int>    $chart_values Value list.
+	 * @param string            $metric       'conversations' or 'minutes'.
 	 * @return string
 	 */
-	private function render_usage_volume_chart_html( $chart_labels, $chart_values ) {
+	private function render_usage_volume_chart_html( $chart_labels, $chart_values, $metric = 'conversations' ) {
 		if ( empty( $chart_values ) ) {
 			return '<p class="sitestaffr-chart-empty">' . esc_html__( 'No conversation data yet in this billing period.', 'sitestaffr' ) . '</p>';
 		}
+
+		$is_minutes  = ( 'minutes' === $metric );
+		$chart_aria  = $is_minutes
+			? __( 'Daily billed minutes chart', 'sitestaffr' )
+			: __( 'Daily conversation volume chart', 'sitestaffr' );
+		/* translators: %1$s: date label, %2$d: value for that day. */
+		$tooltip_tpl = $is_minutes ? __( '%1$s: %2$d minutes', 'sitestaffr' ) : __( '%1$s: %2$d conversations', 'sitestaffr' );
 
 		$chart_width       = 640;
 		$chart_height      = 180;
@@ -448,22 +470,21 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 
 		ob_start();
 		?>
-		<svg class="sitestaffr-chart-svg" viewBox="0 0 <?php echo esc_attr( $chart_width ); ?> <?php echo esc_attr( $chart_height ); ?>" role="img" aria-label="<?php esc_attr_e( 'Daily conversation volume chart', 'sitestaffr' ); ?>">
+		<svg class="sitestaffr-chart-svg" viewBox="0 0 <?php echo esc_attr( $chart_width ); ?> <?php echo esc_attr( $chart_height ); ?>" role="img" aria-label="<?php echo esc_attr( $chart_aria ); ?>">
 			<?php foreach ( $chart_ticks as $chart_tick ) : ?>
 				<line x1="<?php echo esc_attr( $chart_padding_x ); ?>" y1="<?php echo esc_attr( number_format( $chart_tick['y'], 2, '.', '' ) ); ?>" x2="<?php echo esc_attr( $chart_width - $chart_padding_x ); ?>" y2="<?php echo esc_attr( number_format( $chart_tick['y'], 2, '.', '' ) ); ?>" stroke="#e5e7eb" stroke-width="1" />
 				<text x="2" y="<?php echo esc_attr( number_format( $chart_tick['y'] + 4, 2, '.', '' ) ); ?>" font-size="10" fill="#6b7280"><?php echo esc_html( $chart_tick['value'] ); ?></text>
 			<?php endforeach; ?>
 			<?php if ( '' !== $chart_area_points_attr ) : ?>
-				<polygon points="<?php echo esc_attr( $chart_area_points_attr ); ?>" fill="rgba(34, 113, 177, 0.12)" />
+				<polygon points="<?php echo esc_attr( $chart_area_points_attr ); ?>" fill="rgba(0, 131, 143, 0.12)" />
 			<?php endif; ?>
-			<polyline points="<?php echo esc_attr( $chart_points_attr ); ?>" fill="none" stroke="#2271b1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+			<polyline points="<?php echo esc_attr( $chart_points_attr ); ?>" fill="none" stroke="#00838F" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
 			<?php foreach ( $chart_point_markers as $chart_marker ) : ?>
-				<circle cx="<?php echo esc_attr( number_format( $chart_marker['x'], 2, '.', '' ) ); ?>" cy="<?php echo esc_attr( number_format( $chart_marker['y'], 2, '.', '' ) ); ?>" r="3.5" fill="#ffffff" stroke="#2271b1" stroke-width="2">
-t				<?php // translators: %1$s: date label, %2$d: number of conversations. ?>
-					<title><?php echo esc_html( sprintf( __( '%1$s: %2$d conversations', 'sitestaffr' ), $chart_marker['label'], $chart_marker['value'] ) ); ?></title>
+				<circle cx="<?php echo esc_attr( number_format( $chart_marker['x'], 2, '.', '' ) ); ?>" cy="<?php echo esc_attr( number_format( $chart_marker['y'], 2, '.', '' ) ); ?>" r="3.5" fill="#ffffff" stroke="#00838F" stroke-width="2">
+					<title><?php echo esc_html( sprintf( $tooltip_tpl, $chart_marker['label'], $chart_marker['value'] ) ); ?></title>
 				</circle>
 				<?php if ( $chart_marker['value'] > 0 ) : ?>
-				<text x="<?php echo esc_attr( number_format( $chart_marker['x'], 2, '.', '' ) ); ?>" y="<?php echo esc_attr( number_format( $chart_marker['y'] - 8, 2, '.', '' ) ); ?>" text-anchor="middle" font-size="10" font-weight="600" fill="#2271b1" stroke="#ffffff" stroke-width="3" paint-order="stroke"><?php echo esc_html( $chart_marker['value'] ); ?></text>
+				<text x="<?php echo esc_attr( number_format( $chart_marker['x'], 2, '.', '' ) ); ?>" y="<?php echo esc_attr( number_format( $chart_marker['y'] - 8, 2, '.', '' ) ); ?>" text-anchor="middle" font-size="10" font-weight="600" fill="#00838F" stroke="#ffffff" stroke-width="3" paint-order="stroke"><?php echo esc_html( $chart_marker['value'] ); ?></text>
 				<?php endif; ?>
 			<?php endforeach; ?>
 		</svg>
@@ -520,8 +541,18 @@ t				<?php // translators: %1$s: date label, %2$d: number of conversations. ?>
 					<td><?php
 						// Prefer created_at for billing-window consistency; fallback to started_at for legacy rows.
 						$call_time_raw = ! empty( $call->created_at ) ? $call->created_at : $call->started_at;
-						$started_timestamp = is_numeric( $call_time_raw ) ? (int) $call_time_raw : strtotime( $call_time_raw );
-						echo esc_html( date_i18n( 'M j', $started_timestamp ) );
+						if ( is_numeric( $call_time_raw ) ) {
+							$started_timestamp = (int) $call_time_raw;
+						} else {
+							// Stored via current_time('mysql') — site-local — so parse in the
+							// site timezone (strtotime would read it as UTC).
+							try {
+								$started_timestamp = ( new DateTime( (string) $call_time_raw, wp_timezone() ) )->getTimestamp();
+							} catch ( Exception $e ) {
+								$started_timestamp = 0;
+							}
+						}
+						echo esc_html( wp_date( 'M j', $started_timestamp, new DateTimeZone( 'America/New_York' ) ) );
 					?></td>
 					<td>
 						<?php

@@ -227,6 +227,24 @@ class SiteStaffr_Site_Registration {
 	 * @param string $site_url Site URL.
 	 * @return bool True on success, false on failure.
 	 */
+	/**
+	 * Build the billing registration payload.
+	 *
+	 * Kept separate from the HTTP call so the contract that billing registers the
+	 * OWNER's account email (not just the WordPress admin email) stays testable —
+	 * tests/dev/account-contact-self-test.php asserts exactly this.
+	 *
+	 * @param string $site_url Site URL being registered.
+	 * @return array
+	 */
+	private static function build_billing_registration_payload( $site_url ) {
+		return array(
+			'installation_id' => self::get_or_create_installation_id(),
+			'site_url'        => $site_url,
+			'admin_email'     => get_option( 'sitestaffr_account_email', get_option( 'admin_email' ) ),
+		);
+	}
+
 	private static function register_billing_site( $site_url ) {
 		$middleware_url   = SITESTAFFR_MIDDLEWARE_URL;
 		$installation_id  = self::get_or_create_installation_id();
@@ -238,11 +256,7 @@ class SiteStaffr_Site_Registration {
 			return false;
 		}
 
-		$payload = array(
-			'installation_id' => $installation_id,
-			'site_url'        => $site_url,
-			'admin_email'     => get_option( 'sitestaffr_account_email', get_option( 'admin_email' ) ),
-		);
+		$payload = self::build_billing_registration_payload( $site_url );
 
 		$payload_json   = wp_json_encode( $payload );
 		$timestamp      = (string) time();

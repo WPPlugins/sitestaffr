@@ -30,22 +30,20 @@
 		} ).then( function ( r ) { return r.json(); } );
 	}
 
-	function setStatus( el, msg, ok ) {
-		if ( ! el ) { return; }
-		el.textContent = msg;
-		el.style.color = ok ? '#10b981' : '#d63638';
-	}
+	// Shared save-UX component (dependency of this script).
+	var SaveUX = window.SiteStaffrSaveUX;
 
 	var saveBtn = document.getElementById( 'sitestaffr-save-notification-settings' );
 	if ( saveBtn ) {
+		var notifDirty = SaveUX.trackDirty( saveBtn.closest( '.sitestaffr-email-layout' ) );
 		saveBtn.addEventListener( 'click', function () {
-			var status = document.getElementById( 'sitestaffr-notif-save-status' );
+			var status = SaveUX.status( '#sitestaffr-notif-save-status' );
 			var enabled = document.getElementById( 'sitestaffr_email_notifications_enabled' );
 			var email = document.getElementById( 'sitestaffr_notification_email' );
 			var cc = document.getElementById( 'sitestaffr_notification_cc_emails' );
 
 			saveBtn.disabled = true;
-			setStatus( status, t( 'saving', 'Saving…' ), true );
+			status.saving();
 
 			post( {
 				action: 'sitestaffr_save_notification_settings',
@@ -55,13 +53,15 @@
 			} ).then( function ( res ) {
 				saveBtn.disabled = false;
 				if ( res && res.success ) {
-					setStatus( status, ( res.data && res.data.message ) || t( 'saved', 'Saved.' ), true );
+					status.saved( res.data && res.data.message );
+					notifDirty.markClean();
 				} else {
-					setStatus( status, ( res && res.data && res.data.message ) || t( 'error', 'Something went wrong.' ), false );
+					// Falls back to the component's localized "Save failed."
+					status.error( res && res.data && res.data.message );
 				}
 			} ).catch( function () {
 				saveBtn.disabled = false;
-				setStatus( status, t( 'error', 'Something went wrong.' ), false );
+				status.error();
 			} );
 		} );
 	}
@@ -69,20 +69,20 @@
 	var testBtn = document.getElementById( 'sitestaffr-send-test-email' );
 	if ( testBtn ) {
 		testBtn.addEventListener( 'click', function () {
-			var status = document.getElementById( 'sitestaffr-test-email-status' );
+			var status = SaveUX.status( '#sitestaffr-test-email-status' );
 			testBtn.disabled = true;
-			setStatus( status, t( 'sending', 'Sending…' ), true );
+			status.saving( t( 'sending', 'Sending…' ) );
 
 			post( { action: 'sitestaffr_send_test_email', source: 'voice' } ).then( function ( res ) {
 				testBtn.disabled = false;
 				if ( res && res.success ) {
-					setStatus( status, ( res.data && res.data.message ) || t( 'sent', 'Test email sent.' ), true );
+					status.saved( ( res.data && res.data.message ) || t( 'sent', 'Test email sent.' ) );
 				} else {
-					setStatus( status, ( res && res.data && res.data.message ) || t( 'error', 'Something went wrong.' ), false );
+					status.error( ( res && res.data && res.data.message ) || t( 'error', 'Something went wrong.' ) );
 				}
 			} ).catch( function () {
 				testBtn.disabled = false;
-				setStatus( status, t( 'error', 'Something went wrong.' ), false );
+				status.error( t( 'error', 'Something went wrong.' ) );
 			} );
 		} );
 	}
@@ -90,14 +90,15 @@
 	// Blog agent's own recipients card (separate list, separate save action).
 	var blogSaveBtn = document.getElementById( 'sitestaffr-blog-notif-save' );
 	if ( blogSaveBtn ) {
+		var blogNotifDirty = SaveUX.trackDirty( blogSaveBtn.closest( '.sitestaffr-email-layout' ) );
 		blogSaveBtn.addEventListener( 'click', function () {
-			var status = document.getElementById( 'sitestaffr-blog-notif-save-status' );
+			var status = SaveUX.status( '#sitestaffr-blog-notif-save-status' );
 			var enabled = document.getElementById( 'sitestaffr-blog-notif-enabled' );
 			var email = document.getElementById( 'sitestaffr-blog-notif-email' );
 			var cc = document.getElementById( 'sitestaffr-blog-notif-cc' );
 
 			blogSaveBtn.disabled = true;
-			setStatus( status, t( 'saving', 'Saving…' ), true );
+			status.saving();
 
 			post( {
 				action: 'sitestaffr_save_blog_notification_settings',
@@ -107,13 +108,15 @@
 			} ).then( function ( res ) {
 				blogSaveBtn.disabled = false;
 				if ( res && res.success ) {
-					setStatus( status, ( res.data && res.data.message ) || t( 'saved', 'Saved.' ), true );
+					status.saved( res.data && res.data.message );
+					blogNotifDirty.markClean();
 				} else {
-					setStatus( status, ( res && res.data && res.data.message ) || t( 'error', 'Something went wrong.' ), false );
+					// Falls back to the component's localized "Save failed."
+					status.error( res && res.data && res.data.message );
 				}
 			} ).catch( function () {
 				blogSaveBtn.disabled = false;
-				setStatus( status, t( 'error', 'Something went wrong.' ), false );
+				status.error();
 			} );
 		} );
 	}
@@ -121,27 +124,27 @@
 	var blogTestBtn = document.getElementById( 'sitestaffr-blog-notif-test' );
 	if ( blogTestBtn ) {
 		blogTestBtn.addEventListener( 'click', function () {
-			var status = document.getElementById( 'sitestaffr-blog-notif-test-status' );
+			var status = SaveUX.status( '#sitestaffr-blog-notif-test-status' );
 			var email = document.getElementById( 'sitestaffr-blog-notif-email' );
 			var addr = email && email.value ? email.value.trim() : '';
 			if ( ! addr ) {
-				setStatus( status, t( 'blogEmailRequired', 'Enter a blog email address first.' ), false );
+				status.error( t( 'blogEmailRequired', 'Enter a blog email address first.' ) );
 				return;
 			}
 			blogTestBtn.disabled = true;
-			setStatus( status, t( 'sending', 'Sending…' ), true );
+			status.saving( t( 'sending', 'Sending…' ) );
 
 			// Always to the typed blog address — no fallback to the conversation email.
 			post( { action: 'sitestaffr_send_test_email', email: addr, source: 'blog' } ).then( function ( res ) {
 				blogTestBtn.disabled = false;
 				if ( res && res.success ) {
-					setStatus( status, ( res.data && res.data.message ) || t( 'sent', 'Test email sent.' ), true );
+					status.saved( ( res.data && res.data.message ) || t( 'sent', 'Test email sent.' ) );
 				} else {
-					setStatus( status, ( res && res.data && res.data.message ) || t( 'error', 'Something went wrong.' ), false );
+					status.error( ( res && res.data && res.data.message ) || t( 'error', 'Something went wrong.' ) );
 				}
 			} ).catch( function () {
 				blogTestBtn.disabled = false;
-				setStatus( status, t( 'error', 'Something went wrong.' ), false );
+				status.error( t( 'error', 'Something went wrong.' ) );
 			} );
 		} );
 	}

@@ -32,6 +32,48 @@
 		}
 	};
 
+	// Test-mode support ("Test your widget" admin action). When the admin-minted
+	// token rides the URL, sessions get flagged is_test_call server-side so they
+	// never appear in stats, leads, or notifications. Shared by voice + text chat.
+	window._sitestaffrTestMode = window._sitestaffrTestMode || (function () {
+		var token = null;
+		try {
+			token = new URLSearchParams(window.location.search).get('sitestaffr_test');
+		} catch (e) {
+			token = null;
+		}
+		var flagged = {};
+
+		if (token) {
+			var addChip = function () {
+				var chip = document.createElement('div');
+				chip.className = 'sitestaffr-test-chip';
+				chip.textContent = 'Test mode — this conversation won\'t appear in your stats';
+				document.body.appendChild(chip);
+			};
+			if (document.readyState === 'loading') {
+				document.addEventListener('DOMContentLoaded', addChip);
+			} else {
+				addChip();
+			}
+		}
+
+		return {
+			active: function () { return !!token; },
+			flag: function (sessionId, ajaxUrl) {
+				if (!token || !sessionId || !ajaxUrl || flagged[sessionId]) {
+					return;
+				}
+				flagged[sessionId] = true;
+				var body = new FormData();
+				body.append('action', 'sitestaffr_flag_test_session');
+				body.append('session_id', sessionId);
+				body.append('token', token);
+				fetch(ajaxUrl, { method: 'POST', body: body }).catch(function () { /* non-fatal: conversation works, just unflagged */ });
+			}
+		};
+	})();
+
 	// Skip retrieval for questions answerable from the system prompt.
 	var PAGE_SCOPED_SKIP_PATTERNS = [
 		/\b(office hours|business hours|when .*(open|close))\b/i,
@@ -168,6 +210,7 @@
 			];
 			this.shouldAutoHangup = false;
 			this.endSessionCalled = false; // True only when AI invokes end_session tool
+			this._endedByHint = null; // 'timed_out' when a silence-timeout goodbye reuses the auto-hangup path
 			this.autoHangupFallbackTimer = null;
 			// Sound effects
 			this.sounds = {
@@ -514,6 +557,9 @@
 			// Second timeout after first check-in: graceful goodbye and auto-hangup.
 			if (this.dataChannel && this.dataChannel.readyState === 'open') {
 				this.shouldAutoHangup = true;
+				// Silence hangups reuse the auto-hangup → 'conversation_complete' path,
+				// so hint the resolver that this end is really an inactivity timeout.
+				this._endedByHint = 'timed_out';
 				this.sendMessage({
 					type: 'response.create',
 					response: {
@@ -1470,6 +1516,7 @@
 				switch (event.type) {
 					case 'session.created':
 						this.sessionId = event.session.id;
+						window._sitestaffrTestMode.flag(this.sessionId, this.config.ajaxUrl);
 						break;
 
 					case 'session.updated':
@@ -2461,6 +2508,8 @@
 				saveParams.append('channel_source', channelSource);
 				saveParams.append('persona', this.config.persona || 'default');
 				saveParams.append('contact_fields', JSON.stringify(this.contactMemory));
+				// Tab-close during the farewell delay still counts as the AI wrapping up.
+				saveParams.append('ended_by', this.endSessionCalled ? 'ai_ended' : 'visitor_left');
 				navigator.sendBeacon(this.config.ajaxUrl, saveParams);
 			}
 
@@ -2487,6 +2536,26 @@
 		}
 
 		/**
+		 * Map an endConversation() reason onto the ended_by contract:
+		 * 'ai_ended' | 'visitor_left' | 'timed_out' | null.
+		 *
+		 * Ambiguous ends (connection_lost, session_error, unknown) stay null
+		 * deliberately — never guess.
+		 */
+		_resolveEndedBy(reason) {
+			if (reason === 'conversation_complete') {
+				return this._endedByHint === 'timed_out' ? 'timed_out' : 'ai_ended';
+			}
+			if (reason === 'inactivity_timeout') {
+				return 'timed_out';
+			}
+			if (reason === 'visitor_close' || reason === 'user_hangup') {
+				return 'visitor_left';
+			}
+			return null;
+		}
+
+		/**
 		 * End conversation
 		 *
 		 * Reordered to disconnect first, play sound, THEN save transcript asynchronously.
@@ -2502,6 +2571,7 @@
 			const sessionIdSnapshot = this.sessionId;
 			const conversationStartTimeSnapshot = this.conversationStartTime;
 			const realtimeUsageSnapshot = Object.assign({}, this.realtimeUsageTotals);
+			const endedBySnapshot = this._resolveEndedBy(reason);
 
 			this.inConversation = false;
 
@@ -2549,7 +2619,7 @@
 			// Step 6: Save transcript/finalize usage (fire-and-forget, async)
 			// This happens AFTER disconnect/sound so the call feels "over" before persistence.
 			if (this.conversationTranscript.length > 0) {
-				this.saveTranscript(sessionIdSnapshot, conversationStartTimeSnapshot, endTime, realtimeUsageSnapshot).catch(error => {
+				this.saveTranscript(sessionIdSnapshot, conversationStartTimeSnapshot, endTime, realtimeUsageSnapshot, endedBySnapshot).catch(error => {
 					console.error('SiteStaffr: Error during transcript save:', error);
 				});
 			} else {
@@ -2566,7 +2636,7 @@
 		 * Sends conversation transcript directly to WordPress for database storage.
 		 * Uses AJAX (same-origin) with nonce authentication.
 		 */
-		async saveTranscript(sessionId = null, conversationStartTime = null, endTime = null, usageTotals = null) {
+		async saveTranscript(sessionId = null, conversationStartTime = null, endTime = null, usageTotals = null, endedBy = null) {
 
 			// Calculate conversation duration in seconds
 			const effectiveEndTime = endTime || Date.now();
@@ -2597,6 +2667,11 @@
 				formData.append('channel_source', this.config.channelSource || 'widget');
 				formData.append('persona', this.config.persona || 'default');
 				formData.append('contact_fields', JSON.stringify(this.contactMemory));
+				formData.append('page_url', window.location.href);
+				formData.append('page_title', document.title || '');
+				if (endedBy) {
+					formData.append('ended_by', endedBy);
+				}
 
 				// Send AJAX request to WordPress
 				const response = await fetch(this.config.ajaxUrl, {
@@ -2758,6 +2833,7 @@
 			// Reset state
 			this.shouldAutoHangup = false;
 			this.endSessionCalled = false;
+			this._endedByHint = null;
 			this._endSessionMinDelay = 0;
 			this.clearAutoHangupFallback();
 			this.clearSessionDurationCap();

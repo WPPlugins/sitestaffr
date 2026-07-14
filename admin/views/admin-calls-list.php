@@ -38,8 +38,11 @@ if ( $is_trash_view ) {
 }
 $calls_list_table->prepare_items();
 
-// Get trash count for tab badge
-$trash_count = SiteStaffr_Call_Manager::get_trash_count();
+// Tab count badges: All = unread, Leads = total leads, Trash + Banned = totals.
+$trash_count  = SiteStaffr_Call_Manager::get_trash_count();
+$unread_count = SiteStaffr_Call_Manager::get_calls_count( array( 'is_read' => 0 ) );
+$leads_count  = SiteStaffr_Call_Manager::get_calls_count( array( 'qualified_lead' => true ) );
+$banned_count = class_exists( 'SiteStaffr_Ban_Manager' ) ? count( SiteStaffr_Ban_Manager::get_bans() ) : 0;
 
 // Get settings for business name
 $settings = get_option( 'sitestaffr_settings', array() );
@@ -53,7 +56,7 @@ $trash_url = wp_nonce_url( add_query_arg( 'view', 'trash', $base_url ), 'sitesta
 $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sitestaffr_view' );
 ?>
 
-<div class="wrap sitestaffr-calls-list-page">
+<div class="wrap sitestaffr-wrap sitestaffr-calls-list-page">
     <div class="sitestaffr-calls-page-wrapper">
         <?php
         $sitestaffr_page_title = __( 'Conversations', 'sitestaffr' );
@@ -80,6 +83,8 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
             'bulk_trashed'             => __( 'Selected conversations moved to trash.', 'sitestaffr' ),
             'bulk_restored'            => __( 'Selected conversations restored.', 'sitestaffr' ),
             'bulk_permanently_deleted' => __( 'Selected conversations permanently deleted.', 'sitestaffr' ),
+            'all_marked_read'          => __( 'All conversations marked as read.', 'sitestaffr' ),
+            'unbanned'                 => __( 'Ban removed.', 'sitestaffr' ),
         );
 
         if ( isset( $notice_messages[ $message ] ) ) {
@@ -100,9 +105,15 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
         <div class="sitestaffr-tab-links">
             <a href="<?php echo esc_url( $all_url ); ?>" class="nav-tab <?php echo ( ! $is_trash_view && ! $is_banned_view && ! $is_leads_view ) ? 'nav-tab-active' : ''; ?>" id="tab-all-calls">
                 <?php echo esc_html__( 'All Conversations', 'sitestaffr' ); ?>
+                <?php if ( $unread_count > 0 ) : ?>
+                    <span class="count" title="<?php esc_attr_e( 'Unread conversations', 'sitestaffr' ); ?>">(<?php echo esc_html( $unread_count ); ?>)</span>
+                <?php endif; ?>
             </a>
             <a href="<?php echo esc_url( $leads_url ); ?>" class="nav-tab <?php echo $is_leads_view ? 'nav-tab-active' : ''; ?>" id="tab-leads">
                 <?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?>
+                <?php if ( $leads_count > 0 ) : ?>
+                    <span class="count">(<?php echo esc_html( $leads_count ); ?>)</span>
+                <?php endif; ?>
             </a>
             <a href="<?php echo esc_url( $trash_url ); ?>" class="nav-tab <?php echo $is_trash_view ? 'nav-tab-active' : ''; ?>" id="tab-trash">
                 <?php echo esc_html__( 'Trash', 'sitestaffr' ); ?>
@@ -112,6 +123,9 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
             </a>
             <a href="<?php echo esc_url( $banned_url ); ?>" class="nav-tab <?php echo $is_banned_view ? 'nav-tab-active' : ''; ?>" id="tab-banned-numbers" data-tab="banned-numbers">
                 <?php echo esc_html__( 'Banned Users', 'sitestaffr' ); ?>
+                <?php if ( $banned_count > 0 ) : ?>
+                    <span class="count">(<?php echo esc_html( $banned_count ); ?>)</span>
+                <?php endif; ?>
             </a>
         </div>
         <div class="sitestaffr-tab-controls">
@@ -123,11 +137,26 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
                 </a>
             </span>
             <?php endif; ?>
+            <?php if ( ! $is_trash_view && ! $is_banned_view && $unread_count > 0 && ! $is_leads_view ) : ?>
+            <?php
+            $mark_all_url = wp_nonce_url(
+                add_query_arg( array(
+                    'action'  => 'mark_all_read',
+                    'call_id' => 0,
+                    'view'    => 'all',
+                ), $base_url ),
+                'sitestaffr_mark_all_read'
+            );
+            ?>
+            <a href="<?php echo esc_url( $mark_all_url ); ?>" class="button sitestaffr-mark-all-read">
+                <?php echo esc_html__( 'Mark all as read', 'sitestaffr' ); ?>
+            </a>
+            <?php endif; ?>
             <?php if ( ! $is_trash_view && ! $is_banned_view ) : ?>
             <form method="post" class="sitestaffr-tab-search" id="sitestaffr-tab-search-form">
                 <input type="hidden" name="page" value="<?php echo esc_attr( 'sitestaffr' ); ?>" />
                 <input type="hidden" name="view" value="<?php echo esc_attr( $is_leads_view ? 'leads' : 'all' ); ?>" />
-                <input type="search" name="s" value="<?php echo esc_attr( $current_search ); ?>" placeholder="<?php echo esc_attr__( 'Search...', 'sitestaffr' ); ?>" />
+                <input type="search" name="s" value="<?php echo esc_attr( $current_search ); ?>" placeholder="<?php echo esc_attr__( 'Search summaries & contacts…', 'sitestaffr' ); ?>" />
                 <input type="submit" class="button" value="<?php echo esc_attr( $is_leads_view ? __( 'Search Leads', 'sitestaffr' ) : __( 'Search Conversations', 'sitestaffr' ) ); ?>" />
             </form>
             <?php endif; ?>
@@ -142,7 +171,7 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
                 'sitestaffr_empty_trash'
             );
             ?>
-            <a href="<?php echo esc_url( $empty_trash_url ); ?>" class="button sitestaffr-tab-empty-trash" onclick="return confirm('<?php echo esc_js( __( 'Are you sure you want to permanently delete all conversations in the trash? This cannot be undone.', 'sitestaffr' ) ); ?>');">
+            <a href="<?php echo esc_url( $empty_trash_url ); ?>" class="button sitestaffr-tab-empty-trash" data-sitestaffr-confirm="<?php echo esc_attr__( 'Are you sure you want to permanently delete all conversations in the trash? This cannot be undone.', 'sitestaffr' ); ?>" data-sitestaffr-confirm-danger>
                 <?php echo esc_html__( 'Empty Trash', 'sitestaffr' ); ?>
             </a>
             <?php endif; ?>
@@ -170,48 +199,13 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
     </div><!-- #tab-content-trash -->
 
     <?php elseif ( $is_banned_view ) : ?>
-    <!-- Banned Numbers Tab Content -->
+    <!-- Banned Users Tab Content (server-rendered WP_List_Table like its siblings) -->
     <div id="tab-content-banned-numbers" class="sitestaffr-tab-content active">
-
-        <!-- Banned Numbers Table -->
-        <div id="sitestaffr-banned-numbers-container">
-
-            <!-- Loading State -->
-            <div id="sitestaffr-banned-loading">
-                <span class="spinner is-active"></span>
-                <p><?php echo esc_html__( 'Loading banned users...', 'sitestaffr' ); ?></p>
-            </div>
-
-            <!-- Table (hidden initially, shown by JavaScript) -->
-            <table class="wp-list-table widefat fixed striped sitestaffr-banned-table" id="sitestaffr-banned-table" style="display: none;">
-                <thead>
-                    <tr>
-                        <th scope="col" class="column-phone"><?php echo esc_html__( 'IP / Identifier', 'sitestaffr' ); ?></th>
-                        <th scope="col" class="column-date"><?php echo esc_html__( 'Banned Date', 'sitestaffr' ); ?></th>
-                        <th scope="col" class="column-reason"><?php echo esc_html__( 'Reason', 'sitestaffr' ); ?></th>
-                        <th scope="col" class="column-actions"><?php echo esc_html__( 'Actions', 'sitestaffr' ); ?></th>
-                    </tr>
-                </thead>
-                <tbody id="sitestaffr-banned-table-body">
-                    <!-- Rows populated by JavaScript -->
-                </tbody>
-            </table>
-
-            <!-- Empty State (hidden initially, shown by JavaScript if no banned numbers) -->
-            <div id="sitestaffr-banned-empty" class="sitestaffr-empty-state" style="display: none;">
-                <div class="sitestaffr-banned-empty-inner">
-                    <span class="dashicons dashicons-shield"></span>
-                    <p>
-                        <?php echo esc_html__( 'No current banned users.', 'sitestaffr' ); ?>
-                    </p>
-                    <p>
-                        <?php echo esc_html__( 'Banned users will appear here.', 'sitestaffr' ); ?>
-                    </p>
-                </div>
-            </div>
-
-        </div>
-
+        <?php
+        $banned_list_table = new SiteStaffr_Banned_List_Table();
+        $banned_list_table->prepare_items();
+        $banned_list_table->display();
+        ?>
     </div><!-- #tab-content-banned-numbers -->
 
     <?php elseif ( $is_leads_view ) : ?>
@@ -255,14 +249,13 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
 
 <?php if ( $is_banned_view ) : ?>
 <!-- Ban User Modal (outside .wrap to avoid WordPress admin containment) -->
-<div id="sitestaffr-ban-modal" class="sitestaffr-ban-modal-wrapper" style="display: none;">
-    <div class="sitestaffr-ban-modal-overlay"></div>
-    <div class="sitestaffr-ban-modal-dialog">
+<div id="sitestaffr-ban-modal" class="sitestaffr-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="sitestaffr-ban-modal-title" aria-hidden="true" style="display: none;">
+    <div class="sitestaffr-modal" role="document">
 
         <!-- Modal Header -->
         <div class="sitestaffr-modal-header">
-            <h2><?php echo esc_html__( 'Ban User', 'sitestaffr' ); ?></h2>
-            <button type="button" class="sitestaffr-modal-close" id="sitestaffr-close-ban-modal">
+            <h2 id="sitestaffr-ban-modal-title"><?php echo esc_html__( 'Ban User', 'sitestaffr' ); ?></h2>
+            <button type="button" class="sitestaffr-modal-close" id="sitestaffr-close-ban-modal" aria-label="<?php esc_attr_e( 'Close', 'sitestaffr' ); ?>">
                 <span class="dashicons dashicons-no-alt"></span>
             </button>
         </div>
@@ -277,7 +270,7 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
                     <span class="required">*</span>
                 </label>
                 <input
-                    type="tel"
+                    type="text"
                     id="sitestaffr-ban-phone"
                     class="regular-text"
                     placeholder="<?php echo esc_attr__( 'IP, phone, or visitor identifier', 'sitestaffr' ); ?>"
@@ -301,7 +294,7 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
                     placeholder="<?php echo esc_attr__( 'e.g., Spam visitor, Harassment, etc.', 'sitestaffr' ); ?>"
                 ></textarea>
                 <p class="description">
-                    <?php echo esc_html__( 'Optional: Provide a reason for banning this number.', 'sitestaffr' ); ?>
+                    <?php echo esc_html__( 'Optional: Provide a reason for banning this user.', 'sitestaffr' ); ?>
                 </p>
             </div>
 

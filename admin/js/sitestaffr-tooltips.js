@@ -132,6 +132,45 @@
                 });
             }
         });
+
+        // Print / Download — prints the clean branded report (the same layout a
+        // share link opens), not the admin screen. The report renders in an
+        // offscreen same-origin frame and prints from there, so the owner gets
+        // the print dialog immediately without a detour through another tab.
+        $(document).on('click', '.sitestaffr-print-page', function() {
+            var url = String($(this).data('print-url') || '');
+            if (!url) {
+                window.print();
+                return;
+            }
+
+            $('#sitestaffr-print-frame').remove();
+
+            var $frame = $('<iframe>', {
+                id: 'sitestaffr-print-frame',
+                src: url,
+                'aria-hidden': 'true'
+            }).css({
+                position: 'fixed',
+                right: 0,
+                bottom: 0,
+                width: 0,
+                height: 0,
+                border: 0
+            });
+
+            $frame.on('load', function() {
+                var win = this.contentWindow;
+                if (!win) {
+                    window.print();
+                    return;
+                }
+                win.focus();
+                win.print();
+            });
+
+            $frame.appendTo(document.body);
+        });
     });
 
 })(jQuery);

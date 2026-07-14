@@ -365,6 +365,46 @@ class SiteStaffr_Leads {
 	}
 
 	/**
+	 * Whether a call row counts as a captured lead (the single PHP-side
+	 * definition — onboarding-persona conversations are excluded because
+	 * their contact capture is SiteStaffr's own signup flow, not a visitor).
+	 *
+	 * @param object $call Call row (needs is_qualified_lead + persona).
+	 * @return bool
+	 */
+	public static function is_captured( $call ) {
+		return ! empty( $call->is_qualified_lead )
+			&& ( ! isset( $call->persona ) || 'onboarding' !== sanitize_key( $call->persona ) );
+	}
+
+	/**
+	 * Count qualified leads created within [start_dt, end_dt).
+	 *
+	 * @param string $start_dt MySQL datetime (inclusive).
+	 * @param string $end_dt   MySQL datetime (exclusive).
+	 * @return int
+	 */
+	public static function get_lead_count_between( $start_dt, $end_dt ) {
+		global $wpdb;
+		$calls_table = $wpdb->prefix . 'phoneease_calls';
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i
+				 WHERE is_qualified_lead = 1
+				   AND is_test_call = 0
+				   AND deleted_at IS NULL
+				   AND persona != 'onboarding'
+				   AND created_at >= %s
+				   AND created_at < %s",
+				$calls_table,
+				$start_dt,
+				$end_dt
+			)
+		);
+	}
+
+	/**
 	 * Earliest qualified-lead timestamp (Unix), or 0 if none. Used to decide
 	 * whether an older billing cycle exists to navigate to.
 	 *
@@ -594,6 +634,10 @@ class SiteStaffr_Leads {
 
 		// Standalone HTML page.
 		nocache_headers();
+		// This standalone report prints wp_footer(); keep the chat widget out of it.
+		if ( class_exists( 'SiteStaffr_Widget_Auto_Display_Handler' ) ) {
+			SiteStaffr_Widget_Auto_Display_Handler::suppress();
+		}
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 
 		$settings      = get_option( 'sitestaffr_settings', array() );
@@ -649,6 +693,10 @@ class SiteStaffr_Leads {
 		$filename = 'sitestaffr-leads-' . $host . $cycle_slug . '-' . gmdate( 'Y-m-d' ) . '.csv';
 
 		nocache_headers();
+		// This standalone report prints wp_footer(); keep the chat widget out of it.
+		if ( class_exists( 'SiteStaffr_Widget_Auto_Display_Handler' ) ) {
+			SiteStaffr_Widget_Auto_Display_Handler::suppress();
+		}
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
 

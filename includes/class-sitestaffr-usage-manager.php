@@ -203,7 +203,7 @@ class SiteStaffr_Usage_Manager {
         if ( ! is_numeric( $call_id ) || $call_id <= 0 ) {
             return new WP_Error(
                 'invalid_call_id',
-                __( 'Invalid call ID provided', 'sitestaffr' )
+                __( 'Invalid conversation ID provided', 'sitestaffr' )
             );
         }
 
@@ -706,7 +706,7 @@ class SiteStaffr_Usage_Manager {
                 'database_error',
                 sprintf(
                     /* translators: %s: Error message */
-                    __( 'Failed to record blocked call: %s', 'sitestaffr' ),
+                    __( 'Failed to record blocked conversation: %s', 'sitestaffr' ),
                     $wpdb->last_error
                 )
             );

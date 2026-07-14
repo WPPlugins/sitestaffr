@@ -453,7 +453,7 @@ class SiteStaffr_Widget {
 	 * @return void
 	 */
 	public function ajax_save_conversation() {
-		return SiteStaffr_Public_Conversation_Usage::ajax_save_conversation( $this, $this->get_client_ip() );
+		return SiteStaffr_Public_Conversation_Usage::ajax_save_conversation( $this->get_client_ip() );
 	}
 
 	/**

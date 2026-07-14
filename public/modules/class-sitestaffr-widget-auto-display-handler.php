@@ -8,6 +8,26 @@
 class SiteStaffr_Widget_Auto_Display_Handler {
 
 	/**
+	 * Whether auto-display is suppressed for this request.
+	 *
+	 * @var bool
+	 */
+	private static $suppressed = false;
+
+	/**
+	 * Suppress the floating widget for the rest of this request.
+	 *
+	 * SiteStaffr's own standalone pages (the shareable usage and leads reports)
+	 * print wp_footer(), which would otherwise drop the chat widget into the
+	 * corner of a printed report.
+	 *
+	 * @return void
+	 */
+	public static function suppress() {
+		self::$suppressed = true;
+	}
+
+	/**
 	 * Return allowed HTML tags for widget output escaping.
 	 *
 	 * @since 1.3.4
@@ -60,6 +80,11 @@ class SiteStaffr_Widget_Auto_Display_Handler {
 	 * @return void
 	 */
 	public static function maybe_auto_display( callable $is_rendered, callable $render_widget ) {
+		// Skip on SiteStaffr's own report pages (see suppress()).
+		if ( self::$suppressed ) {
+			return;
+		}
+
 		// Skip if already rendered via shortcode on this page
 		if ( $is_rendered() ) {
 			return;

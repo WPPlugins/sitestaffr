@@ -1,56 +1,14 @@
 (function($) {
     'use strict';
 
-    var BLOG_TAB_STORAGE_KEY = 'sitestaffr_blog_tab';
     var pollTimer = null;
     var completeRetries = 0;
     var currentJobId = null;
     var currentRowId = null;
     var currentImageGeneration = sitestaffrBlogData.settings && sitestaffrBlogData.settings.image_generation;
 
-    function initBlogTabs() {
-        var $tablist = $('.sitestaffr-blog-agent .sitestaffr-agent-tabs');
-        if (!$tablist.length) return;
-
-        var $tabs = $tablist.find('.sitestaffr-agent-tab');
-
-        var saved = localStorage.getItem(BLOG_TAB_STORAGE_KEY);
-        if (saved) {
-            var $savedTab = $tabs.filter('[aria-controls="' + saved + '"]');
-            if ($savedTab.length) {
-                activateBlogTab($savedTab, $tabs);
-            }
-        }
-
-        $tabs.on('click', function() {
-            var $tab = $(this);
-            activateBlogTab($tab, $tabs);
-            localStorage.setItem(BLOG_TAB_STORAGE_KEY, $tab.attr('aria-controls'));
-        });
-
-        $tabs.on('keydown', function(e) {
-            var index = $tabs.index(this);
-            var newIndex = -1;
-            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                newIndex = (index + 1) % $tabs.length;
-            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-                newIndex = (index - 1 + $tabs.length) % $tabs.length;
-            }
-            if (newIndex >= 0) {
-                e.preventDefault();
-                $tabs.eq(newIndex).trigger('click').focus();
-            }
-        });
-    }
-
-    function activateBlogTab($tab, $allTabs) {
-        $allTabs.each(function() {
-            $(this).removeClass('is-active').attr({'aria-selected': 'false', 'tabindex': '-1'});
-            $('#' + $(this).attr('aria-controls')).attr('hidden', true);
-        });
-        $tab.addClass('is-active').attr({'aria-selected': 'true', 'tabindex': '0'});
-        $('#' + $tab.attr('aria-controls')).removeAttr('hidden');
-    }
+    // Tab behavior lives in the shared SiteStaffrTabs component
+    // (admin/js/sitestaffr-tabs.js) — the tablist carries data-tab-storage.
 
     function initGenerateForm() {
         $('#sitestaffr-blog-generate').on('click', function() {
@@ -63,7 +21,7 @@
             }
 
             if (!topic) {
-                alert(sitestaffrBlogData.i18n.topicRequired);
+                notify(sitestaffrBlogData.i18n.topicRequired);
                 $('#sitestaffr-blog-topic').focus();
                 return;
             }
@@ -295,6 +253,31 @@
         $status.html(html);
     }
 
+    // Component-styled replacement for the native notify().
+    function notify(message) {
+        if (window.SiteStaffrModal) {
+            window.SiteStaffrModal.alertDialog({ message: message });
+        }
+    }
+
+    // Preview lightbox — chrome (Esc, focus trap, focus-return) comes from the
+    // shared component; the large-content layout and backdrop stay page-owned.
+    var lightboxController = null;
+
+    function getLightboxController() {
+        if (!lightboxController && window.SiteStaffrModal) {
+            var el = document.getElementById('sitestaffr-blog-preview-lightbox');
+            if (el) {
+                lightboxController = window.SiteStaffrModal.enhance(el, {
+                    card: '.sitestaffr-blog-lightbox-dialog',
+                    closeOnBackdrop: false,
+                    onClose: resetForm
+                });
+            }
+        }
+        return lightboxController;
+    }
+
     function openPreviewLightbox(title, bodyHtml, wordCount, editUrl, imageGenFailed, featuredImage, wpPostId) {
         $('#sitestaffr-blog-preview-title').text(title);
         $('#sitestaffr-blog-preview-wc').text(wordCount ? wordCount.toLocaleString() + ' words' : '');
@@ -315,19 +298,17 @@
         } else {
             $imgNotice.text('').hide();
         }
-        $('#sitestaffr-blog-preview-lightbox').fadeIn(200);
-
-        $(document).on('keydown.blogPreview', function(e) {
-            if (e.key === 'Escape') {
-                closePreviewLightbox();
-            }
-        });
+        var controller = getLightboxController();
+        if (controller) {
+            controller.open();
+        }
     }
 
     function closePreviewLightbox() {
-        $('#sitestaffr-blog-preview-lightbox').fadeOut(200);
-        $(document).off('keydown.blogPreview');
-        resetForm();
+        var controller = getLightboxController();
+        if (controller) {
+            controller.close();
+        }
     }
 
     function resetForm() {
@@ -365,11 +346,11 @@
                     }
                 } else {
                     $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
-                    alert(response.data?.message || sitestaffrBlogData.i18n.publishFailed);
+                    notify(response.data?.message || sitestaffrBlogData.i18n.publishFailed);
                 }
             }).fail(function() {
                 $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
-                alert(sitestaffrBlogData.i18n.publishFailed);
+                notify(sitestaffrBlogData.i18n.publishFailed);
             });
         });
     }
@@ -418,16 +399,28 @@
                 if (draft.status === 'generating') {
                     statusHtml = '<span class="sitestaffr-blog-status is-generating"><span class="spinner is-active" style="float:none;margin:0 4px 0 0;"></span>' + sitestaffrBlogData.i18n.generating + '</span>';
                 } else if (draft.status === 'complete' && draft.post_status === 'publish') {
-                    statusHtml = '<span class="sitestaffr-blog-status is-complete">' + sitestaffrBlogData.i18n.publishedStatus + '</span>';
+                    statusHtml = '<span class="sitestaffr-blog-status is-published">' + sitestaffrBlogData.i18n.publishedStatus + '</span>';
+                } else if (draft.status === 'complete' && draft.post_status === 'draft') {
+                    statusHtml = '<span class="sitestaffr-blog-status is-complete">' + sitestaffrBlogData.i18n.readyForReview + '</span>';
                 } else if (draft.status === 'complete') {
                     statusHtml = '<span class="sitestaffr-blog-status is-complete">' + sitestaffrBlogData.i18n.ready + '</span>';
                 } else if (draft.status === 'failed') {
-                    statusHtml = '<span class="sitestaffr-blog-status is-failed">' + sitestaffrBlogData.i18n.failed + '</span>';
+                    // .text().html() escapes < > & but NOT quotes, so it is unsafe inside an
+                    // attribute — an AI-written topic or a middleware error containing a double
+                    // quote would break out of it. Build the node instead; serialization escapes.
+                    statusHtml = $('<span>', {
+                        'class': 'sitestaffr-blog-status is-failed',
+                        title: draft.fail_reason || sitestaffrBlogData.i18n.failReasonDefault,
+                        text: sitestaffrBlogData.i18n.failed
+                    }).prop('outerHTML');
                 } else {
                     statusHtml = '<span class="sitestaffr-blog-status">' + $('<span>').text(draft.status).html() + '</span>';
                 }
 
                 var actionsHtml = '';
+                if (draft.status === 'complete' && draft.post_status === 'publish' && draft.view_url) {
+                    actionsHtml += '<a href="' + draft.view_url + '" target="_blank" rel="noopener" class="button button-small">' + sitestaffrBlogData.i18n.viewLive + '</a> ';
+                }
                 if (draft.status === 'complete' && draft.post_status === 'draft' && draft.wp_post_id) {
                     actionsHtml += '<button type="button" class="button button-small button-primary sitestaffr-blog-row-publish" data-post-id="' + draft.wp_post_id + '">' + sitestaffrBlogData.i18n.publish + '</button> ';
                     actionsHtml += '<button type="button" class="button button-small sitestaffr-blog-email-review" data-sitestaffr-email="review_link" data-id="' + draft.wp_post_id + '">' + sitestaffrBlogData.i18n.emailReviewLink + '</button> ';
@@ -435,13 +428,22 @@
                 if (draft.edit_url) {
                     actionsHtml += '<a href="' + draft.edit_url + '" class="button button-small">' + sitestaffrBlogData.i18n.editDraft + '</a> ';
                 }
+                if (draft.status === 'failed') {
+                    actionsHtml += $('<button>', {
+                        type: 'button',
+                        'class': 'button button-small sitestaffr-blog-retry',
+                        'data-topic': draft.topic,
+                        'data-keyword': draft.keyword || '',
+                        text: sitestaffrBlogData.i18n.retry
+                    }).prop('outerHTML') + ' ';
+                }
                 actionsHtml += '<button type="button" class="button button-small button-link-delete sitestaffr-blog-delete" data-id="' + draft.id + '">' + sitestaffrBlogData.i18n.deleteDraft + '</button>';
 
                 html += '<tr data-job-id="' + draft.id + '">' +
-                    '<td>' + statusHtml + '</td>' +
-                    '<td>' + $('<span>').text(draft.topic).html() + '</td>' +
-                    '<td>' + $('<span>').text(draft.keyword).html() + '</td>' +
-                    '<td>' + $('<span>').text(draft.created_at).html() + '</td>' +
+                    '<td data-colname="' + sitestaffrBlogData.i18n.status + '">' + statusHtml + '</td>' +
+                    '<td data-colname="' + sitestaffrBlogData.i18n.topic + '">' + $('<span>').text(draft.topic).html() + '</td>' +
+                    '<td data-colname="' + sitestaffrBlogData.i18n.keyword + '">' + $('<span>').text(draft.keyword).html() + '</td>' +
+                    '<td data-colname="' + sitestaffrBlogData.i18n.created + '">' + $('<span>').text(draft.created_at).html() + '</td>' +
                     '<td class="sitestaffr-blog-draft-actions">' + actionsHtml + '</td>' +
                     '</tr>';
             });
@@ -477,10 +479,32 @@
     }
 
     function initDraftsActions() {
-        $(document).on('click', '.sitestaffr-blog-delete', function() {
-            if (!confirm(sitestaffrBlogData.i18n.confirmDelete)) return;
+        // Retry a failed generation: prefill the New Post form with the same
+        // topic/keyword and hand off to the normal generate flow.
+        $(document).on('click', '.sitestaffr-blog-retry', function() {
+            $('#sitestaffr-blog-topic').val(String($(this).data('topic') || ''));
+            $('#sitestaffr-blog-keyword').val(String($(this).data('keyword') || ''));
+            $('#blog-tab-btn-new-post').trigger('click');
+            var target = document.getElementById('sitestaffr-blog-topic');
+            if (target && target.scrollIntoView) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            $('#sitestaffr-blog-generate').focus();
+        });
 
+        // Pipeline empty-state CTA: jump to the New Post tab.
+        $(document).on('click', '.sitestaffr-blog-goto-new-post', function() {
+            $('#blog-tab-btn-new-post').trigger('click');
+        });
+
+        $(document).on('click', '.sitestaffr-blog-delete', function() {
             var $btn = $(this);
+            window.SiteStaffrModal.confirm({
+                message: sitestaffrBlogData.i18n.confirmDelete,
+                danger: true
+            }).then(function(ok) {
+            if (!ok) return;
+
             var id = $btn.data('id');
             var $row = $btn.closest('tr');
 
@@ -498,11 +522,12 @@
                     });
                 } else {
                     $btn.prop('disabled', false);
-                    alert(response.data?.message || sitestaffrBlogData.i18n.deleteFailed);
+                    notify(response.data?.message || sitestaffrBlogData.i18n.deleteFailed);
                 }
             }).fail(function() {
                 $btn.prop('disabled', false);
-                alert(sitestaffrBlogData.i18n.deleteFailed);
+                notify(sitestaffrBlogData.i18n.deleteFailed);
+            });
             });
         });
 
@@ -523,11 +548,11 @@
                     refreshDrafts();
                 } else {
                     $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
-                    alert(response.data?.message || sitestaffrBlogData.i18n.publishFailed);
+                    notify(response.data?.message || sitestaffrBlogData.i18n.publishFailed);
                 }
             }).fail(function() {
                 $btn.prop('disabled', false).text(sitestaffrBlogData.i18n.publish);
-                alert(sitestaffrBlogData.i18n.publishFailed);
+                notify(sitestaffrBlogData.i18n.publishFailed);
             });
         });
     }
@@ -610,10 +635,10 @@
                 actions += '<button type="button" class="button button-small sitestaffr-blog-skip-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.skip + '<span class="dashicons dashicons-controls-skipforward" aria-hidden="true"></span></button>';
 
                 html += '<tr data-topic-id="' + topic.id + '">';
-                html += '<td class="col-topic">' + $('<span>').text(topic.topic).html() + '</td>';
-                html += '<td class="col-keyword">' + $('<span>').text(topic.keyword).html() + '</td>';
+                html += '<td class="col-topic" data-colname="' + sitestaffrBlogData.i18n.topic + '">' + $('<span>').text(topic.topic).html() + '</td>';
+                html += '<td class="col-keyword" data-colname="' + sitestaffrBlogData.i18n.keyword + '">' + $('<span>').text(topic.keyword).html() + '</td>';
                 if (showSlots) {
-                    html += '<td class="col-slot">' + (topic.scheduled_for ? $('<span>').text(topic.scheduled_for).html() : '&mdash;') + '</td>';
+                    html += '<td class="col-slot" data-colname="' + sitestaffrBlogData.i18n.publishes + '">' + (topic.scheduled_for ? $('<span>').text(topic.scheduled_for).html() : '&mdash;') + '</td>';
                 }
                 html += '<td class="col-actions">' + actions + '</td>';
                 html += '</tr>';
@@ -638,9 +663,12 @@
         var skipInProgress = false;
 
         $(document).on('click', '.sitestaffr-blog-generate-topic', function() {
-            if (!confirm(sitestaffrBlogData.i18n.confirmGenerateTopic)) return;
-
             var $btn = $(this);
+            window.SiteStaffrModal.confirm({
+                message: sitestaffrBlogData.i18n.confirmGenerateTopic
+            }).then(function(ok) {
+            if (!ok) return;
+
             $btn.prop('disabled', true);
 
             $.post(ajaxurl, {
@@ -665,20 +693,24 @@
                     startPolling();
                 } else {
                     $btn.prop('disabled', false);
-                    alert(response.data && response.data.message ? response.data.message : sitestaffrBlogData.i18n.generateFailed);
+                    notify(response.data && response.data.message ? response.data.message : sitestaffrBlogData.i18n.generateFailed);
                 }
             }).fail(function() {
                 $btn.prop('disabled', false);
-                alert(sitestaffrBlogData.i18n.generateFailed);
+                notify(sitestaffrBlogData.i18n.generateFailed);
+            });
             });
         });
 
         $(document).on('click', '.sitestaffr-blog-skip-topic', function() {
             if (skipInProgress) return; // one skip at a time — see note above.
-            if (!confirm(sitestaffrBlogData.i18n.confirmSkipTopic)) return;
+            var $btn = $(this);
+            window.SiteStaffrModal.confirm({
+                message: sitestaffrBlogData.i18n.confirmSkipTopic
+            }).then(function(ok) {
+            if (!ok || skipInProgress) return;
 
             skipInProgress = true;
-            var $btn = $(this);
             var topicId = $btn.data('id');
             // Disable EVERY skip button while one is in flight so rapid clicks can't
             // fire concurrent requests that clobber each other's queue writes.
@@ -713,11 +745,12 @@
                     });
                 } else {
                     releaseAndEnable();
-                    alert(response.data && response.data.message ? response.data.message : 'Failed to skip topic.');
+                    notify(response.data && response.data.message ? response.data.message : 'Failed to skip topic.');
                 }
             }).fail(function() {
                 releaseAndEnable();
-                alert('Failed to skip topic.');
+                notify('Failed to skip topic.');
+            });
             });
         });
 
@@ -768,7 +801,7 @@
             var newKeyword = $.trim($row.find('.sitestaffr-blog-edit-keyword-input').val());
 
             if (!newTopic || !newKeyword) {
-                alert(sitestaffrBlogData.i18n.editRequired);
+                notify(sitestaffrBlogData.i18n.editRequired);
                 return;
             }
 
@@ -784,11 +817,11 @@
                     restoreTopicRow($row, response.data.topic, response.data.keyword);
                 } else {
                     $btn.prop('disabled', false);
-                    alert(response.data && response.data.message ? response.data.message : sitestaffrBlogData.i18n.updateFailed);
+                    notify(response.data && response.data.message ? response.data.message : sitestaffrBlogData.i18n.updateFailed);
                 }
             }).fail(function() {
                 $btn.prop('disabled', false);
-                alert(sitestaffrBlogData.i18n.updateFailed);
+                notify(sitestaffrBlogData.i18n.updateFailed);
             });
         });
     }
@@ -803,7 +836,6 @@
     }
 
     $(document).ready(function() {
-        initBlogTabs();
         initGenerateForm();
         initSuggestTopic();
         initDraftsActions();

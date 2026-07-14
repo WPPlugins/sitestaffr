@@ -1,35 +1,15 @@
 /**
- * Shared "Email" recipient-picker modal styles.
- * Brand colors per CLAUDE.md.
+ * "Email" recipient-picker modal — content styles only.
+ * Chrome (overlay, card, header/footer) comes from sitestaffr-modal.css.
  *
  * @since 1.28.0
  */
-.sitestaffr-em-overlay {
-	position: fixed;
-	inset: 0;
-	background: rgba(0, 77, 64, 0.45);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	z-index: 100000;
-	padding: 16px;
-}
-.sitestaffr-em-modal {
-	background: #fff;
-	border-radius: 12px;
-	padding: 24px;
-	width: 100%;
-	max-width: 420px;
-	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
-}
-.sitestaffr-em-title { margin: 0 0 4px; font-size: 1.15rem; color: #00838F; }
-.sitestaffr-em-sub { margin: 0 0 16px; color: #50575e; font-size: 0.9rem; }
+.sitestaffr-em-sub { margin: 0 0 16px; color: var(--sitestaffr-text-soft); font-size: 0.9rem; }
 .sitestaffr-em-list { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; }
 .sitestaffr-em-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #e0e0e0; border-radius: 8px; cursor: pointer; }
-.sitestaffr-em-row:hover { background: #E0F7FA; }
+.sitestaffr-em-row:hover { background: var(--sitestaffr-teal-light); }
 .sitestaffr-em-row span { word-break: break-all; }
-.sitestaffr-em-empty { color: #50575e; font-style: italic; }
+.sitestaffr-em-empty { color: var(--sitestaffr-text-soft); font-style: italic; }
 .sitestaffr-em-status { min-height: 1.2em; margin: 12px 0 0; font-size: 0.9rem; }
-.sitestaffr-em-success { color: #10b981; }
-.sitestaffr-em-error { color: #d63638; }
-.sitestaffr-em-actions { display: flex; gap: 10px; margin-top: 16px; }
+.sitestaffr-em-success { color: var(--sitestaffr-green); }
+.sitestaffr-em-error { color: var(--sitestaffr-red); }

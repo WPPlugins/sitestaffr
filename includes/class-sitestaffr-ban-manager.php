@@ -649,13 +649,15 @@ class SiteStaffr_Ban_Manager {
 	 * @return   string                 Formatted date string.
 	 */
 	private static function format_date( $datetime ) {
-		// Parse MySQL datetime
-		$timestamp = strtotime( $datetime );
-		if ( false === $timestamp ) {
+		// Stored via current_time('mysql') — a site-local wall-clock string, so
+		// parse in the site timezone before converting to Eastern Time (the
+		// site-wide display convention).
+		try {
+			$date = new DateTime( $datetime, wp_timezone() );
+		} catch ( Exception $e ) {
 			return '';
 		}
 
-		// Return formatted date
-		return wp_date( 'M j, Y g:i A', $timestamp, wp_timezone() );
+		return wp_date( 'M j, Y g:i A', $date->getTimestamp(), new DateTimeZone( 'America/New_York' ) );
 	}
 }

@@ -854,6 +854,9 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_restore_call', array( $this, 'ajax_restore_call' ) );
         add_action( 'wp_ajax_sitestaffr_permanent_delete_call', array( $this, 'ajax_permanent_delete_call' ) );
 
+        // Settings → Account & Connection: middleware health check.
+        add_action( 'wp_ajax_sitestaffr_test_mw_connection', array( $this, 'ajax_test_mw_connection' ) );
+
         // Register AJAX handlers for banned visitors management (v0.11.45)
         add_action( 'wp_ajax_sitestaffr_get_banned_visitors', array( $this, 'ajax_get_banned_visitors' ) );
         add_action( 'wp_ajax_sitestaffr_ban_visitor', array( $this, 'ajax_ban_visitor' ) );
@@ -967,7 +970,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-global',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-global.css',
                 array(),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-global.css' ),
                 'all'
             );
             // Load wizard-specific CSS
@@ -993,7 +996,7 @@ class SiteStaffr_Admin {
             $this->plugin_name . '-global',
             $global_css_url,
             array(),
-            SITESTAFFR_VERSION,
+            self::asset_version( 'admin/css/sitestaffr-global.css' ),
             'all'
         );
         // Get current screen for conditional loading
@@ -1032,27 +1035,21 @@ class SiteStaffr_Admin {
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view parameter for conditional asset loading.
             $is_banned_view = isset( $_GET['view'] ) && 'banned' === sanitize_key( wp_unslash( $_GET['view'] ) );
             if ( $is_banned_view ) {
+                $this->enqueue_modal_component();
                 wp_enqueue_script(
                     $this->plugin_name . '-calls-banned',
                     SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-calls-banned.js',
-                    array( 'jquery' ),
-                    SITESTAFFR_VERSION,
+                    array( 'jquery', $this->plugin_name . '-modal' ),
+                    self::asset_version( 'admin/js/sitestaffr-calls-banned.js' ),
                     true
                 );
+                // Only the Ban-User modal flow remains in JS (the table is
+                // server-rendered and Unban is a nonce link).
                 wp_localize_script( $this->plugin_name . '-calls-banned', 'sitestaffrBannedData', array(
                     'nonce' => wp_create_nonce( 'sitestaffr_banned_numbers_nonce' ),
                     'i18n'  => array(
-                        'loadFailed'         => __( 'Failed to load banned users. Please refresh the page.', 'sitestaffr' ),
-                        'unknown'            => __( 'Unknown', 'sitestaffr' ),
-                        'unban'              => __( 'Unban', 'sitestaffr' ),
-                        'confirmUnban'       => __( 'Are you sure you want to unban this user?', 'sitestaffr' ),
-                        'unbanning'          => __( 'Unbanning...', 'sitestaffr' ),
-                        'unbanSuccess'       => __( 'User unbanned successfully.', 'sitestaffr' ),
-                        'unbanFailed'        => __( 'Failed to unban user. Please try again.', 'sitestaffr' ),
                         'identifierRequired' => __( 'Identifier is required.', 'sitestaffr' ),
-                        'invalidIdentifier'  => __( 'Please enter a valid identifier.', 'sitestaffr' ),
                         'banning'            => __( 'Banning...', 'sitestaffr' ),
-                        'banSuccess'         => __( 'User banned successfully.', 'sitestaffr' ),
                         'banFailed'          => __( 'Failed to ban user. Please try again.', 'sitestaffr' ),
                         'banUser'            => __( 'Ban User', 'sitestaffr' ),
                     ),
@@ -1147,18 +1144,6 @@ class SiteStaffr_Admin {
             wp_enqueue_style( 'wp-color-picker' );
         }
 
-        // AI Knowledge page styles
-        if ( false !== strpos( $hook, 'sitestaffr-knowledge' ) ||
-             'sitestaffr-knowledge' === $request_page_slug ) {
-            wp_enqueue_style(
-                $this->plugin_name . '-admin-knowledge',
-                SITESTAFFR_PLUGIN_URL . 'admin/css/admin-knowledge.css',
-                array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
-                'all'
-            );
-        }
-
         // My AI Agent page styles (includes knowledge CSS).
         if ( false !== strpos( $hook, 'sitestaffr-my-agent' ) ||
              'sitestaffr-my-agent' === $request_page_slug ) {
@@ -1194,6 +1179,12 @@ class SiteStaffr_Admin {
      * @param    string    $hook    The current admin page hook.
      */
     public function enqueue_scripts( $hook ) {
+        // Register (not enqueue) the shared components up front so any branch
+        // below can list them as dependencies and WP pulls them in
+        // automatically. Registration alone ships nothing.
+        self::register_save_ux();
+        self::register_tabs();
+
         // Get current screen to conditionally load scripts
         $screen = get_current_screen();
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only route parameters for admin asset loading.
@@ -1258,15 +1249,16 @@ class SiteStaffr_Admin {
                 'ajaxUrl'                  => admin_url( 'admin-ajax.php' ),
                 'dashboardUrl'             => admin_url( 'admin.php?page=sitestaffr' ),
                 'widgetSettingsUrl'         => admin_url( 'admin.php?page=sitestaffr-widget-settings' ),
+                'testWidgetUrl'            => class_exists( 'SiteStaffr_Test_Mode' ) ? SiteStaffr_Test_Mode::get_test_url() : '',
                 'generateDescriptionNonce' => wp_create_nonce( 'sitestaffr_generate_business_description' ),
+                'identityJobNonce'         => wp_create_nonce( 'sitestaffr_identity_job' ),
                 'restUrl'                  => esc_url_raw( rest_url( 'sitestaffr/v1/' ) ),
                 'restNonce'                => wp_create_nonce( 'wp_rest' ),
                 'checkoutComplete'         => $checkout_complete,
                 'i18n'                     => array(
                     'next'                    => __( 'Next', 'sitestaffr' ),
                     'businessNameRequired'    => __( 'Business name is required.', 'sitestaffr' ),
-                    'businessPhoneRequired'   => __( 'Business phone number is required.', 'sitestaffr' ),
-                    'invalidPhone'            => __( 'Please enter a valid 10-digit phone number.', 'sitestaffr' ),
+                    'invalidPhone'            => __( 'That phone number looks too short — double-check it or leave it blank.', 'sitestaffr' ),
                     'saveError'               => __( 'Error saving settings. Please try again.', 'sitestaffr' ),
                     'connectionError'         => __( 'Connection error. Please try again.', 'sitestaffr' ),
                     'checkoutFailed'          => __( 'Unable to start checkout. Please try again.', 'sitestaffr' ),
@@ -1274,11 +1266,21 @@ class SiteStaffr_Admin {
                     'checkoutSessionFailed'   => __( 'Failed to create checkout session.', 'sitestaffr' ),
                     'checkoutConnectionError' => __( 'Connection error while starting checkout. Please try again.', 'sitestaffr' ),
                     'allSet'                  => __( "You're All Set!", 'sitestaffr' ),
-                    'allSetDesc'              => __( 'Your AI voice agent is configured and ready. Here\'s what to do next:', 'sitestaffr' ),
-                    'nextStep1'               => __( 'Style your widget — choose colors, icons, and size to match your site', 'sitestaffr' ),
-                    'nextStep2'               => __( 'Your widget is already live on all pages — toggle it off or use shortcodes for specific pages', 'sitestaffr' ),
-                    'customizeWidget'         => __( 'Customize Your Widget', 'sitestaffr' ),
-                    'goToDashboard'           => __( 'Go to Dashboard', 'sitestaffr' ),
+                    'allSetDesc'              => __( 'Your AI agent is live on your site and ready to help visitors.', 'sitestaffr' ),
+                    'meetYourAgent'           => __( 'Meet your agent', 'sitestaffr' ),
+                    'meetYourAgentNote'       => __( 'Have a quick practice conversation — it won\'t appear in your stats or leads.', 'sitestaffr' ),
+                    'skipToDashboard'         => __( 'Skip to Dashboard', 'sitestaffr' ),
+                    'readFullDescription'     => __( 'Read full description', 'sitestaffr' ),
+                    'showLessDescription'     => __( 'Show less', 'sitestaffr' ),
+                    'scanPreparing'           => __( 'Finding your best pages...', 'sitestaffr' ),
+                    /* translators: %1: current page number, %2: total pages. */
+                    'scanLearning'            => __( 'Learning your website: page %1 of %2...', 'sitestaffr' ),
+                    'scanWriting'             => __( 'Writing your business description...', 'sitestaffr' ),
+                    'scanFailed'              => __( 'We could not learn your website automatically. Please write a short description below.', 'sitestaffr' ),
+                    /* translators: %d: number of pages read into the knowledge base. */
+                    'readPagesTitle'          => __( 'Your agent read %d pages of your site', 'sitestaffr' ),
+                    /* translators: %d: number of pages synced into the knowledge base. */
+                    'learnedFromPages'        => __( 'Below is the short summary it keeps in mind at all times. The full text of those %d pages is stored too — your agent searches it whenever a visitor asks something specific. Review it any time under My AI Agent → Knowledge.', 'sitestaffr' ),
                     'selectHours'             => __( 'Please select your business hours before continuing.', 'sitestaffr' ),
                     'addDescription'          => __( 'Please add a business description before continuing.', 'sitestaffr' ),
                     'generateDescription'     => __( 'Please generate a business description before continuing. Use the Scan My Website button above.', 'sitestaffr' ),
@@ -1315,7 +1317,9 @@ class SiteStaffr_Admin {
             'ajaxUrl' => admin_url( 'admin-ajax.php' ),
             'nonce'   => wp_create_nonce( 'sitestaffr_low_balance_dismiss' ),
         ) );
-        wp_add_inline_script( $this->plugin_name . '-tooltips', '(function(){var a=document.getElementById("sitestaffr-global-low-balance-alert");if(!a)return;var d=a.querySelector(".sitestaffr-alert-dismiss");if(!d)return;d.addEventListener("click",function(){a.style.transition="opacity 0.3s ease, max-height 0.3s ease";a.style.opacity="0";a.style.maxHeight="0";a.style.overflow="hidden";a.style.marginBottom="0";a.style.padding="0";setTimeout(function(){a.remove()},350);var c=sitestaffrAlertDismiss||{};var x=new XMLHttpRequest();x.open("POST",c.ajaxUrl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");var l=encodeURIComponent(a.getAttribute("data-alert-level")||"");x.send("action=sitestaffr_dismiss_low_balance_alert&nonce="+encodeURIComponent(c.nonce)+"&alert_level="+l)})})();' );
+        // Deferred to DOM-ready (jQuery is a dependency of tooltips): tooltips loads in the <head>,
+        // so this ran before the banner existed in the DOM and the dismiss button was never wired up.
+        wp_add_inline_script( $this->plugin_name . '-tooltips', 'jQuery(function(){var a=document.getElementById("sitestaffr-global-low-balance-alert");if(!a)return;var d=a.querySelector(".sitestaffr-alert-dismiss");if(!d)return;d.addEventListener("click",function(){a.style.transition="opacity 0.3s ease, max-height 0.3s ease";a.style.opacity="0";a.style.maxHeight="0";a.style.overflow="hidden";a.style.marginBottom="0";a.style.padding="0";setTimeout(function(){a.remove()},350);var c=sitestaffrAlertDismiss||{};var x=new XMLHttpRequest();x.open("POST",c.ajaxUrl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");var l=encodeURIComponent(a.getAttribute("data-alert-level")||"");x.send("action=sitestaffr_dismiss_low_balance_alert&nonce="+encodeURIComponent(c.nonce)+"&alert_level="+l)})});' );
 
         // Diagnostics page script (only when diagnostics files are present).
         if ( file_exists( SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-diagnostics.php' ) &&
@@ -1344,11 +1348,12 @@ class SiteStaffr_Admin {
         // Call Detail page scripts (copy session ID, ban IP, mark unread, delete, report issue).
         if ( $request_call_id > 0 ) {
             $this->enqueue_email_modal_assets( $this->get_configured_recipients() );
+            $this->enqueue_modal_component();
             wp_enqueue_script(
                 $this->plugin_name . '-call-detail',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-call-detail.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                array( 'jquery', $this->plugin_name . '-modal' ),
+                self::asset_version( 'admin/js/sitestaffr-call-detail.js' ),
                 true
             );
             wp_localize_script( $this->plugin_name . '-call-detail', 'sitestaffrCallDetailData', array(
@@ -1364,7 +1369,7 @@ class SiteStaffr_Admin {
                     'banFailed'        => __( 'Failed to ban IP address.', 'sitestaffr' ),
                     'banFailedRetry'   => __( 'Failed to ban IP address. Please try again.', 'sitestaffr' ),
                     'banned'           => __( 'Banned', 'sitestaffr' ),
-                    'confirmDelete'    => __( 'Are you sure you want to delete this conversation? This cannot be undone.', 'sitestaffr' ),
+                    'confirmDelete'    => __( 'Move this conversation to the trash? You can restore it from the Trash tab.', 'sitestaffr' ),
                     'deleteFailed'     => __( 'Failed to delete conversation.', 'sitestaffr' ),
                     'deleteFailedRetry' => __( 'Failed to delete conversation. Please try again.', 'sitestaffr' ),
                     'submitReport'     => __( 'Submit Report', 'sitestaffr' ),
@@ -1386,7 +1391,7 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-widget-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-widget-settings.js',
-                array( 'jquery', 'wp-color-picker' ),
+                array( 'jquery', 'wp-color-picker', 'sitestaffr-save-ux', 'sitestaffr-tabs' ),
                 SITESTAFFR_VERSION,
                 true
             );
@@ -1412,10 +1417,11 @@ class SiteStaffr_Admin {
              ( $screen && $screen->id === 'sitestaffr_page_sitestaffr-settings' ) ||
              'sitestaffr-settings' === $request_page_slug ) {
             // Enqueue settings page JS (copy, save, hours editor, generate description, etc.)
+            $this->enqueue_modal_component();
             wp_enqueue_script(
                 $this->plugin_name . '-settings-page',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-page.js',
-                array( 'jquery' ),
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux' ),
                 self::asset_version( 'admin/js/sitestaffr-settings-page.js' ),
                 true
             );
@@ -1443,6 +1449,7 @@ class SiteStaffr_Admin {
                     'sending'                => __( 'Sending...', 'sitestaffr' ),
                     'testEmailError'         => __( 'Error sending test email.', 'sitestaffr' ),
                     'connectionError'        => __( 'Connection error. Please try again.', 'sitestaffr' ),
+                    'testingConnection'      => __( 'Testing…', 'sitestaffr' ),
                     'invalidEmail'           => __( 'Please enter a valid email address.', 'sitestaffr' ),
                     'invalidCcEmails'        => __( 'Please enter valid CC email addresses, separated by commas.', 'sitestaffr' ),
                     'tooManyCcEmails'        => __( 'You can add up to 5 CC email addresses.', 'sitestaffr' ),
@@ -1458,7 +1465,7 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-settings-voice',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-voice.js',
-                array( 'jquery' ),
+                array( 'jquery', 'sitestaffr-save-ux' ),
                 SITESTAFFR_VERSION,
                 true
             );
@@ -1511,11 +1518,12 @@ class SiteStaffr_Admin {
         if ( $hook === 'sitestaffr_page_sitestaffr-usage' ||
              ( $screen && $screen->id === 'sitestaffr_page_sitestaffr-usage' ) ||
              'sitestaffr-usage' === $request_page_slug ) {
+            $this->enqueue_modal_component();
             wp_enqueue_script(
                 $this->plugin_name . '-usage-dashboard',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-usage-dashboard.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                array( 'jquery', $this->plugin_name . '-modal' ),
+                self::asset_version( 'admin/js/sitestaffr-usage-dashboard.js' ),
                 true
             );
 
@@ -1532,17 +1540,18 @@ class SiteStaffr_Admin {
             );
         }
 
-        // Dashboard page scripts (new calls toggle, copy phone, mark read/unread).
+        // Dashboard page scripts (attention list toggle + mark read, row navigation).
         if ( $hook === 'toplevel_page_sitestaffr' ||
              ( $screen && $screen->id === 'toplevel_page_sitestaffr' ) ||
              'sitestaffr' === $request_page_slug ) {
             // Only load on the dashboard (no call_id = not call detail view).
             if ( 0 === $request_call_id ) {
+                $this->enqueue_modal_component();
                 wp_enqueue_script(
                     $this->plugin_name . '-dashboard',
                     SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-dashboard.js',
-                    array( 'jquery' ),
-                    SITESTAFFR_VERSION,
+                    array( 'jquery', $this->plugin_name . '-modal' ),
+                    self::asset_version( 'admin/js/sitestaffr-dashboard.js' ),
                     true
                 );
                 wp_localize_script( $this->plugin_name . '-dashboard', 'sitestaffrDashboardData', array(
@@ -1550,14 +1559,7 @@ class SiteStaffr_Admin {
                         'ajax' => wp_create_nonce( 'sitestaffr_ajax_nonce' ),
                     ),
                     'i18n'   => array(
-                        'marking'            => __( 'Marking...', 'sitestaffr' ),
-                        'markAsReadTitle'    => __( 'Mark as read', 'sitestaffr' ),
-                        'markRead'           => __( 'Mark Read', 'sitestaffr' ),
-                        'markAsUnreadTitle'  => __( 'Mark as unread', 'sitestaffr' ),
-                        'markUnread'         => __( 'Mark Unread', 'sitestaffr' ),
-                        'newBadge'           => __( 'New', 'sitestaffr' ),
                         'errorMarkRead'      => __( 'Error marking conversation as read. Please try again.', 'sitestaffr' ),
-                        'errorMarkUnread'    => __( 'Error marking conversation as unread. Please try again.', 'sitestaffr' ),
                         'connectionError'    => __( 'Connection error. Please try again.', 'sitestaffr' ),
                         'allCaughtUp'        => __( "You're all caught up!", 'sitestaffr' ),
                         'noNewConversations' => __( 'No new conversations to review', 'sitestaffr' ),
@@ -1580,34 +1582,6 @@ class SiteStaffr_Admin {
             }
         }
 
-        // AI Knowledge page scripts
-        if ( false !== strpos( $hook, 'sitestaffr-knowledge' ) ||
-             'sitestaffr-knowledge' === $request_page_slug ) {
-            wp_enqueue_script(
-                $this->plugin_name . '-admin-knowledge',
-                SITESTAFFR_PLUGIN_URL . 'admin/js/admin-knowledge.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
-                true
-            );
-            wp_localize_script( $this->plugin_name . '-admin-knowledge', 'sitestaffr_knowledge', array(
-                'ajax_url'            => admin_url( 'admin-ajax.php' ),
-                'nonce'               => wp_create_nonce( 'sitestaffr_ajax_nonce' ),
-                'manual_nonce'        => wp_create_nonce( 'sitestaffr_knowledge_admin' ),
-                'knowledge_mode_nonce' => wp_create_nonce( 'sitestaffr_save_knowledge_mode' ),
-                'rest_url'            => esc_url_raw( rest_url( 'sitestaffr/v1/' ) ),
-                'rest_nonce'          => wp_create_nonce( 'wp_rest' ),
-                'version'             => SITESTAFFR_VERSION,
-            ) );
-            wp_enqueue_script(
-                $this->plugin_name . '-admin-knowledge-mode',
-                SITESTAFFR_PLUGIN_URL . 'admin/js/admin-knowledge-mode.js',
-                array( $this->plugin_name . '-admin-knowledge' ),
-                SITESTAFFR_VERSION,
-                true
-            );
-        }
-
         // My AI Agent page scripts.
         if ( false !== strpos( $hook, 'sitestaffr-my-agent' ) ||
              'sitestaffr-my-agent' === $request_page_slug ) {
@@ -1615,8 +1589,8 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-admin-knowledge',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-knowledge.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                array( 'jquery', $this->plugin_name . '-modal' ),
+                self::asset_version( 'admin/js/admin-knowledge.js' ),
                 true
             );
             wp_localize_script( $this->plugin_name . '-admin-knowledge', 'sitestaffr_knowledge', array(
@@ -1640,7 +1614,7 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-settings-voice',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-voice.js',
-                array( 'jquery' ),
+                array( 'jquery', 'sitestaffr-save-ux' ),
                 SITESTAFFR_VERSION,
                 true
             );
@@ -1673,12 +1647,12 @@ class SiteStaffr_Admin {
                 'before'
             );
 
-            // My AI Agent page JS (tabs, toggles, voice save).
+            // My AI Agent page JS (toggles, voice save; tabs = shared component).
             wp_enqueue_script(
                 $this->plugin_name . '-admin-my-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-my-agent.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs' ),
+                self::asset_version( 'admin/js/admin-my-agent.js' ),
                 true
             );
             wp_localize_script( $this->plugin_name . '-admin-my-agent', 'sitestaffrAgentData', array(
@@ -1686,8 +1660,6 @@ class SiteStaffr_Admin {
                     'agent' => wp_create_nonce( 'sitestaffr_agent_nonce' ),
                 ),
                 'i18n' => array(
-                    'saving'              => __( 'Saving...', 'sitestaffr' ),
-                    'saved'               => __( 'Saved!', 'sitestaffr' ),
                     'saveFailed'          => __( 'Save failed.', 'sitestaffr' ),
                     'confirmDelete'       => __( 'Delete this instruction?', 'sitestaffr' ),
                     'instructionEmpty'    => __( 'Instruction cannot be empty.', 'sitestaffr' ),
@@ -1704,7 +1676,7 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-notification-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-notification-settings.js',
-                array(),
+                array( 'sitestaffr-save-ux' ),
                 SITESTAFFR_VERSION,
                 true
             );
@@ -1712,8 +1684,6 @@ class SiteStaffr_Admin {
                 'ajaxurl' => admin_url( 'admin-ajax.php' ),
                 'nonce'   => wp_create_nonce( 'sitestaffr_admin_nonce' ),
                 'i18n'    => array(
-                    'saving'  => __( 'Saving…', 'sitestaffr' ),
-                    'saved'   => __( 'Saved.', 'sitestaffr' ),
                     'sending' => __( 'Sending…', 'sitestaffr' ),
                     'sent'    => __( 'Test email sent.', 'sitestaffr' ),
                     'error'   => __( 'Something went wrong.', 'sitestaffr' ),
@@ -1726,8 +1696,8 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-admin-blog-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-blog-agent.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-tabs' ),
+                self::asset_version( 'admin/js/admin-blog-agent.js' ),
                 true
             );
             $blog_settings = SiteStaffr_Blog_Manager::get_settings();
@@ -1763,8 +1733,12 @@ class SiteStaffr_Admin {
                         'created'        => __( 'Created', 'sitestaffr' ),
                         'actions'        => __( 'Actions', 'sitestaffr' ),
                         'ready'          => __( 'Ready', 'sitestaffr' ),
+                        'readyForReview' => __( 'Ready for review', 'sitestaffr' ),
                         'publishedStatus'  => __( 'Published', 'sitestaffr' ),
                         'failed'           => __( 'Failed', 'sitestaffr' ),
+                        'viewLive'         => __( 'View live', 'sitestaffr' ),
+                        'retry'            => __( 'Retry', 'sitestaffr' ),
+                        'failReasonDefault' => __( 'Generation didn\'t finish — it timed out or the service was interrupted. Retry to try again.', 'sitestaffr' ),
                         'upcoming'         => __( 'Upcoming Topics', 'sitestaffr' ),
                         'generatedPosts'   => __( 'Generated Posts', 'sitestaffr' ),
                         'publishes'        => __( 'Publishes (ET)', 'sitestaffr' ),
@@ -1777,12 +1751,12 @@ class SiteStaffr_Admin {
                         'editTopicKeyword' => __( 'Target keyword', 'sitestaffr' ),
                         'editRequired'     => __( 'Enter both a title and a keyword.', 'sitestaffr' ),
                         'updateFailed'     => __( 'Could not save changes. Please try again.', 'sitestaffr' ),
-                        'confirmSkipTopic' => __( 'Skip this topic? A fresh replacement will be suggested, using 1 of your monthly topic credits.', 'sitestaffr' ),
+                        'confirmSkipTopic' => __( 'Skip this topic? A fresh replacement will be suggested.', 'sitestaffr' ),
                         'suggesting'       => __( 'Thinking of a topic...', 'sitestaffr' ),
                         'suggestFailed'    => __( 'Could not suggest a topic. Please try again.', 'sitestaffr' ),
                         'generateNow'      => __( 'Generate', 'sitestaffr' ),
                         'confirmGenerateTopic' => __( 'Generate a post from this topic now? This uses 1 of your monthly post credits.', 'sitestaffr' ),
-                        'upcomingTooltip'  => __( 'AI-suggested topics waiting to be written. Generate one now, skip it for a fresh replacement (1 topic credit), or let Autopilot work through the list on schedule.', 'sitestaffr' ),
+                        'upcomingTooltip'  => __( 'AI-suggested topics waiting to be written. Generate one now, skip it for a fresh replacement, or let Autopilot work through the list on schedule.', 'sitestaffr' ),
                         'imageGenFailed'   => __( 'Post saved. Featured image generation failed — add one manually in the editor.', 'sitestaffr' ),
                     ),
                     'settings' => array(
@@ -1806,15 +1780,95 @@ class SiteStaffr_Admin {
             $page_slug === 'sitestaffr-setup'
         );
         if ( $is_sitestaffr_admin_page && ! $is_setup_wizard_page ) {
+            $this->enqueue_modal_component();
             wp_enqueue_script(
                 $this->plugin_name . '-buy-modal',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-buy-modal.js',
-                array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                array( 'jquery', $this->plugin_name . '-modal' ),
+                self::asset_version( 'admin/js/sitestaffr-buy-modal.js' ),
                 true
             );
         }
 
+    }
+
+    /**
+     * Register the shared save-UX helpers (inline status + dirty-state guard,
+     * admin/js/sitestaffr-save-ux.js). Called once at the top of
+     * enqueue_scripts(); the script only ships on pages where an enqueued
+     * script lists 'sitestaffr-save-ux' as a dependency.
+     *
+     * @since 1.33.8
+     */
+    public static function register_save_ux() {
+        if ( wp_script_is( 'sitestaffr-save-ux', 'registered' ) ) {
+            return;
+        }
+        wp_register_script(
+            'sitestaffr-save-ux',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-save-ux.js',
+            array(),
+            self::asset_version( 'admin/js/sitestaffr-save-ux.js' ),
+            true
+        );
+        wp_localize_script( 'sitestaffr-save-ux', 'sitestaffrSaveUxL10n', array(
+            'saving' => __( 'Saving…', 'sitestaffr' ),
+            'saved'  => __( 'Saved.', 'sitestaffr' ),
+            'error'  => __( 'Save failed.', 'sitestaffr' ),
+        ) );
+    }
+
+    /**
+     * Register the shared tabs behavior (admin/js/sitestaffr-tabs.js). Called
+     * once at the top of enqueue_scripts(); the script auto-initializes every
+     * `.sitestaffr-agent-tabs` tablist and only ships on pages where an
+     * enqueued script lists 'sitestaffr-tabs' as a dependency.
+     *
+     * @since 1.33.9
+     */
+    public static function register_tabs() {
+        if ( wp_script_is( 'sitestaffr-tabs', 'registered' ) ) {
+            return;
+        }
+        wp_register_script(
+            'sitestaffr-tabs',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-tabs.js',
+            array(),
+            self::asset_version( 'admin/js/sitestaffr-tabs.js' ),
+            true
+        );
+    }
+
+    /**
+     * Enqueue the shared modal component (admin/js/sitestaffr-modal.js) and its
+     * localized default labels. Static so any context (e.g. the deactivator on
+     * plugins.php) can single-register it; safe to call repeatedly — every
+     * script that opens a dialog should list 'sitestaffr-modal' as a dependency.
+     *
+     * @since 1.33.6
+     */
+    public static function enqueue_modal_component() {
+        // Guard on 'registered', NOT 'enqueued' — wp_script_is( x, 'enqueued' )
+        // is also true when x is merely a dependency of a queued script, which
+        // would skip registration here and make WP drop every dependent script.
+        if ( wp_script_is( 'sitestaffr-modal', 'registered' ) ) {
+            wp_enqueue_script( 'sitestaffr-modal' );
+            return;
+        }
+        wp_enqueue_script(
+            'sitestaffr-modal',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-modal.js',
+            array(),
+            self::asset_version( 'admin/js/sitestaffr-modal.js' ),
+            true
+        );
+        wp_localize_script( 'sitestaffr-modal', 'sitestaffrModalL10n', array(
+            'confirm'    => __( 'Confirm', 'sitestaffr' ),
+            'cancel'     => __( 'Cancel', 'sitestaffr' ),
+            'ok'         => __( 'OK', 'sitestaffr' ),
+            'areYouSure' => __( 'Are you sure?', 'sitestaffr' ),
+            'notice'     => __( 'Notice', 'sitestaffr' ),
+        ) );
     }
 
     /**
@@ -1893,17 +1947,18 @@ class SiteStaffr_Admin {
             $recipients = $this->get_configured_recipients();
         }
 
+        $this->enqueue_modal_component();
         wp_enqueue_style(
             $this->plugin_name . '-email-modal',
             SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-email-modal.css',
             array(),
-            SITESTAFFR_VERSION
+            self::asset_version( 'admin/css/sitestaffr-email-modal.css' )
         );
         wp_enqueue_script(
             $this->plugin_name . '-email-modal',
             SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-email-modal.js',
-            array(),
-            SITESTAFFR_VERSION,
+            array( $this->plugin_name . '-modal' ),
+            self::asset_version( 'admin/js/sitestaffr-email-modal.js' ),
             true
         );
         wp_localize_script( $this->plugin_name . '-email-modal', 'sitestaffrEmailModal', array(
@@ -2305,10 +2360,12 @@ class SiteStaffr_Admin {
             $nonce_map = array(
                 'mark_read_single'        => 'sitestaffr_mark_read_' . $call_id,
                 'mark_unread_single'      => 'sitestaffr_mark_unread_' . $call_id,
+                'mark_all_read'           => 'sitestaffr_mark_all_read',
                 'delete_single'           => 'sitestaffr_delete_' . $call_id,
                 'restore_single'          => 'sitestaffr_restore_' . $call_id,
                 'permanent_delete_single' => 'sitestaffr_permanent_delete_' . $call_id,
                 'empty_trash'             => 'sitestaffr_empty_trash',
+                'unban_single'            => 'sitestaffr_unban',
             );
             if ( ! isset( $nonce_map[ $action ] ) || ! wp_verify_nonce( $nonce, $nonce_map[ $action ] ) ) {
                 wp_die( esc_html__( 'Security check failed.', 'sitestaffr' ) );
@@ -2325,6 +2382,18 @@ class SiteStaffr_Admin {
                 case 'mark_unread_single':
                     SiteStaffr_Call_Manager::mark_as_unread( array( $call_id ) );
                     $redirect_url = add_query_arg( array( 'message' => 'marked_unread', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
+                    break;
+
+                case 'mark_all_read':
+                    SiteStaffr_Call_Manager::mark_all_read();
+                    $redirect_url = add_query_arg( array( 'message' => 'all_marked_read', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
+                    break;
+
+                case 'unban_single':
+                    if ( isset( $_GET['ban_key'] ) && class_exists( 'SiteStaffr_Ban_Manager' ) ) {
+                        SiteStaffr_Ban_Manager::unban_by_key( sanitize_text_field( wp_unslash( $_GET['ban_key'] ) ) );
+                    }
+                    $redirect_url = add_query_arg( array( 'message' => 'unbanned', 'view' => 'banned', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), remove_query_arg( 'ban_key', $redirect_url ) );
                     break;
 
                 case 'delete_single':
@@ -2505,7 +2574,7 @@ class SiteStaffr_Admin {
         // Business Hours - use custom editor instead of text field
         add_settings_field(
             'business_hours',
-            __( 'Business Operating Hours', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'When is your physical business open? Your AI voice agent answers calls 24/7, but will inform visitors of your actual business hours.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
+            __( 'Business Operating Hours', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'When is your physical business open? Your AI agent answers visitors 24/7, but will inform them of your actual business hours.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
             array( $this, 'render_business_hours_field' ),
             'sitestaffr-settings',
             'sitestaffr_business_section',
@@ -3023,7 +3092,7 @@ class SiteStaffr_Admin {
         /*
         add_settings_field(
             'notification_email',
-            __( 'Notification Email', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'Receive email notifications when calls are completed. You\'ll get transcripts and visitor information.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
+            __( 'Notification Email', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'Receive email notifications when conversations are completed. You\'ll get transcripts and visitor information.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
             array( $this, 'render_text_field' ),
             'sitestaffr-settings',
             'sitestaffr_business_section',
@@ -3948,7 +4017,7 @@ class SiteStaffr_Admin {
             <span><?php esc_html_e( 'Enable Realtime Voice (Natural AI conversations with instant responses)', 'sitestaffr' ); ?></span>
         </label>
         <p class="description" style="margin-top: 10px;">
-            <?php esc_html_e( 'When enabled, calls use low-latency voice streaming for natural conversations with instant responses. When disabled, traditional text-based mode is used (slower but more stable).', 'sitestaffr' ); ?>
+            <?php esc_html_e( 'When enabled, conversations use low-latency voice streaming for natural back-and-forth with instant responses. When disabled, traditional text-based mode is used (slower but more stable).', 'sitestaffr' ); ?>
         </p>
 
         <div id="sitestaffr-realtime-status" style="margin-top: 15px; padding: 12px; background: #f0f0f1; border-left: 4px solid #2271b1; border-radius: 4px;">
@@ -4213,6 +4282,13 @@ class SiteStaffr_Admin {
         // Fixed Widget Auto-Display
         if ( isset( $input['fixed_auto_display'] ) ) {
             $sanitized['fixed_auto_display'] = ! empty( $input['fixed_auto_display'] );
+        }
+
+        // Active visual preset per widget (presets-row UI state).
+        foreach ( array( 'fixed_preset', 'button_preset' ) as $preset_key ) {
+            if ( isset( $input[ $preset_key ] ) ) {
+                $sanitized[ $preset_key ] = sanitize_key( $input[ $preset_key ] );
+            }
         }
 
         // Fixed Widget Settings
@@ -4616,100 +4692,6 @@ class SiteStaffr_Admin {
     public function display_setup_wizard() {
         include_once SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-setup-wizard.php';
     }
-
-    /**
-     * Display low balance admin notice.
-     *
-     * Shows a notice banner when the minute balance is low relative to the
-     * user's plan quota. Thresholds are hybrid (percentage + absolute) so that
-     * small plans are not over-alerted and large plans are not under-alerted:
-     *
-     *  Critical : < 5% remaining  OR < 2 minutes  (notice-error)
-     *  Warning  : < 15% remaining OR < 5 minutes  (notice-warning)
-     *  Info     : < 25% remaining OR < 15 minutes (notice-info)
-     *  Otherwise: no notice
-     *
-     * @since    1.0.0
-     */
-    public function display_low_balance_notice() {
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing check.
-        $current_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-
-        // Only show on SiteStaffr admin pages
-        if ( '' === $current_page || strpos( $current_page, 'sitestaffr' ) !== 0 ) {
-            return;
-        }
-
-        // Get minute balance
-        $usage_manager = SiteStaffr_Usage_Manager::get_instance();
-        $balance = $usage_manager->get_minutes_balance();
-        $total = $balance['total'];
-
-        // Read billing cache to determine the active plan and compute percentage.
-        $billing_cache = array();
-        if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
-            $billing_cache = SiteStaffr_Billing_State::get_cache();
-        }
-        $plan_key = isset( $billing_cache['plan_name'] ) ? sanitize_key( $billing_cache['plan_name'] ) : 'starter';
-        $plan_quotas = array( 'trial' => 30, 'starter' => 60, 'business' => 300, 'pro' => 700 );
-        $included_quota = isset( $plan_quotas[ $plan_key ] ) ? (int) $plan_quotas[ $plan_key ] : 60;
-        $total_quota = $included_quota + $balance['purchased'];
-        $percentage = ( $total_quota > 0 ) ? ( $total / $total_quota ) * 100 : 0;
-
-        // Determine notice level using hybrid plan-aware thresholds.
-        if ( $percentage < 5 || $total < 2 ) {
-            // Critical: Red alert
-            $notice_class = 'notice-error';
-            $icon = 'warning';
-            $message = sprintf(
-                /* translators: 1: Remaining minutes, 2: Percentage */
-                __( 'Critical: Only %1$d minutes remaining (%2$d%%)! Purchase more minutes to avoid service interruption.', 'sitestaffr' ),
-                $total,
-                round( $percentage )
-            );
-        } elseif ( $percentage < 15 || $total < 5 ) {
-            // Warning: Yellow warning
-            $notice_class = 'notice-warning';
-            $icon = 'info';
-            $message = sprintf(
-                /* translators: 1: Remaining minutes, 2: Total quota minutes, 3: Percentage */
-                __( 'Low Minute Balance: You have %1$d of %2$d minutes remaining (%3$d%%). Consider purchasing more minutes.', 'sitestaffr' ),
-                $total,
-                $total_quota,
-                round( $percentage )
-            );
-        } elseif ( $percentage < 25 || $total < 15 ) {
-            // Info: Soft reminder
-            $notice_class = 'notice-info';
-            $icon = 'info';
-            $message = sprintf(
-                /* translators: 1: Remaining minutes, 2: Total quota minutes, 3: Percentage */
-                __( 'Approaching Low Balance: You have %1$d of %2$d minutes remaining (%3$d%%). Consider purchasing more to avoid interruption.', 'sitestaffr' ),
-                $total,
-                $total_quota,
-                round( $percentage )
-            );
-        } else {
-            // No notice needed
-            return;
-        }
-
-        // Display notice
-        ?>
-        <div class="notice <?php echo esc_attr( $notice_class ); ?> is-dismissible">
-            <p>
-                <span class="dashicons dashicons-<?php echo esc_attr( $icon ); ?>" style="vertical-align: middle; margin-right: 5px;"></span>
-                <strong><?php echo esc_html( $message ); ?></strong>
-            </p>
-            <p>
-                <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>" class="button button-primary">
-                    <?php esc_html_e( 'Purchase Minutes', 'sitestaffr' ); ?>
-                </a>
-            </p>
-        </div>
-        <?php
-    }
-
 
 
     /**

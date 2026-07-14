@@ -15,18 +15,6 @@
         var isSavingVoice = false;
         var queuedVoice = null;
 
-        function showVoiceSaveStatus(message, statusClass) {
-            var $status = $('#sitestaffr-voice-save-status');
-            if (!$status.length) {
-                return;
-            }
-
-            $status
-                .removeClass('is-saving is-success is-error')
-                .addClass(statusClass || '')
-                .html(message || '');
-        }
-
         function saveVoiceSelection(selectedVoice) {
             if (!window.sitestaffrSettingsVoice || !sitestaffrSettingsVoice.ajaxUrl || !sitestaffrSettingsVoice.nonce) {
                 return;
@@ -37,8 +25,10 @@
                 return;
             }
 
+            // Instant-save: status feedback only, no dirty tracking.
+            var status = SiteStaffrSaveUX.status('#sitestaffr-voice-save-status');
             isSavingVoice = true;
-            showVoiceSaveStatus('Saving voice...', 'is-saving');
+            status.saving();
 
             $.ajax({
                 url: sitestaffrSettingsVoice.ajaxUrl,
@@ -50,16 +40,14 @@
                 },
                 success: function(response) {
                     if (response && response.success) {
-                        showVoiceSaveStatus('Voice saved', 'is-success');
+                        status.saved();
                     } else {
-                        var msg = (response && response.data && response.data.message)
-                            ? response.data.message
-                            : 'Could not save voice. Please retry.';
-                        showVoiceSaveStatus(msg, 'is-error');
+                        // Falls back to the component's localized "Save failed."
+                        status.error(response && response.data && response.data.message);
                     }
                 },
                 error: function() {
-                    showVoiceSaveStatus('Could not save voice. Please retry.', 'is-error');
+                    status.error();
                 },
                 complete: function() {
                     isSavingVoice = false;
@@ -72,12 +60,6 @@
                     }
 
                     queuedVoice = null;
-
-                    if ($('#sitestaffr-voice-save-status').hasClass('is-success')) {
-                        setTimeout(function() {
-                            $('#sitestaffr-voice-save-status').html('').removeClass('is-success');
-                        }, 1400);
-                    }
                 }
             });
         }

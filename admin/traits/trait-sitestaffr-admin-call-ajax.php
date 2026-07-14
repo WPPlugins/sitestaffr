@@ -38,7 +38,7 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 		$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
 		if ( $call_id <= 0 ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: Invalid call ID for mark as read' );
-			wp_send_json_error( array( 'message' => __( 'Invalid call ID.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Invalid conversation ID.', 'sitestaffr' ) ) );
 			return;
 		}
 
@@ -48,13 +48,13 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 			if ( $result ) {
 				wp_send_json_success(
 					array(
-						'message' => __( 'Call marked as read.', 'sitestaffr' ),
+						'message' => __( 'Conversation marked as read.', 'sitestaffr' ),
 						'call_id' => $call_id,
 					)
 				);
 			} else {
 				SiteStaffr_Logger::legacy( "SiteStaffr Admin: Failed to mark call #{$call_id} as read" );
-				wp_send_json_error( array( 'message' => __( 'Failed to mark call as read. Please try again.', 'sitestaffr' ) ) );
+				wp_send_json_error( array( 'message' => __( 'Failed to mark the conversation as read. Please try again.', 'sitestaffr' ) ) );
 			}
 		} else {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: SiteStaffr_Call_Manager class not found' );
@@ -84,7 +84,7 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 		$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
 		if ( $call_id <= 0 ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: Invalid call ID for mark as unread' );
-			wp_send_json_error( array( 'message' => __( 'Invalid call ID.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Invalid conversation ID.', 'sitestaffr' ) ) );
 			return;
 		}
 
@@ -102,14 +102,14 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 		if ( $updated !== false ) {
 			wp_send_json_success(
 				array(
-					'message' => __( 'Call marked as unread.', 'sitestaffr' ),
+					'message' => __( 'Conversation marked as unread.', 'sitestaffr' ),
 					'call_id' => $call_id,
 				)
 			);
 		} else {
 			$updated_dump = wp_json_encode( $updated );
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: Failed to mark call #' . $call_id . ' as unread. wpdb->update returned: ' . ( false !== $updated_dump ? $updated_dump : '(json_encode_failed)' ) );
-			wp_send_json_error( array( 'message' => __( 'Failed to mark call as unread. Please try again.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Failed to mark the conversation as unread. Please try again.', 'sitestaffr' ) ) );
 		}
 	}
 
@@ -135,7 +135,7 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 		$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
 		if ( $call_id <= 0 ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: Invalid call ID for delete' );
-			wp_send_json_error( array( 'message' => __( 'Invalid call ID.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Invalid conversation ID.', 'sitestaffr' ) ) );
 			return;
 		}
 
@@ -150,7 +150,7 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 			);
 		} else {
 			SiteStaffr_Logger::legacy( "SiteStaffr Admin: Failed to trash call #{$call_id}." );
-			wp_send_json_error( array( 'message' => __( 'Failed to delete call. Please try again.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Failed to delete the conversation. Please try again.', 'sitestaffr' ) ) );
 		}
 	}
 
@@ -173,7 +173,7 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 
 		$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
 		if ( $call_id <= 0 ) {
-			wp_send_json_error( array( 'message' => __( 'Invalid call ID.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Invalid conversation ID.', 'sitestaffr' ) ) );
 			return;
 		}
 
@@ -209,7 +209,7 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 
 		$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
 		if ( $call_id <= 0 ) {
-			wp_send_json_error( array( 'message' => __( 'Invalid call ID.', 'sitestaffr' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Invalid conversation ID.', 'sitestaffr' ) ) );
 			return;
 		}
 

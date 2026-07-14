@@ -128,6 +128,27 @@ $sitestaffr_page_title = ! empty( $business_name )
 								</div>
 							</div>
 						<?php endforeach; ?>
+						<?php
+						// How the conversation ended — same allowlist as the admin detail
+						// view, so the shared/printed record tells the whole story.
+						$sitestaffr_ended_by_labels = array(
+							'ai_ended'     => __( 'AI wrapped up', 'sitestaffr' ),
+							'visitor_left' => __( 'Visitor left', 'sitestaffr' ),
+							'timed_out'    => __( 'Timed out (inactivity)', 'sitestaffr' ),
+						);
+						$sitestaffr_ended_by = isset( $call->ended_by ) ? $call->ended_by : '';
+						if ( isset( $sitestaffr_ended_by_labels[ $sitestaffr_ended_by ] ) ) :
+							?>
+							<p class="sitestaffr-tv-ended-by">
+								<?php
+								echo esc_html( sprintf(
+									/* translators: %s: how the conversation ended (e.g. "visitor left"). */
+									__( '— Conversation ended: %s —', 'sitestaffr' ),
+									$sitestaffr_ended_by_labels[ $sitestaffr_ended_by ]
+								) );
+								?>
+							</p>
+						<?php endif; ?>
 					</div>
 				<?php endif; ?>
 			</div>

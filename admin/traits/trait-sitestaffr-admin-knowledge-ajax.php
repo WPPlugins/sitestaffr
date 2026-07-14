@@ -38,6 +38,11 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             'order'          => 'ASC',
         ) );
 
+        // Dates display in Eastern Time (site-wide convention). Stored values
+        // are site-local wall-clock strings (post_modified / current_time),
+        // so parse in the site timezone before converting.
+        $display_tz = new DateTimeZone( 'America/New_York' );
+
         $items = array();
         foreach ( $posts as $post ) {
             $synced_at    = get_post_meta( $post->ID, '_sitestaffr_knowledge_synced', true );
@@ -55,18 +60,39 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
                 'id'            => $post->ID,
                 'title'         => $post->post_title,
                 'post_type'     => $post->post_type,
-                'modified'      => $post_modified,
+                'modified'      => $this->format_knowledge_date( $post_modified, $display_tz ),
                 'synced_at'     => $synced_at ? $synced_at : null,
                 'status'        => $status,
             );
         }
 
         $stats = SiteStaffr_Knowledge_Manager::get_stats();
+        if ( ! empty( $stats['last_synced'] ) ) {
+            $stats['last_synced'] = $this->format_knowledge_date( (string) $stats['last_synced'], $display_tz );
+        }
 
         wp_send_json_success( array(
-            'items' => $items,
-            'stats' => $stats,
+            'items'      => $items,
+            'stats'      => $stats,
+            'top_chunks' => SiteStaffr_Knowledge_Manager::get_top_chunks( 5 ),
         ) );
+    }
+
+    /**
+     * Format a site-local MySQL datetime as an Eastern Time date for display.
+     *
+     * @param string       $datetime   Site-local MySQL datetime string.
+     * @param DateTimeZone $display_tz Target display timezone.
+     * @return string
+     */
+    private function format_knowledge_date( $datetime, $display_tz ) {
+        try {
+            $date = new DateTime( $datetime, wp_timezone() );
+        } catch ( Exception $e ) {
+            return '';
+        }
+
+        return wp_date( 'M j, Y', $date->getTimestamp(), $display_tz );
     }
 
     /**

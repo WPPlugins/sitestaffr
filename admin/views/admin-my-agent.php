@@ -19,47 +19,54 @@ if ( ! defined( 'WPINC' ) ) {
 $settings = get_option( 'sitestaffr_settings', array() );
 $admin = $this;
 ?>
-<div class="wrap sitestaffr-my-agent-wrap" style="max-width: 1200px; margin: 0 auto;">
+<div class="wrap sitestaffr-wrap sitestaffr-my-agent-wrap">
     <?php
     $sitestaffr_page_title = __( 'My AI Agent', 'sitestaffr' );
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
     ?>
 
-    <!-- Agent Type Selector -->
-    <div class="sitestaffr-agent-selector" role="radiogroup" aria-label="<?php esc_attr_e( 'Agent type', 'sitestaffr' ); ?>">
-        <button type="button" class="sitestaffr-agent-type-card is-active" data-agent="voice-text" role="radio" aria-checked="true">
+    <!-- Agent Section Selector — Knowledge first (the shared brain), then the agents -->
+    <div class="sitestaffr-agent-selector" role="radiogroup" aria-label="<?php esc_attr_e( 'AI agent sections', 'sitestaffr' ); ?>">
+        <button type="button" class="sitestaffr-agent-type-card is-active" data-agent="knowledge" role="radio" aria-checked="true">
+            <span class="dashicons dashicons-database" aria-hidden="true"></span>
+            <span class="sitestaffr-agent-type-label"><?php esc_html_e( 'Knowledge', 'sitestaffr' ); ?></span>
+        </button>
+        <button type="button" class="sitestaffr-agent-type-card" data-agent="voice-text" role="radio" aria-checked="false">
             <span class="dashicons dashicons-microphone" aria-hidden="true"></span>
             <span class="sitestaffr-agent-type-label"><?php esc_html_e( 'Voice & Text Agent', 'sitestaffr' ); ?></span>
         </button>
         <button type="button" class="sitestaffr-agent-type-card" data-agent="blog" role="radio" aria-checked="false">
             <span class="dashicons dashicons-edit-large" aria-hidden="true"></span>
             <span class="sitestaffr-agent-type-label"><?php esc_html_e( 'Blog Agent', 'sitestaffr' ); ?></span>
-            <span class="sitestaffr-agent-type-badge"><?php esc_html_e( 'NEW', 'sitestaffr' ); ?></span>
-        </button>
-        <button type="button" class="sitestaffr-agent-type-card is-disabled" disabled aria-disabled="true">
-            <span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
-            <span class="sitestaffr-agent-type-label"><?php esc_html_e( 'More', 'sitestaffr' ); ?></span>
         </button>
     </div>
 
+    <!-- Knowledge Panel — first tab; the shared brain that powers every agent -->
+    <div class="sitestaffr-agent-panel" data-agent="knowledge" id="sitestaffr-knowledge">
+        <div class="sitestaffr-agent-tabpanel sitestaffr-settings">
+            <section class="sitestaffr-settings-card">
+                <header class="sitestaffr-settings-card-header">
+                    <h2>
+                        <span class="dashicons dashicons-database" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Knowledge', 'sitestaffr' ); ?>
+                        <span class="sitestaffr-knowledge-hub-badge"><?php esc_html_e( 'Powers all your agents', 'sitestaffr' ); ?></span>
+                    </h2>
+                </header>
+                <div class="sitestaffr-settings-card-body">
+                    <p class="description"><?php esc_html_e( 'Select pages and posts your AI learns from. Every agent — voice, text chat, and blog — answers and writes from this shared knowledge.', 'sitestaffr' ); ?></p>
+                    <?php
+                    $sitestaffr_embedded = true;
+                    require SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-knowledge.php';
+                    ?>
+                </div>
+            </section>
+        </div>
+    </div>
+
     <!-- Voice & Text Agent Panel -->
-    <div class="sitestaffr-agent-panel" data-agent="voice-text">
+    <div class="sitestaffr-agent-panel" data-agent="voice-text" style="display: none;">
 
-        <div class="sitestaffr-agent-tabs" role="tablist" aria-label="<?php esc_attr_e( 'AI Agent configuration tabs', 'sitestaffr' ); ?>">
-            <button type="button" role="tab" class="sitestaffr-agent-tab is-active" aria-selected="true" aria-controls="agent-tab-knowledge" id="agent-tab-btn-knowledge"><?php esc_html_e( 'Knowledge', 'sitestaffr' ); ?></button>
-            <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="agent-tab-voice-behavior" id="agent-tab-btn-voice-behavior" tabindex="-1"><?php esc_html_e( 'Voice & Behavior', 'sitestaffr' ); ?></button>
-        </div>
-
-        <!-- Knowledge Tab -->
-        <div id="agent-tab-knowledge" role="tabpanel" class="sitestaffr-agent-tabpanel" aria-labelledby="agent-tab-btn-knowledge">
-            <?php
-            $sitestaffr_embedded = true;
-            require SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-knowledge.php';
-            ?>
-        </div>
-
-        <!-- Voice & Behavior Tab -->
-        <div id="agent-tab-voice-behavior" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="agent-tab-btn-voice-behavior" hidden>
+        <div class="sitestaffr-agent-tabpanel sitestaffr-settings">
 
             <!-- Voice Section -->
             <section class="sitestaffr-settings-card">
@@ -216,7 +223,7 @@ $admin = $this;
                 <header class="sitestaffr-settings-card-header">
                     <h2>
                         <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
-                        <?php esc_html_e( 'Email Notification Settings', 'sitestaffr' ); ?>
+                        <?php esc_html_e( 'Conversation Notifications', 'sitestaffr' ); ?>
                     </h2>
                 </header>
                 <div class="sitestaffr-settings-card-body">

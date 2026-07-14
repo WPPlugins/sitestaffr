@@ -199,6 +199,16 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
 
         /**
+         * Test Mode - token plumbing for "Test your widget" sessions.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-test-mode.php';
+
+        /**
+         * Shareable Usage & Analytics report (token-authenticated public page).
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-report.php';
+
+        /**
          * Blog Review & Publish — no-login review/edit/publish route.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-review.php';
@@ -212,6 +222,16 @@ class SiteStaffr {
          * Knowledge Manager - DB operations for RAG chunk storage and vector search.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
+
+        /**
+         * Background Business Identity job — learns the site on cron so the work
+         * survives the owner closing the wizard tab.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-identity-job.php';
+        add_action( 'sitestaffr_identity_job_tick', array( 'SiteStaffr_Identity_Job', 'tick' ) );
+        // A brand-new site may have no visitors to drive WP-Cron, and some hosts drop
+        // cron events. Every admin page load re-arms an unfinished job.
+        add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'ensure_scheduled' ) );
 
         /**
          * Blog Manager - Blog post job CRUD and WordPress draft creation.
@@ -361,6 +381,11 @@ class SiteStaffr {
         // isn't found because it's registered too late in the request lifecycle.
         $this->loader->add_action( 'wp_ajax_sitestaffr_save_wizard', $plugin_admin, 'ajax_save_wizard' );
 
+        // Background Business Identity job: the wizard starts it and polls it; the
+        // work itself runs on cron (SiteStaffr_Identity_Job).
+        $this->loader->add_action( 'wp_ajax_sitestaffr_start_identity_job', $plugin_admin, 'ajax_start_identity_job' );
+        $this->loader->add_action( 'wp_ajax_sitestaffr_identity_job_status', $plugin_admin, 'ajax_identity_job_status' );
+
         // Late-priority hook to dequeue block editor scripts that other plugins may have enqueued
         // This prevents wp.data undefined errors on the setup wizard page
         $this->loader->add_action( 'admin_enqueue_scripts', $plugin_admin, 'dequeue_block_editor_scripts_late', 999 );
@@ -484,6 +509,7 @@ class SiteStaffr {
         $transcript_viewer = new SiteStaffr_Transcript_Viewer();
         $this->loader->add_action( 'template_redirect', $transcript_viewer, 'maybe_render_transcript' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Leads', 'maybe_render_leads_page' );
+        $this->loader->add_action( 'template_redirect', 'SiteStaffr_Usage_Report', 'maybe_render_report_page' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Blog_Review', 'maybe_render_review' );
     }
 

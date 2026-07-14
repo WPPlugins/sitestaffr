@@ -40,12 +40,188 @@
 		// Initialize per-section AJAX save buttons
 		initSectionSave();
 
-		// Initialize tab switching and border-dependent field visibility
-		initTabs();
+		// Presets row + brand color + reset-to-preset
+		initPresets();
+
+		// Preview backdrop toggle (light / dark / custom)
+		initPreviewBackdrops();
+
+		// Border-dependent field visibility (tabs = shared component)
 		toggleBorderDependents('fixed');
 		toggleBorderDependents('button');
 
 	});
+
+	// =========================================================================
+	// STYLE PRESETS — one click sets shape/style fields; brand color drives the
+	// palette. Presets pre-fill the Advanced fields; values stay the source of
+	// truth (saving works exactly as before).
+	// =========================================================================
+
+	var WS_PRESETS = {
+		fixed: {
+			round:   { outline: false, fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 200, fixed_border_radius_right: 200, fixed_border_radius_bottom: 200, fixed_border_radius_left: 200, fixed_border_style: 'none', fixed_border_width: 0 } },
+			soft:    { outline: false, fields: { fixed_border_radius_locked: false, fixed_border_radius_top: 20, fixed_border_radius_right: 20, fixed_border_radius_bottom: 20, fixed_border_radius_left: 0, fixed_border_style: 'none', fixed_border_width: 0 } },
+			rounded: { outline: false, fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 16, fixed_border_radius_right: 16, fixed_border_radius_bottom: 16, fixed_border_radius_left: 16, fixed_border_style: 'none', fixed_border_width: 0 } },
+			square:  { outline: false, fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 4, fixed_border_radius_right: 4, fixed_border_radius_bottom: 4, fixed_border_radius_left: 4, fixed_border_style: 'none', fixed_border_width: 0 } },
+			outline: { outline: true,  fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 200, fixed_border_radius_right: 200, fixed_border_radius_bottom: 200, fixed_border_radius_left: 200, fixed_border_style: 'solid', fixed_border_width: 2 } }
+		},
+		button: {
+			pill:     { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 80, button_border_radius_right: 80, button_border_radius_bottom: 80, button_border_radius_left: 80, button_border_style: 'none', button_border_width: 0, button_gradient: false, button_box_shadow: true } },
+			gradient: { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 80, button_border_radius_right: 80, button_border_radius_bottom: 80, button_border_radius_left: 80, button_border_style: 'none', button_border_width: 0, button_gradient: true, button_box_shadow: true } },
+			rounded:  { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 12, button_border_radius_right: 12, button_border_radius_bottom: 12, button_border_radius_left: 12, button_border_style: 'none', button_border_width: 0, button_gradient: false, button_box_shadow: true } },
+			square:   { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 4, button_border_radius_right: 4, button_border_radius_bottom: 4, button_border_radius_left: 4, button_border_style: 'none', button_border_width: 0, button_gradient: false, button_box_shadow: false } },
+			outline:  { outline: true,  fields: { button_border_radius_locked: true, button_border_radius_top: 12, button_border_radius_right: 12, button_border_radius_bottom: 12, button_border_radius_left: 12, button_border_style: 'solid', button_border_width: 2, button_gradient: false, button_box_shadow: false } }
+		}
+	};
+
+	var WS_DEFAULT_PRESET = { fixed: 'soft', button: 'pill' };
+
+	/** The stock brand color, declared once in the markup (data-default-color). */
+	function defaultBrandColor(section) {
+		return $('#' + section + '_brand_color').data('default-color');
+	}
+
+	/** Darken a #rrggbb color by a 0-1 amount (returns input when not hex). */
+	function darkenHex(hex, amount) {
+		var m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+		if (!m) return hex;
+		var num = parseInt(m[1], 16);
+		var r = Math.round(((num >> 16) & 255) * (1 - amount));
+		var g = Math.round(((num >> 8) & 255) * (1 - amount));
+		var b = Math.round((num & 255) * (1 - amount));
+		return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+	}
+
+	/** Set a color field through iris so its change pipeline (preview + dirty) runs. */
+	function setColorField(id, value) {
+		var $field = $('#' + id);
+		if (!$field.length) return;
+		if ($.fn.wpColorPicker && $field.closest('.wp-picker-container').length) {
+			$field.wpColorPicker('color', value);
+		} else {
+			$field.val(value).trigger('change');
+		}
+	}
+
+	/** Apply the brand color across a section's color fields (preset-aware). */
+	function applyBrandColor(section, color) {
+		var presetName = $('#' + section + '_preset').val();
+		var preset = (WS_PRESETS[section] || {})[presetName];
+		var isOutline = !!(preset && preset.outline);
+		var hover = darkenHex(color, 0.15);
+
+		if (section === 'fixed') {
+			if (isOutline) {
+				setColorField('fixed_background_color', '#ffffff');
+				setColorField('fixed_hover_background_color', '#f2f2f2');
+				setColorField('fixed_icon_color', color);
+				setColorField('fixed_hover_icon_color', hover);
+				setColorField('fixed_border_color', color);
+			} else {
+				setColorField('fixed_background_color', color);
+				setColorField('fixed_hover_background_color', hover);
+				setColorField('fixed_icon_color', '#ffffff');
+				setColorField('fixed_border_color', color);
+			}
+		} else {
+			if (isOutline) {
+				setColorField('button_background_color', '#ffffff');
+				setColorField('button_hover_background', '#f2f2f2');
+				setColorField('button_text_color', color);
+				setColorField('button_icon_color', color);
+				setColorField('button_border_color', color);
+			} else {
+				setColorField('button_background_color', color);
+				setColorField('button_hover_background', hover);
+				setColorField('button_text_color', '#ffffff');
+				setColorField('button_icon_color', '#ffffff');
+				setColorField('button_border_color', color);
+				setColorField('button_gradient_end', darkenHex(color, 0.3));
+			}
+		}
+	}
+
+	/** Apply a preset's fields, recolor from the brand picker, and pulse the preview. */
+	function applyPreset(section, name) {
+		var preset = (WS_PRESETS[section] || {})[name];
+		if (!preset) return;
+
+		$('#' + section + '_preset').val(name);
+
+		Object.keys(preset.fields).forEach(function(fieldId) {
+			var value = preset.fields[fieldId];
+			var $field = $('#' + fieldId);
+			if (!$field.length) return;
+			if ($field.is(':checkbox')) {
+				$field.prop('checked', !!value).trigger('change');
+			} else {
+				$field.val(value).trigger('change');
+			}
+		});
+
+		applyBrandColor(section, $('#' + section + '_brand_color').val() || defaultBrandColor(section));
+
+		var $cards = $('.sitestaffr-ws-presets[data-preset-section="' + section + '"] .sitestaffr-ws-preset-card');
+		$cards.removeClass('is-active').filter('[data-preset="' + name + '"]').addClass('is-active');
+		$('.sitestaffr-ws-reset-preset[data-preset-section="' + section + '"]').prop('disabled', false);
+
+		markSectionDirty($('#' + section + '_preset'));
+
+		// Animate the change so the preview visibly responds.
+		var previewId = section === 'fixed' ? '#sitestaffr-fixed-widget-preview' : '#sitestaffr-button-widget-preview';
+		var $preview = $(previewId);
+		$preview.addClass('sitestaffr-ws-preview-animate');
+		setTimeout(function() { $preview.removeClass('sitestaffr-ws-preview-animate'); }, 450);
+	}
+
+	function initPresets() {
+		$('.sitestaffr-ws-preset-card').on('click', function() {
+			var section = $(this).closest('.sitestaffr-ws-presets').data('preset-section');
+			applyPreset(section, $(this).data('preset'));
+		});
+
+		// Reset restores the preset's stock look — brand color included, so a widget
+		// whose saved colors have drifted goes back to a known-good state in one click.
+		$('.sitestaffr-ws-reset-preset').on('click', function() {
+			var section = $(this).data('preset-section');
+			var current = $('#' + section + '_preset').val() || WS_DEFAULT_PRESET[section];
+			setColorField(section + '_brand_color', defaultBrandColor(section));
+			applyPreset(section, current);
+		});
+	}
+
+	// =========================================================================
+	// PREVIEW BACKDROPS — light / dark / custom, per preview column.
+	// =========================================================================
+
+	function initPreviewBackdrops() {
+		$('.sitestaffr-ws-backdrop-btn').on('click', function() {
+			var $col = $(this).closest('.sitestaffr-ws-preview-col');
+			$(this).addClass('is-active').siblings('.sitestaffr-ws-backdrop-btn').removeClass('is-active');
+			$col.toggleClass('is-dark-backdrop', $(this).data('backdrop') === 'dark');
+			$col.css('--ws-backdrop', '');
+		});
+
+		$('.sitestaffr-ws-backdrop-color').on('input change', function() {
+			var $col = $(this).closest('.sitestaffr-ws-preview-col');
+			$col.removeClass('is-dark-backdrop');
+			$col.find('.sitestaffr-ws-backdrop-btn').removeClass('is-active');
+			$col.css('--ws-backdrop', $(this).val());
+		});
+	}
+
+	// Per-section dirty trackers (populated in initSectionSave); the color
+	// picker commits values via .val() with no event, so its callbacks mark
+	// the section dirty explicitly.
+	var sectionDirty = {};
+
+	function markSectionDirty(target) {
+		var section = $(target).closest('.sitestaffr-ws-section').data('section');
+		if (sectionDirty[section]) {
+			sectionDirty[section].markDirty();
+		}
+	}
 
 	/**
 	 * Initialize WordPress color pickers.
@@ -59,12 +235,18 @@
 					if (ui && ui.color) {
 						$(event.target).val(ui.color.toString());
 					}
+					// Brand color fans out across the section's color fields.
+					if ($(event.target).hasClass('sitestaffr-ws-brand-color') && ui && ui.color) {
+						applyBrandColor($(event.target).data('brand-section'), ui.color.toString());
+					}
+					markSectionDirty(event.target);
 					window.requestAnimationFrame(function() {
 						updateFixedWidgetPreview();
 						updateButtonWidgetPreview();
 					});
 				},
-				clear: function() {
+				clear: function(event) {
+					markSectionDirty(event.target);
 					window.requestAnimationFrame(function() {
 						updateFixedWidgetPreview();
 						updateButtonWidgetPreview();
@@ -159,7 +341,7 @@
 		// Tooltip
 		$('#fixed_tooltip_text').on('input', updateFixedWidgetPreview);
 		$('#fixed_tooltip_behavior').on('change', function() {
-			$('#pe-ws-tooltip-fields').toggle($(this).val() !== 'off');
+			$('#sitestaffr-ws-tooltip-fields').toggle($(this).val() !== 'off');
 			updateFixedWidgetPreview();
 		});
 		$('#fixed_tooltip_position').on('change', updateFixedWidgetPreview);
@@ -201,7 +383,7 @@
 	 */
 	function toggleBorderDependents(section) {
 		var style = $('#' + section + '_border_style').val();
-		$('.pe-ws-border-dependent[data-border-section="' + section + '"]').toggleClass('is-hidden', style === 'none');
+		$('.sitestaffr-ws-border-dependent[data-border-section="' + section + '"]').toggleClass('is-hidden', style === 'none');
 	}
 
 	/**
@@ -218,11 +400,11 @@
 			const rightInput = $('#' + prefix + '_border_radius_right');
 			const bottomInput = $('#' + prefix + '_border_radius_bottom');
 			const leftInput = $('#' + prefix + '_border_radius_left');
-			const slaveInputs = rightInput.add(bottomInput).add(leftInput);
+			const linkedInputs = rightInput.add(bottomInput).add(leftInput);
 
 			function syncLockedValues() {
 				const topValue = topInput.val();
-				slaveInputs.val(topValue);
+				linkedInputs.val(topValue);
 			}
 
 			function applyLockState(syncOnLock) {
@@ -232,7 +414,7 @@
 				const lockToggle = $('[data-radius-lock-toggle="' + prefix + '"]');
 
 				group.toggleClass('is-locked', locked);
-				slaveInputs.prop('disabled', locked);
+				linkedInputs.prop('disabled', locked);
 				lockIcon.toggleClass('dashicons-lock', locked);
 				lockIcon.toggleClass('dashicons-unlock', !locked);
 				lockToggle.toggleClass('is-locked', locked);
@@ -567,7 +749,7 @@
 			} else if (hoverAnimation === 'glow') {
 				$this.css('box-shadow', '0 0 20px ' + (backgroundColor || '#0073aa'));
 			} else if (hoverAnimation === 'pulse') {
-				$this.addClass('pe-preview-pulse');
+				$this.addClass('sitestaffr-ws-preview-pulse');
 			}
 		}).on('mouseleave', function() {
 			var $this = $(this);
@@ -575,7 +757,7 @@
 				'background': $this.data('orig-bg'),
 				'transform': '',
 				'box-shadow': boxShadow ? '0 ' + shadowOffset + ' ' + shadowBlur + ' ' + shadowColor : 'none'
-			}).removeClass('pe-preview-pulse');
+			}).removeClass('sitestaffr-ws-preview-pulse');
 		});
 	}
 
@@ -583,7 +765,7 @@
 	 * Initialize click-to-copy shortcodes in section headers.
 	 */
 	function initCopyButtons() {
-		$('.pe-ws-shortcode-click').on('click', function() {
+		$('.sitestaffr-ws-shortcode-click').on('click', function() {
 			var $code = $(this);
 			var shortcode = $code.data('shortcode');
 			var originalText = $code.text();
@@ -631,109 +813,64 @@
 		document.body.removeChild(textarea);
 	}
 
-	/**
-	 * Initialize tab switching for widget sections.
-	 */
-	function initTabs() {
-		$('.pe-ws-tabs').each(function() {
-			var $tablist = $(this);
-			var $tabs = $tablist.find('.pe-ws-tab');
-			var sectionId = $tablist.closest('.pe-ws-section').data('section');
-			var storageKey = 'sitestaffr_ws_tab_' + sectionId;
-
-			// Restore active tab from localStorage
-			var saved = localStorage.getItem(storageKey);
-			if (saved) {
-				var $savedTab = $tabs.filter('[aria-controls="' + saved + '"]');
-				if ($savedTab.length) {
-					activateTab($savedTab, $tabs);
-				}
-			}
-
-			$tabs.on('click', function() {
-				var $tab = $(this);
-				activateTab($tab, $tabs);
-				localStorage.setItem(storageKey, $tab.attr('aria-controls'));
-			});
-
-			// Keyboard navigation (arrow keys between tabs)
-			$tabs.on('keydown', function(e) {
-				var index = $tabs.index(this);
-				var newIndex = -1;
-				if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-					newIndex = (index + 1) % $tabs.length;
-				} else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-					newIndex = (index - 1 + $tabs.length) % $tabs.length;
-				}
-				if (newIndex >= 0) {
-					e.preventDefault();
-					$tabs.eq(newIndex).trigger('click').focus();
-				}
-			});
-		});
-
-		function activateTab($tab, $allTabs) {
-			$allTabs.each(function() {
-				$(this).removeClass('is-active').attr({'aria-selected': 'false', 'tabindex': '-1'});
-				$('#' + $(this).attr('aria-controls')).attr('hidden', true);
-			});
-			$tab.addClass('is-active').attr({'aria-selected': 'true', 'tabindex': '0'});
-			$('#' + $tab.attr('aria-controls')).removeAttr('hidden');
-		}
-	}
+	// Tab behavior lives in the shared SiteStaffrTabs component
+	// (admin/js/sitestaffr-tabs.js) — each tablist carries data-tab-storage.
 
 	/**
 	 * Per-section AJAX save (no page reload).
 	 */
 	function initSectionSave() {
-		$('.pe-ws-save-btn').on('click', function() {
+		$('.sitestaffr-ws-save-btn').each(function() {
 			var $btn = $(this);
 			var section = $btn.data('section');
-			var $section = $('.pe-ws-section[data-section="' + section + '"]');
-			var $status = $btn.siblings('.pe-ws-save-status');
+			var $section = $('.sitestaffr-ws-section[data-section="' + section + '"]');
+			// Unsaved-changes guard per section, cleared on successful save.
+			var dirty = SiteStaffrSaveUX.trackDirty($section);
+			sectionDirty[section] = dirty;
+			var status = SiteStaffrSaveUX.status($btn.siblings('.sitestaffr-ws-save-status'));
 
-			// Collect all input/select/textarea values within this section
-			var settings = {};
-			$section.find('[name^="sitestaffr_widget_settings["]').each(function() {
-				var name = $(this).attr('name');
-				var key = name.replace('sitestaffr_widget_settings[', '').replace(']', '');
-				if ($(this).is(':checkbox')) {
-					settings[key] = $(this).is(':checked') ? '1' : '';
-				} else {
-					settings[key] = $(this).val();
-				}
-			});
-
-			// Also collect color picker values (they use hidden inputs)
-			$section.find('.sitestaffr-color-field').each(function() {
-				var name = $(this).attr('name');
-				if (name) {
+			$btn.on('click', function() {
+				// Collect all input/select/textarea values within this section
+				var settings = {};
+				$section.find('[name^="sitestaffr_widget_settings["]').each(function() {
+					var name = $(this).attr('name');
 					var key = name.replace('sitestaffr_widget_settings[', '').replace(']', '');
-					settings[key] = $(this).val();
-				}
-			});
+					if ($(this).is(':checkbox')) {
+						settings[key] = $(this).is(':checked') ? '1' : '';
+					} else {
+						settings[key] = $(this).val();
+					}
+				});
 
-			$btn.prop('disabled', true).text('Saving...');
-			$status.removeClass('visible error');
+				// Also collect color picker values (they use hidden inputs)
+				$section.find('.sitestaffr-color-field').each(function() {
+					var name = $(this).attr('name');
+					if (name) {
+						var key = name.replace('sitestaffr_widget_settings[', '').replace(']', '');
+						settings[key] = $(this).val();
+					}
+				});
 
-			$.post(ajaxurl, {
-				action: 'sitestaffr_save_widget_section',
-				nonce: sitestaffr_admin_data.save_widget_nonce,
-				section: section,
-				settings: settings
-			}).done(function(response) {
-				if (response.success) {
-					$status.text('Saved!').removeClass('error').addClass('visible');
-				} else {
-					$status.text('Error saving.').addClass('visible error');
-				}
-			}).fail(function() {
-				$status.text('Error saving.').addClass('visible error');
-			}).always(function() {
-				$btn.prop('disabled', false).text(
-					section === 'fixed' ? 'Save Widget Settings' : 'Save Button Settings'
-				);
-				setTimeout(function() { $status.removeClass('visible'); }, 2500);
+				$btn.prop('disabled', true);
+				status.saving();
+
+				$.post(ajaxurl, {
+					action: 'sitestaffr_save_widget_section',
+					nonce: sitestaffr_admin_data.save_widget_nonce,
+					section: section,
+					settings: settings
+				}).done(function(response) {
+					if (response.success) {
+						status.saved();
+						dirty.markClean();
+					} else {
+						status.error();
+					}
+				}).fail(function() {
+					status.error();
+				}).always(function() {
+					$btn.prop('disabled', false);
+				});
 			});
 		});
 	}
@@ -795,7 +932,9 @@
 			audio.addEventListener('error', function(e) {
 				console.error('SiteStaffr: Voice preview error for ' + voice, e);
 				resetButton();
-				alert('Could not load voice preview. Please try again.');
+				if (window.SiteStaffrModal) {
+					window.SiteStaffrModal.alertDialog({ message: 'Could not load voice preview. Please try again.' });
+				}
 			});
 
 			// Start loading

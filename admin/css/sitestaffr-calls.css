@@ -108,13 +108,13 @@
    ========================================================================== */
 
 /* Conversation Details page - constrain both grid AND transcript to 1200px */
-.pe-ai-training {
+.sitestaffr-detail {
     max-width: 1200px;
     margin: 12px auto 20px auto;
 }
 
-/* Transcript card flows naturally inside .pe-main-content */
-.pe-main-content .sitestaffr-transcript-card {
+/* Transcript card flows naturally inside .sitestaffr-detail-main */
+.sitestaffr-detail-main .sitestaffr-transcript-card {
     margin-top: 24px;
 }
 
@@ -141,7 +141,7 @@
     background: #FDFBF7;
 }
 
-.sitestaffr-call-detail .pe-business-info-card {
+.sitestaffr-call-detail .sitestaffr-detail-side-card {
     background: #FDFBF7;
 }
 
@@ -427,15 +427,15 @@
 }
 
 /* Quick Actions */
-.pe-quick-actions-card .pe-source-content {
+.sitestaffr-quick-actions-card .sitestaffr-detail-side-content {
     padding: 0;
 }
 
-.pe-quick-action {
+.sitestaffr-quick-action {
     padding: 0;
 }
 
-.pe-action-link {
+.sitestaffr-action-link {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -454,17 +454,17 @@
     box-sizing: border-box;
 }
 
-.pe-action-link:last-child,
-.pe-quick-action:last-child .pe-action-link {
+.sitestaffr-action-link:last-child,
+.sitestaffr-quick-action:last-child .sitestaffr-action-link {
     border-bottom: none;
 }
 
-.pe-action-link:hover {
+.sitestaffr-action-link:hover {
     background: #f0f8f9;
     color: #00838F;
 }
 
-.pe-action-link .dashicons {
+.sitestaffr-action-link .dashicons {
     font-size: 16px;
     width: 16px;
     height: 16px;
@@ -472,34 +472,34 @@
     transition: color 0.15s ease;
 }
 
-.pe-action-link:hover .dashicons {
+.sitestaffr-action-link:hover .dashicons {
     color: #00838F;
 }
 
-.pe-action-delete {
+.sitestaffr-action-delete {
     color: #646970;
 }
 
-.pe-action-delete:hover {
+.sitestaffr-action-delete:hover {
     background: #fef2f2;
     color: #dc2626;
 }
 
-.pe-action-delete:hover .dashicons {
+.sitestaffr-action-delete:hover .dashicons {
     color: #dc2626;
 }
 
 /* Report Issue action */
-.pe-action-report {
+.sitestaffr-action-report {
     color: #646970;
 }
 
-.pe-action-report:hover {
+.sitestaffr-action-report:hover {
     background: #E0F7FA;
     color: #00838F;
 }
 
-.pe-action-report:hover .dashicons {
+.sitestaffr-action-report:hover .dashicons {
     color: #1FB6CC;
 }
 
@@ -552,6 +552,15 @@
 
 .sitestaffr-transcript-item:last-child {
     margin-bottom: 0;
+}
+
+/* Chat-ended indicator — small muted line at the end of the transcript */
+.sitestaffr-transcript-ended-by {
+    margin: 16px 0 0;
+    text-align: center;
+    font-size: 12px;
+    font-style: italic;
+    color: #646970;
 }
 
 /* Speaker avatar circle */
@@ -652,7 +661,7 @@
    ========================================================================== */
 
 /* Two-column grid layout: 70% main + 30% sidebar */
-.pe-knowledge-layout {
+.sitestaffr-detail-layout {
     display: grid;
     grid-template-columns: 1fr 350px;
     gap: 24px;
@@ -660,12 +669,12 @@
 }
 
 /* Main content area (left, 70%) */
-.pe-main-content {
+.sitestaffr-detail-main {
     min-width: 0; /* Prevent grid overflow */
 }
 
 /* Sidebar (right, 30%) */
-.pe-knowledge-sidebar {
+.sitestaffr-detail-sidebar {
     min-width: 0; /* Prevent grid overflow */
 }
 
@@ -674,7 +683,7 @@
    ========================================================================== */
 
 /* ---- Sidebar card ---- */
-.pe-business-info-card {
+.sitestaffr-detail-side-card {
     background: #fff;
     border: 1px solid #e8e2d8;
     border-radius: 12px !important;
@@ -685,7 +694,7 @@
 }
 
 /* Sidebar header bar — mirrors detail-card-header */
-.pe-business-info-card .pe-source-header {
+.sitestaffr-detail-side-card .sitestaffr-detail-side-header {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -696,14 +705,14 @@
     border-bottom: 1px solid #f0ebe0;
 }
 
-.pe-business-info-card .pe-source-header .dashicons {
+.sitestaffr-detail-side-card .sitestaffr-detail-side-header .dashicons {
     color: #00838F;
     font-size: 16px;
     width: 16px;
     height: 16px;
 }
 
-.pe-business-info-card .pe-source-header h3 {
+.sitestaffr-detail-side-card .sitestaffr-detail-side-header h3 {
     margin: 0;
     padding: 0;
     font-size: 16px;
@@ -714,13 +723,13 @@
 }
 
 /* Sidebar body section */
-.pe-business-info-card .pe-source-content {
+.sitestaffr-detail-side-card .sitestaffr-detail-side-content {
     padding: 8px 16px 12px;
 }
 
 /* Field labels */
-.pe-business-info-card .pe-info-field label,
-.pe-business-info-card .pe-info-label {
+.sitestaffr-detail-side-card .sitestaffr-info-field label,
+.sitestaffr-detail-side-card .sitestaffr-info-label {
     display: block;
     font-size: 10px;
     font-weight: 700;
@@ -731,8 +740,8 @@
 }
 
 /* Field values */
-.pe-business-info-card .pe-info-field p,
-.pe-business-info-card .pe-info-value {
+.sitestaffr-detail-side-card .sitestaffr-info-field p,
+.sitestaffr-detail-side-card .sitestaffr-info-value {
     font-size: 14px;
     font-weight: 400;
     color: #1d2327;
@@ -741,13 +750,13 @@
 }
 
 /* Each field as a clean stacked row */
-.pe-business-info-card .pe-info-field {
+.sitestaffr-detail-side-card .sitestaffr-info-field {
     padding: 12px 0;
     margin: 0;
     border-bottom: 1px solid #eef0f2;
 }
 
-.pe-business-info-card .pe-info-field:last-of-type {
+.sitestaffr-detail-side-card .sitestaffr-info-field:last-of-type {
     border-bottom: none;
     padding-bottom: 0;
 }
@@ -781,9 +790,12 @@
    ========================================================================== */
 
 /* Tab Navigation Styles */
-.nav-tab-wrapper {
+/* Scoped under the page wrapper — these restyle WP core classes, and this
+   stylesheet can load outside plugin screens (the ?call_id enqueue branch),
+   so bare .nav-tab rules would leak onto other plugins' tabs. */
+.sitestaffr-calls-list-page .nav-tab-wrapper {
     margin: 12px 0 0 0;
-    border-bottom: 1px solid #c3c4c7;
+    border-bottom: 2px solid var(--sitestaffr-gray-border);
 }
 
 /* Tabs + inline search — flex row */
@@ -804,9 +816,26 @@
 
 .sitestaffr-tab-controls {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 8px;
     margin-left: auto;
+    padding-bottom: 6px;
+}
+
+/* One consistent size for every control in the tab bar — buttons and the search
+   input share the same height, padding, and vertical centering. */
+.sitestaffr-tab-controls .button,
+.sitestaffr-tab-controls input[type="search"] {
+    height: 32px !important;
+    min-height: 32px !important;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1 !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+    margin: 0 !important;
 }
 
 /* Inline search form in tab bar */
@@ -815,43 +844,18 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
-    padding-bottom: 6px;
     margin-left: 0;
     flex: 0 0 auto;
 }
 
-.sitestaffr-tab-ban,
-.sitestaffr-tab-empty-trash {
-    margin-bottom: 6px !important;
-}
-
-.sitestaffr-tab-controls .sitestaffr-tab-ban,
-.sitestaffr-tab-controls .sitestaffr-tab-empty-trash {
-    height: 30px !important;
-    min-height: 30px !important;
-    line-height: 28px !important;
-    padding: 0 12px !important;
-    font-size: 13px !important;
-}
-
-/* "Open shareable page" sits next to the search form. Mirror the search form's
-   wrapper (same 6px bottom padding, centered) and give the button the same 30px
-   height as the search input so they line up exactly. */
+/* "Open shareable page" — icon + label gap; height/padding come from the shared rule. */
 .sitestaffr-tab-controls .sitestaffr-tab-leadlink {
     display: flex;
     align-items: center;
-    padding-bottom: 6px;
     flex: 0 0 auto;
 }
 .sitestaffr-tab-controls .sitestaffr-view-leads-btn {
-    display: inline-flex !important;
-    align-items: center;
     gap: 6px;
-    height: 30px !important;
-    min-height: 30px !important;
-    padding: 0 12px !important;
-    font-size: 13px !important;
-    margin: 0 !important;
 }
 .sitestaffr-tab-controls .sitestaffr-view-leads-btn .dashicons {
     font-size: 16px;
@@ -875,9 +879,6 @@
 .sitestaffr-tab-search input[type="search"] {
     border-radius: 4px;
     border: 1px solid #c3c4c7;
-    padding: 4px 8px;
-    font-size: 13px;
-    height: 30px;
     transition: border-color 0.2s ease;
     width: 220px;
     max-width: 100%;
@@ -895,10 +896,6 @@
     border-color: #1AA5BA;
     color: #fff;
     font-weight: 600;
-    font-size: 13px;
-    height: 30px;
-    line-height: 28px;
-    padding: 0 12px;
     transition: all 0.15s ease;
 }
 
@@ -908,36 +905,41 @@
     color: #fff;
 }
 
-.nav-tab {
+/* View links styled to match the shared underline-tab look
+   (.sitestaffr-agent-tabs in sitestaffr-global.css); these stay links —
+   server-side list views, not JS tabpanels. */
+.sitestaffr-calls-list-page .nav-tab {
     position: relative;
     display: inline-block;
     padding: 10px 15px;
-    margin: 0 5px -1px 0;
+    margin: 0 5px -2px 0;
     font-size: 14px;
-    font-weight: 600;
-    color: #50575e;
+    font-weight: 500;
+    color: var(--sitestaffr-text-soft);
     text-decoration: none;
     background: transparent;
     border: 1px solid transparent;
-    border-bottom: 3px solid transparent;
-    transition: all 0.2s ease;
+    border-bottom: 2px solid transparent;
+    transition: color 0.15s ease, border-color 0.15s ease;
 }
 
-.nav-tab:hover {
-    color: #1FB6CC; /* Teal hover */
-    background: #fff;
+.sitestaffr-calls-list-page .nav-tab:hover,
+.sitestaffr-calls-list-page .nav-tab:focus {
+    color: var(--sitestaffr-teal-dark);
+    background: transparent;
 }
 
-.nav-tab-active {
-    color: #1FB6CC; /* Teal active */
-    border-bottom: 3px solid #1FB6CC; /* Teal underline */
-    background: #fff;
+.sitestaffr-calls-list-page .nav-tab-active {
+    color: var(--sitestaffr-teal-dark);
+    border-bottom: 2px solid var(--sitestaffr-teal-dark);
+    background: transparent;
 }
 
-.nav-tab-active:hover {
-    color: #1FB6CC;
-    background: #fff;
-    border-bottom: 3px solid #1FB6CC;
+.sitestaffr-calls-list-page .nav-tab-active:hover,
+.sitestaffr-calls-list-page .nav-tab-active:focus {
+    color: var(--sitestaffr-teal-dark);
+    background: transparent;
+    border-bottom: 2px solid var(--sitestaffr-teal-dark);
 }
 
 @media (max-width: 1100px) {
@@ -996,27 +998,27 @@
    ========================================================================== */
 
 @media (max-width: 960px) {
-    .pe-knowledge-layout {
+    .sitestaffr-detail-layout {
         grid-template-columns: 1fr;
         gap: 0;
     }
 
     /* On mobile: main content first (Recap + Transcript), then sidebar */
-    .pe-main-content {
+    .sitestaffr-detail-main {
         order: 0;
     }
 
-    .pe-knowledge-sidebar {
+    .sitestaffr-detail-sidebar {
         order: 1;
     }
 
     /* Consistent 16px spacing between all stacked sections */
-    .pe-main-content .sitestaffr-detail-card,
-    .pe-knowledge-sidebar .pe-business-info-card {
+    .sitestaffr-detail-main .sitestaffr-detail-card,
+    .sitestaffr-detail-sidebar .sitestaffr-detail-side-card {
         margin-bottom: 16px;
     }
 
-    .pe-main-content .sitestaffr-transcript-card {
+    .sitestaffr-detail-main .sitestaffr-transcript-card {
         margin-top: 0;
     }
 
@@ -1052,45 +1054,45 @@
         margin-left: 0;
     }
 
-    .pe-business-info-card .pe-source-content {
+    .sitestaffr-detail-side-card .sitestaffr-detail-side-content {
         padding: 8px 12px 12px;
     }
 
-    .pe-session-details-card .pe-source-content {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         column-gap: 12px;
     }
 
-    .pe-session-details-card .pe-source-content .pe-info-field {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field {
         grid-column: 1 / -1;
     }
 
-    .pe-session-details-card .pe-source-content .pe-info-field--session-id {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field--session-id {
         grid-column: 1 / -1;
     }
 
-    .pe-session-details-card .pe-source-content .pe-info-field--visitor-ip {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field--visitor-ip {
         grid-column: 1 / 2;
         align-self: start;
     }
 
-    .pe-session-details-card .pe-source-content .pe-info-field--channel {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field--channel {
         grid-column: 2 / 3;
         align-self: start;
     }
 
-    .pe-session-details-card .pe-source-content .pe-info-field--session-id,
-    .pe-session-details-card .pe-source-content .pe-info-field--visitor-ip,
-    .pe-session-details-card .pe-source-content .pe-info-field--channel {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field--session-id,
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field--visitor-ip,
+    .sitestaffr-session-details-card .sitestaffr-detail-side-content .sitestaffr-info-field--channel {
         text-align: center;
     }
 
-    .pe-business-info-card .pe-info-label {
+    .sitestaffr-detail-side-card .sitestaffr-info-label {
         font-size: 10px;
     }
 
-    .pe-business-info-card .pe-info-value {
+    .sitestaffr-detail-side-card .sitestaffr-info-value {
         font-size: 13px;
     }
 
@@ -1173,7 +1175,7 @@
     }
 
     /* Match Session Details header layout for consistent accordion sizing */
-    .pe-session-details-card .pe-source-header {
+    .sitestaffr-session-details-card .sitestaffr-detail-side-header {
         display: flex;
         align-items: center;
     }
@@ -1188,16 +1190,16 @@
     }
 
     /* Session Details: collapsed by default on mobile */
-    .pe-session-details-card > .pe-source-content {
+    .sitestaffr-session-details-card > .sitestaffr-detail-side-content {
         display: none;
     }
 
-    .pe-session-details-card.is-expanded > .pe-source-content {
+    .sitestaffr-session-details-card.is-expanded > .sitestaffr-detail-side-content {
         display: block;
     }
 
     /* Mobile responsive tabs */
-    .nav-tab-wrapper {
+    .sitestaffr-calls-list-page .nav-tab-wrapper {
         margin: 15px 0;
     }
 
@@ -1243,7 +1245,7 @@
         justify-content: center;
     }
 
-    .nav-tab {
+    .sitestaffr-calls-list-page .nav-tab {
         padding: 8px 12px;
         font-size: 13px;
     }
@@ -1434,145 +1436,9 @@
    BAN NUMBER MODAL
    ========================================================================== */
 
-/* Modal wrapper — hidden by default, shown via JS */
-.sitestaffr-ban-modal-wrapper {
-    /* No positioning here — children use fixed independently */
-}
-
-/* Overlay — fixed to viewport, below dialog */
-.sitestaffr-ban-modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 100000;
-}
-
-/* Dialog — fixed to viewport, centered, above overlay */
-.sitestaffr-ban-modal-dialog {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 100001;
-    background: #fff;
-    border-radius: 8px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-    width: 90%;
-    max-width: 500px;
-    max-height: 90vh;
-    overflow-y: auto;
-}
-
-/* Modal Header */
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 20px 24px;
-    border-bottom: 1px solid #dcdcde;
-}
-
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-header h2 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-    color: #1d2327;
-}
-
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-close {
-    background: transparent;
-    border: none;
-    padding: 4px;
-    cursor: pointer;
-    color: #646970;
-    transition: color 0.2s ease;
-}
-
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-close:hover {
-    color: #1d2327;
-}
-
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-close .dashicons {
-    font-size: 24px;
-}
-
-/* Modal Body */
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-body {
-    padding: 24px;
-}
-
-/* Legacy modal selectors (call detail page) */
-.sitestaffr-call-detail .sitestaffr-modal {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 100000;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.5);
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-content {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 1;
-    background: #fff;
-    border-radius: 8px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-    width: 90%;
-    max-width: 500px;
-    max-height: 90vh;
-    overflow-y: auto;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 20px 24px;
-    border-bottom: 1px solid #dcdcde;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-header h2 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-    color: #1d2327;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-close {
-    background: transparent;
-    border: none;
-    padding: 4px;
-    cursor: pointer;
-    color: #646970;
-    transition: color 0.2s ease;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-close:hover {
-    color: #1d2327;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-close .dashicons {
-    font-size: 24px;
-}
-
-.sitestaffr-call-detail .sitestaffr-modal-body {
-    padding: 24px;
-}
+/* Chrome (overlay, card, header/body/footer, close X) comes from the shared
+   component in sitestaffr-modal.css; only the form-content styles below
+   remain page-owned. */
 
 /* Form Fields */
 .sitestaffr-form-field {
@@ -1592,6 +1458,7 @@
     margin-left: 2px;
 }
 
+.sitestaffr-form-field input[type="text"],
 .sitestaffr-form-field input[type="tel"],
 .sitestaffr-form-field textarea {
     width: 100%;
@@ -1602,13 +1469,15 @@
     transition: border-color 0.2s ease;
 }
 
+.sitestaffr-form-field input[type="text"]:focus,
 .sitestaffr-form-field input[type="tel"]:focus,
 .sitestaffr-form-field textarea:focus {
-    border-color: #1FB6CC; /* Teal focus */
+    border-color: var(--sitestaffr-teal);
     outline: none;
-    box-shadow: 0 0 0 1px #1FB6CC;
+    box-shadow: 0 0 0 1px var(--sitestaffr-teal);
 }
 
+.sitestaffr-form-field input[type="text"].error,
 .sitestaffr-form-field input[type="tel"].error {
     border-color: #f44336; /* Red error */
 }
@@ -1625,24 +1494,6 @@
     font-size: 13px;
     color: #f44336;
     font-weight: 500;
-}
-
-/* Modal Footer */
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-footer,
-.sitestaffr-call-detail .sitestaffr-modal-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    padding: 16px 24px;
-    border-top: 1px solid #dcdcde;
-    background: #f6f7f7;
-    border-radius: 0 0 8px 8px;
-}
-
-.sitestaffr-ban-modal-dialog .sitestaffr-modal-footer .button,
-.sitestaffr-call-detail .sitestaffr-modal-footer .button {
-    padding: 8px 16px;
-    font-size: 14px;
 }
 
 /* Ban Submit Button (Teal Gradient) */
@@ -1663,34 +1514,6 @@
 .sitestaffr-ban-submit-btn .dashicons {
     font-size: 16px;
     vertical-align: middle;
-}
-
-/* Mobile Responsive - Modal */
-@media (max-width: 600px) {
-    .sitestaffr-ban-modal-dialog,
-    .sitestaffr-call-detail .sitestaffr-modal-content {
-        width: 95%;
-        max-width: none;
-    }
-
-    .sitestaffr-ban-modal-dialog .sitestaffr-modal-header,
-    .sitestaffr-call-detail .sitestaffr-modal-header,
-    .sitestaffr-ban-modal-dialog .sitestaffr-modal-body,
-    .sitestaffr-call-detail .sitestaffr-modal-body,
-    .sitestaffr-ban-modal-dialog .sitestaffr-modal-footer,
-    .sitestaffr-call-detail .sitestaffr-modal-footer {
-        padding: 16px;
-    }
-
-    .sitestaffr-ban-modal-dialog .sitestaffr-modal-footer,
-    .sitestaffr-call-detail .sitestaffr-modal-footer {
-        flex-direction: column;
-    }
-
-    .sitestaffr-ban-modal-dialog .sitestaffr-modal-footer .button,
-    .sitestaffr-call-detail .sitestaffr-modal-footer .button {
-        width: 100%;
-    }
 }
 
 /* ==========================================================================
@@ -1785,6 +1608,14 @@
 }
 
 
+/* Column widths — keep Summary the widest; Status/Date/Channel/Duration compact
+   so Channel sits near Duration on the right instead of hogging the middle. */
+.sitestaffr-calls-list-page .wp-list-table .column-status { width: 92px; }
+.sitestaffr-calls-list-page .wp-list-table .column-created_at { width: 130px; }
+.sitestaffr-calls-list-page .wp-list-table .column-channel { width: 120px; }
+.sitestaffr-calls-list-page .wp-list-table .column-call_duration { width: 80px; }
+/* Summary (from_number) has no width set, so it absorbs the remaining space. */
+
 /* Checkbox column alignment + consistent header/footer checkbox cell styling */
 .sitestaffr-calls-list-page #tab-content-all-calls .wp-list-table thead th.check-column,
 .sitestaffr-calls-list-page #tab-content-all-calls .wp-list-table tfoot th.check-column,
@@ -1871,6 +1702,8 @@
 /* Subtle highlight for unread/new conversations */
 .sitestaffr-calls-list-page #tab-content-all-calls .wp-list-table tbody tr.sitestaffr-row-new td,
 .sitestaffr-calls-list-page #tab-content-all-calls .wp-list-table tbody tr.sitestaffr-row-new th,
+.sitestaffr-calls-list-page #tab-content-leads .wp-list-table tbody tr.sitestaffr-row-new td,
+.sitestaffr-calls-list-page #tab-content-leads .wp-list-table tbody tr.sitestaffr-row-new th,
 .sitestaffr-calls-list-page #tab-content-trash .wp-list-table tbody tr.sitestaffr-row-new td,
 .sitestaffr-calls-list-page #tab-content-trash .wp-list-table tbody tr.sitestaffr-row-new th {
     background: #FFF8EE !important;
@@ -1879,6 +1712,8 @@
 
 .sitestaffr-calls-list-page #tab-content-all-calls .wp-list-table tbody tr.sitestaffr-row-new .column-summary span,
 .sitestaffr-calls-list-page #tab-content-all-calls .wp-list-table tbody tr.sitestaffr-row-new .column-from_number span,
+.sitestaffr-calls-list-page #tab-content-leads .wp-list-table tbody tr.sitestaffr-row-new .column-summary span,
+.sitestaffr-calls-list-page #tab-content-leads .wp-list-table tbody tr.sitestaffr-row-new .column-from_number span,
 .sitestaffr-calls-list-page #tab-content-trash .wp-list-table tbody tr.sitestaffr-row-new .column-summary span,
 .sitestaffr-calls-list-page #tab-content-trash .wp-list-table tbody tr.sitestaffr-row-new .column-from_number span {
     color: #1a2332;
@@ -2796,7 +2631,7 @@
 }
 
 /* Trash tab count badge */
-.nav-tab .count {
+.sitestaffr-calls-list-page .nav-tab .count {
     color: #787c82;
     font-weight: 400;
 }
@@ -2810,3 +2645,167 @@
 .sitestaffr-tv-source-meta { color: #5b6472; margin-bottom: 4px; }
 .sitestaffr-tv-source-content { white-space: normal; color: #2b2f36; }
 .sitestaffr-tv-source-link { display: inline-block; margin-top: 4px; }
+
+/* ==========================================================================
+   CONVERSATIONS LIST — Lead + Channel columns, muted rows, filters
+   ========================================================================== */
+
+.sitestaffr-lead-badge {
+	display: inline-block;
+	padding: 1px 8px;
+	border-radius: var(--sitestaffr-radius-pill, 999px);
+	background: #e7f7ef;
+	color: #0b7a4b;
+	font-size: 11px;
+	font-weight: 600;
+	vertical-align: middle;
+	margin-left: 4px;
+}
+
+.sitestaffr-channel-label {
+	font-size: 12px;
+	color: var(--sitestaffr-text-muted, #646970);
+	white-space: nowrap;
+}
+
+/* Zero-info rows (abandoned / no-summary) recede so real conversations pop */
+.sitestaffr-calls-list-page tr.sitestaffr-row-muted td {
+	opacity: 0.55;
+}
+
+.sitestaffr-calls-list-page tr.sitestaffr-row-muted:hover td {
+	opacity: 1;
+}
+
+.sitestaffr-filter-has-lead {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin: 0 8px 0 4px;
+	vertical-align: middle;
+	font-size: 13px;
+}
+
+.sitestaffr-mark-all-read {
+	margin-right: 8px;
+}
+
+/* ==========================================================================
+   DETAIL PAGE — prev/next nav, Captured Lead card, transcript actions
+   ========================================================================== */
+
+.sitestaffr-detail-nav {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.sitestaffr-detail-nav-back {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	text-decoration: none;
+	color: var(--sitestaffr-teal-dark, #00838F);
+	font-weight: 600;
+}
+
+.sitestaffr-detail-nav-arrows {
+	display: flex;
+	gap: 6px;
+}
+
+.sitestaffr-detail-nav-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.sitestaffr-detail-nav-btn .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	line-height: 1.6;
+}
+
+span.sitestaffr-detail-nav-btn[aria-disabled="true"] {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+/* Captured Lead card */
+.sitestaffr-lead-card.has-lead {
+	border-left: 4px solid var(--sitestaffr-green, #10B981);
+}
+
+.sitestaffr-lead-copy {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 6px;
+	margin: -2px -6px;
+	border: 0;
+	background: transparent;
+	font-size: inherit;
+	color: inherit;
+	cursor: pointer;
+	border-radius: var(--sitestaffr-radius-sm, 4px);
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.sitestaffr-lead-copy .dashicons {
+	font-size: 14px;
+	width: 14px;
+	height: 14px;
+	color: var(--sitestaffr-text-muted, #646970);
+}
+
+.sitestaffr-lead-copy:hover {
+	background: var(--sitestaffr-teal-light, #E0F7FA);
+}
+
+.sitestaffr-lead-copy.is-copied .dashicons {
+	color: var(--sitestaffr-green, #10B981);
+}
+
+.sitestaffr-lead-card-link {
+	margin: 8px 0 0;
+	font-size: 12px;
+}
+
+/* Banned badge — its own semantics (was reusing the "New" badge styles) */
+.sitestaffr-status-badge.sitestaffr-status-banned {
+	background: #fdeeee;
+	color: #b42318;
+}
+
+/* Recap + transcript header actions */
+.sitestaffr-copy-recap-btn,
+.sitestaffr-jump-latest-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-right: 8px;
+}
+
+.sitestaffr-copy-recap-btn .dashicons,
+.sitestaffr-jump-latest-btn .dashicons {
+	font-size: 14px;
+	width: 14px;
+	height: 14px;
+	line-height: 1.7;
+}
+
+@media screen and (max-width: 782px) {
+	.sitestaffr-detail-nav {
+		flex-wrap: wrap;
+	}
+}
+
+/* ==========================================================================
+   PRINT — Conversation Detail prints itself (Print / Download button), so drop
+   the navigation and action controls and let the recap + transcript run full
+   width. Lead and session details stay: they are the record.
+   ========================================================================== */

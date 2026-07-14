@@ -160,6 +160,28 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Format a job's created_at for display in Eastern Time.
+     *
+     * created_at is written via current_time('mysql') — a site-local
+     * wall-clock string — so parse in the site timezone first.
+     *
+     * @param string $created_at MySQL datetime string.
+     * @return string
+     */
+    public static function format_job_created_at( $created_at ) {
+        if ( '' === (string) $created_at ) {
+            return ''; // DateTime('') would silently mean "now".
+        }
+        try {
+            $date = new DateTime( (string) $created_at, wp_timezone() );
+        } catch ( Exception $e ) {
+            return '';
+        }
+
+        return wp_date( 'M j, g:i a', $date->getTimestamp(), new DateTimeZone( 'America/New_York' ) );
+    }
+
+    /**
      * Delete a blog post job row.
      *
      * @param int $id Row ID.

@@ -312,3 +312,12 @@ a:hover { color: #00838F; text-decoration: underline; }
 .sitestaffr-tv-source-content { white-space: normal; color: #2b2f36; }
 .sitestaffr-tv-source-link { display: inline-block; margin-top: 4px; }
 @media print { .sitestaffr-tv-sources[open] .sitestaffr-tv-sources-body { display: block; } }
+
+/* How the conversation ended — mirrors the admin detail view's closing line. */
+.sitestaffr-tv-ended-by {
+	margin: 16px 0 0;
+	text-align: center;
+	font-size: 12px;
+	font-style: italic;
+	color: #646970;
+}

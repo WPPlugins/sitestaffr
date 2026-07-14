@@ -20,7 +20,7 @@
 #sitestaffr-deactivate-modal.is-open {
 	display: flex;
 }
-.pe-deactivate-card {
+.sitestaffr-deactivate-card {
 	width: min(620px, calc(100vw - 32px));
 	background: #ffffff;
 	border: 1px solid #dce5e8;
@@ -28,7 +28,7 @@
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 	overflow: hidden;
 }
-.pe-deactivate-header {
+.sitestaffr-deactivate-header {
 	padding: 12px 18px;
 	background: #fdfbf7;
 	color: #1f2937;
@@ -39,48 +39,48 @@
 	align-items: center;
 	gap: 10px;
 }
-.pe-header-spacer {
+.sitestaffr-deact-header-spacer {
 	margin-left: auto;
 }
-.pe-deactivate-logo {
+.sitestaffr-deactivate-logo {
 	width: 185px;
 	height: auto;
 	object-fit: contain;
 	max-width: 100%;
 }
-.pe-warning {
+.sitestaffr-deact-warning {
 	margin: 0 0 10px 0;
 	font-weight: 700;
 	color: #b42318;
 }
-.pe-deactivate-description {
+.sitestaffr-deactivate-description {
 	margin: 0 0 8px 0;
 	color: #334155;
 }
-.pe-deactivate-step {
+.sitestaffr-deactivate-step {
 	margin: 0;
 	font-weight: 600;
 	color: #0f172a;
 }
-.pe-deactivate-body {
+.sitestaffr-deactivate-body {
 	padding: 18px;
 	color: #1f2937;
 	font-size: 14px;
 	line-height: 1.55;
 }
-.pe-deactivate-feedback {
+.sitestaffr-deactivate-feedback {
 	margin-top: 14px;
 	padding-top: 14px;
 	border-top: 1px solid #e5ecef;
 }
-.pe-deactivate-feedback label {
+.sitestaffr-deactivate-feedback label {
 	display: block;
 	margin-bottom: 6px;
 	font-weight: 600;
 	color: #1f2937;
 }
-.pe-deactivate-feedback select,
-.pe-deactivate-feedback textarea {
+.sitestaffr-deactivate-feedback select,
+.sitestaffr-deactivate-feedback textarea {
 	width: 100%;
 	border: 1px solid #cfdde2;
 	border-radius: 8px;
@@ -89,22 +89,22 @@
 	color: #1f2937;
 	background: #ffffff;
 }
-.pe-deactivate-feedback textarea {
+.sitestaffr-deactivate-feedback textarea {
 	min-height: 76px;
 	resize: vertical;
 	margin-top: 8px;
 }
-.pe-hidden {
+.sitestaffr-deact-hidden {
 	display: none !important;
 }
-.pe-deactivate-actions {
+.sitestaffr-deactivate-actions {
 	display: flex;
 	gap: 10px;
 	flex-wrap: wrap;
 	padding: 0 18px 18px 18px;
 	justify-content: flex-start;
 }
-.pe-btn {
+.sitestaffr-deact-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -117,23 +117,46 @@
 	font-weight: 600;
 	text-decoration: none;
 }
-.pe-btn-cancel {
+.sitestaffr-deact-btn-cancel {
 	background: #0d8f5e;
 	border-color: #0a7b50;
 	color: #ffffff;
 }
-.pe-btn-portal {
+.sitestaffr-deact-btn-portal {
 	background: #ecf8fa;
 	border-color: #b5dfe6;
 	color: #0b6973;
 }
-.pe-btn-confirm {
+.sitestaffr-deact-btn-confirm {
 	background: #d63638;
 	border-color: #b32d2e;
 	color: #ffffff;
 }
-.pe-btn-header-close {
+.sitestaffr-deact-btn-header-close {
 	background: #0d8f5e;
 	border-color: #0a7b50;
 	color: #ffffff;
+}
+
+/* Mobile bottom sheet — mirrors the shared component's 782px behavior. */
+@media screen and (max-width: 782px) {
+	#sitestaffr-deactivate-modal {
+		align-items: flex-end;
+	}
+
+	.sitestaffr-deactivate-card {
+		width: 100%;
+		max-height: 92vh;
+		overflow-y: auto;
+		border-radius: 12px 12px 0 0;
+	}
+
+	.sitestaffr-deactivate-actions {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.sitestaffr-deactivate-actions .sitestaffr-deact-btn {
+		width: 100%;
+	}
 }

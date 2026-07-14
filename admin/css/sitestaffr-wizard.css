@@ -886,18 +886,77 @@
 }
 
 .sitestaffr-generated-box {
-    background: #f6f7f7;
-    border-left: 3px solid #10b981;
-    border-radius: 3px;
-    padding: 15px;
+    background: var(--sitestaffr-bg-alt, #FAF8F4);
+    border: 1px solid var(--sitestaffr-border, #E8E2D8);
+    border-radius: var(--sitestaffr-radius, 8px);
+    padding: 16px 18px;
+    position: relative;
+    text-align: left;
+}
+
+/* Lead with what happened, so the description reads as a result rather than a
+   wall of text the owner has to audit. */
+.sitestaffr-generated-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--sitestaffr-border, #E8E2D8);
+}
+
+.sitestaffr-generated-header .dashicons {
+    color: var(--sitestaffr-green, #10B981);
+    flex-shrink: 0;
+}
+
+.sitestaffr-generated-title {
+    margin: 0;
+    font-weight: 700;
+    color: var(--sitestaffr-teal-dark, #00838F);
+}
+
+.sitestaffr-generated-sub {
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+/* Clamped by default with a fade — the full text is one click away. */
+.sitestaffr-generated-text-wrap {
     position: relative;
 }
 
-.sitestaffr-generated-box p {
-    margin: 0 0 10px 0;
+.sitestaffr-generated-text-wrap.is-clamped {
+    max-height: 9.6em;
+    overflow: hidden;
+}
+
+.sitestaffr-generated-text-wrap.is-clamped::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3.2em;
+    background: linear-gradient(to bottom, rgba(250, 248, 244, 0), var(--sitestaffr-bg-alt, #FAF8F4));
+    pointer-events: none;
+}
+
+.sitestaffr-generated-box p#generated-text {
+    margin: 0;
     line-height: 1.6;
-    color: #1d2327;
+    color: var(--sitestaffr-text, #1D2327);
     white-space: pre-wrap;
+}
+
+.sitestaffr-generated-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
 }
 
 .sitestaffr-btn-edit {
@@ -1412,4 +1471,96 @@
         --sitestaffr-wizard-pad: 16px;
         padding: 20px var(--sitestaffr-wizard-pad);
     }
+}
+
+/* ==========================================================================
+   WIZARD OVERHAUL (spec 10) — hybrid flow, trial-primary, class conversions
+   ========================================================================== */
+
+.sitestaffr-required-star {
+	color: #d63638;
+}
+
+.sitestaffr-field-error {
+	color: #d63638;
+	font-size: 14px;
+	margin-top: 4px;
+}
+
+.sitestaffr-field-helper--hours {
+	margin-bottom: 12px;
+}
+
+.sitestaffr-schedule-builder {
+	margin: 12px 0 0 28px;
+	width: calc(100% - 28px);
+}
+
+.sitestaffr-optional-label {
+	font-weight: 400;
+	color: var(--sitestaffr-text-muted, #646970);
+	font-size: 13px;
+}
+
+/* Plan step — four cards side by side, free trial first and highlighted.
+   The step widens the wizard card so the columns breathe; every other step
+   keeps the narrow reading measure. */
+.sitestaffr-setup-wizard .sitestaffr-wizard-container:has(.sitestaffr-wizard-step--wide.active) {
+	max-width: 1120px;
+}
+
+.sitestaffr-plan-cards--four {
+	align-items: stretch;
+}
+
+.sitestaffr-plan-cards--four .sitestaffr-plan-card {
+	flex: 1 1 0;
+	min-width: 0;
+	padding: 24px 16px;
+}
+
+.sitestaffr-plan-card.sitestaffr-plan-trial {
+	border-color: var(--sitestaffr-teal, #1FB6CC);
+	border-width: 2px;
+	background: var(--sitestaffr-teal-light, #E0F7FA);
+	box-shadow: 0 2px 16px rgba(31, 182, 204, 0.18);
+}
+
+.sitestaffr-plan-trial .sitestaffr-plan-badge {
+	background: var(--sitestaffr-teal, #1FB6CC);
+}
+
+.sitestaffr-plan-trial .sitestaffr-plan-price {
+	color: var(--sitestaffr-teal-dark, #00838F);
+}
+
+.sitestaffr-license-key-note {
+	margin-top: 16px;
+	font-size: 13px;
+	color: var(--sitestaffr-text-muted, #646970);
+}
+
+/* Meet-your-agent completion note */
+.sitestaffr-meet-agent-note {
+	font-size: 13px;
+	color: var(--sitestaffr-text-muted, #646970);
+	margin: 6px 0 16px;
+}
+
+/* Still-building state — the identity scan may still be running when the owner
+   reaches the last step; they can wait or finish and fill it in later. */
+.sitestaffr-scan-pending-note {
+	margin: 12px 0 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--sitestaffr-text-soft, #50575E);
+}
+
+.sitestaffr-wizard-inline-error {
+	margin: 12px 0 0;
+	padding: 10px 12px;
+	border-left: 4px solid var(--sitestaffr-red, #D63638);
+	background: var(--sitestaffr-bg-alt, #FAF8F4);
+	color: var(--sitestaffr-red, #D63638);
+	font-size: 13px;
 }

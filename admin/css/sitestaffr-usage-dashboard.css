@@ -222,7 +222,8 @@
 	pointer-events: none;
 }
 
-.sitestaffr-channel-filters {
+.sitestaffr-channel-filters,
+.sitestaffr-metric-filters {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -313,7 +314,7 @@
 	background: #fff;
 	padding: 12px 14px;
 	display: grid;
-	align-content: center;
+	align-content: start;
 	gap: 6px;
 	transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, color 0.18s ease;
 }
@@ -434,6 +435,15 @@
 	width: 100%;
 	height: auto;
 	display: block;
+	/* The axis/value <text> nodes are selectable, so the chart otherwise reads
+	   as an I-beam. Arrow over the plot, pointer on the markers that carry a
+	   tooltip. */
+	cursor: default;
+	user-select: none;
+}
+
+.sitestaffr-chart-svg circle {
+	cursor: pointer;
 }
 
 .sitestaffr-chart-range {
@@ -1567,3 +1577,60 @@
 		width: 100%;
 	}
 }
+
+/* ==========================================================================
+   PACE CHIP (burn rate) + report actions (spec 7)
+   ========================================================================== */
+
+/* Pace is a status, not a metric — it sits with the cycle facts so the four
+   tiles stay the same height and "minutes used" isn't stated twice. */
+.sitestaffr-cycle-chip--pace.is-on-track {
+	border-color: #bfe8d6;
+	background: #eefaf4;
+	color: #17694a;
+}
+
+.sitestaffr-cycle-chip--pace.is-will-run-short {
+	border-color: #f0c2c3;
+	background: #fdf1f1;
+	color: #8a2424;
+}
+
+.sitestaffr-burn-cta {
+	margin-left: 2px;
+}
+
+.sitestaffr-cycle-chip-actions {
+	display: inline-flex;
+	gap: 6px;
+	margin-left: auto;
+}
+
+.sitestaffr-cycle-chip-actions .button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.sitestaffr-cycle-chip-actions .dashicons {
+	font-size: 14px;
+	width: 14px;
+	height: 14px;
+	line-height: 1.7;
+}
+
+.sitestaffr-metric-filters {
+	margin-right: 10px;
+}
+
+@media screen and (max-width: 782px) {
+	.sitestaffr-cycle-chip-actions {
+		margin-left: 0;
+		flex-basis: 100%;
+	}
+}
+
+/* ==========================================================================
+   PRINT — the Print / Download button prints this page directly, so hide the
+   controls and keep the cycle summary, chart and tables intact.
+   ========================================================================== */

@@ -10,101 +10,161 @@
  */
 
 /* ==========================================================================
-   UNIFIED BUTTON STYLES - Consistent across all pages
-   WP 7.0 compat: use .wp-core-ui prefix to match core specificity.
+   DESIGN TOKENS — single source of truth for admin styling.
+   Defined on :root (wp-admin loads all plugin CSS on one document), prefixed
+   --sitestaffr- to avoid cross-plugin collisions. New/edited rules MUST use
+   these instead of literals.
+   ========================================================================== */
+:root {
+    /* Brand teals */
+    --sitestaffr-teal: #1FB6CC;          /* primary actions */
+    --sitestaffr-teal-hover: #1AA5BA;
+    --sitestaffr-teal-dark: #00838F;     /* headings */
+    --sitestaffr-teal-ink: #004D40;      /* critical text */
+    --sitestaffr-teal-light: #E0F7FA;    /* tinted backgrounds */
+    --sitestaffr-teal-soft: #B2DFDB;     /* tinted borders */
+    /* Status */
+    --sitestaffr-green: #10B981;         /* success */
+    --sitestaffr-red: #D63638;           /* errors (WP red) */
+    /* Cream surfaces (page identity) */
+    --sitestaffr-bg: #FDFBF7;            /* page background */
+    --sitestaffr-bg-alt: #FAF8F4;        /* card/section fill */
+    --sitestaffr-border: #E8E2D8;        /* card borders */
+    --sitestaffr-border-soft: #F0EBE0;   /* dividers */
+    /* Text + neutral grays (WP admin palette) */
+    --sitestaffr-text: #1D2327;
+    --sitestaffr-text-muted: #646970;
+    --sitestaffr-text-soft: #50575E;
+    --sitestaffr-gray-border: #C3C4C7;
+    --sitestaffr-gray-line: #DCDCDE;
+    /* Spacing scale */
+    --sitestaffr-space-xs: 4px;
+    --sitestaffr-space-sm: 8px;
+    --sitestaffr-space-md: 12px;
+    --sitestaffr-space-lg: 16px;
+    --sitestaffr-space-xl: 24px;
+    --sitestaffr-space-2xl: 32px;
+    /* Radii */
+    --sitestaffr-radius-sm: 4px;
+    --sitestaffr-radius-md: 6px;
+    --sitestaffr-radius: 8px;
+    --sitestaffr-radius-lg: 12px;
+    --sitestaffr-radius-pill: 999px;
+    /* Elevation */
+    --sitestaffr-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06);
+    --sitestaffr-shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.15);
+    /* Type */
+    --sitestaffr-font: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* ==========================================================================
+   UNIFIED BUTTON STYLES - Consistent across all SiteStaffr admin pages
+
+   WP 7.0 styles admin buttons via var(--wp-admin-theme-color) (default
+   #3858e9) and leaves plain .button with a transparent background, so any
+   button we don't skin renders off-palette and shifts with the user's
+   admin color scheme.
+
+   Strategy:
+   - Every rule is scoped to SiteStaffr screens by matching the page-hook
+     body class inside :where(), which adds zero specificity: each rule
+     keeps the exact specificity of the core rule it mirrors, beats core by
+     load order (core prints first), and page-specific stylesheets (which
+     load after this file) can still override. Other admin screens are
+     untouched.
+   - The three admin theme-color variables are pinned to our brand teal so
+     every var-driven core rule (primary background, hover/active shades,
+     focus rings) resolves to our palette even when core changes its
+     defaults again.
+   - Disabled states are left to core (it enforces them with !important).
    ========================================================================== */
 
-/* Base button structure — override WP 7.0 inline-block with flex for
-   reliable dashicon alignment inside buttons. */
-.wp-core-ui .button,
-.wp-core-ui .button-primary,
-.wp-core-ui .button-secondary {
+body.wp-core-ui:where([class*="page_sitestaffr"]) {
+    --wp-admin-theme-color: var(--sitestaffr-teal);
+    --wp-admin-theme-color-darker-10: var(--sitestaffr-teal-dark);
+    --wp-admin-theme-color-darker-20: var(--sitestaffr-teal-ink);
+}
+
+/* Base button structure — flex (core uses inline-block) for reliable
+   dashicon alignment inside buttons. */
+.wp-core-ui:where([class*="page_sitestaffr"]) .button,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-primary,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
 }
 
-.wp-core-ui .button .dashicons,
-.wp-core-ui .button-primary .dashicons,
-.wp-core-ui .button-secondary .dashicons {
+.wp-core-ui:where([class*="page_sitestaffr"]) .button .dashicons,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-primary .dashicons,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary .dashicons {
     line-height: 1;
     flex-shrink: 0;
 }
 
-/* Hero buttons — WP 7.0 sets line-height: 2.3 at specificity 0,4,0;
-   match that specificity to restore flex alignment. */
-.wp-core-ui .button.button-hero .dashicons {
+/* Hero buttons — core sets dashicon line-height at specificity 0,4,0;
+   match that specificity to keep flex alignment. */
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-hero .dashicons {
     line-height: 1;
     flex-shrink: 0;
 }
 
-/* Primary action buttons - blue background */
-.wp-core-ui .button.button-primary,
-.pe-chat-send,
-.pe-upload-btn {
-    background: #2271b1;
-    color: #fff;
-    border-color: #2271b1;
-}
-
-.wp-core-ui .button.button-primary:hover,
-.pe-chat-send:hover,
-.pe-upload-btn:hover {
-    background: #135e96;
-    border-color: #135e96;
-    color: #fff;
-}
-
-/* Secondary action buttons - white background, blue border */
-.wp-core-ui .button.button-secondary,
-.pe-refresh-btn,
-.pe-settings-link .button,
-.pe-settings-btn {
+/* Default & secondary buttons - white background, SiteStaffr teal border,
+   darker-teal text (readable on white). Core 7.0 sets these at the same
+   specificity (transparent background, theme-color text); we win by
+   printing later. */
+.wp-core-ui:where([class*="page_sitestaffr"]) .button,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary {
     background: #fff;
-    color: #2271b1;
-    border-color: #2271b1;
+    color: var(--sitestaffr-teal-dark);
+    border-color: var(--sitestaffr-teal);
 }
 
-.wp-core-ui .button.button-secondary:hover,
-.pe-refresh-btn:hover,
-.pe-settings-link .button:hover,
-.pe-settings-btn:hover {
-    background: #2271b1;
+/* Hover/active fill — mirrors core's 0,3,0 state shapes. Focus keeps the
+   white background so core's (now teal) focus ring reads clearly. */
+.wp-core-ui:where([class*="page_sitestaffr"]) .button:hover,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button:active,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary:hover,
+.wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary:active {
+    background: var(--sitestaffr-teal);
     color: #fff;
-    border-color: #2271b1;
+    border-color: var(--sitestaffr-teal);
 }
 
-/* Add buttons (+ Add Service, + Add FAQ) */
-.pe-add-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-    color: #2271b1;
-    background: transparent;
-    border: 1px solid #2271b1;
-    padding: 4px 12px;
-    border-radius: 3px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    white-space: nowrap;
-    flex-shrink: 0;
+/* Destructive buttons keep the red affordance, not the teal skin. */
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-link-delete {
+    color: #b32d2e;
+    border-color: #b32d2e;
+    background: #fff;
 }
 
-.pe-add-button:hover {
-    background: #2271b1;
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-link-delete:hover {
+    background: #b32d2e;
+    border-color: #b32d2e;
     color: #fff;
-    border-color: #2271b1;
 }
 
-.pe-add-button:focus {
-    outline: 2px solid #2271b1;
-    outline-offset: 2px;
+/* Primary action buttons - solid SiteStaffr teal (the established brand
+   pattern: knowledge controls, conversations search, ban submit). Also
+   defends against admin color schemes that hard-code .button-primary
+   colors at lower specificity. */
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary {
+    background: var(--sitestaffr-teal);
+    color: #fff;
+    border-color: var(--sitestaffr-teal);
 }
 
-.pe-add-button::before {
-    content: "+ ";
-    font-weight: bold;
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary:hover {
+    background: var(--sitestaffr-teal-dark);
+    border-color: var(--sitestaffr-teal-dark);
+    color: #fff;
+}
+
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary:active {
+    background: var(--sitestaffr-teal-ink);
+    border-color: var(--sitestaffr-teal-ink);
+    color: #fff;
 }
 
 /* ==========================================================================
@@ -148,12 +208,12 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background-color: #10b981; /* Green */
+    background-color: var(--sitestaffr-green); /* Green */
     flex-shrink: 0;
 }
 
 .sitestaffr-status-active {
-    color: #10b981;
+    color: var(--sitestaffr-green);
 }
 
 /* Inactive/Disconnected - RED (error/problem state) */
@@ -169,6 +229,61 @@
 
 .sitestaffr-status-inactive {
     color: #ef4444;
+}
+
+/* Shared inline save status — states driven by SiteStaffrSaveUX.status()
+   (admin/js/sitestaffr-save-ux.js). Colors only; layout stays page-owned. */
+.sitestaffr-inline-status.is-saving {
+    color: var(--sitestaffr-text-muted);
+}
+
+.sitestaffr-inline-status.is-saved {
+    color: var(--sitestaffr-green);
+}
+
+.sitestaffr-inline-status.is-error {
+    color: var(--sitestaffr-red);
+}
+
+/* Shared tabs — behavior from SiteStaffrTabs (admin/js/sitestaffr-tabs.js).
+   One underline-tab look for every tablist; pages with different spacing set
+   the two --sitestaffr-tabs-* variables on a wrapper instead of re-declaring
+   these properties at higher specificity. */
+.sitestaffr-agent-tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 2px solid var(--sitestaffr-gray-border);
+    margin: var(--sitestaffr-tabs-margin, 20px 0 0);
+}
+
+.sitestaffr-agent-tab {
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--sitestaffr-text-soft);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.sitestaffr-agent-tab:hover {
+    color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-agent-tab.is-active {
+    color: var(--sitestaffr-teal-dark);
+    border-bottom-color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-agent-tabpanel {
+    padding: var(--sitestaffr-tabpanel-padding, 20px 0 0);
+}
+
+.sitestaffr-agent-tabpanel[hidden] {
+    display: none;
 }
 
 /* New - warm green pill badge (branded unread indicator) */
@@ -189,8 +304,8 @@
     display: inline-flex;
     width: fit-content;
     padding: 2px 10px;
-    background: #E0F7FA;
-    color: #00838F;
+    background: var(--sitestaffr-teal-light);
+    color: var(--sitestaffr-teal-dark);
     font-size: 10px;
     font-weight: 700;
     text-transform: uppercase;
@@ -201,7 +316,7 @@
 /* Read - GRAY (neutral read state) */
 /* Removed ::before bullet point for cleaner appearance in Status column */
 .sitestaffr-status-read {
-    color: #646970;
+    color: var(--sitestaffr-text-muted);
     display: inline-block;
     padding: 4px 12px;
     font-size: 10px;
@@ -223,7 +338,7 @@
 /* Filtered/Spam - GRAY (neutral filtered state) */
 /* Removed ::before bullet point for cleaner appearance in Status column */
 .sitestaffr-status-filtered {
-    color: #646970;
+    color: var(--sitestaffr-text-muted);
     background: transparent;
     border: none;
     display: inline-block;
@@ -273,7 +388,7 @@
 
 /* Notification badge in menu */
 .awaiting-mod {
-    background-color: #d63638;
+    background-color: var(--sitestaffr-red);
     color: #fff;
     border-radius: 10px;
     padding: 0 5px;
@@ -324,25 +439,20 @@
 .sitestaffr-empty-state {
     text-align: center;
     padding: 40px 20px;
-    color: #646970;
+    color: var(--sitestaffr-text-muted);
 }
 
 .sitestaffr-empty-state .dashicons {
     font-size: 48px;
     width: 48px;
     height: 48px;
-    color: #dcdcde;
+    color: var(--sitestaffr-gray-line);
     margin-bottom: 12px;
 }
 
 .sitestaffr-empty-state p {
     margin: 0 0 8px;
     font-size: 14px;
-}
-
-.sitestaffr-empty-hint {
-    font-size: 13px;
-    color: #888;
 }
 
 /* ==========================================================================
@@ -352,9 +462,9 @@
 .sitestaffr-call-sid-link {
     font-family: "SF Mono", Monaco, Consolas, monospace;
     font-size: 10px;
-    color: #00838F;
+    color: var(--sitestaffr-teal-dark);
     background: #e0f2f1;
-    border: 1px solid #b2dfdb;
+    border: 1px solid var(--sitestaffr-teal-soft);
     padding: 2px 8px;
     border-radius: 4px;
     text-decoration: none;
@@ -368,8 +478,8 @@
 }
 
 .sitestaffr-call-sid-link:hover {
-    background: #b2dfdb;
-    color: #004D40;
+    background: var(--sitestaffr-teal-soft);
+    color: var(--sitestaffr-teal-ink);
     border-color: #80cbc4;
 }
 
@@ -391,7 +501,7 @@
 /* Widget base */
 .sitestaffr-widget {
     background: #fff;
-    border: 1px solid #e8e2d8;
+    border: 1px solid var(--sitestaffr-border);
     border-radius: 12px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.06);
 }
@@ -402,8 +512,8 @@
     align-items: center;
     height: 60px;
     padding: 0 18px;
-    border-bottom: 1px solid #f0ebe0;
-    background: #FAF8F4;
+    border-bottom: 1px solid var(--sitestaffr-border-soft);
+    background: var(--sitestaffr-bg-alt);
 }
 
 .sitestaffr-widget-header h2,
@@ -411,7 +521,7 @@
     margin: 0;
     font-size: 16px;
     font-weight: 600;
-    color: #1d2327;
+    color: var(--sitestaffr-text);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -420,7 +530,7 @@
 
 .sitestaffr-widget-header h2 .dashicons,
 .sitestaffr-widget-header h3 .dashicons {
-    color: #00838f;
+    color: var(--sitestaffr-teal-dark);
 }
 
 .sitestaffr-widget-header .sitestaffr-view-all,
@@ -525,20 +635,15 @@
    ========================================================================== */
 
 /* Normalize all SiteStaffr .wrap containers — override WP default
-   asymmetric margins (10px 20px 0 2px) so every page starts identically. */
-.wrap.sitestaffr-dashboard,
-.wrap.sitestaffr-calls-list-page,
-.wrap.sitestaffr-call-detail,
-.wrap.sitestaffr-usage-dashboard,
-.wrap.sitestaffr-settings,
-.wrap.sitestaffr-widget-settings-wrap,
-.wrap.sitestaffr-diagnostics,
-.wrap.sitestaffr-setup-wizard {
+   asymmetric margins (10px 20px 0 2px) so every page starts identically.
+   Every admin view carries the shared sitestaffr-wrap class alongside its
+   page-specific one. */
+.wrap.sitestaffr-wrap {
     max-width: 1200px;
     margin: 10px auto 0 auto;
     padding: 0;
     box-sizing: border-box;
-    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    font-family: var(--sitestaffr-font);
 }
 
 /* Warm cream page background — scoped to SiteStaffr pages only.
@@ -548,7 +653,7 @@ body[class*="sitestaffr"] #wpcontent,
 body[class*="sitestaffr"] #wpbody,
 body[class*="sitestaffr"] #wpbody-content,
 body[class*="sitestaffr"] #wpfooter {
-    background: #FDFBF7 !important;
+    background: var(--sitestaffr-bg) !important;
     box-sizing: border-box;
 }
 
@@ -562,13 +667,9 @@ body[class*="sitestaffr"] #wpbody-content {
 }
 
 @media screen and (max-width: 1240px) {
-    .wrap.sitestaffr-dashboard,
-    .wrap.sitestaffr-calls-list-page,
-    .wrap.sitestaffr-call-detail,
-    .wrap.sitestaffr-usage-dashboard,
-    .wrap.sitestaffr-settings,
-    .wrap.sitestaffr-widget-settings-wrap,
-    .wrap.sitestaffr-diagnostics {
+    /* The wizard's 680px card centers itself; it keeps the wrap at padding 0
+       so its gutters don't stack with #wpcontent's. */
+    .wrap.sitestaffr-wrap:not(.sitestaffr-setup-wizard) {
         max-width: none;
         padding: 0 20px;
     }
@@ -608,15 +709,15 @@ body[class*="sitestaffr"] #wpbody-content {
 .sitestaffr-logo-placeholder {
     font-size: 24px;
     font-weight: 600;
-    color: #1FB6CC;
+    color: var(--sitestaffr-teal);
 }
 
 .sitestaffr-brand-phone {
-    color: #00838F;
+    color: var(--sitestaffr-teal-dark);
 }
 
 .sitestaffr-brand-ease {
-    color: #10b981;
+    color: var(--sitestaffr-green);
 }
 
 /* Center: page title — solid brand text for cleaner scanning UX */
@@ -632,7 +733,7 @@ body[class*="sitestaffr"] #wpbody-content {
     white-space: nowrap;
     line-height: 1.4;
     text-transform: uppercase;
-    color: #00838F;
+    color: var(--sitestaffr-teal-dark);
 }
 
 @media screen and (max-width: 1100px) {
@@ -689,11 +790,11 @@ body[class*="sitestaffr"] #wpbody-content {
 
 /* Active (paid subscription) */
 .sitestaffr-header-status.status-active {
-    color: #10b981;
+    color: var(--sitestaffr-green);
 }
 
 .sitestaffr-header-status.status-active::before {
-    background-color: #10b981;
+    background-color: var(--sitestaffr-green);
 }
 
 /* Trial active */
@@ -716,7 +817,7 @@ body[class*="sitestaffr"] #wpbody-content {
 
 /* Canceled / expired - gray */
 .sitestaffr-header-status.status-canceled {
-    color: #646970;
+    color: var(--sitestaffr-text-muted);
 }
 
 .sitestaffr-header-status.status-canceled::before {
@@ -725,14 +826,17 @@ body[class*="sitestaffr"] #wpbody-content {
 
 /* Mobile responsive */
 @media screen and (max-width: 782px) {
-    .wrap.sitestaffr-dashboard,
-    .wrap.sitestaffr-calls-list-page,
-    .wrap.sitestaffr-call-detail,
-    .wrap.sitestaffr-usage-dashboard,
-    .wrap.sitestaffr-settings,
-    .wrap.sitestaffr-widget-settings-wrap,
-    .wrap.sitestaffr-diagnostics {
+    /* #wpcontent provides the 16px gutters below; the wrap contributes NO
+       horizontal spacing of its own. The selector mirrors the 1240px gutter
+       rule above — its :not() lifts that rule to (0,3,0), so a plain
+       .wrap.sitestaffr-wrap here would LOSE and the 20px tablet padding
+       would survive on phones. Margins are pinned with !important because
+       WP core's small-screen .wrap rule (10px/12px) otherwise pads the
+       gutters. */
+    .wrap.sitestaffr-wrap:not(.sitestaffr-setup-wizard) {
         padding: 0;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
     }
 
     body[class*="sitestaffr"] #wpcontent {
@@ -863,13 +967,13 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 
 .sitestaffr-alert-warning .sitestaffr-alert-button {
     background: transparent;
-    border: 2px solid #1FB6CC;
-    color: #1FB6CC;
+    border: 2px solid var(--sitestaffr-teal);
+    color: var(--sitestaffr-teal);
     box-shadow: none;
 }
 
 .sitestaffr-alert-warning .sitestaffr-alert-button:hover {
-    background: #1FB6CC;
+    background: var(--sitestaffr-teal);
     color: #fff;
 }
 
@@ -1034,32 +1138,13 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
    Dashboard — previously inline styles
    ========================================================================== */
 
-/* Defensive override: remove stale stat-card accent borders if cached CSS persists */
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-calls,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-duration,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-dynamic {
-	border-left: none !important;
-	border-inline-start: 0 !important;
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-calls::before,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-duration::before,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-dynamic::before,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-calls::after,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-duration::after,
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-dynamic::after {
-	content: none !important;
-	display: none !important;
-}
-
 /* Button reset for .sitestaffr-sidebar-button used on <button> elements */
 button.sitestaffr-sidebar-button {
 	width: 100%;
 	cursor: pointer;
 	font-family: inherit;
 	font-size: inherit;
-	color: #1d2327;
+	color: var(--sitestaffr-text);
 	background: #fff;
 	text-align: left;
 }

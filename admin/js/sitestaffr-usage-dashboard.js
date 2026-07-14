@@ -69,6 +69,7 @@
 		}
 
 		var $content = section === 'chart' ? $('#sitestaffr-chart-content') : $('#sitestaffr-recent-content');
+		var metric = section === 'chart' ? String($content.attr('data-metric') || 'conversations') : 'conversations';
 		setLoading($content, true);
 
 		$.post(config.ajaxUrl, {
@@ -76,6 +77,7 @@
 			nonce: config.nonce,
 			section: section,
 			channel: channel,
+			metric: metric,
 			cycle_offset: parseInt(config.cycleOffset, 10) || 0
 		})
 			.done(function(response) {
@@ -83,6 +85,7 @@
 					return;
 				}
 				$content.html(response.data.html);
+				$content.attr('data-channel', channel);
 				$filters.find('.sitestaffr-filter-pill').removeClass('is-active');
 				$filters.find('.sitestaffr-filter-pill[data-channel="' + channel + '"]').addClass('is-active');
 			})
@@ -106,6 +109,38 @@
 		}
 
 		updateSection(section, channel, $filters);
+	});
+
+	// Chart metric toggle (Conversations <-> Minutes, the billed quantity).
+	$(document).on('click', '.sitestaffr-metric-filters .sitestaffr-filter-pill', function(e) {
+		e.preventDefault();
+		var $btn = $(this);
+		var metric = String($btn.data('metric') || 'conversations').toLowerCase();
+		if (metric !== 'conversations' && metric !== 'minutes') {
+			metric = 'conversations';
+		}
+
+		var $content = $('#sitestaffr-chart-content');
+		$content.attr('data-metric', metric);
+		$btn.closest('.sitestaffr-metric-filters').find('.sitestaffr-filter-pill').removeClass('is-active');
+		$btn.addClass('is-active');
+
+		var channel = String($content.attr('data-channel') || 'all');
+		updateSection('chart', channel, $('.sitestaffr-channel-filters[data-section="chart"]'));
+	});
+
+	// Copy the shareable analytics report link.
+	$(document).on('click', '.sitestaffr-copy-report-link', function() {
+		var $btn = $(this);
+		var url = String($btn.data('report-url') || '');
+		if (!url || !navigator.clipboard) {
+			return;
+		}
+		navigator.clipboard.writeText(url).then(function() {
+			var original = $btn.html();
+			$btn.text($btn.data('copied-label') || 'Link copied');
+			setTimeout(function() { $btn.html(original); }, 1500);
+		}).catch(function() {});
 	});
 
 	$(document).on('click', '.sitestaffr-cycle-nav-btn[href], .sitestaffr-cycle-option[href]', function(e) {
@@ -144,10 +179,21 @@
 	var $upgradeProcessing = $('#sitestaffr-upgrade-processing');
 	var $upgradeConfirmBtn = $('#sitestaffr-upgrade-confirm');
 	var upgradePendingPlan = null;
-	var upgradeLastFocused = null;
+
+	// Chrome (focus trap, Esc, backdrop, close X, focus-return) comes from
+	// the shared component; this file owns only the billing flow.
+	var upgradeController = $upgradeModal.length && window.SiteStaffrModal
+		? window.SiteStaffrModal.enhance($upgradeModal[0], {
+			onClose: function() {
+				upgradePendingPlan = null;
+			}
+		})
+		: null;
 
 	function openUpgradeModal(planName) {
-		upgradeLastFocused = document.activeElement;
+		if (!upgradeController) {
+			return;
+		}
 		upgradePendingPlan = planName;
 
 		// Read target plan data from the clicked button
@@ -165,9 +211,7 @@
 		$upgradeProcessing.hide();
 		$upgradeConfirmBtn.prop('disabled', false);
 
-		$upgradeModal.show();
-		$upgradeModal.find('.sitestaffr-modal').focus();
-		$('body').css('overflow', 'hidden');
+		upgradeController.open();
 
 		// Fetch proration preview
 		var config = window.sitestaffrUsageDashboard || {};
@@ -217,10 +261,13 @@
 		if (!Number.isFinite(parsed.getTime())) {
 			return String(dateRaw);
 		}
+		// Display in Eastern Time (site-wide convention) regardless of the
+		// viewer's browser timezone.
 		return parsed.toLocaleDateString(undefined, {
 			year: 'numeric',
 			month: 'short',
-			day: 'numeric'
+			day: 'numeric',
+			timeZone: 'America/New_York'
 		});
 	}
 
@@ -306,7 +353,8 @@
 			var renewalLabel = renewalDate.toLocaleDateString(undefined, {
 				year: 'numeric',
 				month: 'short',
-				day: 'numeric'
+				day: 'numeric',
+				timeZone: 'America/New_York'
 			});
 			$('#sitestaffr-upgrade-cycle-text').text(
 				'Resets today \u2014 next renewal ' + renewalLabel
@@ -329,16 +377,6 @@
 
 		$upgradePreview.show();
 		$upgradeFooter.show();
-	}
-
-	function closeUpgradeModal() {
-		$upgradeModal.hide();
-		$('body').css('overflow', '');
-		upgradePendingPlan = null;
-		if (upgradeLastFocused) {
-			upgradeLastFocused.focus();
-			upgradeLastFocused = null;
-		}
 	}
 
 	// Intercept plan card clicks: route to upgrade or downgrade modal based on rank
@@ -420,50 +458,11 @@
 		});
 	});
 
-	// Close upgrade modal: close button, cancel button
-	$(document).on('click', '#sitestaffr-upgrade-modal .sitestaffr-modal-close, #sitestaffr-upgrade-modal .sitestaffr-modal-cancel', function(e) {
+	// Cancel button (close X, backdrop, and Esc are component-handled)
+	$(document).on('click', '#sitestaffr-upgrade-modal .sitestaffr-modal-cancel', function(e) {
 		e.preventDefault();
-		closeUpgradeModal();
-	});
-
-	// Close upgrade modal: click overlay
-	$(document).on('click', '#sitestaffr-upgrade-modal', function(e) {
-		if ($(e.target).is('#sitestaffr-upgrade-modal')) {
-			closeUpgradeModal();
-		}
-	});
-
-	// Close upgrade modal: Escape key (extend existing handler)
-	$(document).on('keydown', function(e) {
-		if (e.key === 'Escape' && $upgradeModal.is(':visible')) {
-			closeUpgradeModal();
-		}
-	});
-
-	// Focus trap within upgrade modal
-	$(document).on('keydown', function(e) {
-		if (!$upgradeModal.is(':visible') || e.key !== 'Tab') {
-			return;
-		}
-
-		var $focusable = $upgradeModal.find('button:visible, input:visible, [tabindex]:not([tabindex="-1"])');
-		if (!$focusable.length) {
-			return;
-		}
-
-		var $first = $focusable.first();
-		var $last = $focusable.last();
-
-		if (e.shiftKey) {
-			if (document.activeElement === $first[0] || !$.contains($upgradeModal[0], document.activeElement)) {
-				e.preventDefault();
-				$last.focus();
-			}
-		} else {
-			if (document.activeElement === $last[0] || !$.contains($upgradeModal[0], document.activeElement)) {
-				e.preventDefault();
-				$first.focus();
-			}
+		if (upgradeController) {
+			upgradeController.close();
 		}
 	});
 
@@ -477,12 +476,19 @@
 	var $downgradeFooter = $('#sitestaffr-downgrade-footer');
 	var $downgradeError = $('#sitestaffr-downgrade-error');
 	var $downgradeErrorMessage = $('#sitestaffr-downgrade-error-message');
-	var downgradeLastFocused = null;
 	var downgradePendingPlan = null;
+
+	var downgradeController = $downgradeModal.length && window.SiteStaffrModal
+		? window.SiteStaffrModal.enhance($downgradeModal[0], {
+			onClose: function() {
+				downgradePendingPlan = null;
+			}
+		})
+		: null;
 
 	function openDowngradeModal(planName) {
 		var $ctx = $('.sitestaffr-upgrade-context');
-		if (!$ctx.length) {
+		if (!$ctx.length || !downgradeController) {
 			return;
 		}
 
@@ -496,8 +502,6 @@
 		var $btn = $('.sitestaffr-upgrade-plan-card[data-plan="' + planName + '"]');
 		var targetLabel = String($btn.data('plan-label') || planName);
 		var targetMinutes = parseInt($btn.data('plan-minutes'), 10) || 0;
-
-		downgradeLastFocused = document.activeElement;
 
 		// Dynamic gradient on plan comparison (current → target)
 		var fromColor = getPlanColor(currentPlanKey);
@@ -549,19 +553,7 @@
 			'Included minutes change: ' + currentMinutes + ' min \u2192 ' + targetMinutes + ' min at renewal'
 		);
 
-		$downgradeModal.show();
-		$downgradeModal.find('.sitestaffr-modal').focus();
-		$('body').css('overflow', 'hidden');
-	}
-
-	function closeDowngradeModal() {
-		$downgradeModal.hide();
-		$('body').css('overflow', '');
-		downgradePendingPlan = null;
-		if (downgradeLastFocused) {
-			downgradeLastFocused.focus();
-			downgradeLastFocused = null;
-		}
+		downgradeController.open();
 	}
 
 	$(document).on('click', '#sitestaffr-downgrade-confirm', function(e) {
@@ -619,50 +611,11 @@
 		});
 	});
 
-	// Close downgrade modal: close button, cancel button
-	$(document).on('click', '#sitestaffr-downgrade-modal .sitestaffr-modal-close, #sitestaffr-downgrade-modal .sitestaffr-modal-cancel', function(e) {
+	// Cancel button (close X, backdrop, and Esc are component-handled)
+	$(document).on('click', '#sitestaffr-downgrade-modal .sitestaffr-modal-cancel', function(e) {
 		e.preventDefault();
-		closeDowngradeModal();
-	});
-
-	// Close downgrade modal: click overlay
-	$(document).on('click', '#sitestaffr-downgrade-modal', function(e) {
-		if ($(e.target).is('#sitestaffr-downgrade-modal')) {
-			closeDowngradeModal();
-		}
-	});
-
-	// Close downgrade modal: Escape key
-	$(document).on('keydown', function(e) {
-		if (e.key === 'Escape' && $downgradeModal.is(':visible')) {
-			closeDowngradeModal();
-		}
-	});
-
-	// Focus trap for downgrade modal
-	$(document).on('keydown', function(e) {
-		if (!$downgradeModal.is(':visible') || e.key !== 'Tab') {
-			return;
-		}
-
-		var $focusable = $downgradeModal.find('button:visible, input:visible, [tabindex]:not([tabindex="-1"])');
-		if (!$focusable.length) {
-			return;
-		}
-
-		var $first = $focusable.first();
-		var $last = $focusable.last();
-
-		if (e.shiftKey) {
-			if (document.activeElement === $first[0] || !$.contains($downgradeModal[0], document.activeElement)) {
-				e.preventDefault();
-				$last.focus();
-			}
-		} else {
-			if (document.activeElement === $last[0] || !$.contains($downgradeModal[0], document.activeElement)) {
-				e.preventDefault();
-				$first.focus();
-			}
+		if (downgradeController) {
+			downgradeController.close();
 		}
 	});
 

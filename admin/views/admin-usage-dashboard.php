@@ -78,7 +78,7 @@ $plan_upgrade_cards = array(
 		'rank'    => 1,
 		'features' => array(
 			__( 'Best for small businesses just getting started', 'sitestaffr' ),
-			__( 'Great entry point for low call volume', 'sitestaffr' ),
+			__( 'Great entry point for a small number of conversations', 'sitestaffr' ),
 		),
 	),
 	'business' => array(
@@ -88,7 +88,7 @@ $plan_upgrade_cards = array(
 		'rank'    => 2,
 		'features' => array(
 			__( 'Ideal for growing local businesses', 'sitestaffr' ),
-			__( 'Balanced capacity for steady daily call volume', 'sitestaffr' ),
+			__( 'Balanced capacity for steady daily conversations', 'sitestaffr' ),
 		),
 	),
 	'pro'      => array(
@@ -164,36 +164,13 @@ if ( isset( $_GET['cycle_offset'], $_GET['_wpnonce'] )
 	$selected_cycle_offset = absint( wp_unslash( $_GET['cycle_offset'] ) );
 }
 
-// Resolve current period from middleware billing cache first (base cycle).
-$balance_option = get_option( 'sitestaffr_minute_balance', array() );
-$period_start_raw = '';
-if ( ! empty( $billing_cache['subscription_current_period_start'] ) ) {
-	$period_start_raw = $billing_cache['subscription_current_period_start'];
-} elseif ( ! empty( $billing_cache['trial_started_at'] ) ) {
-	$period_start_raw = $billing_cache['trial_started_at'];
-} elseif ( ! empty( $billing_cache['subscription_current_period_end'] ) && strtotime( $billing_cache['subscription_current_period_end'] ) ) {
-	$period_start_raw = gmdate( 'Y-m-d H:i:s', strtotime( '-1 month', strtotime( $billing_cache['subscription_current_period_end'] ) ) );
-} elseif ( isset( $balance_option['last_reset_date'] ) ) {
-	$period_start_raw = $balance_option['last_reset_date'] . ' 00:00:00';
-} else {
-	$period_start_raw = current_time( 'Y-m-01 00:00:00' );
-}
-$base_period_start_ts = strtotime( $period_start_raw );
-if ( false === $base_period_start_ts ) {
-	$base_period_start_ts = strtotime( current_time( 'Y-m-01 00:00:00' ) );
-}
-
-// Base billing cycle end.
-$cycle_end_raw = '';
-if ( ! empty( $billing_cache['subscription_current_period_end'] ) ) {
-	$cycle_end_raw = $billing_cache['subscription_current_period_end'];
-} elseif ( 'trial_active' === $status_key && ! empty( $billing_cache['trial_expires_at'] ) ) {
-	$cycle_end_raw = $billing_cache['trial_expires_at'];
-}
-$base_cycle_end_ts = ! empty( $cycle_end_raw ) ? strtotime( $cycle_end_raw ) : false;
-if ( false === $base_cycle_end_ts || $base_cycle_end_ts < $base_period_start_ts ) {
-	$base_cycle_end_ts = strtotime( current_time( 'mysql' ) );
-}
+// Base cycle bounds come from the shared cycle definition — the same one the
+// shareable usage report reads, so the two can never disagree.
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php';
+$balance_option       = get_option( 'sitestaffr_minute_balance', array() );
+$sitestaffr_base_cycle = SiteStaffr_Usage_Cycle::get_base_window();
+$base_period_start_ts = $sitestaffr_base_cycle['start_ts'];
+$base_cycle_end_ts    = $sitestaffr_base_cycle['end_ts'];
 
 // Determine available historical cycle offsets from persisted non-test conversations.
 $cycle_activity_rows = $sitestaffr_admin_view_query_service->get_cycle_activity_rows( current_time( 'mysql' ) );
@@ -246,32 +223,14 @@ if ( ! in_array( $selected_cycle_offset, $available_cycle_offsets, true ) ) {
 	$selected_cycle_offset = 0;
 }
 
-// Shift into the selected historical cycle window.
-$selected_cycle_start_ts = strtotime( '-' . $selected_cycle_offset . ' month', $base_period_start_ts );
-if ( false === $selected_cycle_start_ts ) {
-	$selected_cycle_start_ts = $base_period_start_ts;
-}
-
-$selected_cycle_end_ts = strtotime( '-' . $selected_cycle_offset . ' month', $base_cycle_end_ts );
-if ( false === $selected_cycle_end_ts || $selected_cycle_end_ts < $selected_cycle_start_ts ) {
-	$selected_cycle_end_ts = $selected_cycle_start_ts;
-}
-
-$now_ts = strtotime( current_time( 'mysql' ) );
-if ( false === $now_ts ) {
-	$now_ts = time();
-}
-
-$period_end_ts = ( 0 === $selected_cycle_offset ) ? min( $selected_cycle_end_ts, $now_ts ) : $selected_cycle_end_ts;
-if ( $period_end_ts < $selected_cycle_start_ts ) {
-	$period_end_ts = $selected_cycle_start_ts;
-}
-
-$period_start_dt = gmdate( 'Y-m-d H:i:s', $selected_cycle_start_ts );
-$period_end_dt   = gmdate( 'Y-m-d H:i:s', $period_end_ts );
-$period_start    = gmdate( 'Y-m-d', $selected_cycle_start_ts );
-$period_end      = gmdate( 'Y-m-d', $period_end_ts );
-$cycle_end_ts    = $selected_cycle_end_ts;
+// Shift into the selected historical cycle window (shared definition).
+$sitestaffr_cycle        = SiteStaffr_Usage_Cycle::get_window( $selected_cycle_offset );
+$selected_cycle_start_ts = $sitestaffr_cycle['start_ts'];
+$selected_cycle_end_ts   = $sitestaffr_cycle['end_ts'];
+$period_start_dt         = $sitestaffr_cycle['start_dt'];
+$period_end_dt           = $sitestaffr_cycle['query_end_dt'];
+$period_end_ts           = strtotime( $period_end_dt );
+$cycle_end_ts            = $selected_cycle_end_ts;
 
 // Resolve historical cycle snapshot (if available) for plan/quota/remaining accuracy.
 $historical_cycle_snapshot = array();
@@ -470,14 +429,15 @@ if ( 'trial_active' === $status_key && ! empty( $billing_cache['trial_expires_at
 	}
 }
 
-$period_end_display = date_i18n( 'M j, Y', $cycle_end_ts );
-$next_billing_display = $next_billing_ts ? date_i18n( 'F j, Y', $next_billing_ts ) : esc_html__( 'N/A', 'sitestaffr' );
+// All dates display in Eastern Time (site-wide convention).
+$usage_display_tz = new DateTimeZone( 'America/New_York' );
+$next_billing_display = $next_billing_ts ? wp_date( 'F j, Y', $next_billing_ts, $usage_display_tz ) : esc_html__( 'N/A', 'sitestaffr' );
 $plan_cycle_label = ( 0 === $selected_cycle_offset ) ? __( 'Current cycle', 'sitestaffr' ) : __( 'Selected cycle', 'sitestaffr' );
 $selected_cycle_date_text = sprintf(
 	/* translators: %1$s: cycle start date, %2$s: cycle end date */
 	__( '%1$s - %2$s', 'sitestaffr' ),
-	date_i18n( 'M j, Y', $selected_cycle_start_ts ),
-	date_i18n( 'M j, Y', $selected_cycle_end_ts )
+	wp_date( 'M j, Y', $selected_cycle_start_ts, $usage_display_tz ),
+	wp_date( 'M j, Y', $selected_cycle_end_ts, $usage_display_tz )
 );
 $selected_cycle_index = array_search( $selected_cycle_offset, $available_cycle_offsets, true );
 if ( false === $selected_cycle_index ) {
@@ -518,8 +478,8 @@ foreach ( $available_cycle_offsets as $offset ) {
 	$label = sprintf(
 		/* translators: %1$s: cycle start date, %2$s: cycle end date */
 		__( '%1$s - %2$s', 'sitestaffr' ),
-		date_i18n( 'M j, Y', $option_start_ts ),
-		date_i18n( 'M j, Y', $option_end_ts )
+		wp_date( 'M j, Y', $option_start_ts, $usage_display_tz ),
+		wp_date( 'M j, Y', $option_end_ts, $usage_display_tz )
 	);
 
 	$cycle_options[] = array(
@@ -590,7 +550,7 @@ if ( $is_historical_cycle ) {
 }
 
 $cycle_end_chip_label = ( 0 === $selected_cycle_offset ) ? __( 'Next Reset:', 'sitestaffr' ) : __( 'Cycle Ended:', 'sitestaffr' );
-$cycle_end_chip_value = date_i18n( 'M j, Y', $cycle_end_ts );
+$cycle_end_chip_value = wp_date( 'M j, Y', $cycle_end_ts, $usage_display_tz );
 $plan_chip_label = trim( (string) preg_replace( '/\s*\(.+\)$/', '', wp_strip_all_tags( $plan_label ) ) );
 if ( '' === $plan_chip_label ) {
 	$plan_chip_label = $plan_label;
@@ -608,19 +568,8 @@ if ( null !== $included_quota_display && null !== $plan_meta_addon_remaining_dis
 	);
 }
 
-$cycle_utilization_display = __( 'N/A', 'sitestaffr' );
 $cycle_utilization_meta = __( 'Capacity unavailable for this cycle', 'sitestaffr' );
 if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
-	$cycle_utilization_pct = (int) round( ( (float) $total_used / (float) $cycle_capacity_minutes ) * 100 );
-	if ( $total_used > 0 && $cycle_utilization_pct < 1 ) {
-		$cycle_utilization_pct = 1;
-	}
-	$cycle_utilization_pct = max( 0, $cycle_utilization_pct );
-	$cycle_utilization_display = sprintf(
-		/* translators: %d: cycle utilization percentage */
-		__( '%d%%', 'sitestaffr' ),
-		$cycle_utilization_pct
-	);
 	$cycle_utilization_meta = sprintf(
 		/* translators: 1: used minutes, 2: cycle capacity minutes */
 		__( '%1$d of %2$d minutes', 'sitestaffr' ),
@@ -628,9 +577,50 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 		(int) $cycle_capacity_minutes
 	);
 }
+
+// Burn-rate projection (current cycle only): at the current pace, how many
+// minutes will this cycle consume vs. its capacity?
+$burn_rate_display = '';
+$burn_rate_meta    = '';
+$burn_rate_state   = '';
+if ( 0 === $selected_cycle_offset && null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
+	$burn_cycle_span    = max( 1, $cycle_end_ts - $selected_cycle_start_ts );
+	$burn_cycle_elapsed = min( $burn_cycle_span, max( 1, strtotime( current_time( 'mysql' ) ) - $selected_cycle_start_ts ) );
+	$burn_pace_minutes  = (int) round( ( (float) $total_used / (float) $burn_cycle_elapsed ) * $burn_cycle_span );
+	$burn_rate_state    = ( $burn_pace_minutes > $cycle_capacity_minutes ) ? 'will-run-short' : 'on-track';
+	$burn_rate_display  = ( 'will-run-short' === $burn_rate_state )
+		? __( 'Will run short', 'sitestaffr' )
+		: __( 'On track', 'sitestaffr' );
+	$burn_rate_meta     = sprintf(
+		/* translators: 1: projected minutes at current pace, 2: cycle capacity minutes */
+		__( 'On pace for ~%1$d of %2$d minutes', 'sitestaffr' ),
+		$burn_pace_minutes,
+		(int) $cycle_capacity_minutes
+	);
+}
+
+// Leads captured this cycle — the outcome metric, so it leads the strip.
+$cycle_leads_count = class_exists( 'SiteStaffr_Leads' )
+	? SiteStaffr_Leads::get_lead_count_between( $period_start_dt, $period_end_dt )
+	: 0;
+$leads_meta = __( 'Contact details captured', 'sitestaffr' );
+if ( $total_conversations_count > 0 ) {
+	// The lead count and the conversation count filter rows differently (a
+	// quota-exceeded lead counts as a lead but not as a conversation), so the
+	// ratio is capped rather than allowed to read over 100%.
+	$leads_pct = (int) round( ( (float) $cycle_leads_count / (float) $total_conversations_count ) * 100 );
+	$leads_meta = sprintf(
+		/* translators: %d: percentage of conversations that captured a lead */
+		__( '%d%% of conversations', 'sitestaffr' ),
+		min( 100, max( 0, $leads_pct ) )
+	);
+}
+
+// Shareable analytics report (print-ready standalone page, leads-page model).
+$usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage_Report::get_page_url() : '';
 ?>
 
-<div class="wrap sitestaffr-usage-dashboard" data-cycle-offset="<?php echo esc_attr( $selected_cycle_offset ); ?>">
+<div class="wrap sitestaffr-wrap sitestaffr-usage-dashboard" data-cycle-offset="<?php echo esc_attr( $selected_cycle_offset ); ?>">
 	<?php
 	$sitestaffr_page_title = __( 'Usage & Billing', 'sitestaffr' );
 	include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
@@ -696,6 +686,12 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 		</div>
 		<div class="sitestaffr-cycle-summary-strip">
 			<article class="sitestaffr-cycle-metric">
+				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Leads', 'sitestaffr' ); ?></div>
+				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $cycle_leads_count ); ?></div>
+				<div class="sitestaffr-cycle-metric-meta"><?php echo esc_html( $leads_meta ); ?></div>
+			</article>
+
+			<article class="sitestaffr-cycle-metric">
 				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Conversations', 'sitestaffr' ); ?></div>
 				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $total_conversations_count ); ?></div>
 				<div class="sitestaffr-cycle-metric-meta">
@@ -705,24 +701,15 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 			</article>
 
 			<article class="sitestaffr-cycle-metric">
-				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Avg Call Duration', 'sitestaffr' ); ?></div>
-				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $avg_duration_display ); ?></div>
-				<div class="sitestaffr-cycle-metric-meta"><?php esc_html_e( 'Across billable calls', 'sitestaffr' ); ?></div>
-			</article>
-
-			<article class="sitestaffr-cycle-metric">
-				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Total Minutes Used', 'sitestaffr' ); ?></div>
+				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Minutes Used', 'sitestaffr' ); ?></div>
 				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $total_used ); ?></div>
-				<div class="sitestaffr-cycle-metric-meta">
-					<?php // translators: %1$d: included minutes used, %2$d: purchased minutes used. ?>
-					<?php echo esc_html( sprintf( __( 'Included %1$d | Purchased %2$d', 'sitestaffr' ), $included_used, $purchased_used ) ); ?>
-				</div>
+				<div class="sitestaffr-cycle-metric-meta"><?php echo esc_html( $cycle_utilization_meta ); ?></div>
 			</article>
 
 			<article class="sitestaffr-cycle-metric">
-				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Cycle Utilization', 'sitestaffr' ); ?></div>
-				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $cycle_utilization_display ); ?></div>
-				<div class="sitestaffr-cycle-metric-meta"><?php echo esc_html( $cycle_utilization_meta ); ?></div>
+				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Avg Conversation Length', 'sitestaffr' ); ?></div>
+				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $avg_duration_display ); ?></div>
+				<div class="sitestaffr-cycle-metric-meta"><?php esc_html_e( 'Across billable conversations', 'sitestaffr' ); ?></div>
 			</article>
 		</div>
 		<div class="sitestaffr-cycle-chip-row">
@@ -731,20 +718,46 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 				<strong><?php echo esc_html( $cycle_end_chip_label ); ?></strong>
 				<?php echo esc_html( $cycle_end_chip_value ); ?>
 			</span>
+			<?php if ( '' !== $burn_rate_display ) : ?>
+				<?php // Pace lives beside the cycle facts, not in a tile — it is a status, not a metric. ?>
+				<span class="sitestaffr-cycle-chip sitestaffr-cycle-chip--pace is-<?php echo esc_attr( $burn_rate_state ); ?>">
+					<strong><?php echo esc_html( $burn_rate_display ); ?></strong>
+					<?php echo esc_html( $burn_rate_meta ); ?>
+				</span>
+				<?php if ( 'will-run-short' === $burn_rate_state ) : ?>
+					<button type="button" class="button button-primary button-small sitestaffr-burn-cta" data-open-buy-modal><?php esc_html_e( 'Buy more minutes', 'sitestaffr' ); ?></button>
+				<?php endif; ?>
+			<?php endif; ?>
+			<span class="sitestaffr-cycle-chip-actions">
+				<?php if ( '' !== $usage_report_url ) : ?>
+					<button type="button" class="button button-small sitestaffr-print-page" data-print-url="<?php echo esc_attr( add_query_arg( 'cycle', max( 0, $selected_cycle_offset ), $usage_report_url ) ); ?>">
+						<span class="dashicons dashicons-printer" aria-hidden="true"></span>
+						<?php esc_html_e( 'Print / Download', 'sitestaffr' ); ?>
+					</button>
+					<button type="button" class="button button-small sitestaffr-copy-report-link" data-report-url="<?php echo esc_attr( $usage_report_url ); ?>">
+						<span class="dashicons dashicons-share" aria-hidden="true"></span>
+						<?php esc_html_e( 'Copy share link', 'sitestaffr' ); ?>
+					</button>
+				<?php endif; ?>
+			</span>
 		</div>
 	</div>
 
-	<!-- Conversation Volume Trend -->
+	<!-- Daily Trend (conversations or billed minutes) -->
 	<div class="sitestaffr-usage-section">
 		<div class="sitestaffr-section-header-with-filters">
-			<h2><span class="dashicons dashicons-chart-line" aria-hidden="true"></span><?php esc_html_e( 'Conversation Volume (Daily)', 'sitestaffr' ); ?></h2>
+			<h2><span class="dashicons dashicons-chart-line" aria-hidden="true"></span><?php esc_html_e( 'Daily Trend', 'sitestaffr' ); ?></h2>
+			<div class="sitestaffr-metric-filters" data-section="chart-metric" aria-label="<?php esc_attr_e( 'Chart metric', 'sitestaffr' ); ?>">
+				<button type="button" class="sitestaffr-filter-pill is-active" data-metric="conversations"><?php esc_html_e( 'Conversations', 'sitestaffr' ); ?></button>
+				<button type="button" class="sitestaffr-filter-pill" data-metric="minutes"><?php esc_html_e( 'Minutes', 'sitestaffr' ); ?></button>
+			</div>
 			<div class="sitestaffr-channel-filters" data-section="chart">
 				<button type="button" class="sitestaffr-filter-pill is-active" data-channel="all"><?php esc_html_e( 'All', 'sitestaffr' ); ?></button>
 				<button type="button" class="sitestaffr-filter-pill" data-channel="widget"><?php esc_html_e( 'Widget', 'sitestaffr' ); ?></button>
 				<button type="button" class="sitestaffr-filter-pill" data-channel="button"><?php esc_html_e( 'Button', 'sitestaffr' ); ?></button>
 			</div>
 		</div>
-		<div class="sitestaffr-stats-box sitestaffr-filter-content sitestaffr-chart-panel" id="sitestaffr-chart-content">
+		<div class="sitestaffr-stats-box sitestaffr-filter-content sitestaffr-chart-panel" id="sitestaffr-chart-content" data-metric="conversations" data-channel="all">
 			<?php if ( ! empty( $chart_values ) ) : ?>
 				<svg class="sitestaffr-chart-svg" viewBox="0 0 <?php echo esc_attr( $chart_width ); ?> <?php echo esc_attr( $chart_height ); ?>" role="img" aria-label="<?php esc_attr_e( 'Daily conversation volume chart', 'sitestaffr' ); ?>">
 					<?php foreach ( $chart_ticks as $chart_tick ) : ?>
@@ -823,13 +836,23 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 					<td data-colname="<?php esc_attr_e( 'Date', 'sitestaffr' ); ?>"><?php
 						// Prefer created_at for billing-window consistency; fallback to started_at for legacy rows.
 						$call_time_raw = ! empty( $call->created_at ) ? $call->created_at : $call->started_at;
-						$started_timestamp = is_numeric( $call_time_raw ) ? (int) $call_time_raw : strtotime( $call_time_raw );
+						if ( is_numeric( $call_time_raw ) ) {
+							$started_timestamp = (int) $call_time_raw;
+						} else {
+							// Stored via current_time('mysql') — site-local — so parse in the
+							// site timezone (strtotime would read it as UTC).
+							try {
+								$started_timestamp = ( new DateTime( (string) $call_time_raw, wp_timezone() ) )->getTimestamp();
+							} catch ( Exception $e ) {
+								$started_timestamp = 0;
+							}
+						}
 						$detail_url = wp_nonce_url( add_query_arg( array(
 							'page'    => 'sitestaffr',
 							'action'  => 'view',
 							'call_id' => (int) $call->id,
 						), admin_url( 'admin.php' ) ), 'sitestaffr_view_call' );
-						echo esc_html( date_i18n( 'M j', $started_timestamp ) );
+						echo esc_html( wp_date( 'M j', $started_timestamp, $usage_display_tz ) );
 					?></td>
 					<td data-colname="<?php esc_attr_e( 'Channel', 'sitestaffr' ); ?>">
 						<?php
@@ -934,8 +957,8 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 							/* translators: %1$s: cycle context label, %2$s: cycle start date, %3$s: cycle end date */
 							__( '%1$s: %2$s - %3$s', 'sitestaffr' ),
 							$plan_cycle_label,
-							date_i18n( 'M j', strtotime( $period_start ) ),
-							date_i18n( 'M j', strtotime( $period_end_display ) )
+							wp_date( 'M j', $selected_cycle_start_ts, $usage_display_tz ),
+							wp_date( 'M j', $cycle_end_ts, $usage_display_tz )
 						)
 					);
 					?>

@@ -1,6 +1,7 @@
 /* Agent Type Selector */
 .sitestaffr-agent-selector {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 24px;
 }
@@ -8,52 +9,42 @@
 .sitestaffr-agent-type-card {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 20px;
-    border: 2px solid #ddd;
-    border-radius: 8px;
+    gap: 9px;
+    padding: 12px 22px;
+    border: 2px solid var(--sitestaffr-border, #E8E2D8);
+    border-radius: 10px;
     background: #fff;
     cursor: pointer;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease;
     font-size: 14px;
-    font-weight: 500;
-    color: #1d2327;
+    font-weight: 600;
+    color: var(--sitestaffr-text-soft, #50575E);
 }
 
-.sitestaffr-agent-type-card:hover:not(.is-disabled) {
-    border-color: #2271b1;
+.sitestaffr-agent-type-card:hover {
+    border-color: var(--sitestaffr-teal, #1FB6CC);
+    box-shadow: 0 2px 8px rgba(31, 182, 204, 0.14);
+    color: var(--sitestaffr-teal-dark, #00838F);
 }
 
 .sitestaffr-agent-type-card.is-active {
-    border-color: #2271b1;
-    box-shadow: 0 0 0 1px #2271b1;
-    background: #f0f6fc;
-}
-
-.sitestaffr-agent-type-card.is-disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-    border-style: dashed;
+    border-color: var(--sitestaffr-teal, #1FB6CC);
+    background: var(--sitestaffr-teal-light, #E0F7FA);
+    box-shadow: 0 0 0 1px var(--sitestaffr-teal, #1FB6CC), 0 4px 14px rgba(31, 182, 204, 0.20);
+    color: var(--sitestaffr-teal-dark, #00838F);
 }
 
 .sitestaffr-agent-type-card .dashicons {
     font-size: 20px;
     width: 20px;
     height: 20px;
-    color: #2271b1;
+    color: var(--sitestaffr-text-soft, #7C8694);
+    transition: color 0.15s ease;
 }
 
-.sitestaffr-agent-type-badge {
-    display: inline-block;
-    padding: 1px 6px;
-    border-radius: 3px;
-    background: #2271b1;
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    vertical-align: middle;
+.sitestaffr-agent-type-card:hover .dashicons,
+.sitestaffr-agent-type-card.is-active .dashicons {
+    color: var(--sitestaffr-teal, #1FB6CC);
 }
 
 /* Blog Agent Form */
@@ -631,6 +622,86 @@
     white-space: nowrap;
 }
 
+/* Small screens: both blog tables become stacked cards (the Usage page's
+   mobile-table pattern) — each row a card, each cell labeled from its
+   data-colname. Plain widefat tables, so no WP list-table overrides needed. */
+@media screen and (max-width: 782px) {
+    /* table.-prefixed to tie WP core's table.widefat border/shadow. */
+    table.sitestaffr-blog-upcoming-table,
+    table.sitestaffr-blog-drafts-table {
+        display: block;
+        border: none;
+        box-shadow: none;
+        background: transparent;
+    }
+
+    .sitestaffr-blog-upcoming-table thead,
+    .sitestaffr-blog-drafts-table thead {
+        display: none;
+    }
+
+    .sitestaffr-blog-upcoming-table tbody,
+    .sitestaffr-blog-drafts-table tbody {
+        display: block;
+    }
+
+    .sitestaffr-blog-upcoming-table tbody tr,
+    .sitestaffr-blog-drafts-table tbody tr {
+        display: block;
+        background: #fff;
+        border: 1px solid var(--sitestaffr-border);
+        border-radius: var(--sitestaffr-radius);
+        padding: 12px 14px;
+        margin-bottom: 8px;
+        box-shadow: var(--sitestaffr-shadow-card);
+    }
+
+    /* Selectors mirror the desktop column-width/nowrap rules above so they
+       tie on specificity and win by source order — otherwise stacked cells
+       keep their 12-16% desktop widths and wrap letter-by-letter. */
+    .sitestaffr-blog-upcoming-table tbody td,
+    .sitestaffr-blog-drafts-table tbody td,
+    .sitestaffr-blog-upcoming-table td.col-topic,
+    .sitestaffr-blog-upcoming-table td.col-keyword,
+    .sitestaffr-blog-upcoming-table td.col-slot,
+    .sitestaffr-blog-upcoming-table td.col-actions,
+    .sitestaffr-blog-drafts-table td:nth-child(3),
+    .sitestaffr-blog-drafts-table td:nth-child(4),
+    .sitestaffr-blog-drafts-table td:nth-child(5) {
+        display: block;
+        width: auto;
+        padding: 0;
+        margin-bottom: 8px;
+        border: none;
+        white-space: normal;
+    }
+
+    .sitestaffr-blog-upcoming-table tbody td:last-child,
+    .sitestaffr-blog-drafts-table tbody td:last-child {
+        margin-bottom: 0;
+    }
+
+    .sitestaffr-blog-upcoming-table tbody td[data-colname]::before,
+    .sitestaffr-blog-drafts-table tbody td[data-colname]::before {
+        content: attr(data-colname);
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--sitestaffr-text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 1px;
+    }
+
+    /* Action buttons wrap as a row of equal-height buttons. */
+    .sitestaffr-blog-upcoming-table td.col-actions,
+    .sitestaffr-blog-drafts-table td.sitestaffr-blog-draft-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+}
+
 .sitestaffr-blog-lightbox-body ul,
 .sitestaffr-blog-lightbox-body ol {
     margin: 0 0 14px;
@@ -716,46 +787,9 @@
     background: linear-gradient(135deg, #006064 0%, #004D40 100%);
 }
 
-/* Scoped structural fallbacks for the Blog Agent panel.
-   These keep tabs/cards polished even if shared My Agent/settings styles load
-   in an unexpected order or are affected by another admin plugin. */
-
-.sitestaffr-blog-agent .sitestaffr-agent-tabs {
-    display: flex;
-    gap: 0;
-    border-bottom: 2px solid #c3c4c7;
-    margin: 20px 0 0;
-}
-
-.sitestaffr-blog-agent .sitestaffr-agent-tab {
-    padding: 10px 20px;
-    font-size: 14px;
-    font-weight: 500;
-    color: #50575e;
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -2px;
-    cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
-}
-
-.sitestaffr-blog-agent .sitestaffr-agent-tab:hover {
-    color: #1d2327;
-}
-
-.sitestaffr-blog-agent .sitestaffr-agent-tab.is-active {
-    color: #00838f;
-    border-bottom-color: #00838f;
-}
-
-.sitestaffr-blog-agent .sitestaffr-agent-tabpanel {
-    padding: 20px 0 0;
-}
-
-.sitestaffr-blog-agent .sitestaffr-agent-tabpanel[hidden] {
-    display: none;
-}
+/* Tabs chrome comes from the shared component styles
+   (.sitestaffr-agent-tabs in sitestaffr-global.css — loaded on all admin
+   pages, so no scoped fallback copy is needed). */
 
 .sitestaffr-blog-agent .sitestaffr-settings-card {
     background: #fff;
@@ -862,3 +896,31 @@
 .sitestaffr-blog-radio-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid #e0e0e0; border-radius: 8px; cursor: pointer; }
 .sitestaffr-blog-radio-row:hover { background: #E0F7FA; }
 .sitestaffr-blog-radio-row input { margin-top: 2px; }
+
+/* Pipeline lifecycle additions (spec 6) */
+.sitestaffr-blog-status.is-published {
+	background: #e7f7ef;
+	color: #0b7a4b;
+}
+
+.sitestaffr-blog-status.is-failed .dashicons {
+	font-size: 13px;
+	width: 13px;
+	height: 13px;
+	margin-left: 3px;
+	vertical-align: text-bottom;
+}
+
+.sitestaffr-blog-pipeline-empty {
+	text-align: center;
+	padding: 24px 0;
+}
+
+.sitestaffr-blog-pipeline-empty p {
+	margin-bottom: 12px;
+}
+
+.sitestaffr-blog-next-topic {
+	color: var(--sitestaffr-teal-dark, #00838F);
+	font-style: italic;
+}

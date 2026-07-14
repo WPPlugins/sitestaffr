@@ -29,9 +29,19 @@ $business_hours_type  = isset( $settings['business_hours_type'] ) ? stripslashes
 // Detect return from Stripe Checkout (redirect URL set by external Stripe service; cannot embed WP nonce).
 // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- external redirect; value is sanitize_key'd and compared against allowlist below.
 $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unslash( $_GET['checkout_complete'] ) ) : '';
+
+// Prefill with the email the owner already gave us (wizard save writes both keys);
+// only fall back to the WordPress admin email when we have nothing.
+$account_email = get_option( 'sitestaffr_account_email', '' );
+if ( empty( $account_email ) && ! empty( $settings['notification_email'] ) ) {
+    $account_email = $settings['notification_email'];
+}
+if ( empty( $account_email ) ) {
+    $account_email = get_option( 'admin_email' );
+}
 ?>
 
-<div class="wrap sitestaffr-setup-wizard">
+<div class="wrap sitestaffr-wrap sitestaffr-setup-wizard">
     <?php
     $sitestaffr_page_title = __( 'Setup Wizard', 'sitestaffr' );
     $sitestaffr_suppress_low_balance_alert = true;
@@ -70,7 +80,7 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
 
                     <div class="sitestaffr-field-group">
                         <label class="sitestaffr-field-label" for="business_name">
-                            <?php esc_html_e( 'Business Name', 'sitestaffr' ); ?> <span style="color: #d63638;">*</span>
+                            <?php esc_html_e( 'Business Name', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
                         </label>
                         <input
                             type="text"
@@ -85,26 +95,26 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
 
                     <div class="sitestaffr-field-group">
                         <label class="sitestaffr-field-label" for="business-phone-step1">
-                            <?php esc_html_e( 'Business Phone Number', 'sitestaffr' ); ?> <span style="color: #d63638;">*</span>
+                            <?php esc_html_e( 'Business Phone Number', 'sitestaffr' ); ?>
+                            <span class="sitestaffr-optional-label">(<?php esc_html_e( 'optional', 'sitestaffr' ); ?>)</span>
                         </label>
                         <input
                             type="tel"
                             id="business-phone-step1"
                             name="business_phone_step1"
                             class="sitestaffr-input"
-                            placeholder="<?php esc_attr_e( '(XXX) XXX-XXXX', 'sitestaffr' ); ?>"
+                            placeholder="<?php esc_attr_e( 'e.g., (305) 555-0100 or +34 612 345 678', 'sitestaffr' ); ?>"
                             value="<?php echo esc_attr( get_option( 'sitestaffr_business_phone', '' ) ); ?>"
-                            required
-                            maxlength="14"
                         >
-                        <span class="sitestaffr-field-error" id="business-phone-error" style="display: none; color: #d63638; font-size: 14px; margin-top: 4px;">
-                            <?php esc_html_e( 'Please enter a valid phone number in format: (XXX) XXX-XXXX', 'sitestaffr' ); ?>
+                        <p class="description"><?php esc_html_e( 'Shared with visitors who ask to call you. Any format works.', 'sitestaffr' ); ?></p>
+                        <span class="sitestaffr-field-error" id="business-phone-error" style="display: none;">
+                            <?php esc_html_e( 'That phone number looks too short — double-check it or leave it blank.', 'sitestaffr' ); ?>
                         </span>
                     </div>
 
                     <div class="sitestaffr-field-group">
                         <label class="sitestaffr-field-label" for="business-email-step1">
-                            <?php esc_html_e( 'Business Email', 'sitestaffr' ); ?> <span style="color: #d63638;">*</span>
+                            <?php esc_html_e( 'Business Email', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
                         </label>
                         <input
                             type="email"
@@ -112,7 +122,7 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                             name="business_email"
                             class="sitestaffr-input"
                             placeholder="<?php esc_attr_e( 'you@yourbusiness.com', 'sitestaffr' ); ?>"
-                            value="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>"
+                            value="<?php echo esc_attr( $account_email ); ?>"
                             required
                         >
                         <p class="description"><?php esc_html_e( 'Used for notifications, billing, and account management.', 'sitestaffr' ); ?></p>
@@ -133,15 +143,30 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                 </div>
             </div>
 
-            <!-- Step 2: Choose Your Plan -->
-            <div class="sitestaffr-wizard-step" data-step="2" id="wizard-step-2">
+            <!-- Step 2: Choose Your Plan — free trial first, all four side by side -->
+            <div class="sitestaffr-wizard-step sitestaffr-wizard-step--wide" data-step="2" id="wizard-step-2">
                 <div class="sitestaffr-step-content">
-                    <h2><?php esc_html_e( 'Choose Your Plan', 'sitestaffr' ); ?></h2>
+                    <h2><?php esc_html_e( 'Choose how you want to start', 'sitestaffr' ); ?></h2>
                     <p class="sitestaffr-step-description">
-                        <?php esc_html_e( 'Select the plan that fits your business needs.', 'sitestaffr' ); ?>
+                        <?php esc_html_e( 'The free trial needs no credit card. You can switch plans any time from Usage & Billing.', 'sitestaffr' ); ?>
                     </p>
 
-                    <div class="sitestaffr-plan-cards">
+                    <div class="sitestaffr-plan-cards sitestaffr-plan-cards--four">
+                        <div class="sitestaffr-plan-card sitestaffr-plan-trial" data-plan="free">
+                            <div class="sitestaffr-plan-badge"><?php esc_html_e( 'Start here', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-plan-name"><?php esc_html_e( 'Free Trial', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-plan-price">$0<span>/<?php esc_html_e( '30 days', 'sitestaffr' ); ?></span></div>
+                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '30 minutes included', 'sitestaffr' ); ?></div>
+                            <ul class="sitestaffr-plan-features">
+                                <li><?php esc_html_e( 'No credit card required', 'sitestaffr' ); ?></li>
+                                <li><?php esc_html_e( 'Every feature unlocked', 'sitestaffr' ); ?></li>
+                                <li><?php esc_html_e( 'Upgrade whenever you are ready', 'sitestaffr' ); ?></li>
+                            </ul>
+                            <button type="button" class="sitestaffr-plan-select-btn" id="start-free-trial" data-plan="free">
+                                <?php esc_html_e( 'Start free trial', 'sitestaffr' ); ?>
+                            </button>
+                        </div>
+
                         <div class="sitestaffr-plan-card" data-plan="starter">
                             <div class="sitestaffr-plan-name"><?php esc_html_e( 'Starter', 'sitestaffr' ); ?></div>
                             <div class="sitestaffr-plan-price">$10<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
@@ -149,7 +174,7 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                             <ul class="sitestaffr-plan-features">
                                 <li><?php esc_html_e( '2 AI voice options', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Email summaries after every call', 'sitestaffr' ); ?></li>
+                                <li><?php esc_html_e( 'Email summaries after every conversation', 'sitestaffr' ); ?></li>
                             </ul>
                             <button type="button" class="sitestaffr-plan-select-btn" data-plan="starter">
                                 <?php esc_html_e( 'Select Starter', 'sitestaffr' ); ?>
@@ -186,10 +211,9 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                         </div>
                     </div>
 
-                    <div class="sitestaffr-free-trial-link">
-                        <a href="#" id="start-free-trial"><?php esc_html_e( 'Start with a free trial instead', 'sitestaffr' ); ?> &rarr;</a>
-                        <p><?php esc_html_e( '30 minutes free for 30 days — no credit card required', 'sitestaffr' ); ?></p>
-                    </div>
+                    <p class="sitestaffr-license-key-note">
+                        <?php esc_html_e( 'Managing multiple sites with an agency license key? Key activation is coming soon — start a trial for now.', 'sitestaffr' ); ?>
+                    </p>
 
                     <div class="sitestaffr-step-back-row">
                         <button type="button" class="sitestaffr-step-back-link" id="back-to-step-1">
@@ -211,14 +235,14 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
 
                     <!-- Business Hours Section Header -->
                     <div class="sitestaffr-wizard-section-header">
-                        <?php esc_html_e( 'Business Hours', 'sitestaffr' ); ?> <span style="color: #d63638;">*</span>
+                        <?php esc_html_e( 'Business Hours', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
                     </div>
 
                     <!-- Business Hours -->
                     <div class="sitestaffr-field-group">
-                        <p class="sitestaffr-field-helper" style="margin-bottom: 12px;">
+                        <p class="sitestaffr-field-helper sitestaffr-field-helper--hours">
                             <strong><?php esc_html_e( 'When is your physical business open?', 'sitestaffr' ); ?></strong><br>
-                            <?php esc_html_e( 'The AI answers calls 24/7, but needs to know your actual operating hours to inform visitors.', 'sitestaffr' ); ?>
+                            <?php esc_html_e( 'The AI answers visitors 24/7, but needs to know your actual operating hours to inform them.', 'sitestaffr' ); ?>
                         </p>
 
                         <div class="sitestaffr-radio-option">
@@ -251,7 +275,7 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                             </label>
 
                             <!-- Schedule Builder (shown when Custom selected) -->
-                            <div id="schedule-builder" class="sitestaffr-schedule-builder" style="display: none; margin: 12px 0 0 28px; width: calc(100% - 28px);">
+                            <div id="schedule-builder" class="sitestaffr-schedule-builder" style="display: none;">
                                 <!-- Monday -->
                                 <div class="sitestaffr-schedule-day">
                                     <div class="sitestaffr-day-name"><?php esc_html_e( 'Monday', 'sitestaffr' ); ?></div>
@@ -363,7 +387,7 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
 
                     <!-- Business Identity Section Header -->
                     <div class="sitestaffr-wizard-section-header">
-                        <?php esc_html_e( 'Business Identity', 'sitestaffr' ); ?> <span style="color: #d63638;">*</span>
+                        <?php esc_html_e( 'Business Identity', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
                     </div>
 
                     <!-- Business Identity -->
@@ -394,15 +418,33 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                                     <div class="sitestaffr-scan-progress" aria-hidden="true">
                                         <div class="sitestaffr-scan-progress-bar" id="scan-progress-bar" style="width: 5%;"></div>
                                     </div>
+                                    <p class="sitestaffr-scan-pending-note" id="scan-pending-note">
+                                        <?php esc_html_e( 'This keeps running on your site, so you can finish setup now, close this tab, or come back later — your agent will keep learning either way. The description lands in Settings when it is ready.', 'sitestaffr' ); ?>
+                                    </p>
                                 </div>
                             </div>
 
                             <div id="generated-description" class="sitestaffr-generated-container" style="display: none;">
                                 <div class="sitestaffr-generated-box">
-                                    <p id="generated-text"></p>
-                                    <button type="button" id="btn-edit-generated" class="sitestaffr-btn-edit">
-                                        <?php esc_html_e( 'Edit', 'sitestaffr' ); ?>
-                                    </button>
+                                    <div class="sitestaffr-generated-header">
+                                        <span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+                                        <div class="sitestaffr-generated-heading">
+                                            <p class="sitestaffr-generated-title" id="generated-title"><?php esc_html_e( 'Your agent learned your business', 'sitestaffr' ); ?></p>
+                                            <p class="sitestaffr-generated-sub" id="generated-source"><?php esc_html_e( 'This is the short profile your agent always keeps in mind. It is not everything it knows — it also searches the full text of your synced pages when a visitor asks something specific.', 'sitestaffr' ); ?></p>
+                                        </div>
+                                    </div>
+                                    <div class="sitestaffr-generated-text-wrap is-clamped" id="generated-text-wrap">
+                                        <p id="generated-text"></p>
+                                    </div>
+                                    <div class="sitestaffr-generated-actions">
+                                        <button type="button" id="btn-toggle-generated" class="sitestaffr-btn-edit" style="display:none;">
+                                            <?php esc_html_e( 'Read full description', 'sitestaffr' ); ?>
+                                        </button>
+                                        <button type="button" id="btn-edit-generated" class="button button-small">
+                                            <span class="dashicons dashicons-edit" aria-hidden="true"></span>
+                                            <?php esc_html_e( 'Edit', 'sitestaffr' ); ?>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -426,6 +468,7 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                     </div>
 
                     <!-- Completion Buttons -->
+                    <p class="sitestaffr-wizard-inline-error" id="wizard-step3-error" style="display:none;" role="alert"></p>
                     <div class="sitestaffr-button-group-step">
                         <button type="button" class="sitestaffr-btn-save" id="save-enhancement">
                             <?php esc_html_e( 'Save &amp; Finish', 'sitestaffr' ); ?>
@@ -441,13 +484,9 @@ $checkout_complete = isset( $_GET['checkout_complete'] ) ? sanitize_key( wp_unsl
                 </div><!-- /#wizard-step-3-content -->
             </div><!-- /#wizard-step-3 -->
 
-            <!-- Navigation Buttons (Steps 1 only; Step 2 uses plan cards; Step 3 uses custom buttons) -->
+            <!-- Navigation (Step 1 only; later steps use their own primary
+                 buttons + one unified per-step back link — no dual Previous). -->
             <div class="sitestaffr-wizard-nav" id="wizard-nav">
-                <button type="button" class="sitestaffr-btn-back" id="btn-back" style="display: none;">
-                    <span class="dashicons dashicons-arrow-left-alt"></span>
-                    <?php esc_html_e( 'Previous', 'sitestaffr' ); ?>
-                </button>
-
                 <div class="sitestaffr-nav-right">
                     <button type="button" class="sitestaffr-btn-next" id="btn-next">
                         <?php esc_html_e( 'Next', 'sitestaffr' ); ?>

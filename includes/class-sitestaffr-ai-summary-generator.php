@@ -894,6 +894,9 @@ class SiteStaffr_AI_Summary_Generator {
         // Count transcript entries
         $transcript_count = count( $transcripts );
 
+        // Shared fallback for conversations too short to summarize (rules 1 and 2).
+        $empty_conversation_summary = 'Conversation ended right away - no details collected';
+
         // Check for caller speech
         $has_caller_speech = false;
         foreach ( $transcripts as $entry ) {
@@ -909,7 +912,7 @@ class SiteStaffr_AI_Summary_Generator {
         if ( $call_duration > 0 && $call_duration < 10 ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id is instant hangup ({$call_duration}s) - using fallback summary (cost optimization)" );
             return array(
-                'summary'  => 'Call ended immediately - no information collected',
+                'summary'  => $empty_conversation_summary,
                 'reason'   => 'instant hangup (< 10 seconds)',
             );
         }
@@ -920,7 +923,7 @@ class SiteStaffr_AI_Summary_Generator {
         if ( $transcript_count <= 2 ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id has minimal transcript ({$transcript_count} entries) - using fallback summary (cost optimization)" );
             return array(
-                'summary'  => 'Call ended immediately - no information collected',
+                'summary'  => $empty_conversation_summary,
                 'reason'   => 'minimal transcript (≤ 2 entries)',
             );
         }
@@ -931,7 +934,7 @@ class SiteStaffr_AI_Summary_Generator {
         if ( ! $has_caller_speech ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id has no caller speech - using fallback summary (cost optimization)" );
             return array(
-                'summary'  => 'Visitor hung up without speaking',
+                'summary'  => 'Visitor left without saying anything',
                 'reason'   => 'no visitor speech detected',
             );
         }

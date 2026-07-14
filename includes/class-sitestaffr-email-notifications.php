@@ -108,6 +108,13 @@ class SiteStaffr_Email_Notifications {
             return false;
         }
 
+        // Skip test conversations for automatic sends — "Test your widget" runs
+        // should never notify. A manual "Email Conversation" still sends.
+        if ( ! $manual && ! empty( $call->is_test_call ) ) {
+            SiteStaffr_Logger::legacy( "SiteStaffr Email: Call {$call_id} is a test conversation - email notification skipped" );
+            return false;
+        }
+
         SiteStaffr_Logger::legacy( "SiteStaffr Email: Sending notification for billable call {$call_id}" );
 
         // Build structured email data for middleware
@@ -124,6 +131,12 @@ class SiteStaffr_Email_Notifications {
             'leads_url'      => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
             'plan_inactive'  => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ),
         );
+
+        // Chat-ended indicator: only forward allowlisted values; legacy rows /
+        // absent column stay omitted so middleware renders nothing.
+        if ( isset( $call->ended_by ) && in_array( $call->ended_by, array( 'ai_ended', 'visitor_left', 'timed_out' ), true ) ) {
+            $email_data['ended_by'] = $call->ended_by;
+        }
 
         // Send one notification request with optional CC recipients.
         $result = $this->send_via_middleware(

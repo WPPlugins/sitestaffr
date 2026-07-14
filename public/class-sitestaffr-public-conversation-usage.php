@@ -14,12 +14,11 @@ class SiteStaffr_Public_Conversation_Usage {
 	 * Called by browser when conversation ends.
 	 *
 	 * @since 0.13.49
-	 * @param SiteStaffr_Widget $widget Widget instance delegating the request.
-	 * @param string           $ip_address Client IP address resolved by the caller.
+	 * @param string $ip_address Client IP address resolved by the caller.
 	 * @return void
 	 */
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
-	public static function ajax_save_conversation( SiteStaffr_Widget $widget, $ip_address ) {
+	public static function ajax_save_conversation( $ip_address ) {
 		// Security guards: nonce, per-IP rate limit.
 		SiteStaffr_Public_Request_Guards::enforce_public_guards( array(
 			'nonce_action' => 'sitestaffr_save_conversation',
@@ -46,6 +45,8 @@ class SiteStaffr_Public_Conversation_Usage {
 		if ( '' === $persona ) {
 			$persona = 'default';
 		}
+
+		$ended_by = self::parse_ended_by_field();
 
 		if ( empty( $session_id ) || empty( $transcript_json ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Save Conversation: Missing required fields' );
@@ -83,12 +84,30 @@ class SiteStaffr_Public_Conversation_Usage {
 			$submission_source = '';
 		}
 
+		// Conversation source page (which page the widget was opened on). This arrives
+		// on an unauthenticated endpoint and is rendered as a link in wp-admin, so it is
+		// constrained to this site — the field means "a page of YOUR site", and without
+		// the check any visitor could plant an arbitrary outbound link in the admin.
+		$source_page_url = esc_url_raw( SiteStaffr_Public_Request_Guards::get_post_text_field( 'page_url' ) );
+		if ( '' !== $source_page_url ) {
+			$source_host = wp_parse_url( $source_page_url, PHP_URL_HOST );
+			$site_host   = wp_parse_url( home_url(), PHP_URL_HOST );
+			if ( ! $source_host || ! $site_host || strtolower( $source_host ) !== strtolower( $site_host ) ) {
+				$source_page_url = '';
+			}
+		}
+		$source_page_title = mb_substr( SiteStaffr_Public_Request_Guards::get_post_text_field( 'page_title' ), 0, 255 );
+
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 		$transcripts_table = $wpdb->prefix . 'phoneease_transcripts';
 
-		// Idempotency: if this session_id was already saved (e.g. beacon + normal
-		// save both fired), return the existing record instead of duplicating.
+		// Resume-safe idempotency: the widget lets a visitor keep chatting after a
+		// save (tab hidden → beacon save → visitor returns and types again). A
+		// re-save of the same session must UPDATE the existing record — never
+		// insert a duplicate row, never drop the continuation turns, and never
+		// re-send the notification email (a resumed chat used to produce two
+		// dashboard records and two lead emails).
 		$existing_id = $wpdb->get_var(
 			$wpdb->prepare(
 				'SELECT id FROM ' . $calls_table . ' WHERE session_id = %s LIMIT 1',
@@ -96,9 +115,54 @@ class SiteStaffr_Public_Conversation_Usage {
 			)
 		);
 		if ( $existing_id ) {
+			$call_id = (int) $existing_id;
+
+			$update_fields  = array(
+				'call_duration' => $duration,
+				'is_read'       => 0,
+			);
+			$update_formats = array( '%d', '%d' );
+			if ( null !== $ended_by ) {
+				$update_fields['ended_by'] = $ended_by;
+				$update_formats[]          = '%s';
+			}
+			// MW-created voice rows have no page context at insert; fill it on save.
+			if ( '' !== $source_page_url ) {
+				$update_fields['source_page_url'] = $source_page_url;
+				$update_formats[]                 = '%s';
+			}
+			if ( '' !== $source_page_title ) {
+				$update_fields['source_page_title'] = $source_page_title;
+				$update_formats[]                   = '%s';
+			}
+			$wpdb->update( $calls_table, $update_fields, array( 'id' => $call_id ), $update_formats, array( '%d' ) );
+
+			// Replace the stored turns with the full (longer) transcript.
+			$wpdb->delete( $transcripts_table, array( 'call_id' => $call_id ), array( '%d' ) );
+			$transcript_errors = self::insert_transcript_turns( $call_id, $transcript );
+
+			// Refresh the recap and lead flag for the extended conversation.
+			// Deliberately NOT firing sitestaffr_call_completed here: the email
+			// notification already went out on the first save.
+			if ( class_exists( 'SiteStaffr_AI_Summary_Generator' ) ) {
+				( new SiteStaffr_AI_Summary_Generator() )->generate_and_store_summary( $call_id, 'completed', $contact_fields, $submission_source );
+			}
+			if ( class_exists( 'SiteStaffr_Leads' ) ) {
+				SiteStaffr_Leads::maybe_flag_qualified_lead( $call_id, 'completed', $contact_fields );
+			}
+
+			SiteStaffr_Logger::legacy( sprintf(
+				'SiteStaffr Save Conversation: Updated resumed call_id=%d, session_id=%s, duration=%ds, turns=%d, errors=%d',
+				$call_id,
+				$session_id,
+				$duration,
+				count( $transcript ),
+				$transcript_errors
+			) );
+
 			wp_send_json_success( array(
-				'call_id' => (int) $existing_id,
-				'message' => 'Already saved',
+				'call_id' => $call_id,
+				'message' => 'Conversation updated',
 			) );
 			return;
 		}
@@ -119,6 +183,7 @@ class SiteStaffr_Public_Conversation_Usage {
 				'session_id'   => $session_id,
 				'service_type' => $service_type,
 				'persona'      => $persona,
+				'ended_by'     => $ended_by,
 				'from_number'  => null,
 				'to_number'    => null,
 				'visitor_ip'   => $visitor_ip,
@@ -126,10 +191,12 @@ class SiteStaffr_Public_Conversation_Usage {
 				'call_duration' => $duration,
 				'started_at'   => $started_at,
 				'is_read'      => 0,
-				'is_test_call' => 0,
+				'is_test_call' => SiteStaffr_Test_Mode::claim_pending( $session_id ) ? 1 : 0,
+				'source_page_url'   => '' !== $source_page_url ? $source_page_url : null,
+				'source_page_title' => '' !== $source_page_title ? $source_page_title : null,
 				'created_at'   => current_time( 'mysql' ),
 			),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%d', '%s' )
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%s' )
 		);
 
 		if ( $call_result === false ) {
@@ -143,6 +210,60 @@ class SiteStaffr_Public_Conversation_Usage {
 		$call_id = $wpdb->insert_id;
 
 		// Insert transcript turns
+		$transcript_errors = self::insert_transcript_turns( $call_id, $transcript );
+
+		$realtime_usage_logged = false;
+		if ( ! empty( $realtime_usage ) ) {
+			$realtime_usage_logged = self::log_realtime_usage_metadata( $call_id, $realtime_usage );
+		}
+
+		// Log success
+		SiteStaffr_Logger::legacy( sprintf(
+			'SiteStaffr Save Conversation: Saved call_id=%d, session_id=%s, duration=%ds, turns=%d, errors=%d, realtime_usage_logged=%s',
+			$call_id,
+			$session_id,
+			$duration,
+			count( $transcript ),
+			$transcript_errors,
+			$realtime_usage_logged ? 'yes' : 'no'
+		) );
+
+		// Trigger post-call processing (AI summary generation + email notifications).
+		// Guard against accidental echoed output from hooked callbacks corrupting
+		// the JSON AJAX response body.
+		ob_start();
+		do_action( 'sitestaffr_call_completed', $call_id, 'completed', $contact_fields, $submission_source );
+		$hook_output = ob_get_clean();
+		if ( is_string( $hook_output ) && '' !== trim( $hook_output ) ) {
+			SiteStaffr_Logger::legacy(
+				sprintf(
+					'SiteStaffr Save Conversation: Suppressed %d bytes of unexpected hook output for call_id=%d',
+					strlen( $hook_output ),
+					$call_id
+				)
+			);
+		}
+
+		wp_send_json_success( array(
+			'call_id' => $call_id,
+			'message' => 'Conversation saved successfully',
+		) );
+	}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+	/**
+	 * Insert transcript turns for a call.
+	 *
+	 * @since 1.33.1
+	 * @param int   $call_id    Saved call ID.
+	 * @param array $transcript Parsed transcript turns from the save payload.
+	 * @return int Number of turns that failed validation or insertion.
+	 */
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+	private static function insert_transcript_turns( $call_id, $transcript ) {
+		global $wpdb;
+		$transcripts_table = $wpdb->prefix . 'phoneease_transcripts';
+
 		$transcript_errors = 0;
 		foreach ( $transcript as $turn ) {
 			// Validate turn structure
@@ -190,44 +311,23 @@ class SiteStaffr_Public_Conversation_Usage {
 			}
 		}
 
-		$realtime_usage_logged = false;
-		if ( ! empty( $realtime_usage ) ) {
-			$realtime_usage_logged = self::log_realtime_usage_metadata( $call_id, $realtime_usage );
-		}
-
-		// Log success
-		SiteStaffr_Logger::legacy( sprintf(
-			'SiteStaffr Save Conversation: Saved call_id=%d, session_id=%s, duration=%ds, turns=%d, errors=%d, realtime_usage_logged=%s',
-			$call_id,
-			$session_id,
-			$duration,
-			count( $transcript ),
-			$transcript_errors,
-			$realtime_usage_logged ? 'yes' : 'no'
-		) );
-
-		// Trigger post-call processing (AI summary generation + email notifications).
-		// Guard against accidental echoed output from hooked callbacks corrupting
-		// the JSON AJAX response body.
-		ob_start();
-		do_action( 'sitestaffr_call_completed', $call_id, 'completed', $contact_fields, $submission_source );
-		$hook_output = ob_get_clean();
-		if ( is_string( $hook_output ) && '' !== trim( $hook_output ) ) {
-			SiteStaffr_Logger::legacy(
-				sprintf(
-					'SiteStaffr Save Conversation: Suppressed %d bytes of unexpected hook output for call_id=%d',
-					strlen( $hook_output ),
-					$call_id
-				)
-			);
-		}
-
-		wp_send_json_success( array(
-			'call_id' => $call_id,
-			'message' => 'Conversation saved successfully',
-		) );
+		return $transcript_errors;
 	}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+	/**
+	 * Read and allowlist the ended_by field from the save payload.
+	 *
+	 * Ambiguous ends (connection lost, session errors, cap/entitlement contact
+	 * forms, unknown) are deliberately null: never guess.
+	 *
+	 * @since 1.25.0
+	 * @return string|null One of ai_ended|visitor_left|timed_out, or null.
+	 */
+	public static function parse_ended_by_field() {
+		$ended_by = SiteStaffr_Public_Request_Guards::get_post_key_field( 'ended_by' );
+		return in_array( $ended_by, array( 'ai_ended', 'visitor_left', 'timed_out' ), true ) ? $ended_by : null;
+	}
 
 	/**
 	 * Parse and sanitize Realtime usage payload from browser.

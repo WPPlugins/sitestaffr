@@ -135,34 +135,34 @@ if ( ! $_pe_suppress_alert && class_exists( 'SiteStaffr_Usage_Manager' ) && clas
 		if ( $_pe_total_minutes <= 0 ) {
 			$_pe_alert_dismiss_key = 'exhausted';
 			$_pe_alert_title = __( 'AI Minutes Exhausted', 'sitestaffr' );
-			$_pe_alert_message = __( 'Your AI voice agent is currently interrupted because your minute balance is 0. Add minutes or upgrade your plan to resume service.', 'sitestaffr' );
+			$_pe_alert_message = __( 'Your AI voice agent is paused because your minute balance is 0 — visitors still get text chat. Add minutes or upgrade your plan to restore voice.', 'sitestaffr' );
 		} else {
 			$_pe_alert_dismiss_key = 'critical';
-			$_pe_alert_title = __( 'CRITICAL: OUT OF AI MINUTES SOON!', 'sitestaffr' );
+			$_pe_alert_title = __( 'Almost out of AI minutes', 'sitestaffr' );
 			$_pe_alert_message = sprintf(
 				// translators: %1$d: remaining minutes, %2$d: total quota, %3$d: percentage remaining.
-				__( 'URGENT: Only %1$d/%2$d AI minutes left (%3$d%%)! Service will be interrupted when balance = 0.', 'sitestaffr' ),
+				__( 'Only %1$d of %2$d AI minutes left (%3$d%%). Voice conversations pause when the balance reaches zero.', 'sitestaffr' ),
 				$_pe_total_minutes, $_pe_tq, round( $_pe_pct )
 			);
 		}
-		$_pe_alert_button_text = __( 'PURCHASE AI MINUTES IMMEDIATELY', 'sitestaffr' );
+		$_pe_alert_button_text = __( 'Purchase AI Minutes', 'sitestaffr' );
 	} elseif ( $_pe_pct < 15 || $_pe_total_minutes < 5 ) {
 		$_pe_alert_level = 'low';
 		$_pe_alert_dismiss_key = 'low';
-		$_pe_alert_title = __( 'LOW BALANCE ALERT', 'sitestaffr' );
+		$_pe_alert_title = __( 'Low minute balance', 'sitestaffr' );
 		$_pe_alert_message = sprintf(
 			// translators: %1$d: remaining minutes, %2$d: total quota, %3$d: percentage remaining.
-			__( 'Only %1$d/%2$d AI minutes remaining (%3$d%%)! You may miss calls if your balance runs out.', 'sitestaffr' ),
+			__( 'Only %1$d of %2$d AI minutes remaining (%3$d%%). Voice conversations pause if your balance runs out.', 'sitestaffr' ),
 			$_pe_total_minutes, $_pe_tq, round( $_pe_pct )
 		);
-		$_pe_alert_button_text = __( 'Purchase More AI Minutes Now', 'sitestaffr' );
+		$_pe_alert_button_text = __( 'Purchase More AI Minutes', 'sitestaffr' );
 	} elseif ( $_pe_pct < 25 || $_pe_total_minutes < 15 ) {
 		$_pe_alert_level = 'warning';
 		$_pe_alert_dismiss_key = 'warning';
 		$_pe_alert_title = __( 'Approaching Low Balance', 'sitestaffr' );
 		$_pe_alert_message = sprintf(
 			// translators: %1$d: remaining minutes, %2$d: total quota, %3$d: percentage remaining.
-			__( 'You have %1$d/%2$d AI minutes remaining (%3$d%%). Consider purchasing more to avoid interruption.', 'sitestaffr' ),
+			__( 'You have %1$d of %2$d AI minutes remaining (%3$d%%). Consider purchasing more to avoid interruption.', 'sitestaffr' ),
 			$_pe_total_minutes, $_pe_tq, round( $_pe_pct )
 		);
 		$_pe_alert_button_text = __( 'Purchase AI Minutes', 'sitestaffr' );

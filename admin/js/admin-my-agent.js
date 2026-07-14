@@ -1,8 +1,16 @@
 (function($) {
     'use strict';
 
-    var TAB_STORAGE_KEY = 'sitestaffr_agent_tab';
-    var AGENT_STORAGE_KEY = 'sitestaffr_agent_type';
+    // Bumped from 'sitestaffr_agent_type' so the new Knowledge-first default
+    // wins over any tab a returning user had remembered under the old layout.
+    var AGENT_STORAGE_KEY = 'sitestaffr_agent_section';
+
+    // Component-styled replacement for the native alert().
+    function notify(message) {
+        if (window.SiteStaffrModal) {
+            window.SiteStaffrModal.alertDialog({ message: message });
+        }
+    }
 
     function initAgentSelector() {
         var $selector = $('.sitestaffr-agent-selector');
@@ -11,11 +19,37 @@
         var $cards = $selector.find('.sitestaffr-agent-type-card:not(.is-disabled)');
         var $panels = $('.sitestaffr-agent-panel');
 
-        var saved = localStorage.getItem(AGENT_STORAGE_KEY);
-        if (saved) {
-            var $savedCard = $cards.filter('[data-agent="' + saved + '"]');
-            if ($savedCard.length) {
-                activateAgent($savedCard, $cards, $panels);
+        // Deep link (?agent=blog&tab=settings or #sitestaffr-knowledge) wins
+        // over the remembered agent.
+        var params = new URLSearchParams(window.location.search);
+        var urlAgent = params.get('agent');
+        if (!urlAgent && window.location.hash === '#sitestaffr-knowledge') {
+            urlAgent = 'knowledge';
+        }
+        var initial = null;
+        if (urlAgent && $cards.filter('[data-agent="' + urlAgent + '"]').length) {
+            initial = urlAgent;
+        } else {
+            initial = localStorage.getItem(AGENT_STORAGE_KEY);
+        }
+        if (initial) {
+            var $initialCard = $cards.filter('[data-agent="' + initial + '"]');
+            if ($initialCard.length) {
+                activateAgent($initialCard, $cards, $panels);
+            }
+        }
+
+        // Deep-linked tab inside the active panel: match the panel id exactly
+        // or by suffix (tab=settings matches aria-controls="blog-tab-settings").
+        var urlTab = params.get('tab');
+        if (urlTab && window.SiteStaffrTabs) {
+            var $activePanel = $panels.filter(':visible');
+            var $tab = $activePanel.find('.sitestaffr-agent-tab').filter(function() {
+                var controls = this.getAttribute('aria-controls') || '';
+                return controls === urlTab || controls.endsWith('-' + urlTab);
+            }).first();
+            if ($tab.length) {
+                $tab.trigger('click');
             }
         }
 
@@ -24,6 +58,12 @@
             if ($card.hasClass('is-disabled')) return;
             activateAgent($card, $cards, $panels);
             localStorage.setItem(AGENT_STORAGE_KEY, $card.data('agent'));
+
+            // Keep the URL addressable/shareable without adding history entries.
+            var url = new URL(window.location.href);
+            url.searchParams.set('agent', $card.data('agent'));
+            url.searchParams.delete('tab');
+            window.history.replaceState(null, '', url.toString());
         });
     }
 
@@ -41,58 +81,18 @@
         });
     }
 
-    function initTabs() {
-        var $tablist = $('.sitestaffr-agent-tabs');
-        $tablist.each(function() {
-            var $tabs = $(this).find('.sitestaffr-agent-tab');
-
-            var saved = localStorage.getItem(TAB_STORAGE_KEY);
-            if (saved) {
-                var $savedTab = $tabs.filter('[aria-controls="' + saved + '"]');
-                if ($savedTab.length) {
-                    activateTab($savedTab, $tabs);
-                }
-            }
-
-            $tabs.on('click', function() {
-                var $tab = $(this);
-                activateTab($tab, $tabs);
-                localStorage.setItem(TAB_STORAGE_KEY, $tab.attr('aria-controls'));
-            });
-
-            $tabs.on('keydown', function(e) {
-                var index = $tabs.index(this);
-                var newIndex = -1;
-                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                    newIndex = (index + 1) % $tabs.length;
-                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-                    newIndex = (index - 1 + $tabs.length) % $tabs.length;
-                }
-                if (newIndex >= 0) {
-                    e.preventDefault();
-                    $tabs.eq(newIndex).trigger('click').focus();
-                }
-            });
-        });
-    }
-
-    function activateTab($tab, $allTabs) {
-        $allTabs.each(function() {
-            $(this).removeClass('is-active').attr({'aria-selected': 'false', 'tabindex': '-1'});
-            $('#' + $(this).attr('aria-controls')).attr('hidden', true);
-        });
-        $tab.addClass('is-active').attr({'aria-selected': 'true', 'tabindex': '0'});
-        $('#' + $tab.attr('aria-controls')).removeAttr('hidden');
-    }
+    // Tab behavior lives in the shared SiteStaffrTabs component
+    // (admin/js/sitestaffr-tabs.js) — the tablist carries data-tab-storage.
 
     function initToggles() {
         $('.sitestaffr-ai-instruction-toggle').on('change', function() {
             var $input = $(this);
             var settingKey = $input.data('setting-key');
             var value = $input.is(':checked') ? '1' : '0';
-            var $status = $input.closest('.sitestaffr-toggle-row').find('.sitestaffr-toggle-status');
+            // Instant-save: status feedback only, no dirty tracking.
+            var status = SiteStaffrSaveUX.status($input.closest('.sitestaffr-toggle-row').find('.sitestaffr-toggle-status'));
 
-            $status.text(sitestaffrAgentData.i18n.saving).css('color', '#666');
+            status.saving();
 
             $.post(ajaxurl, {
                 action: 'sitestaffr_save_agent_instruction',
@@ -101,25 +101,29 @@
                 value: value
             }, function(response) {
                 if (response.success) {
-                    $status.text(sitestaffrAgentData.i18n.saved).css('color', '#10b981');
-                    setTimeout(function() { $status.text(''); }, 2000);
+                    status.saved();
                 } else {
-                    $status.text(sitestaffrAgentData.i18n.saveFailed).css('color', '#991b1b');
+                    status.error();
                     $input.prop('checked', !$input.is(':checked'));
                 }
             }).fail(function() {
-                $status.text(sitestaffrAgentData.i18n.saveFailed).css('color', '#991b1b');
+                status.error();
                 $input.prop('checked', !$input.is(':checked'));
             });
         });
     }
 
     function initVoiceSave() {
+        // Greeting + tone only persist via the Save button, so they carry the
+        // unsaved-changes guard. The voice select instant-saves on change
+        // (sitestaffr-settings-voice.js), so it is deliberately not tracked.
+        var greetingDirty = SiteStaffrSaveUX.trackDirty('.sitestaffr-agent-greeting-field');
+
         $('#sitestaffr-save-agent-voice').on('click', function() {
             var $btn = $(this);
-            var $status = $('#sitestaffr-agent-voice-save-status');
+            var status = SiteStaffrSaveUX.status('#sitestaffr-agent-voice-save-status');
             $btn.prop('disabled', true);
-            $status.text(sitestaffrAgentData.i18n.saving).css('color', '#666');
+            status.saving();
 
             $.post(ajaxurl, {
                 action: 'sitestaffr_save_agent_voice',
@@ -130,14 +134,14 @@
             }, function(response) {
                 $btn.prop('disabled', false);
                 if (response.success) {
-                    $status.text(sitestaffrAgentData.i18n.saved).css('color', '#10b981');
-                    setTimeout(function() { $status.text(''); }, 2000);
+                    status.saved();
+                    greetingDirty.markClean();
                 } else {
-                    $status.text(response.data?.message || sitestaffrAgentData.i18n.saveFailed).css('color', '#991b1b');
+                    status.error(response.data?.message);
                 }
             }).fail(function() {
                 $btn.prop('disabled', false);
-                $status.text(sitestaffrAgentData.i18n.saveFailed).css('color', '#991b1b');
+                status.error();
             });
         });
     }
@@ -237,11 +241,11 @@
                     resetForm();
                     updateBadge();
                 } else {
-                    alert(response.data?.message || sitestaffrAgentData.i18n.saveFailed);
+                    notify(response.data?.message || sitestaffrAgentData.i18n.saveFailed);
                     $saveBtn.prop('disabled', false);
                 }
             }).fail(function() {
-                alert(sitestaffrAgentData.i18n.saveFailed);
+                notify(sitestaffrAgentData.i18n.saveFailed);
                 $saveBtn.prop('disabled', false);
             });
         });
@@ -251,10 +255,11 @@
             var $card = $input.closest('.sitestaffr-ci-card');
             var id = $card.data('ci-id');
             var value = $input.is(':checked') ? '1' : '0';
-            var $status = $card.find('.sitestaffr-ci-status');
+            // Instant-save: status feedback only, no dirty tracking.
+            var status = SiteStaffrSaveUX.status($card.find('.sitestaffr-ci-status'));
 
             $card.toggleClass('is-disabled', value === '0');
-            $status.text(sitestaffrAgentData.i18n.saving).css('color', '#666');
+            status.saving();
 
             $.post(ajaxurl, {
                 action: 'sitestaffr_toggle_custom_instruction',
@@ -263,15 +268,14 @@
                 value: value
             }, function(response) {
                 if (response.success) {
-                    $status.text(sitestaffrAgentData.i18n.saved).css('color', '#10b981');
-                    setTimeout(function() { $status.text(''); }, 2000);
+                    status.saved();
                 } else {
-                    $status.text(sitestaffrAgentData.i18n.saveFailed).css('color', '#991b1b');
+                    status.error();
                     $input.prop('checked', !$input.is(':checked'));
                     $card.toggleClass('is-disabled', !$input.is(':checked'));
                 }
             }).fail(function() {
-                $status.text(sitestaffrAgentData.i18n.saveFailed).css('color', '#991b1b');
+                status.error();
                 $input.prop('checked', !$input.is(':checked'));
                 $card.toggleClass('is-disabled', !$input.is(':checked'));
             });
@@ -291,63 +295,34 @@
         });
 
         $list.on('click', '.sitestaffr-ci-delete', function() {
-            if (!confirm(sitestaffrAgentData.i18n.confirmDelete)) return;
             var $card = $(this).closest('.sitestaffr-ci-card');
             var id = $card.data('ci-id');
-
-            $.post(ajaxurl, {
-                action: 'sitestaffr_delete_custom_instruction',
-                nonce: sitestaffrAgentData.nonces.agent,
-                id: id
-            }, function(response) {
-                if (response.success) {
-                    $card.remove();
-                    updateBadge();
-                    if ($editId.val() === id) resetForm();
-                } else {
-                    alert(response.data?.message || sitestaffrAgentData.i18n.saveFailed);
-                }
-            }).fail(function() {
-                alert(sitestaffrAgentData.i18n.saveFailed);
+            window.SiteStaffrModal.confirm({
+                message: sitestaffrAgentData.i18n.confirmDelete,
+                danger: true
+            }).then(function(ok) {
+                if (!ok) return;
+                $.post(ajaxurl, {
+                    action: 'sitestaffr_delete_custom_instruction',
+                    nonce: sitestaffrAgentData.nonces.agent,
+                    id: id
+                }, function(response) {
+                    if (response.success) {
+                        $card.remove();
+                        updateBadge();
+                        if ($editId.val() === id) resetForm();
+                    } else {
+                        notify(response.data?.message || sitestaffrAgentData.i18n.saveFailed);
+                    }
+                }).fail(function() {
+                    notify(sitestaffrAgentData.i18n.saveFailed);
+                });
             });
-        });
-    }
-
-    function initAgentTypeSelector() {
-        var $cards = $('.sitestaffr-agent-type-card');
-        if (!$cards.length) return;
-
-        var AGENT_STORAGE_KEY = 'sitestaffr_agent_type';
-        var saved = localStorage.getItem(AGENT_STORAGE_KEY);
-        if (saved) {
-            var $savedCard = $cards.filter('[data-agent="' + saved + '"]');
-            if ($savedCard.length && !$savedCard.hasClass('is-disabled')) {
-                switchAgent($savedCard, $cards);
-            }
-        }
-
-        $cards.on('click', function() {
-            var $card = $(this);
-            if ($card.hasClass('is-disabled')) return;
-            switchAgent($card, $cards);
-            localStorage.setItem(AGENT_STORAGE_KEY, $card.data('agent'));
-        });
-    }
-
-    function switchAgent($activeCard, $allCards) {
-        var agent = $activeCard.data('agent');
-        $allCards.each(function() {
-            var isActive = $(this).data('agent') === agent;
-            $(this).toggleClass('is-active', isActive).attr('aria-checked', isActive ? 'true' : 'false');
-        });
-        $('.sitestaffr-agent-panel').each(function() {
-            $(this).toggle($(this).data('agent') === agent);
         });
     }
 
     $(document).ready(function() {
         initAgentSelector();
-        initTabs();
         initToggles();
         initVoiceSave();
         initGreetingCounter();

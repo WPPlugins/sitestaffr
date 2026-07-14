@@ -20,22 +20,15 @@
 	}
 	var i18n = cfg.i18n || {};
 	var overlay = null;
+	var controller = null;
 
 	function t( key, fallback ) {
 		return i18n[ key ] || fallback;
 	}
 
 	function closeModal() {
-		if ( overlay && overlay.parentNode ) {
-			overlay.parentNode.removeChild( overlay );
-		}
-		overlay = null;
-		document.removeEventListener( 'keydown', onKeydown );
-	}
-
-	function onKeydown( e ) {
-		if ( 'Escape' === e.key ) {
-			closeModal();
+		if ( controller ) {
+			controller.close();
 		}
 	}
 
@@ -59,31 +52,44 @@
 			: t( 'reviewTitle', 'Email review link' );
 
 		overlay = document.createElement( 'div' );
-		overlay.className = 'sitestaffr-em-overlay';
+		overlay.className = 'sitestaffr-modal-overlay';
+		overlay.style.display = 'none';
 		overlay.innerHTML =
-			'<div class="sitestaffr-em-modal" role="dialog" aria-modal="true" aria-label="' + title + '">' +
-				'<h2 class="sitestaffr-em-title">' + title + '</h2>' +
-				'<p class="sitestaffr-em-sub">' + t( 'choose', 'Choose who should receive this email.' ) + '</p>' +
-				'<div class="sitestaffr-em-list">' + buildRecipientRows() + '</div>' +
-				'<p class="sitestaffr-em-status" role="status"></p>' +
-				'<div class="sitestaffr-em-actions">' +
-					'<button type="button" class="button button-primary sitestaffr-em-send">' + t( 'send', 'Send' ) + '</button>' +
+			'<div class="sitestaffr-modal sitestaffr-modal--confirm" role="dialog" aria-modal="true" aria-label="' + title + '">' +
+				'<div class="sitestaffr-modal-header">' +
+					'<h2>' + title + '</h2>' +
+					'<button type="button" class="sitestaffr-modal-close" aria-label="' + t( 'cancel', 'Cancel' ) + '">' +
+						'<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>' +
+					'</button>' +
+				'</div>' +
+				'<div class="sitestaffr-modal-body">' +
+					'<p class="sitestaffr-em-sub">' + t( 'choose', 'Choose who should receive this email.' ) + '</p>' +
+					'<div class="sitestaffr-em-list">' + buildRecipientRows() + '</div>' +
+					'<p class="sitestaffr-em-status" role="status"></p>' +
+				'</div>' +
+				'<div class="sitestaffr-modal-footer">' +
 					'<button type="button" class="button sitestaffr-em-cancel">' + t( 'cancel', 'Cancel' ) + '</button>' +
+					'<button type="button" class="button button-primary sitestaffr-em-send">' + t( 'send', 'Send' ) + '</button>' +
 				'</div>' +
 			'</div>';
 
 		document.body.appendChild( overlay );
-		document.addEventListener( 'keydown', onKeydown );
 
-		overlay.addEventListener( 'click', function ( e ) {
-			if ( e.target === overlay ) {
-				closeModal();
+		controller = window.SiteStaffrModal.enhance( overlay, {
+			onClose: function () {
+				if ( overlay && overlay.parentNode ) {
+					overlay.parentNode.removeChild( overlay );
+				}
+				overlay = null;
+				controller = null;
 			}
 		} );
+
 		overlay.querySelector( '.sitestaffr-em-cancel' ).addEventListener( 'click', closeModal );
 		overlay.querySelector( '.sitestaffr-em-send' ).addEventListener( 'click', function () {
 			send( type, id );
 		} );
+		controller.open();
 	}
 
 	function send( type, id ) {

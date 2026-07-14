@@ -521,3 +521,26 @@
 .sitestaffr-mic-dismiss-btn:hover {
 	color: #fff;
 }
+
+/* =============================================
+   TEST MODE CHIP ("Test your widget" admin action)
+   ============================================= */
+
+.sitestaffr-test-chip {
+	position: fixed;
+	bottom: 12px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 999999;
+	padding: 6px 14px;
+	border-radius: 999px;
+	background: #fff3cd;
+	color: #7a5b00;
+	border: 1px solid #f0dc9a;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+	pointer-events: none;
+}

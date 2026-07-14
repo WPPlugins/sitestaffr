@@ -64,44 +64,9 @@
     gap: 8px;
 }
 
-/* Stats Cards - Icon + Content Alignment */
-.sitestaffr-stat-card {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-}
-
-.sitestaffr-stat-content {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-}
-
 /* Ensure icon circles don't inherit bad sizing */
-.sitestaffr-stat-icon-circle,
 .sitestaffr-sidebar-icon {
     flex-shrink: 0; /* Don't shrink */
-}
-
-/* New Calls - Metadata Icons + Text */
-.sitestaffr-new-call-meta {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.sitestaffr-new-call-time,
-.sitestaffr-new-call-duration {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
-/* New Calls - Phone Number Icon + Text */
-.sitestaffr-new-call-phone {
-    display: flex;
-    align-items: center;
-    gap: 8px;
 }
 
 /* Recent Calls - Phone Icon + Info */
@@ -157,11 +122,6 @@
 /* Legacy dashboard header styles REMOVED in v0.14.50 — all header styles
    now live in sitestaffr-global.css (.sitestaffr-page-header). */
 
-/* Dashboard content wrapper */
-.pe-dashboard-content {
-    /* max-width and margin now set globally on .wrap in sitestaffr-global.css */
-}
-
 /* Settings page — max-width now set globally on .wrap in sitestaffr-global.css */
 
 /* Dashboard grid - use fr units to prevent overflow (v0.8.8) */
@@ -174,270 +134,200 @@
 }
 
 /* ==========================================================================
-   Setup Progress Widget
+   Row-1 Metric Strip (Dashboard rebuild — Qualified Leads is the headline)
    ========================================================================== */
 
-.sitestaffr-setup-progress {
-    grid-column: 1 / -1;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: #fff;
-    padding: 20px;
-    margin-bottom: 0;
-}
-
-.sitestaffr-setup-progress .sitestaffr-widget-header {
-    border-bottom: none;
-    padding: 0 0 12px 0;
-}
-
-.sitestaffr-setup-progress h2 {
-    color: #fff;
-    font-size: 18px;
-}
-
-.sitestaffr-setup-progress h2 .dashicons {
-    color: #fff;
-}
-
-.sitestaffr-progress-badge {
-    background: rgba(255, 255, 255, 0.2);
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 500;
-}
-
-.sitestaffr-progress-bar {
-    height: 8px;
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 4px;
-    overflow: hidden;
-    margin-bottom: 16px;
-}
-
-.sitestaffr-progress-fill {
-    height: 100%;
-    background: #fff;
-    border-radius: 4px;
-    transition: width 0.3s ease;
-}
-
-.sitestaffr-setup-checklist {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+.sitestaffr-dash-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 8px;
+    grid-template-columns: 1.4fr 1.2fr 1fr;
+    gap: var(--sitestaffr-space-md);
+    margin-bottom: var(--sitestaffr-space-lg);
 }
 
-.sitestaffr-setup-checklist li {
+.sitestaffr-dash-tile {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-    padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 4px;
-}
-
-.sitestaffr-setup-checklist li.completed {
-    opacity: 0.7;
-}
-
-.sitestaffr-setup-checklist li .dashicons-yes-alt {
-    color: #90EE90;
-}
-
-.sitestaffr-setup-checklist li .dashicons-marker {
-    color: rgba(255, 255, 255, 0.5);
-}
-
-.sitestaffr-action-link {
-    margin-left: auto;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--sitestaffr-space-lg);
     background: #fff;
-    color: #667eea;
-    padding: 2px 10px;
-    border-radius: 3px;
-    font-size: 12px;
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius);
+    box-shadow: var(--sitestaffr-shadow-card);
     text-decoration: none;
-    font-weight: 500;
+    color: var(--sitestaffr-text);
 }
 
-.sitestaffr-action-link:hover {
-    background: #f0f0f1;
-    color: #764ba2;
+a.sitestaffr-dash-tile--leads {
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* ==========================================================================
-   Stats Widget
-   ========================================================================== */
-
-/* Stats Widget - Remove white container (v0.9.78) */
-.sitestaffr-stats-widget {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    grid-column: 1 / -1;
+a.sitestaffr-dash-tile--leads:hover,
+a.sitestaffr-dash-tile--leads:focus {
+    border-color: var(--sitestaffr-teal);
+    box-shadow: var(--sitestaffr-shadow-pop);
+    color: var(--sitestaffr-text);
 }
 
-.sitestaffr-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 16px;
+.sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
+    color: var(--sitestaffr-teal-dark);
 }
 
-/* .sitestaffr-stat-card styling moved to ICON + TEXT VERTICAL ALIGNMENT section above */
-.sitestaffr-stat-card {
-    padding: 16px;
-    border-radius: 12px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04); /* Subtle shadow */
-    transition: all 0.2s ease;
-    /* No background here - specific cards define their own gradients */
-}
-
-.sitestaffr-stat-card {
-    transition: box-shadow 0.2s ease, transform 0.2s ease;
-}
-
-.sitestaffr-stat-card:hover {
-    box-shadow: 0 2px 12px rgba(0, 131, 143, 0.12);
-    transform: translateY(-1px);
-}
-
-/* Calls This Month Card - Ultra-light Teal (v0.10.7) */
-.sitestaffr-stat-card.sitestaffr-stat-calls {
-    background: rgba(31, 182, 204, 0.03); /* Barely visible teal hint */
-    border-left: none !important; /* Guard against stale Claude CSS variants */
-}
-
-/* ==========================================================================
-   Dashboard Stat Card Border Safety Override
-   ========================================================================== */
-
-/* Force-remove any left accent border on right-side dashboard stat cards,
-   regardless of stale/injected style sources. */
-.sitestaffr-dashboard .sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-calls,
-.sitestaffr-dashboard .sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-duration,
-.sitestaffr-dashboard .sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-dynamic {
-    border-left: 0 !important;
-    border-inline-start: 0 !important;
-}
-
-/* Average Call Duration Card - Ultra-light Purple (v0.10.7) */
-.sitestaffr-stat-card.sitestaffr-stat-duration {
-    background: rgba(155, 89, 182, 0.03); /* Barely visible purple hint */
-    border-left: none !important; /* Guard against stale Claude CSS variants */
-}
-
-/* New Messages Card - Medium Orange (balanced) - DEPRECATED */
-.sitestaffr-stat-card.sitestaffr-stat-messages {
-    background: linear-gradient(135deg, #FFF7EB 0%, #FFFBF5 100%);
-}
-
-/* Spam Filtered Card - Ultra-light Orange (v0.10.7) - DEPRECATED */
-.sitestaffr-stat-card.sitestaffr-stat-filtered {
-    background: rgba(255, 152, 0, 0.03); /* Barely visible orange hint */
-}
-
-/* Dynamic stat subtitle styling */
-.sitestaffr-stat-subtitle {
+.sitestaffr-dash-tile-label {
     font-size: 12px;
-    color: #6c757d;
-    margin-top: 4px;
-    font-style: italic;
-}
-
-/* Icon Circle Base Styling */
-.sitestaffr-stat-icon-circle {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%; /* Circular */
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-/* Calls This Month - Teal circle */
-.sitestaffr-stat-calls .sitestaffr-stat-icon-circle {
-    background: rgba(31, 182, 204, 0.2); /* Teal with 20% opacity */
-}
-
-.sitestaffr-stat-calls .dashicons {
-    color: #00838F; /* Darker teal icon */
-    font-size: 24px;
-    width: 24px;
-    height: 24px;
-}
-
-/* Average Duration - Purple circle */
-.sitestaffr-stat-duration .sitestaffr-stat-icon-circle {
-    background: rgba(156, 39, 176, 0.2); /* Purple with 20% opacity */
-}
-
-.sitestaffr-stat-duration .dashicons {
-    color: #7b1fa2; /* Darker purple icon */
-    font-size: 24px;
-    width: 24px;
-    height: 24px;
-}
-
-/* New Messages - Orange circle - DEPRECATED (kept for backward compatibility) */
-.sitestaffr-stat-messages .sitestaffr-stat-icon-circle {
-    background: rgba(245, 158, 11, 0.2); /* Orange with 20% opacity */
-}
-
-.sitestaffr-stat-messages .dashicons {
-    color: #f57c00; /* Darker orange icon */
-    font-size: 24px;
-    width: 24px;
-    height: 24px;
-}
-
-/* Spam Filtered - Orange circle (protection/warning theme) */
-.sitestaffr-stat-filtered .sitestaffr-stat-icon-circle {
-    background: rgba(245, 158, 11, 0.2); /* Orange circle background */
-}
-
-.sitestaffr-stat-filtered .dashicons {
-    color: #f57c00; /* Darker orange icon */
-    font-size: 24px;
-    width: 24px;
-    height: 24px;
-}
-
-/* Old stat icon style (deprecated - kept for backward compatibility) */
-.sitestaffr-stat-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.sitestaffr-stat-icon .dashicons {
-    font-size: 24px;
-    width: 24px;
-    height: 24px;
-}
-
-/* .sitestaffr-stat-content styling moved to ICON + TEXT VERTICAL ALIGNMENT section above */
-
-.sitestaffr-stat-number {
-    font-size: 28px;
     font-weight: 600;
-    color: #1d2327;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sitestaffr-text-muted);
+}
+
+.sitestaffr-dash-tile-value {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--sitestaffr-text);
+}
+
+.sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
+    font-size: 40px;
+}
+
+.sitestaffr-dash-tile-sub {
+    font-size: 12px;
+    color: var(--sitestaffr-text-soft);
+}
+
+/* Delta chips (vs this point last cycle) */
+.sitestaffr-delta {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: var(--sitestaffr-radius-pill);
+}
+
+.sitestaffr-delta.is-up {
+    background: #e7f7ef;
+    color: #0b7a4b;
+}
+
+.sitestaffr-delta.is-down {
+    background: #fdeeee;
+    color: #b42318;
+}
+
+.sitestaffr-delta.is-flat {
+    background: var(--sitestaffr-bg-alt);
+    color: var(--sitestaffr-text-muted);
+}
+
+/* Minutes health tile — ambient dot when fine, loud color when not */
+.sitestaffr-health-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    align-self: center;
+    background: var(--sitestaffr-green);
+}
+
+.sitestaffr-dash-tile--minutes.status-medium .sitestaffr-health-dot {
+    background: #f59e0b;
+}
+
+.sitestaffr-dash-tile--minutes.status-critical .sitestaffr-health-dot {
+    background: var(--sitestaffr-red);
+}
+
+.sitestaffr-dash-tile--minutes.status-critical .sitestaffr-dash-tile-value {
+    color: var(--sitestaffr-red);
+}
+
+.sitestaffr-dash-tile-cta {
+    margin-top: 6px;
+    align-self: flex-start;
+    padding: 6px 14px;
+    border: 0;
+    border-radius: var(--sitestaffr-radius-sm);
+    background: var(--sitestaffr-teal);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.sitestaffr-dash-tile-cta:hover {
+    background: var(--sitestaffr-teal-hover);
+}
+
+/* Conversations-per-day sparkline */
+.sitestaffr-sparkline {
+    width: 100%;
+    max-width: 220px;
+    height: 36px;
+    margin-top: 4px;
+    color: var(--sitestaffr-teal);
+}
+
+/* ==========================================================================
+   Needs Your Attention — inline mark-as-read
+   ========================================================================== */
+
+.sitestaffr-attention-mark-read {
+    border: 0;
+    background: transparent;
+    color: var(--sitestaffr-text-muted);
+    cursor: pointer;
+    padding: 6px;
+    border-radius: var(--sitestaffr-radius-sm);
     line-height: 1;
 }
 
-.sitestaffr-stat-label {
-    font-size: 12px;
-    color: #646970;
-    margin-top: 4px;
+.sitestaffr-attention-mark-read:hover,
+.sitestaffr-attention-mark-read:focus {
+    color: var(--sitestaffr-teal-dark);
+    background: var(--sitestaffr-teal-light);
+}
+
+/* ==========================================================================
+   Getting-Started Checklist (first-run)
+   ========================================================================== */
+
+.sitestaffr-checklist {
+    margin: 0;
+    padding: var(--sitestaffr-space-md) var(--sitestaffr-space-lg);
+    list-style: none;
+}
+
+.sitestaffr-checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--sitestaffr-border-soft);
+    font-size: 14px;
+}
+
+.sitestaffr-checklist-item:last-child {
+    border-bottom: 0;
+}
+
+.sitestaffr-checklist-item .dashicons {
+    color: var(--sitestaffr-text-soft);
+}
+
+.sitestaffr-checklist-item.is-done {
+    color: var(--sitestaffr-text-soft);
+    text-decoration: line-through;
+}
+
+.sitestaffr-checklist-item.is-done .dashicons {
+    color: var(--sitestaffr-green);
+}
+
+.sitestaffr-checklist-item.is-waiting {
+    color: var(--sitestaffr-text-muted);
+    font-style: italic;
 }
 
 .sitestaffr-phone-display {
@@ -530,33 +420,6 @@
     margin-bottom: 0;
 }
 
-/* Pastel Backgrounds for Quick Actions Cards (v0.10.25) */
-
-/* View All Calls - Light teal background */
-.sitestaffr-sidebar-button:nth-child(1) {
-    background: rgba(31, 182, 204, 0.1); /* Very light teal */
-}
-
-/* View Usage - Light purple background */
-.sitestaffr-sidebar-button:nth-child(2) {
-    background: rgba(156, 39, 176, 0.03); /* Very light purple */
-}
-
-/* Settings - Light gray background */
-.sitestaffr-sidebar-button:nth-child(3) {
-    background: rgba(100, 105, 112, 0.03); /* Very light gray */
-}
-
-/* Widget Settings - Light warm background */
-.sitestaffr-sidebar-button:nth-child(4) {
-    background: rgba(100, 105, 112, 0.03); /* Very light gray, matching Settings */
-}
-
-/* Buy More Minutes - match Settings/Widget visual family */
-.sitestaffr-sidebar-button:nth-child(5) {
-    background: rgba(100, 105, 112, 0.03);
-}
-
 .sitestaffr-sidebar-button:hover {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
     border-color: rgba(31, 182, 204, 0.3);
@@ -579,30 +442,10 @@
     border-radius: 50%;
 }
 
-/* Icon colors - keep teal theme for first two, gray for settings/widget */
-.sitestaffr-sidebar-button:nth-child(1) .sitestaffr-sidebar-icon {
-    background: rgba(31, 182, 204, 0.1);
-    color: #1FB6CC;
-}
-
-.sitestaffr-sidebar-button:nth-child(2) .sitestaffr-sidebar-icon {
-    background: rgba(31, 182, 204, 0.1);
-    color: #1FB6CC;
-}
-
-.sitestaffr-sidebar-button:nth-child(3) .sitestaffr-sidebar-icon {
-    background: rgba(100, 105, 112, 0.1);
-    color: #646970;
-}
-
-.sitestaffr-sidebar-button:nth-child(4) .sitestaffr-sidebar-icon {
-    background: rgba(100, 105, 112, 0.1);
-    color: #646970;
-}
-
-.sitestaffr-sidebar-button:nth-child(5) .sitestaffr-sidebar-icon {
-    background: rgba(100, 105, 112, 0.1);
-    color: #646970;
+/* Icon colors - one teal treatment for every action (list is dynamic) */
+.sitestaffr-sidebar-button .sitestaffr-sidebar-icon {
+    background: var(--sitestaffr-teal-light);
+    color: var(--sitestaffr-teal-dark);
 }
 
 .sitestaffr-sidebar-icon .dashicons {
@@ -1206,641 +1049,6 @@
 }
 
 /* ==========================================================================
-   Two-Column Grid: Minutes Balance + Stats Cards (v0.10.21 - Task S Fix)
-   ========================================================================== */
-
-.sitestaffr-dashboard-balance-stats-grid {
-    display: flex;
-    gap: 20px;
-    margin: 20px 0;
-    align-items: center;
-}
-
-/* ==========================================================================
-   Minutes Balance Section (v0.10.20 - Task S: Circular Progress Ring Refined)
-   ========================================================================== */
-
-.sitestaffr-minutes-balance-section {
-    flex: 1 1 auto;
-    width: auto;
-    min-width: 0;
-    background: transparent;
-    border-radius: 16px;
-    padding: 20px 24px;
-    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-/* Dynamic status gradients for AI Minutes Balance */
-.sitestaffr-minutes-widget.status-healthy {
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.10) 0%, rgba(31, 182, 204, 0.08) 100%);
-    box-shadow: inset 0 2px 14px rgba(16, 185, 129, 0.10);
-    border: 1px solid rgba(16, 185, 129, 0.22);
-}
-
-.sitestaffr-minutes-widget.status-medium {
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.16) 0%, rgba(251, 191, 36, 0.10) 100%);
-    box-shadow: inset 0 2px 16px rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.28);
-}
-
-.sitestaffr-minutes-widget.status-low {
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.16) 0%, rgba(251, 191, 36, 0.10) 100%);
-    box-shadow: inset 0 2px 16px rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.28);
-}
-
-.sitestaffr-minutes-widget.status-critical {
-    background: linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(248, 113, 113, 0.08) 100%);
-    box-shadow: inset 0 2px 18px rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.28);
-}
-
-/* Header Row: Title + Reset Date in Top-Right (Task S Refinement) */
-.sitestaffr-minutes-header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 20px;
-}
-
-.sitestaffr-section-title {
-    font-size: 16px;
-    font-weight: 600;
-    color: #1d2327;
-    margin: 0;
-}
-
-.sitestaffr-section-title .dashicons {
-    color: #00838F; /* Darker teal for section header icons */
-    font-size: 20px;
-}
-
-.sitestaffr-section-title .dashicons-warning {
-    color: #ff9800; /* Orange for warning icon when low balance */
-}
-
-.sitestaffr-minutes-widget.status-critical .sitestaffr-section-title .dashicons-warning {
-    color: #ef4444; /* Red exclamation icon for critical/exhausted state */
-}
-
-/* Reset date in header (Task S Refinement) */
-.sitestaffr-minutes-reset-header {
-    font-size: 13px;
-    color: #646970;
-}
-
-/* Purchase button styling */
-.sitestaffr-purchase-button {
-    background: linear-gradient(135deg, #1FB6CC 0%, #17A2B8 100%);
-    color: #fff;
-    border: none;
-    padding: 10px 20px;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    white-space: nowrap;
-    box-shadow: 0 2px 4px rgba(31, 182, 204, 0.2);
-}
-
-.sitestaffr-purchase-button:hover {
-    background: linear-gradient(135deg, #17A2B8 0%, #138496 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(31, 182, 204, 0.3);
-}
-
-/* DEPRECATED - Old conditional button (kept for backward compatibility) */
-.sitestaffr-purchase-button.sitestaffr-purchase-now {
-    background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
-    box-shadow: 0 2px 4px rgba(255, 152, 0, 0.3);
-}
-
-.sitestaffr-purchase-button.sitestaffr-purchase-now:hover {
-    background: linear-gradient(135deg, #f57c00 0%, #ef6c00 100%);
-    box-shadow: 0 4px 8px rgba(255, 152, 0, 0.4);
-}
-
-/* Task 4 - Conditional CTA Behavior (v0.10.54) */
-/* Task 6 - Green Gradient for Soft State (v0.10.58) */
-
-/* SOFT state (10-30% balance) - Amber/yellow to match low-balance status */
-.sitestaffr-purchase-button.sitestaffr-purchase-soft {
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); /* Amber gradient */
-    color: #ffffff;
-    border: none;
-    font-weight: 500;
-    box-shadow: 0 2px 4px rgba(245, 158, 11, 0.2);
-}
-
-.sitestaffr-purchase-button.sitestaffr-purchase-soft:hover {
-    background: linear-gradient(135deg, #d97706 0%, #b45309 100%); /* Darker amber on hover */
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(245, 158, 11, 0.3);
-}
-
-/* STRONG state (<10% balance) - Urgent, prominent call-to-action */
-.sitestaffr-purchase-button.sitestaffr-purchase-strong {
-    background: #ef4444; /* Solid red background */
-    color: #fff; /* White text */
-    border: none;
-    font-weight: 700; /* Bold weight */
-    padding: 12px 24px; /* Slightly larger padding for prominence */
-    box-shadow: 0 3px 6px rgba(239, 68, 68, 0.3); /* Stronger shadow */
-}
-
-.sitestaffr-purchase-button.sitestaffr-purchase-strong:hover {
-    background: #dc2626; /* Darker red on hover */
-    transform: translateY(-2px); /* More pronounced lift */
-    box-shadow: 0 5px 10px rgba(239, 68, 68, 0.4); /* Stronger shadow on hover */
-}
-
-.sitestaffr-minutes-cta-row {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-}
-
-.sitestaffr-purchase-button.sitestaffr-purchase-secondary {
-    background: transparent;
-    border: 1px solid #0f766e;
-    color: #0f766e;
-    box-shadow: none;
-    font-weight: 600;
-    text-decoration: none;
-}
-
-.sitestaffr-purchase-button.sitestaffr-purchase-secondary:hover {
-    background: rgba(15, 118, 110, 0.08);
-    border-color: #0f766e;
-    color: #0f766e;
-    box-shadow: none;
-    transform: none;
-}
-
-/* Main Content: Circle (Left) + Info Column (Right) */
-.sitestaffr-minutes-content {
-    display: grid;
-    grid-template-columns: auto 1fr; /* Circle auto-width, info takes remaining */
-    gap: 24px;
-    align-items: center;
-}
-
-/* Circular Progress Ring Container (MUCH BIGGER - Task S Refinement) */
-.sitestaffr-progress-circle-container {
-    position: relative;
-    width: 200px; /* Increased from 120px */
-    height: 200px; /* Increased from 120px */
-    cursor: pointer;
-}
-
-.sitestaffr-progress-circle {
-    width: 100%;
-    height: 100%;
-    transform: rotate(-90deg); /* Start from top */
-}
-
-/* Softer Background Circle (Task S Fix - v0.10.21) */
-.sitestaffr-progress-bg {
-    fill: none;
-    stroke: rgba(0, 0, 0, 0.06); /* Very light gray - less prominent */
-    stroke-width: 6; /* Thinner stroke */
-}
-
-/* Softer Progress Ring (Task S Fix - v0.10.21) */
-.sitestaffr-progress-ring {
-    fill: none;
-    stroke-width: 6; /* Thinner stroke - was 8 */
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.5s ease, stroke 0.3s ease;
-}
-
-/* Progress Ring Color Coding - Softer Colors (Task S Fix - v0.10.21) */
-.sitestaffr-progress-ring.status-high {
-    stroke: rgba(76, 175, 80, 0.4); /* Softer green with opacity */
-}
-
-.sitestaffr-progress-ring.status-medium {
-    stroke: rgba(255, 152, 0, 0.4); /* Softer yellow/orange with opacity */
-}
-
-.sitestaffr-progress-ring.status-low {
-    stroke: rgba(244, 67, 54, 0.4); /* Softer red with opacity */
-}
-
-/* Percentage in Center of Circle - Lighter Weight (Task S Fix - v0.10.21) */
-/* DEPRECATED - Replaced by status icon in Task 1 (v0.10.46) */
-.sitestaffr-progress-percentage {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-size: 48px; /* Keep size - large but lighter */
-    font-weight: 600; /* Reduced from 700 (bold) to 600 (semi-bold) */
-    color: rgba(29, 35, 39, 0.7); /* Slight transparency for softer look */
-    pointer-events: none;
-}
-
-/* Progress circle status icon (Task 1 - v0.10.46) */
-.sitestaffr-progress-status {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 2;
-}
-
-.sitestaffr-progress-status .dashicons {
-    font-size: 112px;
-    width: 112px;
-    height: 112px;
-    opacity: 1;
-}
-
-.sitestaffr-progress-status-exclamation {
-    display: inline-block;
-    font-size: 116px;
-    line-height: 1;
-    font-weight: 700;
-}
-
-/* Icon colors are inline styles from PHP (based on status) */
-
-/* ==========================================================================
-   Custom Tooltips - SiteStaffr Branding (Task 5 - v0.10.40)
-   ========================================================================== */
-
-/* Phone Number Tooltip - Text only (Task 2 Revision - v0.10.44) */
-.sitestaffr-header-phone-copy .sitestaffr-tooltip {
-    position: absolute;
-    top: 50%; /* Center vertically */
-    left: 100%; /* Position to the right */
-    transform: translateY(-50%); /* Center alignment */
-    margin-left: 12px; /* Space from phone number */
-    background: #1FB6CC; /* Teal brand color */
-    color: #fff;
-    padding: 8px 12px;
-    border-radius: 6px;
-    box-shadow: 0 2px 8px rgba(31, 182, 204, 0.3);
-    font-size: 12px;
-    white-space: nowrap;
-
-    /* Animation */
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease, background 0.2s ease;
-    z-index: 1000;
-}
-
-/* Tooltip - success state (green) */
-.sitestaffr-header-phone-copy .sitestaffr-tooltip.sitestaffr-tooltip-success {
-    background: #10b981; /* Green background */
-    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
-}
-
-/* Text inside tooltip */
-.sitestaffr-header-phone-copy .sitestaffr-tooltip-text {
-    color: #fff; /* White text */
-    font-weight: 500;
-}
-
-/* Success state - ensure white text */
-.sitestaffr-header-phone-copy .sitestaffr-tooltip.sitestaffr-tooltip-success .sitestaffr-tooltip-text {
-    color: #fff;
-}
-
-/* Arrow pointing left (towards phone number) - default teal */
-.sitestaffr-header-phone-copy .sitestaffr-tooltip::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    right: 100%; /* Arrow on left side */
-    transform: translateY(-50%);
-    border: 6px solid transparent;
-    border-right-color: #1FB6CC; /* Teal arrow */
-    transition: border-color 0.2s ease;
-}
-
-/* Arrow - green when success */
-.sitestaffr-header-phone-copy .sitestaffr-tooltip.sitestaffr-tooltip-success::before {
-    border-right-color: #10b981; /* Green arrow */
-}
-
-/* Show on parent hover */
-.sitestaffr-header-phone-copy:hover .sitestaffr-tooltip {
-    opacity: 1;
-}
-
-/* Mobile: Position tooltip below (centered) */
-@media screen and (max-width: 782px) {
-    .sitestaffr-header-phone-copy .sitestaffr-tooltip {
-        left: 50%; /* Center below on mobile */
-        top: 100%;
-        transform: translateX(-50%);
-        margin-left: 0;
-        margin-top: 8px;
-    }
-
-    .sitestaffr-header-phone-copy .sitestaffr-tooltip::before {
-        top: auto;
-        bottom: 100%;
-        right: auto;
-        left: 50%;
-        transform: translateX(-50%);
-        border-right-color: transparent;
-        border-bottom-color: #1FB6CC;
-    }
-
-    .sitestaffr-header-phone-copy .sitestaffr-tooltip.sitestaffr-tooltip-success::before {
-        border-bottom-color: #10b981;
-    }
-}
-
-/* Progress Circle Tooltip - Simple Percentage Display (Task W - v0.10.67) */
-.sitestaffr-balance-tooltip {
-    position: absolute;
-    bottom: 100%; /* Position ABOVE circle */
-    left: 50%;
-    transform: translateX(-50%); /* Center horizontally */
-    margin-bottom: 12px; /* Space from circle */
-
-    /* Compact width for percentage */
-    width: auto; /* Auto width for percentage */
-    min-width: 50px; /* Minimum width */
-    max-width: 100px; /* Max width for percentage */
-
-    /* Styling - Dark background for simple percentage */
-    background: rgba(0, 0, 0, 0.8); /* Dark background */
-    color: #ffffff; /* White text */
-    padding: 8px 12px; /* Compact padding */
-    border-radius: 6px;
-    font-size: 14px;
-    font-weight: 600;
-    text-align: center; /* Center-align percentage */
-
-    /* Appearance */
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-    z-index: 1000;
-    pointer-events: none;
-    white-space: nowrap;
-}
-
-/* Arrow points DOWN towards circle - matches dark background (Task W - v0.10.67) */
-.sitestaffr-balance-tooltip::before {
-    content: '';
-    position: absolute;
-    top: 100%; /* Arrow at bottom of tooltip */
-    left: 50%;
-    transform: translateX(-50%);
-    border: 6px solid transparent;
-    border-top-color: rgba(0, 0, 0, 0.8); /* Dark arrow to match tooltip */
-}
-
-/* Info Column: Minutes + Purchased + Button (Task S Refinement) */
-.sitestaffr-minutes-info {
-    display: flex;
-    flex-direction: column;
-}
-
-/* Primary Message: "X minutes remaining" - LARGEST, MOST PROMINENT (Task 3 - v0.10.53) */
-.sitestaffr-minutes-display {
-    font-size: 24px;
-    font-weight: 600;
-    color: #909090;
-    line-height: 1.2;
-}
-
-/* Secondary Message: Breakdown - SMALLER, SUBTLE (Task 3 - v0.10.53) */
-.sitestaffr-purchased-display {
-    font-size: 13px; /* Small, de-emphasized */
-    font-weight: 400; /* Normal weight */
-    color: #8c8f94; /* Lighter gray - more subtle */
-    margin-top: 2px; /* Slight spacing from primary */
-}
-
-/* Health Message - Status-aware coloring (v0.14.158) */
-.sitestaffr-health-message {
-    font-size: 13px;
-    font-weight: 400;
-    color: #515151;
-    background: transparent;
-    padding: 0;
-    border-radius: 0;
-    margin-top: 4px;
-    line-height: 1.5;
-}
-
-/* Low/medium balance */
-.status-medium .sitestaffr-health-message {
-    color: #92400e;
-}
-
-/* Critical balance */
-.status-critical .sitestaffr-health-message {
-    color: #991b1b;
-}
-
-.sitestaffr-minutes-info .sitestaffr-purchase-button {
-    align-self: flex-start; /* Align to left (below purchased) */
-    margin-top: 8px;
-}
-
-/* Stats Widget - Stack Vertically in Right Column (Task S Fix - v0.10.21) */
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stats-widget {
-    background: transparent;
-    border: 0;
-    border-radius: 10px;
-    overflow: hidden;
-    box-shadow: none;
-    padding: 0;
-    flex: 0 1 340px;
-    max-width: 360px;
-    min-width: 280px;
-    width: auto;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stats-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    width: 100%;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card {
-    display: block;
-    min-height: 56px;
-    padding: 0;
-    border: 0;
-    border-bottom: 1px solid rgba(17, 24, 39, 0.10);
-    border-radius: 0;
-    box-shadow: none;
-    background: transparent !important;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-icon-circle {
-    display: none;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-content {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 56px;
-    padding: 0 12px;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-label {
-    margin-top: 0;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.2;
-    letter-spacing: 0.03em;
-    text-transform: none;
-    color: #5a6f7b;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-number {
-    font-size: 20px;
-    font-weight: 600;
-    line-height: 1;
-    color: #0a7f8b;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card.sitestaffr-stat-projection .sitestaffr-stat-number {
-    font-size: 20px;
-    letter-spacing: 0.01em;
-}
-
-.sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-card:last-child {
-    border-bottom: 0;
-}
-
-/* Mobile Responsive */
-@media screen and (max-width: 782px) {
-    .sitestaffr-dashboard-balance-stats-grid {
-        flex-direction: column; /* Stack vertically on mobile */
-        overflow: hidden;
-    }
-
-    .sitestaffr-minutes-balance-section,
-    .sitestaffr-dashboard-balance-stats-grid .sitestaffr-stats-widget {
-        width: 100%;
-        max-width: 100%;
-        min-width: 0;
-        flex-basis: 100%;
-        box-sizing: border-box;
-    }
-
-    .sitestaffr-minutes-balance-section {
-        padding: 16px;
-    }
-
-    .sitestaffr-minutes-header-row {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 8px;
-    }
-
-    .sitestaffr-minutes-content {
-        grid-template-columns: 1fr; /* Stack on mobile */
-        gap: 20px;
-    }
-
-    .sitestaffr-progress-circle-container {
-        width: 140px; /* Increased from 80px */
-        height: 140px; /* Increased from 80px */
-        justify-self: center;
-    }
-
-    .sitestaffr-progress-percentage {
-        font-size: 32px; /* Adjusted for mobile */
-    }
-
-    .sitestaffr-balance-tooltip {
-        /* Keep positioning above circle on mobile */
-        width: auto; /* Auto width for percentage */
-        max-width: 80px; /* Compact for percentage on mobile */
-        font-size: 13px;
-        padding: 6px 10px;
-        margin-bottom: 10px; /* Slightly less space on mobile */
-    }
-
-    .sitestaffr-balance-tooltip::before {
-        border-top-color: rgba(0, 0, 0, 0.8); /* Match dark background (Task W - v0.10.67) */
-    }
-
-    .sitestaffr-minutes-info .sitestaffr-purchase-button {
-        width: 100%; /* Full width on mobile */
-    }
-
-    /* Mobile: Slightly smaller primary text, maintain hierarchy (Task 3 - v0.10.53) */
-    .sitestaffr-minutes-display {
-        font-size: 24px; /* Slightly smaller on mobile - still prominent */
-    }
-
-    .sitestaffr-purchased-display {
-        font-size: 12px; /* Proportionally smaller on mobile */
-    }
-
-    .sitestaffr-stats-grid {
-        gap: 12px; /* Tighter gap on mobile */
-    }
-
-    .sitestaffr-dashboard-balance-stats-grid .sitestaffr-stat-number {
-        font-size: 20px;
-    }
-}
-
-/* OLD Progress Bar Styles (Deprecated - kept for backward compatibility) */
-.sitestaffr-minute-progress {
-    width: 100%;
-    height: 28px;
-    background: rgba(255, 255, 255, 0.7);
-    border-radius: 8px;
-    overflow: hidden;
-    position: relative;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.08);
-}
-
-.sitestaffr-minute-progress-fill {
-    height: 100%;
-    transition: width 0.5s ease, background 0.5s ease;
-    border-radius: 8px;
-}
-
-.sitestaffr-minute-progress-label {
-    position: absolute;
-    right: 16px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 13px;
-    font-weight: 600;
-    color: white;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-    pointer-events: none;
-    z-index: 1;
-}
-
-.sitestaffr-minute-progress-fill.status-good {
-    background: linear-gradient(90deg, #10b981 0%, #059669 100%);
-}
-
-.sitestaffr-minute-progress-fill.status-warning {
-    background: linear-gradient(90deg, #f59e0b 0%, #d97706 100%);
-}
-
-.sitestaffr-minute-progress-fill.status-low {
-    background: linear-gradient(90deg, #f97316 0%, #ea580c 100%);
-}
-
-.sitestaffr-minute-progress-fill.status-critical {
-    background: linear-gradient(90deg, #ef4444 0%, #dc2626 100%);
-}
-
-/* ==========================================================================
    Header Elements (Copy Button & Status Badge for Header)
    ========================================================================== */
 
@@ -2046,7 +1254,7 @@
    NEW CALLS CAROUSEL SECTION
    ================================================== */
 
-.sitestaffr-new-calls-widget {
+.sitestaffr-attention-widget {
     margin: 12px 0 20px 0;
     background: #ffffff;
     border-radius: 8px;
@@ -2055,7 +1263,7 @@
     overflow: visible;
 }
 
-.sitestaffr-new-calls-widget.no-new-calls {
+.sitestaffr-attention-widget.no-new-calls {
     background: #ffffff;
     border-color: #e0e0e0;
     box-shadow: none; /* Remove glow when no new calls (Task 2 - v0.10.40) */
@@ -2074,7 +1282,7 @@
     border-radius: 8px 8px 0 0;
 }
 
-.sitestaffr-new-calls-widget.no-new-calls .sitestaffr-new-calls-header {
+.sitestaffr-attention-widget.no-new-calls .sitestaffr-new-calls-header {
     background: linear-gradient(135deg, #0e898808 0%, #6bba460f 100%);
     border-bottom-color: #e0e0e0;
 }
@@ -2133,304 +1341,6 @@
     border-radius: 0 0 8px 8px;
 }
 
-/* Carousel Container */
-.sitestaffr-new-calls-carousel-wrapper {
-    position: relative;
-    width: 100%;
-    background: #ffffff;
-}
-
-.sitestaffr-new-calls-carousel {
-    position: relative;
-    overflow: hidden;
-    width: 100%;
-    background: #ffffff;
-}
-
-.sitestaffr-carousel-slide {
-    display: none;
-    width: 100%;
-    opacity: 0;
-    transition: opacity 0.4s ease-in-out;
-}
-
-.sitestaffr-carousel-slide.active {
-    display: block;
-    opacity: 1;
-}
-
-/* Utility class used by JS to measure hidden slide height without flicker. */
-.sitestaffr-carousel-slide.sitestaffr-slide-measuring {
-    display: block !important;
-    visibility: hidden !important;
-    position: absolute !important;
-    left: 0;
-    right: 0;
-    top: 0;
-}
-
-/* Carousel Navigation Buttons - Bottom Right Corner */
-.sitestaffr-carousel-nav {
-    position: absolute;
-    top: auto;
-    bottom: -30px;
-    background: rgba(255, 255, 255, 0.95);
-    border: 1px solid #dcdcde;
-    border-radius: 50%;
-    width: 32px;
-    height: 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    z-index: 10;
-    transition: all 0.2s ease;
-    color: #2c3e50;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-    transform: none;
-}
-
-.sitestaffr-carousel-nav:hover {
-    background: #fff;
-    border-color: #28a745;
-    color: #28a745;
-    transform: scale(1.1);
-    box-shadow: 0 3px 6px rgba(40, 167, 69, 0.2);
-}
-
-.sitestaffr-carousel-nav .dashicons {
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
-    line-height: 18px;
-    text-align: center;
-    margin: 0;
-    display: block;
-}
-
-.sitestaffr-carousel-prev {
-    right: 56px;
-    left: auto;
-}
-
-.sitestaffr-carousel-next {
-    right: 16px;
-}
-
-.sitestaffr-carousel-prev .dashicons {
-    transform: translateX(-0.5px);
-}
-
-.sitestaffr-carousel-next .dashicons {
-    transform: translateX(1px);
-}
-
-/* Carousel Indicators */
-.sitestaffr-carousel-indicators {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 20px;
-}
-
-.sitestaffr-carousel-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: #d4edda;
-    border: 2px solid #28a745;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    padding: 0;
-}
-
-.sitestaffr-carousel-dot:hover {
-    background: #a3d9b1;
-}
-
-.sitestaffr-carousel-dot.active {
-    background: #28a745;
-    transform: scale(1.12);
-}
-
-/* Call Card Styles - Simplified */
-.sitestaffr-new-call-card {
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    padding: 0;
-    position: relative;
-    box-shadow: none;
-}
-
-/* Mark as Read Link - v0.10.66: Simple link style matching View Full Details */
-.sitestaffr-new-call-mark-read-link {
-    color: #6b7b86;
-    text-decoration: none;
-    font-weight: 600;
-    font-size: 13px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: transparent;
-    border: none;
-    padding: 0;
-    margin: 0;
-    cursor: pointer;
-    transition: color 0.2s ease, opacity 0.2s ease;
-    opacity: 0.88;
-}
-
-.sitestaffr-new-call-mark-read-link:hover {
-    color: #188fa3;
-    text-decoration: none;
-    opacity: 1;
-}
-
-.sitestaffr-new-call-mark-read-link .dashicons {
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-    color: #6b7b86;
-}
-
-.sitestaffr-new-call-badge {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 5;
-}
-
-/* Enhanced "New" badge for carousel - adds letter-spacing */
-.sitestaffr-new-call-badge .sitestaffr-badge-new {
-    letter-spacing: 0.5px;
-}
-
-.sitestaffr-new-call-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 180px;
-    gap: 24px;
-    align-items: start;
-}
-
-.sitestaffr-new-call-main {
-    min-width: 0;
-}
-
-.sitestaffr-new-call-side {
-    border-left: 0;
-    border-radius: 8px;
-    background-color: #d3d3d321;
-    padding: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    text-align: right;
-}
-
-.sitestaffr-new-call-side-metadata {
-    display: grid;
-    gap: 10px;
-}
-
-.sitestaffr-new-call-side-row {
-    display: grid;
-    gap: 2px;
-    justify-items: end;
-}
-
-.sitestaffr-new-call-side-label {
-    font-size: 11px;
-    font-weight: 700;
-    color: #5f6f76;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-}
-
-.sitestaffr-new-call-side-value {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    justify-content: flex-end;
-    font-size: 13px;
-    color: #1d2327;
-    line-height: 1.4;
-}
-
-.sitestaffr-new-call-side-value .dashicons {
-    font-size: 15px;
-    width: 15px;
-    height: 15px;
-    color: #5f6f76;
-}
-
-/* .sitestaffr-summary-title base flexbox moved to ICON + TEXT VERTICAL ALIGNMENT section above */
-.sitestaffr-summary-title {
-    margin: 0 0 12px 0;
-    font-size: 13px;
-    font-weight: 600;
-    color: #646970;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.sitestaffr-summary-title .dashicons {
-    font-size: 16px;
-    color: #646970;
-}
-
-.sitestaffr-ai-summary-text {
-    font-size: 14px;
-    line-height: 1.75;
-    color: #1d2327;
-    white-space: normal;
-}
-
-.sitestaffr-ai-summary-text > :first-child {
-    margin-top: 0;
-}
-
-.sitestaffr-ai-summary-text > :last-child {
-    margin-bottom: 0;
-}
-
-.sitestaffr-ai-summary-text ul {
-    margin: 10px 0 14px 22px;
-    padding: 0;
-    list-style: disc;
-}
-
-.sitestaffr-ai-summary-text li {
-    margin: 0 0 6px;
-    padding: 0;
-}
-
-/* Actions - v0.10.65: Reverted to simple right-aligned link */
-.sitestaffr-new-call-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-    margin-top: auto;
-    padding-top: 10px;
-    border-top: 1px solid rgba(17, 24, 39, 0.12);
-}
-
-.sitestaffr-new-call-view-link {
-    color: #6b7b86;
-    text-decoration: none;
-    font-weight: 600;
-    font-size: 13px;
-    transition: color 0.2s ease, opacity 0.2s ease;
-    opacity: 0.88;
-}
-
-.sitestaffr-new-call-view-link:hover {
-    color: #218838;
-    text-decoration: underline;
-    opacity: 1;
-}
-
 /* Empty State */
 .sitestaffr-new-calls-empty {
     text-align: center;
@@ -2458,14 +1368,34 @@
     color: #6c757d;
 }
 
+/* Tablet: strip collapses to 2 columns, minutes tile spans full width */
+@media screen and (max-width: 1024px) {
+    .sitestaffr-dash-strip {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .sitestaffr-dash-tile--minutes {
+        grid-column: 1 / -1;
+    }
+}
+
 /* Mobile Responsive */
 @media screen and (max-width: 782px) {
     .sitestaffr-dashboard-grid {
         grid-template-columns: 1fr;
     }
 
-    .sitestaffr-stats-grid {
+    .sitestaffr-dash-strip {
         grid-template-columns: 1fr;
+        gap: var(--sitestaffr-space-sm);
+    }
+
+    .sitestaffr-dash-tile--minutes {
+        grid-column: auto;
+    }
+
+    .sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
+        font-size: 32px;
     }
 
     /* Sidebar buttons remain full width on mobile */
@@ -2505,73 +1435,6 @@
 
     .sitestaffr-recent-calls-widget .sitestaffr-call-item {
         padding: 10px 16px;
-    }
-
-    .sitestaffr-carousel-nav {
-        width: 28px;
-        height: 28px;
-        top: auto;
-        bottom: -30px;
-    }
-
-    .sitestaffr-carousel-nav .dashicons {
-        font-size: 16px;
-        width: 16px;
-        height: 16px;
-        line-height: 16px;
-    }
-
-    .sitestaffr-carousel-prev {
-        right: 46px;
-        left: auto;
-    }
-
-    .sitestaffr-carousel-next {
-        right: 8px;
-    }
-
-    .sitestaffr-new-call-layout {
-        grid-template-columns: 1fr;
-        gap: 14px;
-    }
-
-    .sitestaffr-new-call-side {
-        border-left: 0;
-        border-top: 1px solid rgba(148, 163, 184, 0.28);
-        padding-left: 0;
-        padding-top: 12px;
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: 10px;
-        text-align: left;
-    }
-
-    .sitestaffr-new-call-side-metadata {
-        flex: 1;
-        min-width: 0;
-        padding-left: 10px;
-    }
-
-    .sitestaffr-new-call-side-row {
-        justify-items: start;
-    }
-
-    .sitestaffr-new-call-side-value {
-        justify-content: flex-start;
-    }
-
-    .sitestaffr-new-call-actions {
-        flex: 1;
-        min-width: 0;
-        margin-top: 0;
-        border-top: 0;
-        padding-top: 0;
-        border-left: 1px solid rgba(148, 163, 184, 0.28);
-        padding-left: 10px;
-    }
-
-    .sitestaffr-new-call-card {
-        padding: 0;
     }
 }
 
@@ -2900,7 +1763,70 @@
     display: grid;
     grid-template-columns: minmax(360px, 1fr) minmax(0, 1.55fr);
     gap: 22px;
-    align-items: start;
+    /* stretch (not start) so the left column's hours panel can fill the
+       height beside the profile document — kills the dead zone. */
+    align-items: stretch;
+}
+
+.sitestaffr-settings .sitestaffr-business-main .sitestaffr-business-hours-panel {
+    flex: 1 1 auto;
+}
+
+/* Account & Connection section */
+.sitestaffr-account-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 18px;
+}
+
+.sitestaffr-account-field > label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sitestaffr-text-muted, #646970);
+    margin-bottom: 4px;
+}
+
+.sitestaffr-account-field p {
+    margin: 0 0 4px;
+}
+
+.sitestaffr-account-status {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: var(--sitestaffr-radius-pill, 999px);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.sitestaffr-account-status.is-registered {
+    background: #e7f7ef;
+    color: #0b7a4b;
+}
+
+.sitestaffr-account-status.is-unregistered {
+    background: #fdeeee;
+    color: #b42318;
+}
+
+.sitestaffr-account-id-code {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+#sitestaffr-test-connection {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#sitestaffr-test-connection .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
 }
 
 .sitestaffr-settings .sitestaffr-business-main {
@@ -3061,7 +1987,9 @@
     color: #6b7280;
 }
 
-/* SUMMARY — dark deep-teal panel, light text (opposite contrast to the body). */
+/* SUMMARY — dark deep-teal panel, light text (opposite contrast to the body).
+   Restored to the original pre-rebuild treatment (teal gradient + subtle light
+   textarea overlay) so the panel and field read as one cohesive color. */
 .sitestaffr-settings .sitestaffr-profile-region--summary {
     background: #004046;
     background: linear-gradient(180deg, #005a62 0%, #003f45 100%);
@@ -3841,11 +2769,12 @@
     height: 20px;
 }
 
+/* Color comes from the shared component states
+   (.sitestaffr-inline-status in sitestaffr-global.css). */
 .sitestaffr-settings .sitestaffr-voice-save-status {
     min-height: 18px;
     margin: 0 0 2px;
     font-size: 12px;
-    color: #646970;
 }
 
 .sitestaffr-settings .sitestaffr-voice-badge {
@@ -3912,17 +2841,8 @@
     background: #edf9fc;
 }
 
-.sitestaffr-settings .sitestaffr-voice-save-status.is-saving {
-    color: #2271b1;
-}
-
-.sitestaffr-settings .sitestaffr-voice-save-status.is-success {
-    color: #2f7f3f;
-}
-
-.sitestaffr-settings .sitestaffr-voice-save-status.is-error {
-    color: #b32d2e;
-}
+/* Saving/saved/error states come from the shared component
+   (.sitestaffr-inline-status in sitestaffr-global.css). */
 
 /* --- Voice locking (plan-gated) --- */
 
@@ -4368,4 +3288,24 @@
     font-size: 16px;
     width: 16px;
     height: 16px;
+}
+
+/* Profile region help — says which agent actually reads each box. The pair of
+   tooltips that used to carry this copy was never rendered (the view drops the
+   field titles), so owners read the Detailed Profile as live agent knowledge. */
+.sitestaffr-settings .sitestaffr-profile-region-help {
+    margin: 0 0 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+/* The Summary sits on the dark teal panel. */
+.sitestaffr-settings .sitestaffr-profile-region--summary .sitestaffr-profile-region-help {
+    color: #b9e6ec;
+}
+
+.sitestaffr-settings .sitestaffr-profile-region--summary .sitestaffr-profile-region-help a {
+    color: #ffffff;
+    text-decoration: underline;
 }
