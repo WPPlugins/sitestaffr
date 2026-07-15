@@ -56,8 +56,11 @@ trait SiteStaffr_Admin_Usage_Ajax_Trait {
 		$agg_expr     = 'COUNT(*)';
 		$metric_where = '';
 		if ( 'minutes' === $metric ) {
+			// Minutes are voice-only; exclude text chats so the Minutes chart
+			// can't bundle text time (even when a channel pill's IN-list would
+			// otherwise include chat_widget/chat_button).
 			$agg_expr     = 'SUM(COALESCE(NULLIF(billable_minutes, 0), GREATEST(0, FLOOR(call_duration / 60))))';
-			$metric_where = ' AND is_billable = 1 AND call_duration >= 30';
+			$metric_where = ' AND is_billable = 1 AND call_duration >= 30 AND ' . SiteStaffr_Call_Manager::voice_minutes_where_sql();
 		}
 
 		global $wpdb;

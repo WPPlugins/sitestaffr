@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.34.9
+Stable tag: 1.34.11
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,14 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.34.11 - 2026-07-15 =
+* Fixed: Conversation recaps show the divider and highlighted callout before the "Suggested follow-up" again, in both the dashboard and the shared conversation link.
+* Fixed: Short conversations where a visitor asked one question and got one answer now get a real recap instead of "no details collected."
+* Changed: A "Suggested follow-up" is only added when the visitor left a phone number or email — no more follow-up prompts you can't act on.
+* Changed: Text-conversation duration now measures the actual back-and-forth (it starts when the visitor sends their first message, not when the chat opens).
+* Changed: Notification emails no longer repeat how the conversation ended — that detail stays on the conversation transcript.
+* Changed: Usage & Billing counts voice minutes only; text conversations no longer draw down your minute balance.
 
 = 1.34.9 - 2026-07-14 =
 * Changed: Follow-ups replaces "Needs your attention" — only unread conversations where the visitor left contact info, shown as message slips with the visitor's name, a recap of what they wanted, tap-to-call and tap-to-email, a View conversation link, and a Followed up button.

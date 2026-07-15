@@ -93,7 +93,9 @@
 	 * first API call happens when the visitor sends their first message.
 	 */
 	SiteStaffrTextChat.prototype.start = function () {
-		this.startTime = Date.now();
+		// Duration timer starts on the FIRST message the visitor sends (see
+		// sendMessage), not when the panel opens — so it reflects real conversation
+		// length, not time spent reading the greeting or typing the first message.
 		this._resetInactivityTimer();
 
 		if (window._sitestaffrTestMode) {
@@ -133,6 +135,10 @@
 
 		// Add visitor message to transcript (skip empty greeting trigger)
 		if (message) {
+			// Start the duration timer on the first real message sent.
+			if (this.startTime === null) {
+				this.startTime = Date.now();
+			}
 			this.transcript.push({
 				role: 'user',
 				text: message,
@@ -433,7 +439,7 @@
 		}
 		this.saved = true;
 
-		var duration = Math.round((Date.now() - this.startTime) / 1000);
+		var duration = this.startTime ? Math.round((Date.now() - this.startTime) / 1000) : 0;
 
 		// GTM dataLayer: text conversation ended
 		var self = this;
@@ -489,7 +495,7 @@
 		this.saved = true;
 		this.ended = true;
 
-		var duration = Math.round((Date.now() - this.startTime) / 1000);
+		var duration = this.startTime ? Math.round((Date.now() - this.startTime) / 1000) : 0;
 		var saveAction = this.config.channelSource === 'button'
 			? 'sitestaffr_button_save_conversation'
 			: 'sitestaffr_save_conversation';

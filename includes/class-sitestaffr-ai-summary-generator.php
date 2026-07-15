@@ -897,19 +897,39 @@ class SiteStaffr_AI_Summary_Generator {
         // Shared fallback for conversations too short to summarize (rules 1 and 2).
         $empty_conversation_summary = 'Conversation ended right away - no details collected';
 
-        // Check for caller speech
-        $has_caller_speech = false;
+        // Check for caller speech, a MEANINGFUL caller message (a real question, not
+        // "hi"/"ok"/"yes"), and at least one AI response. A short conversation that is a
+        // genuine one-question/one-answer exchange should get a real recap, not the empty
+        // "no details collected" fallback.
+        $has_caller_speech     = false;
+        $has_meaningful_caller = false;
+        $has_ai_response       = false;
         foreach ( $transcripts as $entry ) {
-            if ( $entry->speaker === 'caller' && ! empty( trim( $entry->message_text ) ) ) {
+            $text = isset( $entry->message_text ) ? trim( (string) $entry->message_text ) : '';
+            if ( '' === $text ) {
+                continue;
+            }
+            if ( $entry->speaker === 'caller' ) {
                 $has_caller_speech = true;
-                break;
+                if ( str_word_count( $text ) >= 3 || strlen( $text ) > 15 ) {
+                    $has_meaningful_caller = true;
+                }
+            } else {
+                // Any non-caller turn with content is an AI/assistant response.
+                $has_ai_response = true;
             }
         }
 
+        // A genuine short Q&A: the visitor asked something real and the AI answered.
+        // These bypass the instant-hangup / minimal-transcript fallbacks so they get a
+        // proper (short) recap. Follow-up gating downstream ensures no follow-up is added
+        // when no contact was captured.
+        $is_real_qa = $has_meaningful_caller && $has_ai_response;
+
         // =====================================================================
-        // RULE 1: Instant hangup (< 10 seconds)
+        // RULE 1: Instant hangup (< 10 seconds) — unless it was a real Q&A
         // =====================================================================
-        if ( $call_duration > 0 && $call_duration < 10 ) {
+        if ( $call_duration > 0 && $call_duration < 10 && ! $is_real_qa ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id is instant hangup ({$call_duration}s) - using fallback summary (cost optimization)" );
             return array(
                 'summary'  => $empty_conversation_summary,
@@ -918,9 +938,9 @@ class SiteStaffr_AI_Summary_Generator {
         }
 
         // =====================================================================
-        // RULE 2: Minimal transcript (≤ 2 entries)
+        // RULE 2: Minimal transcript (≤ 2 entries) — unless it was a real Q&A
         // =====================================================================
-        if ( $transcript_count <= 2 ) {
+        if ( $transcript_count <= 2 && ! $is_real_qa ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id has minimal transcript ({$transcript_count} entries) - using fallback summary (cost optimization)" );
             return array(
                 'summary'  => $empty_conversation_summary,

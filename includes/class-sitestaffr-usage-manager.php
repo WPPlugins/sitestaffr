@@ -753,6 +753,11 @@ class SiteStaffr_Usage_Manager {
             ELSE 0
         END";
 
+        // Minutes are voice-only. Text chats live in the same table with a
+        // billable on-screen duration, so every minute SUM below is scoped to
+        // voice; without this, text time is double-counted as voice minutes.
+        $voice_only = SiteStaffr_Call_Manager::voice_minutes_where_sql();
+
         /*
          * Dynamic table identifiers and SQL expressions below are built from
          * trusted internals ($wpdb->prefix and integer-cast thresholds).
@@ -801,7 +806,8 @@ class SiteStaffr_Usage_Manager {
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}
                  WHERE created_at >= %s AND created_at <= %s
                  AND minute_quota_exceeded = 0
-                 AND is_billable = 1",
+                 AND is_billable = 1
+                 AND {$voice_only}",
                 $start_dt,
                 $end_dt
             )
@@ -812,7 +818,8 @@ class SiteStaffr_Usage_Manager {
             $wpdb->prepare(
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}
                  WHERE created_at >= %s AND created_at <= %s
-                 AND deducted_from = 'included'",
+                 AND deducted_from = 'included'
+                 AND {$voice_only}",
                 $start_dt,
                 $end_dt
             )
@@ -823,7 +830,8 @@ class SiteStaffr_Usage_Manager {
             $wpdb->prepare(
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}
                  WHERE created_at >= %s AND created_at <= %s
-                 AND deducted_from LIKE %s",
+                 AND deducted_from LIKE %s
+                 AND {$voice_only}",
                 $start_dt,
                 $end_dt,
                 '%purchased%'
@@ -836,7 +844,8 @@ class SiteStaffr_Usage_Manager {
             $wpdb->prepare(
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}
                  WHERE created_at >= %s AND created_at <= %s
-                 AND deducted_from = 'included+purchased'",
+                 AND deducted_from = 'included+purchased'
+                 AND {$voice_only}",
                 $start_dt,
                 $end_dt
             )

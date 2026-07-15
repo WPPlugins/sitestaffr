@@ -109,12 +109,17 @@ class SiteStaffr_Admin_View_Query_Service {
 	 * @return array<int,object>
 	 */
 	public function get_projection_usage_calls_since( $lookback_start_dt ) {
+		// Burn-rate projection is voice-only, matching the voice-only minute
+		// balance it is compared against; text chats must not inflate the pace.
+		$voice_only = SiteStaffr_Call_Manager::voice_minutes_where_sql();
+
 		return $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				"SELECT COALESCE(NULLIF(billable_minutes, 0), GREATEST(0, FLOOR(call_duration / 60))) AS effective_billable_minutes, created_at
 				 FROM {$this->calls_table}
 				 WHERE created_at >= %s
 				 AND call_duration >= 30
+				 AND {$voice_only}
 				 ORDER BY created_at ASC",
 				$lookback_start_dt
 			)
@@ -301,6 +306,8 @@ class SiteStaffr_Admin_View_Query_Service {
 			ELSE 0
 		END";
 
+		$voice_only = SiteStaffr_Call_Manager::voice_minutes_where_sql();
+
 		return (float) $this->wpdb->get_var(
 			$this->wpdb->prepare(
 				"SELECT AVG(call_duration) FROM {$this->calls_table}
@@ -309,6 +316,7 @@ class SiteStaffr_Admin_View_Query_Service {
 				 AND call_duration > 0
 				 AND minute_quota_exceeded = 0
 				 AND is_billable = 1
+				 AND {$voice_only}
 				 AND {$effective_minutes_expr} > 0",
 				$period_start_dt,
 				$period_end_dt
@@ -328,6 +336,8 @@ class SiteStaffr_Admin_View_Query_Service {
 		// SiteStaffr_Usage_Manager uses for "minutes used" (its total_used query), so
 		// these rows sum to the headline figure. The old FLOOR-based expression read
 		// lower than the headline on every surface that charted or printed it.
+		$voice_only = SiteStaffr_Call_Manager::voice_minutes_where_sql();
+
 		return $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				"SELECT DATE(created_at) AS day_key,
@@ -341,6 +351,7 @@ class SiteStaffr_Admin_View_Query_Service {
 				 AND created_at <= %s
 				 AND minute_quota_exceeded = 0
 				 AND is_billable = 1
+				 AND {$voice_only}
 				 GROUP BY DATE(created_at)
 				 ORDER BY day_key ASC",
 				$period_start_dt,

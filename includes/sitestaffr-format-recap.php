@@ -54,9 +54,10 @@ if ( ! function_exists( 'sitestaffr_format_recap_html' ) ) {
 			return '';
 		}
 
-		// Keep structured HTML formatting when present (lists, tables, onboarding recaps).
+		// Keep structured HTML formatting when present (lists, tables, onboarding recaps),
+		// but still set off the "Suggested follow-up:" line with a divider + tinted callout.
 		if ( false !== stripos( $recap, '<ul' ) || false !== stripos( $recap, '<table' ) ) {
-			return $recap;
+			return sitestaffr_wrap_recap_followup( $recap );
 		}
 
 		// Normalize HTML separators into line breaks before parsing key-detail lines.
@@ -139,5 +140,45 @@ if ( ! function_exists( 'sitestaffr_format_recap_html' ) ) {
 		}
 
 		return implode( '', $html_parts );
+	}
+}
+
+if ( ! function_exists( 'sitestaffr_wrap_recap_followup' ) ) {
+	/**
+	 * Set off the "Suggested follow-up:" line in already-structured recap HTML with
+	 * a divider + tinted callout (`.sitestaffr-recap-followup`), matching the
+	 * plain-text recap path and the notification email. Idempotent; a no-op when the
+	 * recap has no follow-up line (e.g. onboarding tables, informational recaps).
+	 *
+	 * @since 1.35.0
+	 * @param string $html Structured recap HTML.
+	 * @return string
+	 */
+	function sitestaffr_wrap_recap_followup( $html ) {
+		$html = (string) $html;
+
+		// Already set off (idempotent).
+		if ( false !== stripos( $html, 'sitestaffr-recap-divider' ) ) {
+			return $html;
+		}
+
+		// Find the follow-up label (optionally already inside a <p> wrapper).
+		if ( ! preg_match( '/(?:<p[^>]*>\s*)?<strong>\s*Suggested follow-up:\s*<\/strong>/i', $html, $matches, PREG_OFFSET_CAPTURE ) ) {
+			return $html;
+		}
+
+		$pos      = (int) $matches[0][1];
+		$pre      = substr( $html, 0, $pos );
+		$followup = substr( $html, $pos );
+
+		// Drop an outer <p>...</p> wrapper around the follow-up so we can re-wrap it
+		// in the tinted callout paragraph.
+		$followup = preg_replace( '/^\s*<p[^>]*>/i', '', $followup );
+		$followup = preg_replace( '/<\/p>\s*$/i', '', $followup );
+
+		$divider = '<hr class="sitestaffr-recap-divider" style="border:none;border-top:1px solid #e0e0e0;margin:12px 0;" />';
+		$wrapped = '<p class="sitestaffr-recap-followup">' . trim( (string) $followup ) . '</p>';
+
+		return rtrim( $pre ) . $divider . $wrapped;
 	}
 }

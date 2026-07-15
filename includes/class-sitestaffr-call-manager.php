@@ -368,6 +368,25 @@ class SiteStaffr_Call_Manager {
     }
 
     /**
+     * WHERE fragment (literal SQL, no user data) scoping a query to voice
+     * conversations for billed-minute math.
+     *
+     * Minutes are a VOICE-ONLY metric: text chats (service_type 'chat_widget' /
+     * 'chat_button') carry an on-screen elapsed `call_duration` and default to
+     * is_billable=1, so any minutes SUM that doesn't exclude them double-counts
+     * text as voice minutes (the Usage & Billing "minutes used" bug). We exclude
+     * text explicitly rather than allow-listing voice values so legacy/MW voice
+     * rows (NULL, 'phone', 'webrtc*', 'web', 'widget', '') always still count.
+     *
+     * This is the single definition every minutes surface must share.
+     *
+     * @return string Literal SQL predicate; no user data.
+     */
+    public static function voice_minutes_where_sql() {
+        return "(service_type NOT IN ('chat_widget', 'chat_button') OR service_type IS NULL)";
+    }
+
+    /**
      * WHERE fragment (literal SQL, no user data) for a channel filter key.
      *
      * The 'widget' bucket includes the legacy service_type values
