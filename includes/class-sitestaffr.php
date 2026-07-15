@@ -199,6 +199,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
 
         /**
+         * Dashboard triage — pure partition/grouping for the admin dashboard.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-triage.php';
+
+        /**
          * Test Mode - token plumbing for "Test your widget" sessions.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-test-mode.php';

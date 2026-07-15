@@ -1559,10 +1559,10 @@ class SiteStaffr_Admin {
                         'ajax' => wp_create_nonce( 'sitestaffr_ajax_nonce' ),
                     ),
                     'i18n'   => array(
-                        'errorMarkRead'      => __( 'Error marking conversation as read. Please try again.', 'sitestaffr' ),
+                        'errorMarkRead'      => __( 'Error updating the conversation. Please try again.', 'sitestaffr' ),
                         'connectionError'    => __( 'Connection error. Please try again.', 'sitestaffr' ),
-                        'allCaughtUp'        => __( "You're all caught up!", 'sitestaffr' ),
-                        'noNewConversations' => __( 'No new conversations to review', 'sitestaffr' ),
+                        'allCaughtUp'        => __( 'No follow-ups waiting.', 'sitestaffr' ),
+                        'noNewConversations' => __( 'Your agent has the desk — every visitor who left a message has been handled.', 'sitestaffr' ),
                     ),
                 ) );
 

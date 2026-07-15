@@ -45,11 +45,14 @@ $is_setup_complete = SiteStaffr_Admin::is_setup_complete();
 $last_test_call = SiteStaffr_Database::get_last_test_call();
 
 // Billing cache (middleware source of truth for admin display).
-$dashboard_billing_cache = array();
+// The forced refresh makes a live call to the middleware; its return value is
+// the honest "reachable right now" signal for the Agent Health section.
+$dashboard_billing_cache  = array();
+$health_service_connected = false;
 if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 	// Force refresh on dashboard load to keep minute balance accurate after recent calls.
-	SiteStaffr_Billing_State::maybe_refresh_cache( true );
-	$dashboard_billing_cache = SiteStaffr_Billing_State::get_cache();
+	$health_service_connected = (bool) SiteStaffr_Billing_State::maybe_refresh_cache( true );
+	$dashboard_billing_cache  = SiteStaffr_Billing_State::get_cache();
 }
 
 $dashboard_status_key = isset( $dashboard_billing_cache['subscription_status'] ) ? sanitize_key( $dashboard_billing_cache['subscription_status'] ) : '';
@@ -225,7 +228,7 @@ if ( ! empty( $projection_calls ) ) {
 // -----------------------------------------------------------------------------
 $recent_calls = SiteStaffr_Call_Manager::get_calls( array(
     'is_test_call' => 0,
-    'per_page'     => 5,
+    'per_page'     => 8,
     'page'         => 1,
 ) );
 
@@ -235,7 +238,48 @@ $new_calls = SiteStaffr_Call_Manager::get_calls( array(
     'per_page'     => 10,
     'page'         => 1,
 ) );
-$has_new_calls = ! empty( $new_calls );
+
+// Triage: unread rows with captured contact become Follow-up slips; everything
+// else flows into the day-grouped Activity feed, with no-info rows collapsed
+// into one aggregate line per day.
+$dashboard_triage = SiteStaffr_Dashboard_Triage::partition( $new_calls );
+$follow_ups       = $dashboard_triage['follow_ups'];
+$has_new_calls    = ! empty( $follow_ups );
+
+$follow_up_ids  = array_map( 'intval', wp_list_pluck( $follow_ups, 'id' ) );
+$activity_feed  = array_values( array_filter( $recent_calls, static function ( $activity_call ) use ( $follow_up_ids ) {
+    return ! in_array( (int) $activity_call->id, $follow_up_ids, true );
+} ) );
+$activity_groups = SiteStaffr_Dashboard_Triage::group_activity_by_day( $activity_feed, current_time( 'timestamp' ) );
+
+// Shared recap formatter — Follow-up slips render summaries the same way the
+// Conversation Details page does (intro paragraph + key-detail bullets).
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-format-recap.php';
+
+// Agent health signals (agent status + knowledge; minutes live in the tile).
+$health_widget_settings = get_option( 'sitestaffr_widget_settings', array() );
+$health_widget_mode     = isset( $health_widget_settings['mode'] ) ? sanitize_key( $health_widget_settings['mode'] ) : 'both';
+$health_mode_labels     = array(
+    'voice' => __( 'voice', 'sitestaffr' ),
+    'text'  => __( 'text', 'sitestaffr' ),
+    'both'  => __( 'text + voice', 'sitestaffr' ),
+);
+$health_mode_label   = isset( $health_mode_labels[ $health_widget_mode ] ) ? $health_mode_labels[ $health_widget_mode ] : $health_mode_labels['both'];
+$health_agent_paused = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive();
+// "View live widget" only makes sense while the fixed widget renders on the site.
+$widget_auto_display = ! isset( $health_widget_settings['fixed_auto_display'] ) || $health_widget_settings['fixed_auto_display'];
+
+// Knowledge stats (first-run checklist + Agent health reuse these).
+$health_knowledge_stats = SiteStaffr_Knowledge_Manager::get_stats();
+$health_knowledge_total = isset( $health_knowledge_stats['total_posts'] ) ? (int) $health_knowledge_stats['total_posts'] : 0;
+
+// $health_service_connected was captured above from the live billing refresh.
+
+// Last real conversation (any read state) for the health glance.
+$health_last_convo_ago = '';
+if ( ! empty( $recent_calls ) ) {
+    $health_last_convo_ago = human_time_diff( strtotime( $recent_calls[0]->created_at ), current_time( 'timestamp' ) );
+}
 
 // First-run: until the site has a single real conversation, the metrics make
 // no sense — show the getting-started checklist instead.
@@ -272,14 +316,12 @@ function sitestaffr_dashboard_call_snippet( $call ) {
 }
 
 /**
- * Render one conversation row (shared by "Needs your attention" and
- * "Recent Conversations").
+ * Render one Activity feed conversation row.
  *
- * @param object $call           Call row.
- * @param bool   $with_mark_read Include the inline mark-as-read button.
+ * @param object $call Call row.
  * @return void
  */
-function sitestaffr_dashboard_render_call_row( $call, $with_mark_read = false ) {
+function sitestaffr_dashboard_render_call_row( $call ) {
 	$view_url = wp_nonce_url(
 		add_query_arg(
 			array(
@@ -292,13 +334,20 @@ function sitestaffr_dashboard_render_call_row( $call, $with_mark_read = false ) 
 		'sitestaffr_view_call'
 	);
 	$snippet = sitestaffr_dashboard_call_snippet( $call );
+	// No-info rows read as receptionist shorthand, not as a raw AI summary.
+	if ( SiteStaffr_Dashboard_Triage::is_brief_no_info( $call ) ) {
+		$snippet = ( 'phone' === $call->service_type )
+			? __( 'Brief call — no message left', 'sitestaffr' )
+			: __( 'Brief chat — no message left', 'sitestaffr' );
+	}
+	$channel_icon = ( 'phone' === $call->service_type ) ? 'dashicons-phone' : 'dashicons-format-chat';
 	?>
 	<div class="sitestaffr-call-item <?php echo esc_attr( $call->is_read ? '' : 'sitestaffr-call-unread' ); ?>" data-call-id="<?php echo esc_attr( $call->id ); ?>" data-call-url="<?php echo esc_url( $view_url ); ?>">
 		<div class="sitestaffr-call-avatar-circle">
-			<span class="dashicons dashicons-format-chat"></span>
+			<span class="dashicons <?php echo esc_attr( $channel_icon ); ?>"></span>
 		</div>
 		<div class="sitestaffr-call-info">
-			<?php if ( ! $call->is_read && ! $with_mark_read ) : ?>
+			<?php if ( ! $call->is_read ) : ?>
 				<span class="sitestaffr-badge-new"><?php esc_html_e( 'New', 'sitestaffr' ); ?></span>
 			<?php endif; ?>
 			<?php if ( isset( $call->persona ) && 'onboarding' === sanitize_key( $call->persona ) ) : ?>
@@ -315,12 +364,87 @@ function sitestaffr_dashboard_render_call_row( $call, $with_mark_read = false ) 
 			<?php if ( $call->call_duration > 0 ) : ?>
 				<span class="sitestaffr-call-duration"><?php echo esc_html( sprintf( '%d:%02d', floor( $call->call_duration / 60 ), $call->call_duration % 60 ) ); ?></span>
 			<?php endif; ?>
-			<?php if ( $with_mark_read ) : ?>
-				<button type="button" class="sitestaffr-attention-mark-read" data-call-id="<?php echo esc_attr( $call->id ); ?>" title="<?php esc_attr_e( 'Mark as read', 'sitestaffr' ); ?>">
-					<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
-					<span class="screen-reader-text"><?php esc_html_e( 'Mark as read', 'sitestaffr' ); ?></span>
-				</button>
+		</div>
+	</div>
+	<?php
+}
+
+/**
+ * Render one Follow-up "while you were out" message slip.
+ *
+ * The receptionist's slip: visitor name up top, tap-to-call / tap-to-email
+ * actions, what they want, and one state button — Followed up.
+ *
+ * @param object $call Call row (unread, with captured contact).
+ * @return void
+ */
+function sitestaffr_dashboard_render_follow_up_slip( $call ) {
+	$view_url = wp_nonce_url(
+		add_query_arg(
+			array(
+				'page'    => 'sitestaffr',
+				'action'  => 'view',
+				'call_id' => $call->id,
+			),
+			admin_url( 'admin.php' )
+		),
+		'sitestaffr_view_call'
+	);
+
+	$slip_name  = isset( $call->lead_name ) ? trim( (string) $call->lead_name ) : '';
+	$slip_phone = isset( $call->lead_phone ) ? trim( (string) $call->lead_phone ) : '';
+	$slip_email = isset( $call->lead_email ) ? trim( (string) $call->lead_email ) : '';
+
+	// The recap, formatted exactly like the Conversation Details page
+	// (intro paragraph + key-detail bullets via the shared formatter).
+	$slip_recap = '';
+	if ( ! empty( $call->ai_summary ) ) {
+		$slip_recap = sitestaffr_format_recap_html( $call->ai_summary );
+	} elseif ( ! empty( $call->lead_interest ) ) {
+		$slip_recap = '<p>' . esc_html( trim( wp_strip_all_tags( (string) $call->lead_interest ) ) ) . '</p>';
+	}
+
+	$slip_channel = ( 'phone' === $call->service_type )
+		? __( 'voice', 'sitestaffr' )
+		: __( 'text chat', 'sitestaffr' );
+	$slip_meta = array( $slip_channel );
+	if ( $call->call_duration > 0 ) {
+		$slip_meta[] = sprintf( '%d:%02d', floor( $call->call_duration / 60 ), $call->call_duration % 60 );
+	}
+	/* translators: %s: human time diff, e.g. "4 hours". */
+	$slip_meta[] = sprintf( __( '%s ago', 'sitestaffr' ), human_time_diff( strtotime( $call->created_at ), current_time( 'timestamp' ) ) );
+	?>
+	<div class="sitestaffr-slip" data-call-id="<?php echo esc_attr( $call->id ); ?>">
+		<div class="sitestaffr-slip-body">
+			<div class="sitestaffr-slip-head">
+				<span class="sitestaffr-slip-name">
+					<?php echo '' !== $slip_name ? esc_html( $slip_name ) : esc_html__( 'No name given', 'sitestaffr' ); ?>
+				</span>
+				<span class="sitestaffr-slip-meta"><?php echo esc_html( implode( ' · ', $slip_meta ) ); ?></span>
+			</div>
+			<?php if ( '' !== $slip_recap ) : ?>
+				<div class="sitestaffr-slip-recap sitestaffr-summary-body"><?php echo wp_kses_post( $slip_recap ); ?></div>
 			<?php endif; ?>
+			<div class="sitestaffr-slip-actions">
+				<?php if ( '' !== $slip_phone ) : ?>
+					<a class="sitestaffr-slip-action" href="<?php echo esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $slip_phone ) ); ?>">
+						<span class="dashicons dashicons-phone" aria-hidden="true"></span><?php echo esc_html( $slip_phone ); ?>
+					</a>
+				<?php endif; ?>
+				<?php if ( '' !== $slip_email ) : ?>
+					<a class="sitestaffr-slip-action" href="<?php echo esc_url( 'mailto:' . $slip_email ); ?>">
+						<span class="dashicons dashicons-email" aria-hidden="true"></span><?php echo esc_html( $slip_email ); ?>
+					</a>
+				<?php endif; ?>
+				<a class="sitestaffr-slip-action sitestaffr-slip-view" href="<?php echo esc_url( $view_url ); ?>">
+					<?php esc_html_e( 'View conversation', 'sitestaffr' ); ?>
+					<span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
+				</a>
+				<button type="button" class="sitestaffr-slip-done sitestaffr-attention-mark-read" data-call-id="<?php echo esc_attr( $call->id ); ?>">
+					<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+					<?php esc_html_e( 'Followed up', 'sitestaffr' ); ?>
+				</button>
+			</div>
 		</div>
 	</div>
 	<?php
@@ -371,8 +495,15 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
 		$y = $h - $pad - ( $v / $max ) * ( $h - 2 * $pad );
 		$points[] = round( $x, 1 ) . ',' . round( $y, 1 );
 	}
+	// Closed polygon under the line gives the sparkline an area fill.
+	$area_points = array_merge(
+		array( $pad . ',' . ( $h - $pad ) ),
+		$points,
+		array( ( $w - $pad ) . ',' . ( $h - $pad ) )
+	);
 	return '<svg class="sitestaffr-sparkline" viewBox="0 0 ' . (int) $w . ' ' . (int) $h . '" role="img" aria-label="'
 		. esc_attr__( 'Conversations per day, last 14 days', 'sitestaffr' ) . '">'
+		. '<polygon class="sitestaffr-sparkline-area" points="' . esc_attr( implode( ' ', $area_points ) ) . '" />'
 		. '<polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="'
 		. esc_attr( implode( ' ', $points ) ) . '" /></svg>';
 }
@@ -452,7 +583,7 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
         </div>
         <ol class="sitestaffr-checklist">
             <?php
-            $knowledge_stats = SiteStaffr_Knowledge_Manager::get_stats();
+            $knowledge_stats = $health_knowledge_stats;
             $sitestaffr_checklist = array(
                 array(
                     'done'  => (bool) $is_setup_complete,
@@ -503,7 +634,8 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
             <span class="sitestaffr-dash-tile-sub"><?php esc_html_e( 'This billing cycle — view all', 'sitestaffr' ); ?></span>
         </a>
 
-        <div class="sitestaffr-dash-tile sitestaffr-dash-tile--conversations">
+        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--conversations"
+            href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage' ) ); ?>">
             <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'Conversations', 'sitestaffr' ); ?></span>
             <span class="sitestaffr-dash-tile-value">
                 <?php echo esc_html( number_format_i18n( $convos_now ) ); ?>
@@ -512,15 +644,17 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
             <?php if ( array_sum( $spark_values ) > 0 ) : ?>
                 <?php echo wp_kses( sitestaffr_dashboard_sparkline_svg( $spark_values ), array(
                     'svg'      => array( 'class' => true, 'viewbox' => true, 'role' => true, 'aria-label' => true ),
+                    'polygon'  => array( 'class' => true, 'points' => true ),
                     'polyline' => array( 'fill' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linejoin' => true, 'stroke-linecap' => true, 'points' => true ),
                 ) ); ?>
                 <span class="sitestaffr-dash-tile-sub"><?php esc_html_e( 'Per day, last 14 days', 'sitestaffr' ); ?></span>
             <?php else : ?>
                 <span class="sitestaffr-dash-tile-sub"><?php esc_html_e( 'This billing cycle', 'sitestaffr' ); ?></span>
             <?php endif; ?>
-        </div>
+        </a>
 
-        <div class="sitestaffr-dash-tile sitestaffr-dash-tile--minutes status-<?php echo esc_attr( $status ); ?>">
+        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--minutes status-<?php echo esc_attr( $status ); ?>"
+            href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>">
             <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'AI Minutes', 'sitestaffr' ); ?></span>
             <span class="sitestaffr-dash-tile-value">
                 <span class="sitestaffr-health-dot" aria-hidden="true"></span>
@@ -529,65 +663,109 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
             <span class="sitestaffr-dash-tile-sub">
                 <?php echo esc_html( sprintf( /* translators: %s: date */ __( 'Resets %s', 'sitestaffr' ), $next_month ) ); ?><?php if ( '' !== $projection_stat_value ) : ?> · <?php echo esc_html( sprintf( /* translators: %s: approximate day count */ __( '%s days at current pace', 'sitestaffr' ), $projection_stat_value ) ); ?><?php endif; ?>
             </span>
-            <?php if ( $percentage < 25 || $total < 15 ) : ?>
-                <button type="button" class="sitestaffr-dash-tile-cta" data-open-buy-modal><?php esc_html_e( 'Buy more minutes', 'sitestaffr' ); ?></button>
-            <?php endif; ?>
-        </div>
+            <?php
+            // Minutes ring: percentage of the cycle's minutes still available.
+            // Colored by the same health tier as the tile (CSS currentColor).
+            $ring_r    = 17;
+            $ring_c    = 2 * M_PI * $ring_r;
+            $ring_dash = max( 0, min( $ring_c, ( $percentage / 100 ) * $ring_c ) );
+            ?>
+            <svg class="sitestaffr-minutes-ring" viewBox="0 0 44 44" role="img" aria-label="<?php echo esc_attr( sprintf( /* translators: %d: percent of minutes remaining */ __( '%d%% of AI minutes remaining', 'sitestaffr' ), round( $percentage ) ) ); ?>">
+                <circle class="sitestaffr-minutes-ring-track" cx="22" cy="22" r="<?php echo (int) $ring_r; ?>" />
+                <circle class="sitestaffr-minutes-ring-fill" cx="22" cy="22" r="<?php echo (int) $ring_r; ?>"
+                    stroke-dasharray="<?php echo esc_attr( round( $ring_dash, 1 ) . ' ' . round( $ring_c, 1 ) ); ?>" />
+                <text class="sitestaffr-minutes-ring-text" x="22" y="26"><?php echo esc_html( round( $percentage ) . '%' ); ?></text>
+            </svg>
+        </a>
     </div>
 
-    <!-- Needs your attention: unread conversations -->
-    <div class="sitestaffr-widget sitestaffr-attention-widget <?php echo esc_attr( $has_new_calls ? 'has-new-calls' : 'no-new-calls' ); ?>" id="sitestaffr-new-calls-section">
+    <?php if ( $has_new_calls ) : ?>
+    <!-- Follow-ups: unread conversations where the visitor left contact info -->
+    <div class="sitestaffr-widget sitestaffr-attention-widget has-new-calls" id="sitestaffr-new-calls-section">
         <div class="sitestaffr-widget-header sitestaffr-new-calls-header">
             <h2>
-                <span class="dashicons dashicons-bell"></span>
-                <?php esc_html_e( 'Needs your attention', 'sitestaffr' ); ?>
-                <?php if ( $has_new_calls ) : ?>
-                <span class="sitestaffr-new-calls-count"><?php echo esc_html( count( $new_calls ) ); ?></span>
-                <?php endif; ?>
+                <span class="dashicons dashicons-phone"></span>
+                <?php esc_html_e( 'Follow-ups', 'sitestaffr' ); ?>
+                <span class="sitestaffr-new-calls-count"><?php echo esc_html( count( $follow_ups ) ); ?></span>
             </h2>
-            <button type="button" class="sitestaffr-toggle-new-calls" aria-expanded="<?php echo esc_attr( $has_new_calls ? 'true' : 'false' ); ?>" aria-controls="sitestaffr-new-calls-content">
+            <button type="button" class="sitestaffr-toggle-new-calls" aria-expanded="true" aria-controls="sitestaffr-new-calls-content">
                 <span class="dashicons dashicons-arrow-up-alt2"></span>
             </button>
         </div>
 
         <div class="sitestaffr-new-calls-content" id="sitestaffr-new-calls-content">
-            <?php if ( $has_new_calls ) : ?>
-            <div class="sitestaffr-calls-list sitestaffr-attention-list">
-                <?php foreach ( $new_calls as $call ) : ?>
-                    <?php sitestaffr_dashboard_render_call_row( $call, true ); ?>
+            <div class="sitestaffr-calls-list sitestaffr-attention-list sitestaffr-slip-list">
+                <?php foreach ( $follow_ups as $call ) : ?>
+                    <?php sitestaffr_dashboard_render_follow_up_slip( $call ); ?>
                 <?php endforeach; ?>
             </div>
-            <?php else : ?>
-            <div class="sitestaffr-new-calls-empty">
-                <span class="dashicons dashicons-yes-alt"></span>
-                <p><?php esc_html_e( 'You\'re all caught up!', 'sitestaffr' ); ?></p>
-                <span class="sitestaffr-empty-subtitle"><?php esc_html_e( 'No new conversations to review', 'sitestaffr' ); ?></span>
-            </div>
-            <?php endif; ?>
         </div>
     </div>
-
+    <?php else : ?>
+    <!-- No follow-ups: slim reassurance bar instead of a tall empty block -->
+    <div class="sitestaffr-followups-clear" id="sitestaffr-new-calls-section">
+        <span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+        <span class="sitestaffr-followups-clear-text">
+            <strong><?php esc_html_e( 'No follow-ups waiting.', 'sitestaffr' ); ?></strong>
+            <?php esc_html_e( 'Your agent has the desk — every visitor who left a message has been handled.', 'sitestaffr' ); ?>
+        </span>
+    </div>
+    <?php endif; ?>
     <?php endif; ?>
 
-    <!-- Main Dashboard Grid (70/30 Layout) -->
-    <div class="sitestaffr-dashboard-grid">
+    <!-- Columns: Activity (left) + Agent health / Quick Actions (right) -->
+    <div class="sitestaffr-dash-columns">
 
-        <!-- Recent Conversations (70% Left Column) -->
+        <!-- Activity: day-grouped feed -->
         <div class="sitestaffr-widget sitestaffr-calls-widget sitestaffr-recent-calls-widget">
             <div class="sitestaffr-widget-header">
                 <h3>
                     <span class="dashicons dashicons-list-view"></span>
-                    <?php esc_html_e( 'Recent Conversations', 'sitestaffr' ); ?>
+                    <?php esc_html_e( 'Activity', 'sitestaffr' ); ?>
                 </h3>
                 <a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=all' ), 'sitestaffr_view' ) ); ?>" class="sitestaffr-view-all-link">
-                    <span class="sitestaffr-view-all-text"><?php esc_html_e( 'View All', 'sitestaffr' ); ?></span>
+                    <span class="sitestaffr-view-all-text"><?php esc_html_e( 'View all', 'sitestaffr' ); ?></span>
                     <span class="dashicons dashicons-arrow-right-alt2"></span>
                 </a>
             </div>
-            <?php if ( ! empty( $recent_calls ) ) : ?>
-            <div class="sitestaffr-calls-list">
-                <?php foreach ( $recent_calls as $call ) : ?>
-                    <?php sitestaffr_dashboard_render_call_row( $call, false ); ?>
+            <?php if ( ! empty( $activity_groups ) ) : ?>
+            <div class="sitestaffr-calls-list sitestaffr-activity-feed">
+                <?php foreach ( $activity_groups as $activity_day_key => $activity_day ) : ?>
+                    <h4 class="sitestaffr-day-header">
+                        <?php
+                        if ( 'today' === $activity_day_key ) {
+                            esc_html_e( 'Today', 'sitestaffr' );
+                        } elseif ( 'yesterday' === $activity_day_key ) {
+                            esc_html_e( 'Yesterday', 'sitestaffr' );
+                        } else {
+                            echo esc_html( wp_date( 'l, F j', strtotime( $activity_day_key . ' 12:00:00' ) ) );
+                        }
+                        ?>
+                    </h4>
+                    <?php foreach ( $activity_day['calls'] as $call ) : ?>
+                        <?php sitestaffr_dashboard_render_call_row( $call ); ?>
+                    <?php endforeach; ?>
+                    <?php if ( ! empty( $activity_day['brief'] ) ) : ?>
+                        <?php $brief_count = count( $activity_day['brief'] ); ?>
+                        <div class="sitestaffr-brief-group">
+                            <button type="button" class="sitestaffr-brief-toggle" aria-expanded="false">
+                                <span class="dashicons dashicons-phone" aria-hidden="true"></span>
+                                <?php
+                                echo esc_html( sprintf(
+                                    /* translators: %s: number of brief conversations. */
+                                    _n( '%s brief conversation — no message left', '%s brief conversations — no message left', $brief_count, 'sitestaffr' ),
+                                    number_format_i18n( $brief_count )
+                                ) );
+                                ?>
+                                <span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span>
+                            </button>
+                            <div class="sitestaffr-brief-items" hidden>
+                                <?php foreach ( $activity_day['brief'] as $call ) : ?>
+                                    <?php sitestaffr_dashboard_render_call_row( $call ); ?>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 <?php endforeach; ?>
             </div>
             <?php else : ?>
@@ -597,75 +775,194 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
             </div>
             <?php endif; ?>
             <a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=all' ), 'sitestaffr_view' ) ); ?>" class="sitestaffr-view-all-link sitestaffr-view-all-link-mobile">
-                <span class="sitestaffr-view-all-text"><?php esc_html_e( 'View All', 'sitestaffr' ); ?></span>
+                <span class="sitestaffr-view-all-text"><?php esc_html_e( 'View all', 'sitestaffr' ); ?></span>
                 <span class="dashicons dashicons-arrow-right-alt2"></span>
             </a>
-        </div>
+        </div><!-- Activity -->
 
-        <!-- Quick Actions (30% Right Sidebar) -->
-        <div class="sitestaffr-widget sitestaffr-actions-sidebar">
-            <div class="sitestaffr-widget-header">
-                <h2>
-                    <span class="dashicons dashicons-admin-tools"></span>
-                    <?php esc_html_e( 'Quick Actions', 'sitestaffr' ); ?>
-                </h2>
-            </div>
-            <div class="sitestaffr-sidebar-actions">
-                <a href="<?php echo esc_url( SiteStaffr_Test_Mode::get_test_url() ); ?>" target="_blank" rel="noopener" class="sitestaffr-sidebar-button">
-                    <span class="sitestaffr-sidebar-icon">
-                        <span class="dashicons dashicons-microphone"></span>
-                    </span>
-                    <div class="sitestaffr-sidebar-content">
-                        <div class="sitestaffr-action-title"><?php esc_html_e( 'Test your widget', 'sitestaffr' ); ?></div>
-                        <div class="sitestaffr-action-desc"><?php esc_html_e( 'Have a practice conversation — it won\'t appear in stats or leads', 'sitestaffr' ); ?></div>
-                    </div>
-                    <span class="dashicons dashicons-arrow-right-alt2"></span>
-                </a>
-                <a href="<?php echo esc_url( home_url( '/' ) ); ?>" target="_blank" rel="noopener" class="sitestaffr-sidebar-button">
-                    <span class="sitestaffr-sidebar-icon">
-                        <span class="dashicons dashicons-visibility"></span>
-                    </span>
-                    <div class="sitestaffr-sidebar-content">
-                        <div class="sitestaffr-action-title"><?php esc_html_e( 'View live widget', 'sitestaffr' ); ?></div>
-                        <div class="sitestaffr-action-desc"><?php esc_html_e( 'See what your visitors see', 'sitestaffr' ); ?></div>
-                    </div>
-                    <span class="dashicons dashicons-arrow-right-alt2"></span>
-                </a>
-                <?php if ( $stale_knowledge_count > 0 ) : ?>
-                <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-sidebar-button">
-                    <span class="sitestaffr-sidebar-icon">
-                        <span class="dashicons dashicons-update"></span>
-                    </span>
-                    <div class="sitestaffr-sidebar-content">
-                        <div class="sitestaffr-action-title"><?php esc_html_e( 'Re-sync knowledge', 'sitestaffr' ); ?></div>
-                        <div class="sitestaffr-action-desc">
-                            <?php
-                            echo esc_html( sprintf(
-                                /* translators: %s: number of pages */
-                                _n( '%s page changed since last sync', '%s pages changed since last sync', $stale_knowledge_count, 'sitestaffr' ),
-                                number_format_i18n( $stale_knowledge_count )
-                            ) );
-                            ?>
+        <div class="sitestaffr-dash-columns-side">
+
+            <!-- Agent Health: cream rows = status (static), white rows = a fix to act on -->
+            <div class="sitestaffr-widget sitestaffr-health-widget">
+                <div class="sitestaffr-widget-header">
+                    <h2>
+                        <span class="dashicons dashicons-heart"></span>
+                        <?php esc_html_e( 'Agent Health', 'sitestaffr' ); ?>
+                    </h2>
+                </div>
+                <div class="sitestaffr-health-rows">
+
+                    <?php if ( $health_agent_paused ) : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage' ) ); ?>" class="sitestaffr-health-row is-bad">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-warning"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Agent paused', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Subscription inactive — visitors get the contact form', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php else : ?>
+                    <div class="sitestaffr-health-row is-ok is-static">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-admin-users"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Agent active', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc">
+                                <?php
+                                /* translators: %s: widget mode label, e.g. "text + voice". */
+                                echo esc_html( sprintf( __( 'Answering as %s', 'sitestaffr' ), $health_mode_label ) );
+                                ?>
+                            </div>
                         </div>
                     </div>
-                    <span class="dashicons dashicons-arrow-right-alt2"></span>
-                </a>
-                <?php endif; ?>
-                <button type="button" class="sitestaffr-sidebar-button" data-open-buy-modal>
-                    <span class="sitestaffr-sidebar-icon">
-                        <span class="dashicons dashicons-plus-alt2"></span>
-                    </span>
-                    <div class="sitestaffr-sidebar-content">
-                        <div class="sitestaffr-action-title"><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></div>
-                        <div class="sitestaffr-action-desc"><?php esc_html_e( '50 min add-on for $10', 'sitestaffr' ); ?></div>
-                    </div>
-                    <span class="dashicons dashicons-arrow-right-alt2"></span>
-                </button>
-            </div>
-            <div id="sitestaffr-action-status" class="sitestaffr-action-status"></div>
-        </div>
+                    <?php endif; ?>
 
-    </div><!-- .sitestaffr-dashboard-grid -->
+                    <?php if ( $widget_auto_display ) : ?>
+                    <div class="sitestaffr-health-row is-ok is-static">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-visibility"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Widget visible', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Showing on your site for every visitor', 'sitestaffr' ); ?></div>
+                        </div>
+                    </div>
+                    <?php else : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-widget-settings' ) ); ?>" class="sitestaffr-health-row is-bad">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-hidden"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Widget turned off', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Visitors can\'t see it — turn it on in Widget & Button', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php endif; ?>
+
+                    <?php if ( $stale_knowledge_count > 0 ) : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-health-row is-warn">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-update"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Knowledge out of date', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc">
+                                <?php
+                                echo esc_html( sprintf(
+                                    /* translators: %s: number of pages */
+                                    _n( '%s page changed since last sync — re-sync now', '%s pages changed since last sync — re-sync now', $stale_knowledge_count, 'sitestaffr' ),
+                                    number_format_i18n( $stale_knowledge_count )
+                                ) );
+                                ?>
+                            </div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php elseif ( $health_knowledge_total > 0 ) : ?>
+                    <div class="sitestaffr-health-row is-ok is-static">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-book"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Knowledge up to date', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc">
+                                <?php
+                                echo esc_html( sprintf(
+                                    /* translators: %s: number of pages */
+                                    _n( '%s page synced', '%s pages synced', $health_knowledge_total, 'sitestaffr' ),
+                                    number_format_i18n( $health_knowledge_total )
+                                ) );
+                                ?>
+                            </div>
+                        </div>
+                    </div>
+                    <?php else : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-health-row is-warn">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-book"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'No knowledge synced yet', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Sync your site so your agent can answer from it', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php endif; ?>
+
+                    <?php if ( $health_service_connected ) : ?>
+                    <div class="sitestaffr-health-row is-ok is-static">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-cloud"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Connected to SiteStaffr', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'AI and billing service reachable', 'sitestaffr' ); ?></div>
+                        </div>
+                    </div>
+                    <?php else : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-diagnostics' ) ); ?>" class="sitestaffr-health-row is-bad">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-cloud"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Can\'t reach SiteStaffr', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'The service didn\'t respond just now — check Diagnostics', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php endif; ?>
+
+                    <?php if ( $health_last_convo_ago ) : ?>
+                    <div class="sitestaffr-health-row is-ok is-static">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-clock"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Last conversation', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc">
+                                <?php
+                                /* translators: %s: human time diff, e.g. "4 hours". */
+                                echo esc_html( sprintf( __( '%s ago', 'sitestaffr' ), $health_last_convo_ago ) );
+                                ?>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
+                </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="sitestaffr-widget sitestaffr-actions-sidebar">
+                <div class="sitestaffr-widget-header">
+                    <h2>
+                        <span class="dashicons dashicons-admin-tools"></span>
+                        <?php esc_html_e( 'Quick Actions', 'sitestaffr' ); ?>
+                    </h2>
+                </div>
+                <div class="sitestaffr-sidebar-actions">
+                    <a href="<?php echo esc_url( SiteStaffr_Test_Mode::get_test_url() ); ?>" target="_blank" rel="noopener" class="sitestaffr-sidebar-button">
+                        <span class="sitestaffr-sidebar-icon">
+                            <span class="dashicons dashicons-microphone"></span>
+                        </span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Test your widget', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Have a practice conversation — it won\'t appear in stats or leads', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php if ( $widget_auto_display ) : ?>
+                    <a href="<?php echo esc_url( home_url( '/' ) ); ?>" target="_blank" rel="noopener" class="sitestaffr-sidebar-button">
+                        <span class="sitestaffr-sidebar-icon">
+                            <span class="dashicons dashicons-visibility"></span>
+                        </span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'View live widget', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Open your site and see the widget as visitors do', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
+                    <?php endif; ?>
+                    <button type="button" class="sitestaffr-sidebar-button" data-open-buy-modal>
+                        <span class="sitestaffr-sidebar-icon">
+                            <span class="dashicons dashicons-plus-alt2"></span>
+                        </span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( '50 min add-on for $10', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </button>
+                </div>
+                <div id="sitestaffr-action-status" class="sitestaffr-action-status"></div>
+            </div>
+
+        </div><!-- .sitestaffr-dash-columns-side -->
+    </div><!-- .sitestaffr-dash-columns -->
 
 </div><!-- .wrap -->
 

@@ -68,8 +68,8 @@
         // ====================================================================
 
         $(document).on('click', '.sitestaffr-call-item', function(e) {
-            // Buttons inside the row (mark as read) handle themselves.
-            if ($(e.target).is('button') || $(e.target).closest('button').length) {
+            // Buttons (Followed up) and links (tel:/mailto:) handle themselves.
+            if ($(e.target).is('button, a') || $(e.target).closest('button, a').length) {
                 return;
             }
             var url = $(this).data('call-url');
@@ -79,7 +79,26 @@
         });
 
         // ====================================================================
-        // NEEDS YOUR ATTENTION - inline Mark as Read
+        // ACTIVITY - brief-conversations group expand/collapse
+        // ====================================================================
+
+        $(document).on('click', '.sitestaffr-brief-toggle', function() {
+            var $toggle = $(this);
+            var $items  = $toggle.siblings('.sitestaffr-brief-items');
+            var expanding = $items.is('[hidden]');
+            if (expanding) {
+                $items.removeAttr('hidden');
+            } else {
+                $items.attr('hidden', 'hidden');
+            }
+            $toggle.attr('aria-expanded', expanding ? 'true' : 'false');
+            $toggle.find('.dashicons-arrow-down-alt2, .dashicons-arrow-up-alt2')
+                .toggleClass('dashicons-arrow-down-alt2', !expanding)
+                .toggleClass('dashicons-arrow-up-alt2', expanding);
+        });
+
+        // ====================================================================
+        // FOLLOW-UPS - inline "Followed up" (mark-as-read under the hood)
         // ====================================================================
 
         function showError(message) {
@@ -96,7 +115,7 @@
 
             var $button = $(this);
             var callId  = $button.data('call-id');
-            var $row    = $button.closest('.sitestaffr-call-item');
+            var $row    = $button.closest('.sitestaffr-slip');
 
             $button.prop('disabled', true);
 
@@ -116,21 +135,20 @@
                     }
                     $row.remove();
 
-                    var remaining = $('.sitestaffr-attention-list .sitestaffr-call-item').length;
+                    var remaining = $('.sitestaffr-attention-list .sitestaffr-slip').length;
                     if (remaining > 0) {
                         $('.sitestaffr-new-calls-count').text(remaining);
                         return;
                     }
-                    // List emptied — show the all-caught-up state.
-                    $content.html(
-                        '<div class="sitestaffr-new-calls-empty">' +
-                        '<span class="dashicons dashicons-yes-alt"></span>' +
-                        '<p>' + d.i18n.allCaughtUp + '</p>' +
-                        '<span class="sitestaffr-empty-subtitle">' + d.i18n.noNewConversations + '</span>' +
-                        '</div>'
+                    // Last follow-up handled — collapse the whole widget into the
+                    // slim "clear" bar (matches the server-rendered empty state).
+                    $newCallsSection.replaceWith(
+                        '<div class="sitestaffr-followups-clear" id="sitestaffr-new-calls-section">' +
+                        '<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>' +
+                        '<span class="sitestaffr-followups-clear-text">' +
+                        '<strong>' + d.i18n.allCaughtUp + '</strong> ' + d.i18n.noNewConversations +
+                        '</span></div>'
                     );
-                    $newCallsSection.removeClass('has-new-calls').addClass('no-new-calls');
-                    $('.sitestaffr-new-calls-count').remove();
                 },
                 error: function() {
                     showError(d.i18n.connectionError);
