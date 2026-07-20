@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.34.11
+Stable tag: 1.35.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,13 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.35.0 - 2026-07-20 =
+* Added: New-lead notification emails lead with a contact card — the visitor's name, what they wanted, and one-tap Call and Email buttons — so you can follow up right from your inbox.
+* Added: Qualified leads stand out with a "Qualified Lead" badge and a "New Lead" subject line; ordinary conversation emails drop the redundant "New Conversation" badge.
+* Added: The public Qualified Leads sheet now has a per-lead handled/follow-up state with All / Follow-up / Handled filter tabs and a one-tap "Mark handled" — work your leads from your phone, no WordPress login. CSV export gains a Handled column.
+* Changed: The Usage & Billing conversations card now breaks down by Voice vs Text; spam/low-quality conversations the system screened out move to a secondary count.
+* Changed: The dashboard "Followed up" control and the public sheet now share one follow-up state, so they stay in sync — and opening a conversation to read it no longer clears a lead that still needs a reply.
 
 = 1.34.11 - 2026-07-15 =
 * Fixed: Conversation recaps show the divider and highlighted callout before the "Suggested follow-up" again, in both the dashboard and the shared conversation link.

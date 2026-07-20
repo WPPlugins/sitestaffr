@@ -130,7 +130,22 @@ class SiteStaffr_Email_Notifications {
             'settings_url'   => admin_url( 'admin.php?page=sitestaffr-settings' ),
             'leads_url'      => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
             'plan_inactive'  => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ),
+            // Drives the email status pill: qualified leads read "Qualified Lead",
+            // ordinary conversations get no pill. Flag is set at priority 5 by
+            // SiteStaffr_Leads::maybe_flag_qualified_lead, before this notify (10).
+            'qualified_lead' => ! empty( $call->is_qualified_lead ),
         );
+
+        // Structured lead contact for the actionable card in the email (name +
+        // one-tap Call/Email). Only for qualified leads — these columns are
+        // populated by maybe_flag_qualified_lead. The recap already carries the
+        // same contact, so this adds no new data exposure to the middleware.
+        if ( ! empty( $call->is_qualified_lead ) ) {
+            $email_data['lead_name']     = isset( $call->lead_name ) ? (string) $call->lead_name : '';
+            $email_data['lead_phone']    = isset( $call->lead_phone ) ? (string) $call->lead_phone : '';
+            $email_data['lead_email']    = isset( $call->lead_email ) ? (string) $call->lead_email : '';
+            $email_data['lead_interest'] = isset( $call->lead_interest ) ? (string) $call->lead_interest : '';
+        }
 
         // Chat-ended indicator: only forward allowlisted values; legacy rows /
         // absent column stay omitted so middleware renders nothing.

@@ -68,6 +68,7 @@ class SiteStaffr_Database {
             is_read TINYINT(1) DEFAULT 0,
             is_test_call TINYINT(1) DEFAULT 0,
             reviewed_at DATETIME NULL,
+            handled_at DATETIME NULL,
             ai_summary TEXT NULL,
             ai_followup TEXT NULL,
             ai_model VARCHAR(100) NULL,
@@ -90,6 +91,7 @@ class SiteStaffr_Database {
             INDEX idx_status (call_status),
             INDEX idx_is_billable (is_billable),
             INDEX idx_is_read (is_read),
+            INDEX idx_handled_at (handled_at),
             INDEX idx_is_qualified_lead (is_qualified_lead),
             INDEX idx_is_test_call (is_test_call),
             INDEX idx_created_at (created_at),
@@ -1389,6 +1391,47 @@ class SiteStaffr_Database {
         if ( empty( $qlead_index ) ) {
             $wpdb->query(
                 $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_is_qualified_lead (is_qualified_lead)', $calls_table )
+            );
+        }
+
+        // ── Lead handled/follow-up state (public leads sheet + dashboard "Followed up") ──
+        // Deliberate "we followed up" flag, distinct from is_read ("viewed"). NULL = not
+        // yet handled.
+        $handled_col = $wpdb->get_results(
+            $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, 'handled_at' )
+        );
+        if ( empty( $handled_col ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN handled_at DATETIME NULL AFTER reviewed_at', $calls_table )
+            );
+            if ( false === $result ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add handled_at column to calls table - ' . $wpdb->last_error );
+            } else {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added handled_at column to calls table' );
+                $upgrades_performed = true;
+
+                // One-time seed: rows already marked read were, under the old model,
+                // treated as "followed up" (read == handled). Seed handled_at from
+                // them so this upgrade doesn't resurrect already-handled leads as
+                // fresh follow-ups on the dashboard + public leads sheet. Runs only
+                // on first column add; forward-looking handling stays decoupled from
+                // read/viewed.
+                // Use created_at only (guaranteed on every schema version — some
+                // legacy installs lack reviewed_at, see calls_table_has_reviewed_at_column).
+                $wpdb->query(
+                    $wpdb->prepare(
+                        'UPDATE %i SET handled_at = created_at WHERE handled_at IS NULL AND is_read = 1',
+                        $calls_table
+                    )
+                );
+            }
+        }
+        $handled_index = $wpdb->get_results(
+            $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_handled_at'", $calls_table )
+        );
+        if ( empty( $handled_index ) ) {
+            $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_handled_at (handled_at)', $calls_table )
             );
         }
 

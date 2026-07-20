@@ -263,7 +263,7 @@ class SiteStaffr_Leads {
 
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, created_at, started_at, lead_name, lead_phone, lead_email, lead_interest
+				"SELECT id, created_at, started_at, lead_name, lead_phone, lead_email, lead_interest, handled_at
 				 FROM %i
 				 WHERE is_qualified_lead = 1
 				   AND is_test_call = 0
@@ -348,7 +348,7 @@ class SiteStaffr_Leads {
 
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, created_at, started_at, lead_name, lead_phone, lead_email, lead_interest
+				"SELECT id, created_at, started_at, lead_name, lead_phone, lead_email, lead_interest, handled_at
 				 FROM %i
 				 WHERE is_qualified_lead = 1
 				   AND is_test_call = 0
@@ -375,6 +375,23 @@ class SiteStaffr_Leads {
 	public static function is_captured( $call ) {
 		return ! empty( $call->is_qualified_lead )
 			&& ( ! isset( $call->persona ) || 'onboarding' !== sanitize_key( $call->persona ) );
+	}
+
+	/**
+	 * Whether a lead row has been deliberately marked handled/followed-up.
+	 *
+	 * `handled_at` is a nullable datetime — non-empty (and not the zero date)
+	 * means someone tapped "Mark handled". Distinct from `is_read` ("viewed").
+	 *
+	 * @param object $lead Lead row (needs handled_at).
+	 * @return bool
+	 */
+	public static function is_handled( $lead ) {
+		if ( ! isset( $lead->handled_at ) ) {
+			return false;
+		}
+		$handled_at = trim( (string) $lead->handled_at );
+		return '' !== $handled_at && '0000-00-00 00:00:00' !== $handled_at;
 	}
 
 	/**
@@ -445,6 +462,71 @@ class SiteStaffr_Leads {
 	 */
 	public static function bump_cache_generation() {
 		update_option( self::CACHE_GEN_OPTION, self::get_cache_generation() + 1, false );
+	}
+
+	/**
+	 * Set (or clear) the deliberate "followed up / handled" flag on a lead.
+	 *
+	 * The single writer for `handled_at`, shared by the public leads sheet
+	 * (token-authed) and the wp-admin "Followed up" control. Deliberately
+	 * distinct from `is_read` ("viewed") — opening a transcript never marks a
+	 * lead handled. The UPDATE is scoped to real qualified leads so a leaked or
+	 * guessed token can never flip arbitrary conversation rows.
+	 *
+	 * @param int  $call_id Lead (call row) id.
+	 * @param bool $handled True to mark handled (now), false to clear.
+	 * @return bool False only on a DB error; true otherwise (idempotent no-ops
+	 *              on a non-lead id or an already-current state count as success).
+	 */
+	public static function set_handled( $call_id, $handled ) {
+		$call_id = absint( $call_id );
+		if ( ! $call_id ) {
+			return false;
+		}
+
+		global $wpdb;
+		$calls_table = $wpdb->prefix . 'phoneease_calls';
+
+		$scope = "id = %d
+			AND is_qualified_lead = 1
+			AND is_test_call = 0
+			AND deleted_at IS NULL
+			AND persona != 'onboarding'";
+
+		if ( $handled ) {
+			$result = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i SET handled_at = %s WHERE {$scope}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $scope is a constant fragment; values are placeholder-bound.
+					$calls_table,
+					gmdate( 'Y-m-d H:i:s' ),
+					$call_id
+				)
+			);
+		} else {
+			$result = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i SET handled_at = NULL WHERE {$scope}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $scope is a constant fragment; value is placeholder-bound.
+					$calls_table,
+					$call_id
+				)
+			);
+		}
+
+		if ( false === $result ) {
+			SiteStaffr_Logger::legacy( 'SiteStaffr Leads: Failed to set handled_at for call ' . $call_id . ' - ' . $wpdb->last_error );
+			return false;
+		}
+
+		// Following up implies you've seen it: marking handled also marks the
+		// conversation read (clears the wp-admin "unread" badge). Undo doesn't
+		// un-read. (Mario, 2026-07-20.)
+		if ( $handled && class_exists( 'SiteStaffr_Call_Manager' ) ) {
+			SiteStaffr_Call_Manager::mark_as_read( array( $call_id ) );
+		}
+
+		// Past-cycle results are cached; a toggle on a past lead must invalidate them.
+		self::bump_cache_generation();
+		return true;
 	}
 
 	/**
@@ -568,7 +650,7 @@ class SiteStaffr_Leads {
 	 */
 	public static function build_csv_rows( $leads ) {
 		$rows   = array();
-		$rows[] = array( 'Date', 'Name', 'Phone', 'Email', 'Interest', 'Transcript URL' );
+		$rows[] = array( 'Date', 'Name', 'Phone', 'Email', 'Interest', 'Handled', 'Transcript URL' );
 		foreach ( (array) $leads as $lead ) {
 			$transcript_url = class_exists( 'SiteStaffr_Magic_Link' )
 				? SiteStaffr_Magic_Link::generate_url( (int) $lead->id )
@@ -579,6 +661,7 @@ class SiteStaffr_Leads {
 				self::csv_safe_cell( (string) $lead->lead_phone ),
 				self::csv_safe_cell( (string) $lead->lead_email ),
 				self::csv_safe_cell( (string) $lead->lead_interest ),
+				self::csv_safe_cell( self::is_handled( $lead ) ? 'Yes' : 'No' ),
 				self::csv_safe_cell( $transcript_url ),
 			);
 		}
@@ -621,6 +704,28 @@ class SiteStaffr_Leads {
 				array( 'response' => 403 )
 			);
 		}
+
+		// Mark-handled toggle from the sheet. Auth is the (already-verified) leads
+		// token — a 64-char secret carried in the link, not a cookie, so it can't be
+		// cross-site forged. POST only; the write is scoped to real leads in
+		// set_handled(). Responds JSON and exits before any HTML render.
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Auth is the leads bearer token verified above, not a nonce (no login/session).
+		if (
+			isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD']
+			&& isset( $_POST['sitestaffr_action'] ) && 'toggle_handled' === sanitize_key( wp_unslash( $_POST['sitestaffr_action'] ) )
+		) {
+			$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
+			$handled = ! empty( $_POST['handled'] );
+			$ok      = $call_id ? self::set_handled( $call_id, $handled ) : false;
+			wp_send_json(
+				array(
+					'success' => (bool) $ok,
+					'call_id' => $call_id,
+					'handled' => $handled,
+				)
+			);
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		// Resolve the selected billing cycle and its leads. Completed (past) cycles
 		// are cached; the current cycle is always live.
@@ -673,6 +778,13 @@ class SiteStaffr_Leads {
 			SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-leads-viewer.css',
 			array( 'sitestaffr-transcript-viewer' ),
 			SITESTAFFR_VERSION
+		);
+		wp_enqueue_script(
+			'sitestaffr-leads-viewer',
+			SITESTAFFR_PLUGIN_URL . 'assets/js/sitestaffr-leads-viewer.js',
+			array(),
+			SITESTAFFR_VERSION,
+			true
 		);
 
 		include SITESTAFFR_PLUGIN_DIR . 'templates/public/leads-viewer.php';

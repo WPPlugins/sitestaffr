@@ -265,6 +265,9 @@ $billable_calls = isset( $usage_stats['billable_calls'] ) ? (int) $usage_stats['
 $period_counts = $sitestaffr_admin_view_query_service->get_dashboard_period_counts( $period_start_dt, $period_end_dt );
 $total_conversations_count = isset( $period_counts['total_calls'] ) ? (int) $period_counts['total_calls'] : (int) $usage_stats['total_calls'];
 $filtered_calls = max( 0, $total_conversations_count - $billable_calls );
+// Voice vs Text split (the useful breakdown); filtered/spam is shown separately.
+$voice_calls = isset( $period_counts['voice_calls'] ) ? (int) $period_counts['voice_calls'] : 0;
+$text_calls  = isset( $period_counts['text_calls'] ) ? (int) $period_counts['text_calls'] : 0;
 
 // Get billable calls for this period.
 $recent_calls = $sitestaffr_admin_view_query_service->get_recent_billable_calls_for_period( $period_start_dt, $period_end_dt, 10 );
@@ -695,8 +698,8 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 				<div class="sitestaffr-cycle-metric-label"><?php esc_html_e( 'Conversations', 'sitestaffr' ); ?></div>
 				<div class="sitestaffr-cycle-metric-value"><?php echo esc_html( $total_conversations_count ); ?></div>
 				<div class="sitestaffr-cycle-metric-meta">
-					<?php // translators: %1$d: billable call count, %2$d: filtered call count. ?>
-					<?php echo esc_html( sprintf( __( 'Billable %1$d | Filtered %2$d', 'sitestaffr' ), $billable_calls, $filtered_calls ) ); ?>
+					<?php // translators: %1$d: voice conversation count, %2$d: text conversation count. ?>
+					<?php echo esc_html( sprintf( __( 'Voice %1$d | Text %2$d', 'sitestaffr' ), $voice_calls, $text_calls ) ); ?>
 				</div>
 			</article>
 
@@ -714,6 +717,16 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 		</div>
 		<div class="sitestaffr-cycle-chip-row">
 			<span class="sitestaffr-cycle-chip"><?php echo esc_html( $plan_chip_text ); ?></span>
+			<?php if ( $filtered_calls > 0 ) : ?>
+				<?php // Spam/low-quality conversations the system screened out — reassurance, not a headline metric. ?>
+				<span class="sitestaffr-cycle-chip" title="<?php esc_attr_e( 'Low-quality or spam conversations automatically filtered out and not billed.', 'sitestaffr' ); ?>">
+					<span aria-hidden="true">🛡️</span>
+					<?php
+					/* translators: %d: number of filtered (spam/low-quality) conversations. */
+					echo esc_html( sprintf( _n( '%d filtered as spam', '%d filtered as spam', $filtered_calls, 'sitestaffr' ), $filtered_calls ) );
+					?>
+				</span>
+			<?php endif; ?>
 			<span class="sitestaffr-cycle-chip">
 				<strong><?php echo esc_html( $cycle_end_chip_label ); ?></strong>
 				<?php echo esc_html( $cycle_end_chip_value ); ?>

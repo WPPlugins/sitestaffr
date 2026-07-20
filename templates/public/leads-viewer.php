@@ -18,6 +18,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 $sitestaffr_lead_count = is_array( $leads ) ? count( $leads ) : 0;
 
+// Handled / follow-up split for the filter tabs.
+$sitestaffr_handled_count = 0;
+if ( $sitestaffr_lead_count > 0 ) {
+	foreach ( $leads as $sitestaffr_l ) {
+		if ( SiteStaffr_Leads::is_handled( $sitestaffr_l ) ) {
+			$sitestaffr_handled_count++;
+		}
+	}
+}
+$sitestaffr_followup_count = $sitestaffr_lead_count - $sitestaffr_handled_count;
+
 $sitestaffr_page_title = ! empty( $business_name )
 	? $business_name . ' — Qualified Leads'
 	: 'Qualified Leads';
@@ -109,6 +120,18 @@ $sitestaffr_page_title = ! empty( $business_name )
 				<?php if ( 0 === $sitestaffr_lead_count ) : ?>
 					<p class="sitestaffr-tv-empty"><?php echo esc_html__( 'No qualified leads in this billing cycle.', 'sitestaffr' ); ?></p>
 				<?php else : ?>
+					<div class="sitestaffr-leads-filter" role="tablist" aria-label="<?php echo esc_attr__( 'Filter leads', 'sitestaffr' ); ?>">
+						<button type="button" class="sitestaffr-leads-filter-tab is-active" data-filter="all" aria-pressed="true">
+							<?php echo esc_html__( 'All', 'sitestaffr' ); ?> <span class="sitestaffr-leads-filter-count"><?php echo esc_html( (string) $sitestaffr_lead_count ); ?></span>
+						</button>
+						<button type="button" class="sitestaffr-leads-filter-tab" data-filter="followup" aria-pressed="false">
+							<?php echo esc_html__( 'Follow-up', 'sitestaffr' ); ?> <span class="sitestaffr-leads-filter-count"><?php echo esc_html( (string) $sitestaffr_followup_count ); ?></span>
+						</button>
+						<button type="button" class="sitestaffr-leads-filter-tab" data-filter="handled" aria-pressed="false">
+							<?php echo esc_html__( 'Handled', 'sitestaffr' ); ?> <span class="sitestaffr-leads-filter-count"><?php echo esc_html( (string) $sitestaffr_handled_count ); ?></span>
+						</button>
+					</div>
+					<p class="sitestaffr-leads-empty-filter" hidden><?php echo esc_html__( 'No leads in this view.', 'sitestaffr' ); ?></p>
 					<table class="sitestaffr-leads-table">
 						<thead>
 							<tr>
@@ -117,6 +140,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 								<th><?php echo esc_html__( 'Contact', 'sitestaffr' ); ?></th>
 								<th><?php echo esc_html__( 'What they wanted', 'sitestaffr' ); ?></th>
 								<th><?php echo esc_html__( 'Conversation', 'sitestaffr' ); ?></th>
+								<th><?php echo esc_html__( 'Follow-up', 'sitestaffr' ); ?></th>
 							</tr>
 						</thead>
 						<tbody>
@@ -124,8 +148,9 @@ $sitestaffr_page_title = ! empty( $business_name )
 								<?php
 								$sitestaffr_transcript_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_url( (int) $sitestaffr_lead->id ) : '';
 								$sitestaffr_clean_phone    = preg_replace( '/[^\d+]/', '', (string) $sitestaffr_lead->lead_phone );
+								$sitestaffr_is_handled     = SiteStaffr_Leads::is_handled( $sitestaffr_lead );
 								?>
-								<tr>
+								<tr data-lead-id="<?php echo esc_attr( (string) (int) $sitestaffr_lead->id ); ?>" data-handled="<?php echo $sitestaffr_is_handled ? '1' : '0'; ?>">
 									<td data-label="<?php echo esc_attr__( 'Date', 'sitestaffr' ); ?>"><?php echo esc_html( SiteStaffr_Leads::format_lead_date( $sitestaffr_lead ) ); ?></td>
 									<td data-label="<?php echo esc_attr__( 'Name', 'sitestaffr' ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_name ); ?></td>
 									<td data-label="<?php echo esc_attr__( 'Contact', 'sitestaffr' ); ?>">
@@ -144,6 +169,13 @@ $sitestaffr_page_title = ! empty( $business_name )
 												<span class="sitestaffr-leads-view-full"><?php echo esc_html__( 'View Conversation', 'sitestaffr' ); ?></span>
 											</a>
 										<?php endif; ?>
+									</td>
+									<td data-label="<?php echo esc_attr__( 'Follow-up', 'sitestaffr' ); ?>" class="sitestaffr-leads-handled-cell">
+										<button type="button" class="sitestaffr-leads-handled-btn" aria-pressed="<?php echo $sitestaffr_is_handled ? 'true' : 'false'; ?>">
+											<span class="sitestaffr-leads-handled-mark"><?php echo esc_html__( 'Mark handled', 'sitestaffr' ); ?></span>
+											<span class="sitestaffr-leads-handled-done"><?php echo esc_html__( '✓ Handled', 'sitestaffr' ); ?></span>
+											<span class="sitestaffr-leads-handled-undo"><?php echo esc_html__( 'Undo', 'sitestaffr' ); ?></span>
+										</button>
 									</td>
 								</tr>
 							<?php endforeach; ?>

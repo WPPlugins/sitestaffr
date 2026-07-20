@@ -26,17 +26,33 @@ if ( ! defined( 'WPINC' ) ) {
 class SiteStaffr_Dashboard_Triage {
 
 	/**
-	 * A follow-up is an unread conversation the visitor left contact info in:
-	 * the receptionist's message slip waiting on the desk.
+	 * A follow-up is a not-yet-handled conversation the visitor left contact
+	 * info in: the receptionist's message slip waiting on the desk. Gated on the
+	 * deliberate handled_at flag — NOT is_read — so merely opening a transcript
+	 * for context never clears a lead that still needs a reply (matches the
+	 * public leads sheet's "Follow-up" vs "Handled" split).
 	 *
 	 * @param object $call Call row.
 	 * @return bool
 	 */
 	public static function is_follow_up( $call ) {
-		if ( ! empty( $call->is_read ) ) {
+		if ( self::is_handled( $call ) ) {
 			return false;
 		}
 		return self::has_contact( $call );
+	}
+
+	/**
+	 * Whether the row was deliberately marked handled/followed-up (handled_at set).
+	 *
+	 * @param object $call Call row.
+	 * @return bool
+	 */
+	private static function is_handled( $call ) {
+		if ( empty( $call->handled_at ) ) {
+			return false;
+		}
+		return '0000-00-00 00:00:00' !== (string) $call->handled_at;
 	}
 
 	/**

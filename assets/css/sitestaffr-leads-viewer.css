@@ -291,3 +291,111 @@
 	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view-short { display: none; }
 	.sitestaffr-leads-table td[data-label="Conversation"] .sitestaffr-leads-view-full { display: inline; }
 }
+
+/* ── Filter tabs: All (default) / Follow-up / Handled ── */
+.sitestaffr-leads-filter {
+	display: flex;
+	gap: 8px;
+	margin: 0 0 14px;
+	flex-wrap: wrap;
+}
+.sitestaffr-leads-filter-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 8px 16px;
+	border: 1px solid #cfeef2;
+	border-radius: 999px;
+	background: #fff;
+	color: #00838F;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.4;
+	cursor: pointer;
+}
+.sitestaffr-leads-filter-tab:hover { background: #E0F7FA; }
+.sitestaffr-leads-filter-tab.is-active {
+	background: #00838F;
+	border-color: #00838F;
+	color: #fff;
+}
+.sitestaffr-leads-filter-count {
+	display: inline-block;
+	min-width: 20px;
+	padding: 1px 7px;
+	border-radius: 999px;
+	background: rgba(0, 0, 0, 0.08);
+	font-size: 12px;
+	font-weight: 700;
+	text-align: center;
+}
+.sitestaffr-leads-filter-tab.is-active .sitestaffr-leads-filter-count {
+	background: rgba(255, 255, 255, 0.25);
+}
+.sitestaffr-leads-empty-filter {
+	margin: 8px 0 0;
+	color: #6b7c7a;
+	font-style: italic;
+}
+
+/* The table/mobile/print rules set `display` on <tr>, so the native [hidden]
+   attribute the filter JS toggles needs an explicit override to take effect. */
+.sitestaffr-leads-table tr[hidden] { display: none !important; }
+
+/* Handled rows: a faint tint so the eye lands on the still-open follow-ups. */
+.sitestaffr-leads-table tr[data-handled="1"] { background: #f6fdfa; }
+
+/* ── Mark-handled toggle ── */
+.sitestaffr-leads-handled-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 14px;
+	border-radius: 8px;
+	border: 1px solid #1FB6CC;
+	background: #fff;
+	color: #00838F;
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1.4;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.sitestaffr-leads-handled-btn:hover { background: #E0F7FA; }
+.sitestaffr-leads-handled-btn:disabled { opacity: 0.6; cursor: default; }
+/* Labels swap on state (aria-pressed): not-handled shows "Mark handled";
+   handled shows a green "✓ Handled" plus a subdued "Undo". */
+.sitestaffr-leads-handled-done,
+.sitestaffr-leads-handled-undo { display: none; }
+.sitestaffr-leads-handled-btn[aria-pressed="true"] {
+	border-color: #10b981;
+	background: #ecfdf5;
+	color: #0f7a54;
+}
+.sitestaffr-leads-handled-btn[aria-pressed="true"]:hover { background: #d7f7e8; }
+.sitestaffr-leads-handled-btn[aria-pressed="true"] .sitestaffr-leads-handled-mark { display: none; }
+.sitestaffr-leads-handled-btn[aria-pressed="true"] .sitestaffr-leads-handled-done { display: inline; }
+.sitestaffr-leads-handled-btn[aria-pressed="true"] .sitestaffr-leads-handled-undo {
+	display: inline;
+	margin-left: 2px;
+	padding-left: 8px;
+	border-left: 1px solid #b6e6d3;
+	font-weight: 600;
+	color: #6b7c7a;
+}
+
+/* Mobile: make the toggle a full-width tap target at the bottom of each card. */
+@media (max-width: 600px) {
+	.sitestaffr-leads-handled-cell { text-align: center; }
+	.sitestaffr-leads-handled-btn { width: 100%; justify-content: center; padding: 11px 14px; font-size: 14px; }
+}
+
+/* Print: the filter and the interactive Follow-up control are meaningless on
+   paper — drop them (the tint stays to show what's already handled). */
+@media print {
+	.sitestaffr-leads-filter,
+	.sitestaffr-leads-empty-filter,
+	.sitestaffr-leads-table td[data-label="Follow-up"] {
+		display: none !important;
+	}
+}

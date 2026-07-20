@@ -98,7 +98,8 @@
         });
 
         // ====================================================================
-        // FOLLOW-UPS - inline "Followed up" (mark-as-read under the hood)
+        // FOLLOW-UPS - inline "Followed up" (sets the handled flag; distinct
+        // from read/viewed so opening a transcript never clears a follow-up)
         // ====================================================================
 
         function showError(message) {
@@ -123,7 +124,7 @@
                 url: ajaxurl,
                 type: 'POST',
                 data: {
-                    action: 'sitestaffr_mark_call_read',
+                    action: 'sitestaffr_mark_call_handled',
                     call_id: callId,
                     nonce: d.nonces.ajax
                 },

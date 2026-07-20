@@ -233,15 +233,16 @@ $recent_calls = SiteStaffr_Call_Manager::get_calls( array(
 ) );
 
 $new_calls = SiteStaffr_Call_Manager::get_calls( array(
-    'is_read'      => 0,
+    'handled'      => 0,
     'is_test_call' => 0,
     'per_page'     => 10,
     'page'         => 1,
 ) );
 
-// Triage: unread rows with captured contact become Follow-up slips; everything
-// else flows into the day-grouped Activity feed, with no-info rows collapsed
-// into one aggregate line per day.
+// Triage: not-yet-handled rows with captured contact become Follow-up slips;
+// everything else flows into the day-grouped Activity feed, with no-info rows
+// collapsed into one aggregate line per day. Gated on handled_at (deliberate
+// "followed up"), so viewing a transcript never clears a pending follow-up.
 $dashboard_triage = SiteStaffr_Dashboard_Triage::partition( $new_calls );
 $follow_ups       = $dashboard_triage['follow_ups'];
 $has_new_calls    = ! empty( $follow_ups );

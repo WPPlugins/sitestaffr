@@ -231,6 +231,7 @@ class SiteStaffr_Call_Manager {
             'order'           => 'DESC',
             'status'          => '',
             'is_read'         => '',
+            'handled'         => '',    // '' = all, 0 = not-yet-handled, 1 = handled
             'is_test_call'    => '',    // '' = all, 0 = regular only, 1 = test only
             'include_test'    => true, // Deprecated: calls are treated uniformly.
             'search'          => '',
@@ -286,6 +287,12 @@ class SiteStaffr_Call_Manager {
                 $where[] = 'is_read = %d';
                 $where_values[] = $requested_read_state;
             }
+        }
+
+        // Filter by handled/follow-up state (deliberate "followed up", distinct
+        // from read/viewed). NULL handled_at = not yet handled.
+        if ( $args['handled'] !== '' ) {
+            $where[] = ( 0 === (int) $args['handled'] ) ? 'handled_at IS NULL' : 'handled_at IS NOT NULL';
         }
 
         // Filter by test call status
@@ -461,6 +468,7 @@ class SiteStaffr_Call_Manager {
         $defaults = array(
             'status'          => '',
             'is_read'         => '',
+            'handled'         => '',
             'is_test_call'    => '',
             'include_test'    => true,
             'search'          => '',
@@ -513,6 +521,12 @@ class SiteStaffr_Call_Manager {
                 $where[] = 'is_read = %d';
                 $where_values[] = $requested_read_state;
             }
+        }
+
+        // Filter by handled/follow-up state (deliberate "followed up", distinct
+        // from read/viewed). NULL handled_at = not yet handled.
+        if ( $args['handled'] !== '' ) {
+            $where[] = ( 0 === (int) $args['handled'] ) ? 'handled_at IS NULL' : 'handled_at IS NOT NULL';
         }
 
         // Filter by test call status
@@ -673,6 +687,62 @@ class SiteStaffr_Call_Manager {
             if ( false === $reviewed_result ) {
                 SiteStaffr_Logger::legacy( 'SiteStaffr Call_Manager: Failed to clear reviewed_at: ' . $wpdb->last_error );
             }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Set (or clear) the deliberate "followed up / handled" flag on calls.
+     *
+     * The admin-side writer for `handled_at` (the wp-admin "Followed up" control),
+     * mirroring the public SiteStaffr_Leads::set_handled. Distinct from read/unread
+     * — viewing a conversation never marks it handled.
+     *
+     * @param array $call_ids Call IDs.
+     * @param bool  $handled  True to mark handled (now), false to clear.
+     * @return int|false Rows updated, or false on error / bad input.
+     */
+    public static function set_handled( $call_ids, $handled ) {
+        global $wpdb;
+
+        if ( empty( $call_ids ) || ! is_array( $call_ids ) ) {
+            return false;
+        }
+
+        $table_name = $wpdb->prefix . 'phoneease_calls';
+        $call_ids = array_values( array_filter( array_map( 'intval', $call_ids ) ) );
+        if ( empty( $call_ids ) ) {
+            return false;
+        }
+        $in_clause = implode( ',', array_fill( 0, count( $call_ids ), '%d' ) );
+
+        if ( $handled ) {
+            $sql = $wpdb->prepare(
+                'UPDATE ' . $table_name . ' SET handled_at = %s WHERE id IN (' . $in_clause . ')',
+                ...array_merge( array( gmdate( 'Y-m-d H:i:s' ) ), $call_ids )
+            );
+        } else {
+            $sql = $wpdb->prepare(
+                'UPDATE ' . $table_name . ' SET handled_at = NULL WHERE id IN (' . $in_clause . ')',
+                ...$call_ids
+            );
+        }
+
+        $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+        if ( false === $result ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Call_Manager: Failed to set handled_at: ' . $wpdb->last_error );
+            return false;
+        }
+
+        // Following up implies you've seen it: marking handled also marks read
+        // (clears the "unread" badge). Undo doesn't un-read. (Mario, 2026-07-20.)
+        if ( $handled ) {
+            self::mark_as_read( $call_ids );
+        }
+
+        if ( class_exists( 'SiteStaffr_Leads' ) ) {
+            SiteStaffr_Leads::bump_cache_generation();
         }
 
         return $result;

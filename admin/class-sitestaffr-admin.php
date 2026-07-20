@@ -850,6 +850,9 @@ class SiteStaffr_Admin {
 
         add_action( 'wp_ajax_sitestaffr_mark_call_unread', array( $this, 'ajax_mark_call_unread' ) );
 
+        // Dashboard "Followed up" — the deliberate handled flag (not read/unread).
+        add_action( 'wp_ajax_sitestaffr_mark_call_handled', array( $this, 'ajax_mark_call_handled' ) );
+
         add_action( 'wp_ajax_sitestaffr_delete_call', array( $this, 'ajax_delete_call' ) );
         add_action( 'wp_ajax_sitestaffr_restore_call', array( $this, 'ajax_restore_call' ) );
         add_action( 'wp_ajax_sitestaffr_permanent_delete_call', array( $this, 'ajax_permanent_delete_call' ) );

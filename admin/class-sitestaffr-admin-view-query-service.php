@@ -79,11 +79,15 @@ class SiteStaffr_Admin_View_Query_Service {
 	public function get_dashboard_period_counts( $period_start_dt, $period_end_dt ) {
 		// One conditional-aggregate pass instead of three COUNT queries —
 		// the dashboard strip calls this twice per load (current + prev cycle).
+		// Voice/Text CASE lists mirror SiteStaffr_Call_Manager::channel_where_fragment
+		// (the source of truth for channel → service_type mapping).
 		$row = $this->wpdb->get_row(
 			$this->wpdb->prepare(
 				"SELECT COUNT(*) AS total_calls,
 				        SUM(CASE WHEN is_billable = 1 THEN 1 ELSE 0 END) AS billable_calls,
-				        SUM(CASE WHEN call_status = 'completed' THEN 1 ELSE 0 END) AS answered_calls
+				        SUM(CASE WHEN call_status = 'completed' THEN 1 ELSE 0 END) AS answered_calls,
+				        SUM(CASE WHEN service_type IN ('webrtc','webrtc_widget','webrtc_button','phone') THEN 1 ELSE 0 END) AS voice_calls,
+				        SUM(CASE WHEN service_type IN ('chat_widget','chat_button') THEN 1 ELSE 0 END) AS text_calls
 				 FROM {$this->calls_table}
 				 WHERE created_at >= %s
 				 AND created_at <= %s
@@ -99,6 +103,8 @@ class SiteStaffr_Admin_View_Query_Service {
 			'total_calls'    => isset( $row['total_calls'] ) ? (int) $row['total_calls'] : 0,
 			'billable_calls' => isset( $row['billable_calls'] ) ? (int) $row['billable_calls'] : 0,
 			'answered_calls' => isset( $row['answered_calls'] ) ? (int) $row['answered_calls'] : 0,
+			'voice_calls'    => isset( $row['voice_calls'] ) ? (int) $row['voice_calls'] : 0,
+			'text_calls'     => isset( $row['text_calls'] ) ? (int) $row['text_calls'] : 0,
 		);
 	}
 

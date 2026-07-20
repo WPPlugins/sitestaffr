@@ -63,6 +63,54 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 	}
 
 	/**
+	 * AJAX handler to mark a lead handled / not-handled (the dashboard
+	 * "Followed up" control). Distinct from read/unread — this is the deliberate
+	 * "we followed up" flag shared with the public leads sheet.
+	 *
+	 * @since 1.35.0
+	 * @return void
+	 */
+	public function ajax_mark_call_handled() {
+		if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed. Please refresh the page and try again.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
+		if ( $call_id <= 0 ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid conversation ID.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		// Default action is "mark handled"; an explicit handled=0 clears it.
+		$handled = ! isset( $_POST['handled'] ) || ! empty( $_POST['handled'] );
+
+		if ( ! class_exists( 'SiteStaffr_Call_Manager' ) ) {
+			wp_send_json_error( array( 'message' => __( 'System error. Please try again.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$result = SiteStaffr_Call_Manager::set_handled( array( $call_id ), $handled );
+		if ( false === $result ) {
+			SiteStaffr_Logger::legacy( "SiteStaffr Admin: Failed to set handled for call #{$call_id}" );
+			wp_send_json_error( array( 'message' => __( 'Failed to update the conversation. Please try again.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		wp_send_json_success(
+			array(
+				'call_id' => $call_id,
+				'handled' => $handled,
+			)
+		);
+	}
+
+	/**
 	 * AJAX handler to mark a call as unread.
 	 *
 	 * @since 0.10.29
