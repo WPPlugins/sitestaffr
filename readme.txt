@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.35.0
+Stable tag: 1.36.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,12 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.36.0 - 2026-07-22 =
+* Added: AI Visibility tracker (Blog Agent) — see whether Perplexity, ChatGPT, and Gemini cite or mention your business when people ask about you. A new "AI Visibility" tab shows a "Visible in X of N AI answers" score with a month-over-month trend, a per-engine breakdown, a per-prompt drill-down, and a "Who's beating you" competitor roll-up.
+* Added: Tracked prompts are auto-seeded from your business profile (branded + local/unbranded) and are fully editable, up to 10.
+* Added: Monthly no-login email report — headline score, trend, per-engine breakdown, top competitors, and your biggest gap — plus an "Email me this report" button to send it on demand.
+* Added: Visibility checks run automatically once a month, with on-demand checks available from the dashboard.
 
 = 1.35.0 - 2026-07-20 =
 * Added: New-lead notification emails lead with a contact card — the visitor's name, what they wanted, and one-tap Call and Email buttons — so you can follow up right from your inbox.

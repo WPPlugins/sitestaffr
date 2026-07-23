@@ -63,6 +63,15 @@ class SiteStaffr_Activator {
             set_transient( 'sitestaffr_activation_redirect', true, 30 );
         }
 
+        // AI-Visibility Tracker: arm the monthly cron tick. No plugin-side
+        // enable toggle to check — see SiteStaffr_Visibility::reschedule().
+        // The main plugin bootstrap is already loaded by this point (WP
+        // include_once's the plugin file before firing the activation hook),
+        // so this require_once + reschedule() is an idempotent
+        // belt-and-suspenders call, not a load-time necessity.
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-visibility.php';
+        SiteStaffr_Visibility::reschedule();
+
         // Flush rewrite rules
         flush_rewrite_rules();
     }

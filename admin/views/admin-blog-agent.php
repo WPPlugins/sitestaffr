@@ -76,6 +76,42 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
         $next_due_label = wp_date( 'M j, Y g:i a', $next_due_timestamp, $blog_display_tz ) . ' ET';
     }
 }
+
+// AI Visibility Tracker — Task 16 (B6) dashboard card. get_state()/seed_prompts()
+// always return arrays (see SiteStaffr_Visibility::get_state() defaults), so no
+// class_exists() guard is needed — the class is required unconditionally by
+// includes/class-sitestaffr.php.
+$visibility_state   = SiteStaffr_Visibility::get_state();
+// Empty state shows the seeded (not-yet-saved) prompt set as a preview so the
+// owner can see/edit what the first run would ask before it exists.
+$visibility_prompts = ! empty( $visibility_state['prompts'] ) ? $visibility_state['prompts'] : SiteStaffr_Visibility::seed_prompts();
+$visibility_latest  = ( ! empty( $visibility_state['latest'] ) && is_array( $visibility_state['latest'] ) ) ? $visibility_state['latest'] : null;
+$visibility_history = is_array( $visibility_state['history'] ) ? $visibility_state['history'] : array();
+
+// Trend vs. the previous history point. record_run() appends the current run
+// to history before storing it as `latest`, so "previous" is the
+// second-to-last entry — same rule as SiteStaffr_Email_Notifications::calculate_visibility_trend_delta().
+$visibility_prev_cited = null;
+if ( count( $visibility_history ) >= 2 ) {
+    $visibility_prev_point = $visibility_history[ count( $visibility_history ) - 2 ];
+    if ( is_array( $visibility_prev_point ) && isset( $visibility_prev_point['score']['cited'] ) ) {
+        $visibility_prev_cited = (int) $visibility_prev_point['score']['cited'];
+    }
+}
+
+$visibility_platform_labels = array(
+    'perplexity' => __( 'Perplexity', 'sitestaffr' ),
+    'chatgpt'    => __( 'ChatGPT', 'sitestaffr' ),
+    'gemini'     => __( 'Gemini', 'sitestaffr' ),
+);
+
+// rate_limit is attached to `run` by SiteStaffr_Visibility::request_run() and
+// persisted onto `latest` by record_run(), so it survives a plain page load
+// (no AJAX round-trip needed to know remaining on-demand checks).
+$visibility_remaining_on_demand = null;
+if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on_demand'] ) ) {
+    $visibility_remaining_on_demand = (int) $visibility_latest['rate_limit']['remaining_on_demand'];
+}
 ?>
 
 <div class="sitestaffr-blog-agent">
@@ -159,6 +195,7 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             <?php endif; ?>
         </button>
         <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-new-post" id="blog-tab-btn-new-post" tabindex="-1"><?php esc_html_e( 'New Post', 'sitestaffr' ); ?></button>
+        <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-visibility" id="blog-tab-btn-visibility" tabindex="-1"><?php esc_html_e( 'AI Visibility', 'sitestaffr' ); ?></button>
         <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-settings" id="blog-tab-btn-settings" tabindex="-1"><?php esc_html_e( 'Settings', 'sitestaffr' ); ?></button>
     </div>
 
@@ -611,6 +648,260 @@ if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
                         <span id="sitestaffr-blog-notif-test-status" class="sitestaffr-inline-status"></span>
                     </aside>
                 </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- AI Visibility Tab -->
+    <div id="blog-tab-visibility" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-visibility" hidden>
+        <section class="sitestaffr-settings-card sitestaffr-visibility-card" id="sitestaffr-visibility-card">
+            <header class="sitestaffr-settings-card-header sitestaffr-visibility-card-header">
+                <h2>
+                    <span class="dashicons dashicons-visibility" aria-hidden="true"></span>
+                    <?php esc_html_e( 'AI Visibility', 'sitestaffr' ); ?>
+                    <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Tracks whether AI assistants like Perplexity, ChatGPT, and Gemini cite or mention your business when people ask about it. Runs automatically once a month, plus on-demand checks.', 'sitestaffr' ); ?>">
+                        <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                    </span>
+                </h2>
+                <div class="sitestaffr-visibility-checknow-wrap">
+                    <button type="button" id="sitestaffr-visibility-checknow" class="button button-primary" <?php disabled( 0 === $visibility_remaining_on_demand ); ?>>
+                        <span class="dashicons dashicons-update" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Check now', 'sitestaffr' ); ?>
+                    </button>
+                    <span id="sitestaffr-visibility-checknow-status" class="sitestaffr-inline-status" aria-live="polite">
+                        <?php if ( null !== $visibility_remaining_on_demand ) : ?>
+                            <?php
+                            printf(
+                                /* translators: %d: number of on-demand visibility checks remaining this month. */
+                                esc_html(
+                                    _n(
+                                        '%d on-demand check remaining this month.',
+                                        '%d on-demand checks remaining this month.',
+                                        max( 0, $visibility_remaining_on_demand ),
+                                        'sitestaffr'
+                                    )
+                                ),
+                                max( 0, $visibility_remaining_on_demand )
+                            );
+                            ?>
+                        <?php endif; ?>
+                    </span>
+                    <button type="button" id="sitestaffr-visibility-email" class="button" <?php disabled( ! $visibility_latest ); ?>>
+                        <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Email me this report', 'sitestaffr' ); ?>
+                    </button>
+                    <span id="sitestaffr-visibility-email-status" class="sitestaffr-inline-status" aria-live="polite"></span>
+                </div>
+            </header>
+            <div class="sitestaffr-settings-card-body">
+
+                <?php
+                // Computed ahead of the results wrapper so its data-score-cited
+                // attribute — the JS "previous run" baseline for the next
+                // Check-now trend calc — is available whether or not $visibility_latest is set.
+                $v_score_cited = $visibility_latest && isset( $visibility_latest['score']['cited'] ) ? (int) $visibility_latest['score']['cited'] : 0;
+                $v_score_total = $visibility_latest && isset( $visibility_latest['score']['total'] ) ? (int) $visibility_latest['score']['total'] : 0;
+                ?>
+                <div id="sitestaffr-visibility-results" class="sitestaffr-visibility-results" <?php echo $visibility_latest ? 'data-score-cited="' . esc_attr( $v_score_cited ) . '"' : ''; ?> <?php echo $visibility_latest ? '' : 'style="display:none;"'; ?>>
+                    <?php if ( $visibility_latest ) :
+                        $v_trend_class  = '';
+                        $v_trend_symbol = '';
+                        $v_trend_label  = '';
+                        if ( null !== $visibility_prev_cited ) {
+                            if ( $v_score_cited > $visibility_prev_cited ) {
+                                $v_trend_class  = 'is-up';
+                                $v_trend_symbol = "\u{25B2}"; // ▲
+                                $v_trend_label  = __( 'Up from your last check', 'sitestaffr' );
+                            } elseif ( $v_score_cited < $visibility_prev_cited ) {
+                                $v_trend_class  = 'is-down';
+                                $v_trend_symbol = "\u{25BC}"; // ▼
+                                $v_trend_label  = __( 'Down from your last check', 'sitestaffr' );
+                            } else {
+                                $v_trend_class  = 'is-flat';
+                                $v_trend_symbol = "\u{2014}"; // —
+                                $v_trend_label  = __( 'No change since your last check', 'sitestaffr' );
+                            }
+                        }
+                        $v_run_date_label = '';
+                        if ( ! empty( $visibility_latest['date'] ) ) {
+                            $v_run_ts = strtotime( (string) $visibility_latest['date'] );
+                            if ( false !== $v_run_ts ) {
+                                $v_run_date_label = wp_date( (string) get_option( 'date_format', 'F j, Y' ), $v_run_ts );
+                            }
+                        }
+                        ?>
+                        <div class="sitestaffr-visibility-headline">
+                            <span class="sitestaffr-visibility-headline-text">
+                                <?php
+                                printf(
+                                    /* translators: %1$d: number of prompts the business was cited in, %2$d: total tracked prompts. */
+                                    esc_html__( 'Visible in %1$d of %2$d AI answers', 'sitestaffr' ),
+                                    $v_score_cited,
+                                    $v_score_total
+                                );
+                                ?>
+                            </span>
+                            <?php if ( '' !== $v_trend_class ) : ?>
+                                <span class="sitestaffr-visibility-trend <?php echo esc_attr( $v_trend_class ); ?>" title="<?php echo esc_attr( $v_trend_label ); ?>">
+                                    <?php echo esc_html( $v_trend_symbol ); ?>
+                                </span>
+                            <?php endif; ?>
+                            <?php if ( '' !== $v_run_date_label ) : ?>
+                                <span class="sitestaffr-visibility-run-date"><?php echo esc_html( $v_run_date_label ); ?></span>
+                            <?php endif; ?>
+                        </div>
+
+                        <div class="sitestaffr-visibility-platforms">
+                            <?php
+                            $v_byplatform = ( isset( $visibility_latest['byPlatform'] ) && is_array( $visibility_latest['byPlatform'] ) ) ? $visibility_latest['byPlatform'] : array();
+                            foreach ( $visibility_platform_labels as $v_platform_key => $v_platform_label ) :
+                                $v_platform_data      = ( isset( $v_byplatform[ $v_platform_key ] ) && is_array( $v_byplatform[ $v_platform_key ] ) ) ? $v_byplatform[ $v_platform_key ] : array();
+                                $v_platform_cited     = isset( $v_platform_data['cited'] ) ? (int) $v_platform_data['cited'] : 0;
+                                $v_platform_total     = isset( $v_platform_data['total'] ) ? (int) $v_platform_data['total'] : 0;
+                                $v_platform_available = ! empty( $v_platform_data['available'] );
+                                ?>
+                                <div class="sitestaffr-visibility-platform-tile">
+                                    <span class="sitestaffr-visibility-platform-name"><?php echo esc_html( $v_platform_label ); ?></span>
+                                    <?php if ( $v_platform_available ) : ?>
+                                        <span class="sitestaffr-visibility-platform-count"><?php echo esc_html( sprintf( '%d/%d', $v_platform_cited, $v_platform_total ) ); ?></span>
+                                    <?php else : ?>
+                                        <span class="sitestaffr-visibility-platform-count sitestaffr-visibility-platform-unavailable"><?php esc_html_e( 'Unavailable', 'sitestaffr' ); ?></span>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <div class="sitestaffr-visibility-drilldown">
+                            <h3><?php esc_html_e( 'By prompt', 'sitestaffr' ); ?></h3>
+                            <ul class="sitestaffr-visibility-prompt-results">
+                                <?php
+                                $v_result_prompts = ( isset( $visibility_latest['prompts'] ) && is_array( $visibility_latest['prompts'] ) ) ? $visibility_latest['prompts'] : array();
+                                foreach ( $v_result_prompts as $v_prompt ) :
+                                    if ( ! is_array( $v_prompt ) ) {
+                                        continue;
+                                    }
+                                    $v_prompt_text  = isset( $v_prompt['text'] ) ? (string) $v_prompt['text'] : '';
+                                    $v_prompt_cited = ! empty( $v_prompt['cited'] );
+                                    $v_cited_on     = ( isset( $v_prompt['citedOn'] ) && is_array( $v_prompt['citedOn'] ) ) ? $v_prompt['citedOn'] : array();
+                                    $v_competitors  = ( isset( $v_prompt['competitors'] ) && is_array( $v_prompt['competitors'] ) ) ? $v_prompt['competitors'] : array();
+                                    ?>
+                                    <li class="sitestaffr-visibility-prompt-result <?php echo $v_prompt_cited ? 'is-cited' : 'is-missed'; ?>">
+                                        <span class="sitestaffr-visibility-prompt-icon" aria-hidden="true"><?php echo $v_prompt_cited ? '&#10003;' : '&#10007;'; ?></span>
+                                        <span class="sitestaffr-visibility-prompt-text"><?php echo esc_html( $v_prompt_text ); ?></span>
+                                        <span class="sitestaffr-visibility-prompt-detail">
+                                            <?php if ( $v_prompt_cited ) :
+                                                $v_cited_on_labels = array_map(
+                                                    function ( $p ) use ( $visibility_platform_labels ) {
+                                                        return isset( $visibility_platform_labels[ $p ] ) ? $visibility_platform_labels[ $p ] : $p;
+                                                    },
+                                                    $v_cited_on
+                                                );
+                                                ?>
+                                                <?php esc_html_e( 'cited', 'sitestaffr' ); ?>
+                                                <?php if ( ! empty( $v_cited_on_labels ) ) : ?>
+                                                    (<?php esc_html_e( 'on', 'sitestaffr' ); ?> <?php echo esc_html( implode( ', ', $v_cited_on_labels ) ); ?>)
+                                                <?php endif; ?>
+                                            <?php else : ?>
+                                                <?php esc_html_e( 'not cited', 'sitestaffr' ); ?>
+                                                <?php if ( ! empty( $v_competitors ) ) : ?>
+                                                    &rarr; <?php echo esc_html( implode( ', ', $v_competitors ) ); ?>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
+                                        </span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </div>
+
+                        <?php
+                        $v_agg = ( isset( $visibility_latest['competitorsAggregate'] ) && is_array( $visibility_latest['competitorsAggregate'] ) ) ? $visibility_latest['competitorsAggregate'] : array();
+                        if ( ! empty( $v_agg ) ) :
+                            ?>
+                            <div class="sitestaffr-visibility-competitors">
+                                <h3><?php esc_html_e( "Who's beating you", 'sitestaffr' ); ?></h3>
+                                <ul class="sitestaffr-visibility-competitors-list">
+                                    <?php
+                                    foreach ( $v_agg as $v_agg_row ) :
+                                        if ( ! is_array( $v_agg_row ) ) {
+                                            continue;
+                                        }
+                                        $v_agg_domain = isset( $v_agg_row['domain'] ) ? (string) $v_agg_row['domain'] : '';
+                                        $v_agg_count  = isset( $v_agg_row['count'] ) ? (int) $v_agg_row['count'] : 0;
+                                        if ( '' === $v_agg_domain ) {
+                                            continue;
+                                        }
+                                        ?>
+                                        <li>
+                                            <strong><?php echo esc_html( $v_agg_domain ); ?></strong>
+                                            &mdash;
+                                            <?php
+                                            printf(
+                                                /* translators: %d: number of the business's missed prompts this competitor domain was cited on. */
+                                                esc_html(
+                                                    _n(
+                                                        'cited on %d of your missed questions',
+                                                        'cited on %d of your missed questions',
+                                                        $v_agg_count,
+                                                        'sitestaffr'
+                                                    )
+                                                ),
+                                                $v_agg_count
+                                            );
+                                            ?>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </div>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </div>
+
+                <div id="sitestaffr-visibility-empty" class="sitestaffr-visibility-empty" <?php echo $visibility_latest ? 'style="display:none;"' : ''; ?>>
+                    <p><?php esc_html_e( "No visibility checks yet. We automatically check once a month — or click Check now to see whether AI assistants know about your business today.", 'sitestaffr' ); ?></p>
+                </div>
+
+                <div class="sitestaffr-visibility-prompts">
+                    <h3>
+                        <?php esc_html_e( 'Tracked prompts', 'sitestaffr' ); ?>
+                        <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'The questions we ask AI assistants on your behalf. Auto-seeded from your business profile — add, edit, or remove prompts anytime. Up to 10.', 'sitestaffr' ); ?>">
+                            <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                        </span>
+                    </h3>
+                    <ul id="sitestaffr-visibility-prompts-list" class="sitestaffr-visibility-prompts-list" data-max="<?php echo esc_attr( SiteStaffr_Visibility::MAX_PROMPTS ); ?>">
+                        <?php
+                        foreach ( $visibility_prompts as $v_seed_prompt ) :
+                            if ( ! is_array( $v_seed_prompt ) ) {
+                                continue;
+                            }
+                            $v_seed_id   = isset( $v_seed_prompt['id'] ) ? (string) $v_seed_prompt['id'] : '';
+                            $v_seed_text = isset( $v_seed_prompt['text'] ) ? (string) $v_seed_prompt['text'] : '';
+                            $v_seed_type = ( isset( $v_seed_prompt['type'] ) && 'unbranded' === $v_seed_prompt['type'] ) ? 'unbranded' : 'branded';
+                            ?>
+                            <li class="sitestaffr-visibility-prompt-row" data-id="<?php echo esc_attr( $v_seed_id ); ?>">
+                                <input type="text" class="regular-text sitestaffr-visibility-prompt-input" value="<?php echo esc_attr( $v_seed_text ); ?>" maxlength="200" aria-label="<?php esc_attr_e( 'Prompt text', 'sitestaffr' ); ?>" />
+                                <select class="sitestaffr-visibility-prompt-type" aria-label="<?php esc_attr_e( 'Prompt type', 'sitestaffr' ); ?>">
+                                    <option value="branded" <?php selected( $v_seed_type, 'branded' ); ?>><?php esc_html_e( 'Branded', 'sitestaffr' ); ?></option>
+                                    <option value="unbranded" <?php selected( $v_seed_type, 'unbranded' ); ?>><?php esc_html_e( 'Local/Unbranded', 'sitestaffr' ); ?></option>
+                                </select>
+                                <button type="button" class="button button-small button-link-delete sitestaffr-visibility-prompt-delete" aria-label="<?php esc_attr_e( 'Delete prompt', 'sitestaffr' ); ?>">
+                                    <span class="dashicons dashicons-trash" aria-hidden="true"></span>
+                                </button>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <div class="sitestaffr-visibility-prompts-actions">
+                        <button type="button" id="sitestaffr-visibility-prompts-add" class="button">
+                            <span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+                            <?php esc_html_e( 'Add prompt', 'sitestaffr' ); ?>
+                        </button>
+                        <button type="button" id="sitestaffr-visibility-prompts-save" class="button button-primary">
+                            <span class="dashicons dashicons-saved" aria-hidden="true"></span>
+                            <?php esc_html_e( 'Save prompts', 'sitestaffr' ); ?>
+                        </button>
+                        <span id="sitestaffr-visibility-prompts-status" class="sitestaffr-inline-status" aria-live="polite"></span>
+                    </div>
+                </div>
+
             </div>
         </section>
     </div>

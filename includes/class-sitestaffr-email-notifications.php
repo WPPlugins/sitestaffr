@@ -332,6 +332,162 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
+     * Send the monthly "AI visibility" report email for a completed run.
+     *
+     * Recipients are the Blog Agent's own email list (resolve_blog_recipients(),
+     * NO fallback to conversation notifications — same rule as the blog-ready
+     * notice). The middleware's /send-visibility-report route is per-recipient
+     * with no CC support, so each configured address (primary + CC) gets its
+     * own signed POST.
+     *
+     * Called by SiteStaffr_Visibility::run_tick() after record_run() has
+     * already appended this run to history — so the "previous" trend point is
+     * the second-to-last history entry, not the last.
+     *
+     * @since 1.36.0
+     * @param array $run Completed visibility run (score/prompts/date/byPlatform).
+     * @return bool True if at least one recipient's email was sent successfully.
+     */
+    public function send_visibility_report( array $run ) {
+        list( $primary, $cc ) = $this->resolve_blog_recipients();
+
+        $recipients = array();
+        $seen       = array();
+        if ( ! empty( $primary ) ) {
+            $recipients[] = $primary;
+            $seen[ strtolower( $primary ) ] = true;
+        }
+        foreach ( $cc as $cc_email ) {
+            $key = strtolower( $cc_email );
+            if ( isset( $seen[ $key ] ) ) {
+                continue;
+            }
+            $seen[ $key ] = true;
+            $recipients[] = $cc_email;
+        }
+
+        if ( empty( $recipients ) ) {
+            return false;
+        }
+
+        $settings      = get_option( 'sitestaffr_settings', array() );
+        $business_name = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr';
+
+        $score_source = ( isset( $run['score'] ) && is_array( $run['score'] ) ) ? $run['score'] : array();
+        $score        = array(
+            'cited' => isset( $score_source['cited'] ) ? (int) $score_source['cited'] : 0,
+            'total' => isset( $score_source['total'] ) ? (int) $score_source['total'] : 0,
+        );
+
+        // Per-engine breakdown for the email, mirroring the dashboard tiles.
+        $by_platform    = ( isset( $run['byPlatform'] ) && is_array( $run['byPlatform'] ) ) ? $run['byPlatform'] : array();
+        $email_platform = array();
+        foreach ( array( 'perplexity', 'chatgpt', 'gemini' ) as $platform_key ) {
+            $p = ( isset( $by_platform[ $platform_key ] ) && is_array( $by_platform[ $platform_key ] ) ) ? $by_platform[ $platform_key ] : array();
+            $email_platform[ $platform_key ] = array(
+                'cited'     => isset( $p['cited'] ) ? max( 0, (int) $p['cited'] ) : 0,
+                'total'     => isset( $p['total'] ) ? max( 0, (int) $p['total'] ) : 0,
+                'available' => ! empty( $p['available'] ),
+            );
+        }
+
+        // "Who's showing up instead" — top competitors from the aggregate roll-up.
+        $aggregate         = ( isset( $run['competitorsAggregate'] ) && is_array( $run['competitorsAggregate'] ) ) ? $run['competitorsAggregate'] : array();
+        $email_competitors = array();
+        foreach ( array_slice( $aggregate, 0, 5 ) as $row ) {
+            if ( ! is_array( $row ) || empty( $row['domain'] ) ) {
+                continue;
+            }
+            $email_competitors[] = array(
+                'domain' => (string) $row['domain'],
+                'count'  => isset( $row['count'] ) ? max( 0, (int) $row['count'] ) : 0,
+            );
+        }
+
+        $email_data = array(
+            'business_name' => $business_name,
+            'score'         => $score,
+            'trend_delta'   => $this->calculate_visibility_trend_delta( $score['cited'] ),
+            'by_platform'   => $email_platform,
+            'competitors'   => $email_competitors,
+            'top_gap'       => $this->find_visibility_top_gap( $run ),
+            'dashboard_url' => admin_url( 'admin.php?page=sitestaffr-my-agent&agent=blog&tab=visibility' ),
+        );
+
+        $sent_any = false;
+        foreach ( $recipients as $recipient ) {
+            $result = $this->send_via_middleware(
+                SiteStaffr_Public_Middleware_Client::path_send_visibility_report_email(),
+                $recipient,
+                $email_data
+            );
+            if ( $result ) {
+                $sent_any = true;
+            }
+            SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Email: visibility report to %s — %s', $recipient, $result ? 'SUCCESS' : 'FAILED' ) );
+        }
+
+        return $sent_any;
+    }
+
+    /**
+     * Trend delta vs. the previous history point.
+     *
+     * record_run() has already appended the current run to
+     * SiteStaffr_Visibility::get_state()['history'] by the time this runs
+     * (see run_tick()), so the "previous" point is the second-to-last entry,
+     * not the last. Returns 0 when there is no prior point.
+     *
+     * @since 1.36.0
+     * @param int $current_cited Current run's score.cited.
+     * @return int
+     */
+    private function calculate_visibility_trend_delta( $current_cited ) {
+        if ( ! class_exists( 'SiteStaffr_Visibility' ) ) {
+            return 0;
+        }
+
+        $state   = SiteStaffr_Visibility::get_state();
+        $history = is_array( $state['history'] ) ? $state['history'] : array();
+        if ( count( $history ) < 2 ) {
+            return 0;
+        }
+
+        $previous       = $history[ count( $history ) - 2 ];
+        $previous_cited = ( is_array( $previous ) && isset( $previous['score']['cited'] ) ) ? (int) $previous['score']['cited'] : 0;
+
+        return (int) $current_cited - $previous_cited;
+    }
+
+    /**
+     * The single biggest visibility gap: the first tracked prompt that was
+     * NOT cited, plus its first listed competitor. Null when every tracked
+     * prompt was cited (or there are no prompts).
+     *
+     * @since 1.36.0
+     * @param array $run Completed visibility run.
+     * @return array|null { text, competitor }
+     */
+    private function find_visibility_top_gap( array $run ) {
+        $prompts = ( isset( $run['prompts'] ) && is_array( $run['prompts'] ) ) ? $run['prompts'] : array();
+
+        foreach ( $prompts as $prompt ) {
+            if ( ! is_array( $prompt ) || ! empty( $prompt['cited'] ) ) {
+                continue;
+            }
+
+            $competitors = ( isset( $prompt['competitors'] ) && is_array( $prompt['competitors'] ) ) ? $prompt['competitors'] : array();
+
+            return array(
+                'text'       => isset( $prompt['text'] ) ? (string) $prompt['text'] : '',
+                'competitor' => ! empty( $competitors[0] ) ? (string) $competitors[0] : '',
+            );
+        }
+
+        return null;
+    }
+
+    /**
      * Send a one-time welcome email after the setup wizard completes.
      *
      * Fires on the sitestaffr_setup_wizard_completed action. Send-once guarded

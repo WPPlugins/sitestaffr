@@ -72,6 +72,9 @@ class SiteStaffr_Deactivator {
 		wp_clear_scheduled_hook( 'sitestaffr_blog_autopilot_tick' );
 		wp_clear_scheduled_hook( 'sitestaffr_blog_index_rebuild' );
 		wp_clear_scheduled_hook( 'sitestaffr_blog_pickup_poll' );
+		// Visibility tracker's monthly tick re-arms itself via activation / the
+		// admin_init self-heal in class-sitestaffr.php.
+		wp_clear_scheduled_hook( 'sitestaffr_visibility_tick' );
 
 		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );

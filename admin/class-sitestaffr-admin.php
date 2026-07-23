@@ -31,6 +31,7 @@ require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-report
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-knowledge-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-agent-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-blog-ajax.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-visibility-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin-view-query-service.php';
 
 
@@ -60,6 +61,7 @@ class SiteStaffr_Admin {
     use SiteStaffr_Admin_Knowledge_Ajax_Trait;
     use SiteStaffr_Admin_Agent_Ajax_Trait;
     use SiteStaffr_Admin_Blog_Ajax_Trait;
+    use SiteStaffr_Admin_Visibility_Ajax_Trait;
 
     /**
      * Maximum allowed length for business description.
@@ -936,6 +938,11 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_blog_update_topic', array( $this, 'ajax_blog_update_topic' ) );
         add_action( 'wp_ajax_sitestaffr_blog_suggest_topic', array( $this, 'ajax_blog_suggest_topic' ) );
 
+        // AI-Visibility Tracker (admin-only — no wp_ajax_nopriv_ counterparts).
+        add_action( 'wp_ajax_sitestaffr_visibility_check_now', array( $this, 'ajax_visibility_check_now' ) );
+        add_action( 'wp_ajax_sitestaffr_visibility_send_report', array( $this, 'ajax_visibility_send_report' ) );
+        add_action( 'wp_ajax_sitestaffr_visibility_update_prompts', array( $this, 'ajax_visibility_update_prompts' ) );
+
     }
 
     /**
@@ -1170,6 +1177,15 @@ class SiteStaffr_Admin {
                 SITESTAFFR_PLUGIN_URL . 'admin/css/admin-blog-agent.css',
                 array( $this->plugin_name . '-admin-my-agent' ),
                 SITESTAFFR_VERSION,
+                'all'
+            );
+            // AI Visibility Tracker CSS (Task 16/B6 — the "AI Visibility" tab
+            // inside the Blog Agent view; same page condition as its neighbors).
+            wp_enqueue_style(
+                $this->plugin_name . '-admin-visibility',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/admin-visibility.css',
+                array( $this->plugin_name . '-admin-blog-agent' ),
+                self::asset_version( 'admin/css/admin-visibility.css' ),
                 'all'
             );
         }
@@ -1767,6 +1783,57 @@ class SiteStaffr_Admin {
                         'autopilot_enabled' => ! empty( $blog_settings['autopilot_enabled'] ),
                     ),
                 ) );
+
+            // AI Visibility Tracker JS (Task 16/B6). Nonce action string
+            // MUST be 'sitestaffr_visibility' — it is what
+            // check_ajax_referer( 'sitestaffr_visibility', 'nonce' ) in
+            // trait-sitestaffr-admin-visibility-ajax.php verifies against.
+            wp_enqueue_script(
+                $this->plugin_name . '-admin-visibility',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/admin-visibility.js',
+                array( 'jquery', $this->plugin_name . '-modal' ),
+                self::asset_version( 'admin/js/admin-visibility.js' ),
+                true
+            );
+            wp_localize_script( $this->plugin_name . '-admin-visibility', 'sitestaffrVisibilityData', array(
+                'ajaxurl'   => admin_url( 'admin-ajax.php' ),
+                'nonce'     => wp_create_nonce( 'sitestaffr_visibility' ),
+                'platforms' => array(
+                    'perplexity' => __( 'Perplexity', 'sitestaffr' ),
+                    'chatgpt'    => __( 'ChatGPT', 'sitestaffr' ),
+                    'gemini'     => __( 'Gemini', 'sitestaffr' ),
+                ),
+                'i18n' => array(
+                    'checking'           => __( 'Checking...', 'sitestaffr' ),
+                    'checkFailed'        => __( 'Visibility check failed. Please try again.', 'sitestaffr' ),
+                    'unavailable'        => __( 'Unavailable', 'sitestaffr' ),
+                    'byPrompt'           => __( 'By prompt', 'sitestaffr' ),
+                    'whosBeatingYou'     => __( "Who's beating you", 'sitestaffr' ),
+                    'citedLabel'         => __( 'cited', 'sitestaffr' ),
+                    'onLabel'            => __( 'on', 'sitestaffr' ),
+                    'notCitedLabel'      => __( 'not cited', 'sitestaffr' ),
+                    'headlineTemplate'   => __( 'Visible in %1$d of %2$d AI answers', 'sitestaffr' ),
+                    'trendUp'            => __( 'Up from your last check', 'sitestaffr' ),
+                    'trendDown'          => __( 'Down from your last check', 'sitestaffr' ),
+                    'trendFlat'          => __( 'No change since your last check', 'sitestaffr' ),
+                    'citedOnMissedOne'   => __( 'cited on 1 of your missed questions', 'sitestaffr' ),
+                    'citedOnMissedOther' => __( 'cited on %d of your missed questions', 'sitestaffr' ),
+                    'remainingOne'       => __( '%d on-demand check remaining this month.', 'sitestaffr' ),
+                    'remainingOther'     => __( '%d on-demand checks remaining this month.', 'sitestaffr' ),
+                    'sendingReport'      => __( 'Sending...', 'sitestaffr' ),
+                    'reportSent'         => __( 'Sent to your inbox.', 'sitestaffr' ),
+                    'reportFailed'       => __( 'Could not send the report. Please try again.', 'sitestaffr' ),
+                    'promptTextLabel'    => __( 'Prompt text', 'sitestaffr' ),
+                    'promptTypeLabel'    => __( 'Prompt type', 'sitestaffr' ),
+                    'brandedLabel'       => __( 'Branded', 'sitestaffr' ),
+                    'unbrandedLabel'     => __( 'Local/Unbranded', 'sitestaffr' ),
+                    'deletePrompt'       => __( 'Delete prompt', 'sitestaffr' ),
+                    'maxPrompts'         => __( 'You can track up to 10 prompts.', 'sitestaffr' ),
+                    'saving'             => __( 'Saving...', 'sitestaffr' ),
+                    'saved'              => __( 'Saved!', 'sitestaffr' ),
+                    'saveFailed'         => __( 'Save failed. Please try again.', 'sitestaffr' ),
+                ),
+            ) );
         }
 
         // Buy More Minutes modal assets on all SiteStaffr admin pages except setup wizard.

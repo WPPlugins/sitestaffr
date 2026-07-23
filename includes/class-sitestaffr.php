@@ -229,6 +229,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
 
         /**
+         * AI-Visibility Tracker — state store + prompt seeding from the business profile.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-visibility.php';
+
+        /**
          * Background Business Identity job — learns the site on cron so the work
          * survives the owner closing the wizard tab.
          */
@@ -250,6 +255,11 @@ class SiteStaffr {
         // tick generates the post and reschedules itself. All schedule/queue/budget
         // state lives in this site's own database.
         add_action( 'sitestaffr_blog_autopilot_tick', array( 'SiteStaffr_Blog_Manager', 'run_autopilot_tick' ) );
+
+        // AI-Visibility Tracker: same self-rescheduling single-event pattern as
+        // the blog autopilot tick above, but monthly and with no plugin-side
+        // enable toggle — see SiteStaffr_Visibility::reschedule() for why.
+        add_action( 'sitestaffr_visibility_tick', array( 'SiteStaffr_Visibility', 'run_tick' ) );
 
         // Pull-delivery poller: recovers posts whose middleware push was blocked
         // by host bot-protection (parked middleware-side, 24h TTL). Every 5 min.
@@ -285,6 +295,14 @@ class SiteStaffr {
             $blog_settings = SiteStaffr_Blog_Manager::get_settings();
             if ( ! empty( $blog_settings['autopilot_enabled'] ) && ! wp_next_scheduled( 'sitestaffr_blog_autopilot_tick' ) ) {
                 SiteStaffr_Blog_Manager::reschedule_autopilot();
+            }
+        } );
+
+        // Same self-heal for the visibility tracker's monthly tick (always
+        // scheduled — see SiteStaffr_Visibility::reschedule()).
+        add_action( 'admin_init', function () {
+            if ( ! wp_next_scheduled( 'sitestaffr_visibility_tick' ) ) {
+                SiteStaffr_Visibility::reschedule();
             }
         } );
 

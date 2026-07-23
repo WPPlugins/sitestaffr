@@ -1,0 +1,275 @@
+/**
+ * AI Visibility Tracker — dashboard card styles (Task 16 / B6).
+ *
+ * Scoped under .sitestaffr-blog-agent so it inherits the Blog Agent page's
+ * card/typography conventions (admin-blog-agent.css) without redefining them.
+ *
+ * @package    SiteStaffr
+ * @subpackage SiteStaffr/admin/css
+ * @since      1.36.0
+ */
+
+.sitestaffr-blog-agent .sitestaffr-visibility-card-header {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 18px;
+}
+
+.sitestaffr-visibility-checknow-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.sitestaffr-visibility-checknow-wrap .button .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+    vertical-align: text-bottom;
+    margin-right: 2px;
+}
+
+#sitestaffr-visibility-checknow-status {
+    font-size: 13px;
+    color: var(--sitestaffr-text-soft, #50575e);
+}
+
+/* Headline */
+.sitestaffr-visibility-headline {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.sitestaffr-visibility-headline-text {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--sitestaffr-teal-dark, #00838f);
+}
+
+.sitestaffr-visibility-trend {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: help;
+}
+
+.sitestaffr-visibility-trend.is-up {
+    color: #10b981;
+}
+
+.sitestaffr-visibility-trend.is-down {
+    color: #991b1b;
+}
+
+.sitestaffr-visibility-trend.is-flat {
+    color: #7c8694;
+}
+
+.sitestaffr-visibility-run-date {
+    font-size: 12px;
+    color: #7c8694;
+}
+
+/* Per-platform tallies */
+.sitestaffr-visibility-platforms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.sitestaffr-visibility-platform-tile {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 140px;
+    flex: 1 1 140px;
+    padding: 10px 14px;
+    border: 1px solid var(--sitestaffr-border, #e8e2d8);
+    border-radius: 8px;
+    background: #faf8f4;
+}
+
+.sitestaffr-visibility-platform-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.sitestaffr-visibility-platform-count {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--sitestaffr-teal, #1fb6cc);
+}
+
+.sitestaffr-visibility-platform-count.sitestaffr-visibility-platform-unavailable {
+    font-size: 12px;
+    font-weight: 500;
+    font-style: italic;
+    color: #a7aaad;
+}
+
+/* Per-prompt drill-down */
+.sitestaffr-visibility-drilldown h3,
+.sitestaffr-visibility-competitors h3,
+.sitestaffr-visibility-prompts h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.sitestaffr-visibility-prompt-results {
+    list-style: none;
+    margin: 0 0 18px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sitestaffr-visibility-prompt-result {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: #faf8f4;
+    font-size: 13px;
+}
+
+.sitestaffr-visibility-prompt-result.is-cited {
+    border-left: 3px solid #10b981;
+}
+
+.sitestaffr-visibility-prompt-result.is-missed {
+    border-left: 3px solid #991b1b;
+}
+
+.sitestaffr-visibility-prompt-icon {
+    flex-shrink: 0;
+    font-weight: 700;
+}
+
+.sitestaffr-visibility-prompt-result.is-cited .sitestaffr-visibility-prompt-icon {
+    color: #10b981;
+}
+
+.sitestaffr-visibility-prompt-result.is-missed .sitestaffr-visibility-prompt-icon {
+    color: #991b1b;
+}
+
+.sitestaffr-visibility-prompt-text {
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.sitestaffr-visibility-prompt-detail {
+    color: #50575e;
+    word-break: break-word;
+}
+
+/* Who's beating you */
+.sitestaffr-visibility-competitors {
+    margin-bottom: 18px;
+}
+
+.sitestaffr-visibility-competitors-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    color: #50575e;
+}
+
+.sitestaffr-visibility-competitors-list strong {
+    color: #1d2327;
+}
+
+/* Empty state */
+.sitestaffr-visibility-empty {
+    color: #646970;
+    font-style: italic;
+    margin-bottom: 12px;
+}
+
+/* Editable prompt list */
+.sitestaffr-visibility-prompts {
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid #f0ebe0;
+}
+
+.sitestaffr-visibility-prompts-list {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sitestaffr-visibility-prompt-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-input {
+    flex: 1 1 320px;
+    min-width: 200px;
+}
+
+.sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-type {
+    flex: 0 0 auto;
+    min-width: 160px;
+}
+
+.sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-delete {
+    flex-shrink: 0;
+}
+
+.sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-delete .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+}
+
+.sitestaffr-visibility-prompts-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 782px) {
+    .sitestaffr-visibility-card-header {
+        height: auto;
+    }
+
+    .sitestaffr-visibility-platform-tile {
+        flex: 1 1 100%;
+    }
+
+    .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-input,
+    .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-type {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+}

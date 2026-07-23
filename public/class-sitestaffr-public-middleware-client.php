@@ -196,6 +196,39 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
+	 * Monthly "AI visibility" report email middleware path.
+	 *
+	 * @since 1.36.0
+	 *
+	 * @return string
+	 */
+	public static function path_send_visibility_report_email() {
+		return '/api/email/send-visibility-report';
+	}
+
+	/**
+	 * AI-Visibility run middleware path.
+	 *
+	 * @since 1.36.0
+	 *
+	 * @return string
+	 */
+	public static function path_visibility_run() {
+		return '/api/v1/visibility/run';
+	}
+
+	/**
+	 * AI-Visibility seed-prompts middleware path.
+	 *
+	 * @since 1.36.0
+	 *
+	 * @return string
+	 */
+	public static function path_visibility_seed_prompts() {
+		return '/api/v1/visibility/seed-prompts';
+	}
+
+	/**
 	 * Email request middleware timeout in seconds.
 	 *
 	 * @since 0.14.269
