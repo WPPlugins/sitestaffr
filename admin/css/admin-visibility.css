@@ -1,31 +1,148 @@
 /**
- * AI Visibility Tracker — dashboard card styles (Task 16 / B6).
+ * AI Visibility Tracker — dashboard card styles.
  *
- * Scoped under .sitestaffr-blog-agent so it inherits the Blog Agent page's
- * card/typography conventions (admin-blog-agent.css) without redefining them.
+ * A compact analytics console for the technical wp-admin persona: a stat band
+ * (score + per-engine breakdown + actions) over a two-column data area
+ * (prompt table + competitor rail), then the editable prompt list. Uses the
+ * shared --sitestaffr-* design tokens (sitestaffr-global.css) — no literals.
+ *
+ * The card header carries no controls, so it inherits the standard 60px
+ * settings-card header (sitestaffr-settings.css) and matches every other card.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/admin/css
  * @since      1.36.0
  */
 
-.sitestaffr-blog-agent .sitestaffr-visibility-card-header {
-    height: auto;
-    min-height: 60px;
+.sitestaffr-visibility-card [hidden] { display: none !important; }
+
+/* ============================ Summary band ============================ */
+.sitestaffr-visibility-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--sitestaffr-space-xl, 22px);
     flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 18px;
+    padding: 14px 18px;
+    background: var(--sitestaffr-bg-alt, #FAF8F4);
+    border: 1px solid var(--sitestaffr-border, #E8E2D8);
+    border-radius: var(--sitestaffr-radius-lg, 8px);
 }
 
-.sitestaffr-visibility-checknow-wrap {
+.sitestaffr-visibility-score {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sitestaffr-visibility-score-top {
     display: flex;
     align-items: center;
     gap: 10px;
+}
+
+.sitestaffr-visibility-num {
+    display: inline-flex;
+    align-items: baseline;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.sitestaffr-visibility-num b {
+    font-size: 34px;
+    font-weight: 800;
+    color: var(--sitestaffr-teal-dark, #00838F);
+    letter-spacing: -0.02em;
+}
+
+.sitestaffr-visibility-num .den {
+    font-size: 19px;
+    font-weight: 600;
+    color: var(--sitestaffr-text-muted, #646970);
+    margin-left: 4px;
+}
+
+.sitestaffr-visibility-score-lab {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--sitestaffr-text-soft, #50575E);
+    white-space: nowrap;
+}
+
+.sitestaffr-visibility-trend {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+.sitestaffr-visibility-trend.is-flat { background: #edeef0; color: var(--sitestaffr-text-muted, #646970); }
+.sitestaffr-visibility-trend.is-up   { background: #e3f6ee; color: #0a7c53; }
+.sitestaffr-visibility-trend.is-down { background: #fbe9e9; color: var(--sitestaffr-red, #D63638); }
+
+.sitestaffr-visibility-vr {
+    width: 1px;
+    align-self: stretch;
+    background: var(--sitestaffr-border, #E8E2D8);
+    margin: 2px 0;
+}
+
+.sitestaffr-visibility-engines {
+    display: flex;
+    gap: 18px;
+    font-variant-numeric: tabular-nums;
+}
+
+.sitestaffr-visibility-eng {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sitestaffr-visibility-eng .k {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+.sitestaffr-visibility-eng .v {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--sitestaffr-teal, #1FB6CC);
+}
+
+.sitestaffr-visibility-eng .v.na {
+    font-size: 15px;
+    font-weight: 600;
+    color: #a7aaad;
+    cursor: help;
+}
+
+.sitestaffr-visibility-summary-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
     flex-wrap: wrap;
 }
 
-.sitestaffr-visibility-checknow-wrap .button .dashicons {
+.sitestaffr-visibility-meta {
+    font-size: 12px;
+    color: var(--sitestaffr-text-muted, #646970);
+    white-space: nowrap;
+}
+
+.sitestaffr-visibility-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.sitestaffr-visibility-actions .button .dashicons {
     font-size: 16px;
     width: 16px;
     height: 16px;
@@ -34,186 +151,163 @@
     margin-right: 2px;
 }
 
-#sitestaffr-visibility-checknow-status {
-    font-size: 13px;
-    color: var(--sitestaffr-text-soft, #50575e);
+.sitestaffr-visibility-status {
+    font-size: 12.5px;
+    color: var(--sitestaffr-text-soft, #50575E);
 }
 
-/* Headline */
-.sitestaffr-visibility-headline {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 16px;
+/* ============================ Data area ============================ */
+.sitestaffr-visibility-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(230px, 1fr);
+    gap: 22px;
+    margin-top: 20px;
 }
+.sitestaffr-visibility-grid.is-single { grid-template-columns: 1fr; }
 
-.sitestaffr-visibility-headline-text {
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--sitestaffr-teal-dark, #00838f);
-}
-
-.sitestaffr-visibility-trend {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    font-weight: 700;
-    cursor: help;
-}
-
-.sitestaffr-visibility-trend.is-up {
-    color: #10b981;
-}
-
-.sitestaffr-visibility-trend.is-down {
-    color: #991b1b;
-}
-
-.sitestaffr-visibility-trend.is-flat {
-    color: #7c8694;
-}
-
-.sitestaffr-visibility-run-date {
-    font-size: 12px;
-    color: #7c8694;
-}
-
-/* Per-platform tallies */
-.sitestaffr-visibility-platforms {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 18px;
-}
-
-.sitestaffr-visibility-platform-tile {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-width: 140px;
-    flex: 1 1 140px;
-    padding: 10px 14px;
-    border: 1px solid var(--sitestaffr-border, #e8e2d8);
-    border-radius: 8px;
-    background: #faf8f4;
-}
-
-.sitestaffr-visibility-platform-name {
-    font-size: 13px;
-    font-weight: 600;
-    color: #1d2327;
-}
-
-.sitestaffr-visibility-platform-count {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--sitestaffr-teal, #1fb6cc);
-}
-
-.sitestaffr-visibility-platform-count.sitestaffr-visibility-platform-unavailable {
-    font-size: 12px;
-    font-weight: 500;
-    font-style: italic;
-    color: #a7aaad;
-}
-
-/* Per-prompt drill-down */
-.sitestaffr-visibility-drilldown h3,
-.sitestaffr-visibility-competitors h3,
-.sitestaffr-visibility-prompts h3 {
-    margin: 0 0 8px;
-    font-size: 14px;
-    font-weight: 600;
-    color: #1d2327;
-}
-
-.sitestaffr-visibility-prompt-results {
-    list-style: none;
-    margin: 0 0 18px;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.sitestaffr-visibility-prompt-result {
+.sitestaffr-visibility-block-h {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    padding: 8px 12px;
-    border-radius: 6px;
-    background: #faf8f4;
+    margin: 0 0 9px;
+}
+.sitestaffr-visibility-block-h h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sitestaffr-text, #1D2327);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.sitestaffr-visibility-block-h .meta {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+/* By-prompt table */
+.sitestaffr-visibility-tbl {
+    width: 100%;
+    border-collapse: collapse;
     font-size: 13px;
 }
-
-.sitestaffr-visibility-prompt-result.is-cited {
-    border-left: 3px solid #10b981;
-}
-
-.sitestaffr-visibility-prompt-result.is-missed {
-    border-left: 3px solid #991b1b;
-}
-
-.sitestaffr-visibility-prompt-icon {
-    flex-shrink: 0;
+.sitestaffr-visibility-tbl thead th {
+    text-align: left;
+    font-size: 10.5px;
     font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--sitestaffr-text-muted, #646970);
+    padding: 0 0 6px;
+    border-bottom: 1px solid var(--sitestaffr-border, #E8E2D8);
 }
-
-.sitestaffr-visibility-prompt-result.is-cited .sitestaffr-visibility-prompt-icon {
-    color: #10b981;
+.sitestaffr-visibility-tbl tbody td {
+    padding: 9px 0;
+    border-bottom: 1px solid var(--sitestaffr-border-soft, #F0EBE0);
+    vertical-align: top;
 }
+.sitestaffr-visibility-tbl tbody tr:last-child td { border-bottom: 0; }
+.sitestaffr-visibility-tbl .c-q { padding-right: 16px; }
 
-.sitestaffr-visibility-prompt-result.is-missed .sitestaffr-visibility-prompt-icon {
-    color: #991b1b;
+.sitestaffr-visibility-tbl .q-cell {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
 }
-
-.sitestaffr-visibility-prompt-text {
-    font-weight: 600;
-    color: #1d2327;
+.sitestaffr-visibility-tbl .mk {
+    display: inline-flex;
+    width: 16px;
+    flex-shrink: 0;
+    font-weight: 800;
+    font-size: 12px;
 }
+.sitestaffr-visibility-tbl .tr-cited .mk { color: var(--sitestaffr-green, #10B981); }
+.sitestaffr-visibility-tbl .tr-miss .mk  { color: var(--sitestaffr-red, #D63638); }
+.sitestaffr-visibility-tbl .q-text { font-weight: 600; color: var(--sitestaffr-text, #1D2327); }
+.sitestaffr-visibility-tbl .c-res { color: var(--sitestaffr-text-soft, #50575E); }
+.sitestaffr-visibility-tbl .res-ok { color: #0a7c53; font-weight: 500; }
+.sitestaffr-visibility-tbl .res-no { color: var(--sitestaffr-text-muted, #646970); }
+.sitestaffr-visibility-tbl .res-no b { color: var(--sitestaffr-text-soft, #50575E); font-weight: 600; }
 
-.sitestaffr-visibility-prompt-detail {
-    color: #50575e;
-    word-break: break-word;
+/* Competitor rail */
+.sitestaffr-visibility-rail {
+    background: var(--sitestaffr-bg-alt, #FAF8F4);
+    border: 1px solid var(--sitestaffr-border, #E8E2D8);
+    border-radius: var(--sitestaffr-radius-lg, 8px);
+    padding: 14px 14px 8px;
 }
-
-/* Who's beating you */
-.sitestaffr-visibility-competitors {
-    margin-bottom: 18px;
-}
-
-.sitestaffr-visibility-competitors-list {
+.sitestaffr-visibility-rail .sitestaffr-visibility-block-h { margin-bottom: 10px; }
+.sitestaffr-visibility-rank {
     list-style: none;
     margin: 0;
     padding: 0;
+    font-variant-numeric: tabular-nums;
+}
+.sitestaffr-visibility-rank li {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--sitestaffr-border-soft, #F0EBE0);
     font-size: 13px;
-    color: #50575e;
+}
+.sitestaffr-visibility-rank li:last-child { border-bottom: 0; }
+.sitestaffr-visibility-rank .d {
+    font-weight: 600;
+    color: var(--sitestaffr-text, #1D2327);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sitestaffr-visibility-rank .c {
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--sitestaffr-text-soft, #50575E);
+    background: #fff;
+    border: 1px solid var(--sitestaffr-border, #E8E2D8);
+    border-radius: 20px;
+    padding: 1px 9px;
+    min-width: 26px;
+    text-align: center;
+    cursor: default;
 }
 
-.sitestaffr-visibility-competitors-list strong {
-    color: #1d2327;
-}
-
-/* Empty state */
+/* ============================ Empty state ============================ */
 .sitestaffr-visibility-empty {
-    color: #646970;
-    font-style: italic;
-    margin-bottom: 12px;
+    color: var(--sitestaffr-text-muted, #646970);
+    padding: 8px 0 4px;
+}
+.sitestaffr-visibility-empty > p { margin: 0 0 12px; max-width: 620px; }
+.sitestaffr-visibility-empty-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+}
+.sitestaffr-visibility-empty .button .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+    vertical-align: text-bottom;
+    margin-right: 2px;
 }
 
-/* Editable prompt list */
+/* ============================ Tracked prompts (configure) ============ */
 .sitestaffr-visibility-prompts {
-    margin-top: 8px;
+    margin-top: 24px;
     padding-top: 16px;
-    border-top: 1px solid #f0ebe0;
+    border-top: 1px solid var(--sitestaffr-border-soft, #F0EBE0);
 }
-
+.sitestaffr-visibility-prompts .sitestaffr-visibility-block-h { margin-bottom: 2px; }
+.sitestaffr-visibility-prompts-lead {
+    font-size: 12.5px;
+    color: var(--sitestaffr-text-muted, #646970);
+    margin: 4px 0 12px;
+    max-width: 640px;
+}
 .sitestaffr-visibility-prompts-list {
     list-style: none;
     margin: 0 0 12px;
@@ -222,51 +316,55 @@
     flex-direction: column;
     gap: 8px;
 }
-
 .sitestaffr-visibility-prompt-row {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
 }
-
 .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-input {
     flex: 1 1 320px;
     min-width: 200px;
 }
-
 .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-type {
     flex: 0 0 auto;
     min-width: 160px;
 }
-
-.sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-delete {
-    flex-shrink: 0;
-}
-
+.sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-delete { flex-shrink: 0; }
 .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-delete .dashicons {
     font-size: 16px;
     width: 16px;
     height: 16px;
     line-height: 16px;
 }
-
 .sitestaffr-visibility-prompts-actions {
     display: flex;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
 }
+.sitestaffr-visibility-prompts-actions .button .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+    vertical-align: text-bottom;
+    margin-right: 2px;
+}
+
+/* ============================ Responsive ============================ */
+@media (max-width: 900px) {
+    .sitestaffr-visibility-grid { grid-template-columns: 1fr; }
+}
 
 @media (max-width: 782px) {
-    .sitestaffr-visibility-card-header {
-        height: auto;
+    .sitestaffr-visibility-summary { gap: 14px; }
+    .sitestaffr-visibility-vr { display: none; }
+    .sitestaffr-visibility-summary-right {
+        margin-left: 0;
+        width: 100%;
+        justify-content: space-between;
     }
-
-    .sitestaffr-visibility-platform-tile {
-        flex: 1 1 100%;
-    }
-
     .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-input,
     .sitestaffr-visibility-prompt-row .sitestaffr-visibility-prompt-type {
         flex: 1 1 100%;

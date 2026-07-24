@@ -1,14 +1,18 @@
 /**
- * AI Visibility Tracker — dashboard card behavior (Task 16 / B6).
+ * AI Visibility Tracker — dashboard card behavior.
  *
- * "Check now" + prompt editing against the two AJAX actions built in Task 14
- * (sitestaffr_visibility_check_now / sitestaffr_visibility_update_prompts).
+ * Runs on-demand checks (Refresh / Run first check), emails the report, and
+ * edits the tracked-prompt list against the three AJAX actions
+ * (sitestaffr_visibility_check_now / _send_report / _update_prompts).
  *
  * SECURITY: every value that can originate from the AJAX `run` payload or a
  * prompt the owner typed (prompt text, competitor domains, platform keys) is
  * rendered via `textContent` / DOM properties only — never `.html()` /
  * `innerHTML`. See admin/views/admin-blog-agent.php for the matching
- * server-rendered markup this mirrors.
+ * server-rendered markup this mirrors (the two must stay in sync).
+ *
+ * The run + email buttons are bound by DELEGATION on the card, because
+ * renderRun() rebuilds the summary band (and its buttons) after each check.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/admin/js
@@ -20,6 +24,7 @@
     var data = window.sitestaffrVisibilityData || {};
     var i18n = data.i18n || {};
     var platformLabels = data.platforms || {};
+    var PROVIDERS = ['perplexity', 'chatgpt', 'gemini'];
 
     function el(tag, opts) {
         var node = document.createElement(tag);
@@ -54,157 +59,227 @@
         return platformLabels[key] || key;
     }
 
-    // ---- Result rendering (headline / platforms / drilldown / competitors) ----
-
-    function buildHeadline(cited, total, prevCited, isoDate) {
-        var headline = el('div', { className: 'sitestaffr-visibility-headline' });
-
-        var template = i18n.headlineTemplate || 'Visible in %1$d of %2$d AI answers';
-        var text = template.replace('%1$d', String(cited)).replace('%2$d', String(total));
-        headline.appendChild(el('span', { className: 'sitestaffr-visibility-headline-text', text: text }));
-
-        if (prevCited !== null && typeof prevCited !== 'undefined') {
-            var trendClass, trendSymbol, trendTitle;
-            if (cited > prevCited) {
-                trendClass = 'is-up';
-                trendSymbol = '▲';
-                trendTitle = i18n.trendUp || 'Up from your last check';
-            } else if (cited < prevCited) {
-                trendClass = 'is-down';
-                trendSymbol = '▼';
-                trendTitle = i18n.trendDown || 'Down from your last check';
-            } else {
-                trendClass = 'is-flat';
-                trendSymbol = '—';
-                trendTitle = i18n.trendFlat || 'No change since your last check';
-            }
-            headline.appendChild(el('span', {
-                className: 'sitestaffr-visibility-trend ' + trendClass,
-                text: trendSymbol,
-                attrs: { title: trendTitle }
-            }));
+    function formatRunDate(iso) {
+        if (!iso) {
+            return '';
         }
-
-        if (isoDate) {
-            var parsed = new Date(isoDate);
-            if (!isNaN(parsed.getTime())) {
-                var dateText = parsed.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-                headline.appendChild(el('span', { className: 'sitestaffr-visibility-run-date', text: dateText }));
-            }
+        var parsed = new Date(iso);
+        if (isNaN(parsed.getTime())) {
+            return '';
         }
-
-        return headline;
+        return parsed.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
     }
 
-    function buildPlatforms(byPlatform) {
-        var wrap = el('div', { className: 'sitestaffr-visibility-platforms' });
-        var keys = ['perplexity', 'chatgpt', 'gemini'];
+    // ---- Result rendering: summary band + two-column data area ----
 
-        keys.forEach(function (key) {
-            var platformData = (byPlatform && typeof byPlatform[key] === 'object') ? byPlatform[key] : {};
-            var tile = el('div', { className: 'sitestaffr-visibility-platform-tile' });
-            tile.appendChild(el('span', { className: 'sitestaffr-visibility-platform-name', text: platformLabel(key) }));
-
-            if (platformData.available) {
-                var cited = parseInt(platformData.cited, 10) || 0;
-                var total = parseInt(platformData.total, 10) || 0;
-                tile.appendChild(el('span', {
-                    className: 'sitestaffr-visibility-platform-count',
-                    text: cited + '/' + total
-                }));
-            } else {
-                tile.appendChild(el('span', {
-                    className: 'sitestaffr-visibility-platform-count sitestaffr-visibility-platform-unavailable',
-                    text: i18n.unavailable || 'Unavailable'
-                }));
-            }
-
-            wrap.appendChild(tile);
-        });
-
-        return wrap;
-    }
-
-    function promptDetailText(prompt) {
-        if (prompt.cited) {
-            var citedOn = Array.isArray(prompt.citedOn) ? prompt.citedOn : [];
-            var labels = citedOn.map(platformLabel);
-            var text = i18n.citedLabel || 'cited';
-            if (labels.length) {
-                text += ' (' + (i18n.onLabel || 'on') + ' ' + labels.join(', ') + ')';
-            }
-            return text;
-        }
-
-        var text = i18n.notCitedLabel || 'not cited';
-        var competitors = Array.isArray(prompt.competitors) ? prompt.competitors : [];
-        if (competitors.length) {
-            text += ' → ' + competitors.join(', ');
-        }
-        return text;
-    }
-
-    function buildDrilldown(prompts) {
-        var wrap = el('div', { className: 'sitestaffr-visibility-drilldown' });
-        wrap.appendChild(el('h3', { text: i18n.byPrompt || 'By prompt' }));
-
-        var list = el('ul', { className: 'sitestaffr-visibility-prompt-results' });
-        (prompts || []).forEach(function (prompt) {
-            if (!prompt || typeof prompt !== 'object') {
-                return;
-            }
-            var cited = !!prompt.cited;
-            var li = el('li', { className: 'sitestaffr-visibility-prompt-result ' + (cited ? 'is-cited' : 'is-missed') });
-            li.appendChild(el('span', {
-                className: 'sitestaffr-visibility-prompt-icon',
-                text: cited ? '✓' : '✗',
-                attrs: { 'aria-hidden': 'true' }
-            }));
-            li.appendChild(el('span', { className: 'sitestaffr-visibility-prompt-text', text: String(prompt.text || '') }));
-            li.appendChild(el('span', { className: 'sitestaffr-visibility-prompt-detail', text: promptDetailText(prompt) }));
-            list.appendChild(li);
-        });
-
-        wrap.appendChild(list);
-        return wrap;
-    }
-
-    function buildCompetitorsAggregate(aggregate) {
-        if (!Array.isArray(aggregate) || !aggregate.length) {
+    function buildTrend(cited, prevCited) {
+        if (prevCited === null || typeof prevCited === 'undefined') {
             return null;
         }
+        var delta = cited - prevCited;
+        var cls, text;
+        if (delta > 0) {
+            cls = 'is-up';
+            text = '▲ ' + (i18n.up || 'Up') + ' ' + delta;
+        } else if (delta < 0) {
+            cls = 'is-down';
+            text = '▼ ' + (i18n.down || 'Down') + ' ' + Math.abs(delta);
+        } else {
+            cls = 'is-flat';
+            text = '— ' + (i18n.noChange || 'No change');
+        }
+        return el('span', { className: 'sitestaffr-visibility-trend ' + cls, text: text });
+    }
 
+    function buildRunButton(rateLimit) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'button sitestaffr-visibility-run';
+        var icon = document.createElement('span');
+        icon.className = 'dashicons dashicons-update';
+        icon.setAttribute('aria-hidden', 'true');
+        btn.appendChild(icon);
+        btn.appendChild(document.createTextNode(' ' + (i18n.refresh || 'Refresh')));
+        if (rateLimit && typeof rateLimit.remaining_on_demand !== 'undefined') {
+            var rem = Math.max(0, parseInt(rateLimit.remaining_on_demand, 10) || 0);
+            var tmpl = (rem === 1)
+                ? (i18n.remainingOne || '%d on-demand check left this month')
+                : (i18n.remainingOther || '%d on-demand checks left this month');
+            btn.title = tmpl.replace('%d', String(rem));
+            btn.disabled = (rem === 0);
+        }
+        return btn;
+    }
+
+    function buildEmailButton() {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'button sitestaffr-visibility-email';
+        var icon = document.createElement('span');
+        icon.className = 'dashicons dashicons-email-alt';
+        icon.setAttribute('aria-hidden', 'true');
+        btn.appendChild(icon);
+        btn.appendChild(document.createTextNode(' ' + (i18n.emailReport || 'Email report')));
+        return btn;
+    }
+
+    function buildSummary(run, cited, total, prevCited, rateLimit) {
+        var band = el('div', { className: 'sitestaffr-visibility-summary' });
+
+        // Score cluster.
+        var score = el('div', { className: 'sitestaffr-visibility-score' });
+        var top = el('div', { className: 'sitestaffr-visibility-score-top' });
+        var num = el('span', { className: 'sitestaffr-visibility-num' });
+        var b = document.createElement('b');
+        b.textContent = String(cited);
+        num.appendChild(b);
+        num.appendChild(el('span', { className: 'den', text: '/ ' + total }));
+        top.appendChild(num);
+        var trend = buildTrend(cited, prevCited);
+        if (trend) {
+            top.appendChild(trend);
+        }
+        score.appendChild(top);
+        score.appendChild(el('span', { className: 'sitestaffr-visibility-score-lab', text: i18n.aiAnswersCiteYou || 'AI answers cite you' }));
+        band.appendChild(score);
+
+        band.appendChild(el('div', { className: 'sitestaffr-visibility-vr', attrs: { 'aria-hidden': 'true' } }));
+
+        // Per-engine breakdown.
+        var engines = el('div', { className: 'sitestaffr-visibility-engines' });
+        var byPlatform = (run.byPlatform && typeof run.byPlatform === 'object') ? run.byPlatform : {};
+        PROVIDERS.forEach(function (key) {
+            var p = (byPlatform[key] && typeof byPlatform[key] === 'object') ? byPlatform[key] : {};
+            var eng = el('div', { className: 'sitestaffr-visibility-eng' });
+            eng.appendChild(el('span', { className: 'k', text: platformLabel(key) }));
+            if (p.available) {
+                var pc = parseInt(p.cited, 10) || 0;
+                var pt = parseInt(p.total, 10) || 0;
+                eng.appendChild(el('span', { className: 'v', text: pc + '/' + pt }));
+            } else {
+                eng.appendChild(el('span', { className: 'v na', text: '—', attrs: { title: i18n.unavailableTitle || 'Unavailable for this check' } }));
+            }
+            engines.appendChild(eng);
+        });
+        band.appendChild(engines);
+
+        // Meta + actions.
+        var right = el('div', { className: 'sitestaffr-visibility-summary-right' });
+        var dateText = formatRunDate(run.date);
+        if (dateText) {
+            right.appendChild(el('span', { className: 'sitestaffr-visibility-meta', text: (i18n.checked || 'Checked %s').replace('%s', dateText) }));
+        }
+        var actions = el('div', { className: 'sitestaffr-visibility-actions' });
+        actions.appendChild(buildRunButton(rateLimit));
+        actions.appendChild(buildEmailButton());
+        right.appendChild(actions);
+        right.appendChild(el('span', { className: 'sitestaffr-visibility-status', attrs: { 'aria-live': 'polite' } }));
+        band.appendChild(right);
+
+        return band;
+    }
+
+    function buildByPrompt(prompts) {
+        var wrap = el('div', { className: 'sitestaffr-visibility-byprompt' });
+
+        var citedCount = 0;
+        prompts.forEach(function (p) { if (p && p.cited) { citedCount++; } });
+        var missedCount = Math.max(0, prompts.length - citedCount);
+
+        var h = el('div', { className: 'sitestaffr-visibility-block-h' });
+        h.appendChild(el('h3', { text: i18n.byPrompt || 'By prompt' }));
+        var metaTmpl = i18n.citedMissed || '%1$d cited · %2$d missed';
+        h.appendChild(el('span', { className: 'meta', text: metaTmpl.replace('%1$d', String(citedCount)).replace('%2$d', String(missedCount)) }));
+        wrap.appendChild(h);
+
+        var table = el('table', { className: 'sitestaffr-visibility-tbl' });
+        var thead = document.createElement('thead');
+        var htr = document.createElement('tr');
+        htr.appendChild(el('th', { className: 'c-q', text: i18n.prompt || 'Prompt' }));
+        htr.appendChild(el('th', { className: 'c-res', text: i18n.result || 'Result' }));
+        thead.appendChild(htr);
+        table.appendChild(thead);
+
+        var tbody = document.createElement('tbody');
+        prompts.forEach(function (p) {
+            if (!p || typeof p !== 'object') {
+                return;
+            }
+            var cited = !!p.cited;
+            var tr = el('tr', { className: cited ? 'tr-cited' : 'tr-miss' });
+
+            var qtd = el('td', { className: 'c-q' });
+            var qcell = el('span', { className: 'q-cell' });
+            qcell.appendChild(el('span', { className: 'mk', text: cited ? '✓' : '✗', attrs: { 'aria-hidden': 'true' } }));
+            qcell.appendChild(el('span', { className: 'q-text', text: String(p.text || '') }));
+            qtd.appendChild(qcell);
+            tr.appendChild(qtd);
+
+            var rtd = el('td', { className: 'c-res' });
+            if (cited) {
+                var citedOn = Array.isArray(p.citedOn) ? p.citedOn.map(platformLabel) : [];
+                rtd.appendChild(el('span', { className: 'res-ok', text: citedOn.length ? citedOn.join(', ') : (i18n.citedLabel || 'cited') }));
+            } else {
+                var span = el('span', { className: 'res-no' });
+                var strong = document.createElement('b');
+                strong.textContent = i18n.notCitedLabel || 'not cited';
+                span.appendChild(strong);
+                var comps = Array.isArray(p.competitors) ? p.competitors : [];
+                if (comps.length) {
+                    span.appendChild(document.createTextNode(' · ' + comps.join(', ')));
+                }
+                rtd.appendChild(span);
+            }
+            tr.appendChild(rtd);
+            tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        return wrap;
+    }
+
+    function buildRail(aggregate) {
         var wrap = el('div', { className: 'sitestaffr-visibility-competitors' });
-        wrap.appendChild(el('h3', { text: i18n.whosBeatingYou || "Who's beating you" }));
+        var rail = el('div', { className: 'sitestaffr-visibility-rail' });
+        var h = el('div', { className: 'sitestaffr-visibility-block-h' });
+        h.appendChild(el('h3', { text: i18n.whosBeatingYou || "Who's beating you" }));
+        rail.appendChild(h);
 
-        var list = el('ul', { className: 'sitestaffr-visibility-competitors-list' });
+        var ul = el('ul', { className: 'sitestaffr-visibility-rank' });
         aggregate.forEach(function (row) {
             if (!row || typeof row !== 'object' || !row.domain) {
                 return;
             }
             var count = parseInt(row.count, 10) || 0;
             var li = document.createElement('li');
-            var strong = document.createElement('strong');
-            strong.textContent = String(row.domain);
-            li.appendChild(strong);
-
-            var template = (count === 1)
-                ? (i18n.citedOnMissedOne || 'cited on 1 of your missed questions')
-                : (i18n.citedOnMissedOther || 'cited on %d of your missed questions');
-            var suffix = ' — ' + template.replace('%d', String(count));
-            li.appendChild(document.createTextNode(suffix));
-
-            list.appendChild(li);
+            li.appendChild(el('span', { className: 'd', text: String(row.domain) }));
+            var tmpl = (count === 1)
+                ? (i18n.citedOnMissedOne || 'cited on 1 missed question')
+                : (i18n.citedOnMissedOther || 'cited on %d missed questions');
+            li.appendChild(el('span', { className: 'c', text: String(count), attrs: { title: tmpl.replace('%d', String(count)) } }));
+            ul.appendChild(li);
         });
-
-        wrap.appendChild(list);
+        rail.appendChild(ul);
+        wrap.appendChild(rail);
         return wrap;
+    }
+
+    function buildGrid(run) {
+        var prompts = Array.isArray(run.prompts) ? run.prompts : [];
+        var aggregate = Array.isArray(run.competitorsAggregate) ? run.competitorsAggregate : [];
+        var hasRail = aggregate.length > 0;
+
+        var grid = el('div', { className: 'sitestaffr-visibility-grid' + (hasRail ? '' : ' is-single') });
+        grid.appendChild(buildByPrompt(prompts));
+        if (hasRail) {
+            grid.appendChild(buildRail(aggregate));
+        }
+        return grid;
     }
 
     function renderRun(run) {
         run = (run && typeof run === 'object') ? run : {};
-        var $wrap = $('#sitestaffr-visibility-results');
-        var wrapEl = $wrap[0];
+        var wrapEl = document.getElementById('sitestaffr-visibility-results');
         if (!wrapEl) {
             return;
         }
@@ -217,100 +292,70 @@
         var total = parseInt(score.total, 10) || 0;
 
         clear(wrapEl);
-        wrapEl.appendChild(buildHeadline(cited, total, prevCited, run.date));
-        wrapEl.appendChild(buildPlatforms(run.byPlatform || {}));
-        wrapEl.appendChild(buildDrilldown(run.prompts || []));
-
-        var aggregateEl = buildCompetitorsAggregate(run.competitorsAggregate);
-        if (aggregateEl) {
-            wrapEl.appendChild(aggregateEl);
-        }
+        wrapEl.appendChild(buildSummary(run, cited, total, prevCited, run.rate_limit));
+        wrapEl.appendChild(buildGrid(run));
 
         wrapEl.setAttribute('data-score-cited', String(cited));
-        wrapEl.style.display = '';
-        $('#sitestaffr-visibility-empty').hide();
+        wrapEl.hidden = false;
+
+        var emptyEl = document.getElementById('sitestaffr-visibility-empty');
+        if (emptyEl) {
+            emptyEl.hidden = true;
+        }
     }
 
-    // ---- Check now ----
+    // ---- On-demand check (Refresh / Run first check) — delegated ----
 
-    function updateRateLimit(rateLimit) {
-        var $btn = $('#sitestaffr-visibility-checknow');
-        var $status = $('#sitestaffr-visibility-checknow-status');
-        var statusEl = $status[0];
-        if (statusEl) {
-            clear(statusEl);
-        }
-
-        if (!rateLimit || typeof rateLimit !== 'object' || typeof rateLimit.remaining_on_demand === 'undefined') {
-            return;
-        }
-
-        var remaining = Math.max(0, parseInt(rateLimit.remaining_on_demand, 10) || 0);
-        var template = (remaining === 1)
-            ? (i18n.remainingOne || '%d on-demand check remaining this month.')
-            : (i18n.remainingOther || '%d on-demand checks remaining this month.');
-        if (statusEl) {
-            statusEl.appendChild(document.createTextNode(template.replace('%d', String(remaining))));
-        }
-        $btn.prop('disabled', remaining === 0);
+    function runStatusFor($btn) {
+        return $btn.closest('.sitestaffr-visibility-summary-right, .sitestaffr-visibility-empty-actions')
+            .find('.sitestaffr-visibility-status').first();
     }
 
-    function initCheckNow() {
-        var $btn = $('#sitestaffr-visibility-checknow');
-        var $status = $('#sitestaffr-visibility-checknow-status');
-
-        $btn.on('click', function () {
+    function initRun($card) {
+        $card.on('click', '.sitestaffr-visibility-run', function () {
+            var $btn = $(this);
             if ($btn.prop('disabled')) {
                 return;
             }
+            var $status = runStatusFor($btn);
 
             $btn.prop('disabled', true);
-            $status.text(i18n.checking || 'Checking...');
+            $status.text(i18n.checking || 'Checking...').css('color', '');
 
             $.post(data.ajaxurl, {
                 action: 'sitestaffr_visibility_check_now',
                 nonce: data.nonce
             }, function (response) {
                 if (response && response.success && response.data) {
+                    // renderRun rebuilds the band (fresh buttons/state) and hides the empty state.
                     renderRun(response.data.run);
-                    updateRateLimit(response.data.rate_limit);
-                    // A fresh run now exists to email.
-                    $('#sitestaffr-visibility-email').prop('disabled', false);
-                    if (!response.data.rate_limit) {
-                        $btn.prop('disabled', false);
-                    }
                 } else {
                     var respData = (response && response.data) || {};
-                    $status.text(respData.message || i18n.checkFailed || 'Visibility check failed.');
-                    // A rate-limited response means remaining is genuinely 0 —
-                    // stay disabled. Any other failure re-enables the button.
+                    $status.text(respData.message || i18n.checkFailed || 'Visibility check failed.').css('color', '#991b1b');
+                    // A rate-limited response means remaining is genuinely 0 — stay disabled.
                     if (respData.code !== 'rate_limited') {
                         $btn.prop('disabled', false);
                     }
                 }
             }).fail(function () {
-                $status.text(i18n.checkFailed || 'Visibility check failed.');
+                $status.text(i18n.checkFailed || 'Visibility check failed.').css('color', '#991b1b');
                 $btn.prop('disabled', false);
             });
         });
     }
 
-    // ---- Email me this report ----
+    // ---- Email this report — delegated ----
 
-    function initEmailReport() {
-        var $btn = $('#sitestaffr-visibility-email');
-        var $status = $('#sitestaffr-visibility-email-status');
-        if (!$btn.length) {
-            return;
-        }
-
-        $btn.on('click', function () {
+    function initEmailReport($card) {
+        $card.on('click', '.sitestaffr-visibility-email', function () {
+            var $btn = $(this);
             if ($btn.prop('disabled')) {
                 return;
             }
+            var $status = $btn.closest('.sitestaffr-visibility-summary-right').find('.sitestaffr-visibility-status').first();
 
             $btn.prop('disabled', true);
-            $status.text(i18n.sendingReport || 'Sending...').css('color', '#666');
+            $status.text(i18n.sendingReport || 'Sending...').css('color', '');
 
             $.post(data.ajaxurl, {
                 action: 'sitestaffr_visibility_send_report',
@@ -461,11 +506,12 @@
     }
 
     $(document).ready(function () {
-        if (!$('#sitestaffr-visibility-card').length) {
+        var $card = $('#sitestaffr-visibility-card');
+        if (!$card.length) {
             return;
         }
-        initCheckNow();
-        initEmailReport();
+        initRun($card);
+        initEmailReport($card);
         initPromptsAdd();
         initPromptsDelete();
         initPromptsSave();
