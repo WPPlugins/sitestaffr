@@ -505,6 +505,109 @@
         });
     }
 
+    // ---- Suggest prompts (gap-aware) ----
+
+    function renderSuggestions(suggestions) {
+        var panelEl = document.getElementById('sitestaffr-visibility-suggestions');
+        var listEl = document.getElementById('sitestaffr-visibility-suggestions-list');
+        if (!panelEl || !listEl) {
+            return;
+        }
+        clear(listEl);
+        (suggestions || []).forEach(function (s) {
+            if (!s || !s.text) {
+                return;
+            }
+            var li = document.createElement('li');
+            li.className = 'sitestaffr-visibility-suggestion';
+            li.setAttribute('data-id', String(s.id || ''));
+            li.setAttribute('data-text', String(s.text));
+            li.setAttribute('data-type', s.type === 'unbranded' ? 'unbranded' : 'branded');
+
+            var textWrap = el('span', { className: 'sitestaffr-visibility-suggestion-text' });
+            textWrap.appendChild(el('span', { className: 'q', text: String(s.text) }));
+            var typeLabel = (s.type === 'unbranded') ? (i18n.unbrandedLabel || 'Local/Unbranded') : (i18n.brandedLabel || 'Branded');
+            textWrap.appendChild(el('span', { className: 'sitestaffr-visibility-suggestion-type', text: typeLabel }));
+            li.appendChild(textWrap);
+
+            var addBtn = document.createElement('button');
+            addBtn.type = 'button';
+            addBtn.className = 'button button-small sitestaffr-visibility-suggestion-add';
+            addBtn.textContent = i18n.add || 'Add';
+            li.appendChild(addBtn);
+
+            listEl.appendChild(li);
+        });
+        panelEl.hidden = listEl.children.length === 0;
+    }
+
+    function initPromptsSuggest() {
+        var $btn = $('#sitestaffr-visibility-prompts-suggest');
+        var $status = $('#sitestaffr-visibility-prompts-status');
+        if (!$btn.length) {
+            return;
+        }
+
+        $btn.on('click', function () {
+            if ($btn.prop('disabled')) {
+                return;
+            }
+            $btn.prop('disabled', true);
+            $status.text(i18n.suggesting || 'Finding suggestions...').css('color', '#666');
+
+            $.post(data.ajaxurl, {
+                action: 'sitestaffr_visibility_suggest_prompts',
+                nonce: data.nonce
+            }, function (response) {
+                $btn.prop('disabled', false);
+                if (response && response.success && response.data && Array.isArray(response.data.prompts)) {
+                    if (!response.data.prompts.length) {
+                        $status.text(i18n.noSuggestions || 'No new suggestions right now.').css('color', '#646970');
+                        var emptyPanel = document.getElementById('sitestaffr-visibility-suggestions');
+                        if (emptyPanel) { emptyPanel.hidden = true; }
+                        return;
+                    }
+                    $status.text('');
+                    renderSuggestions(response.data.prompts);
+                } else {
+                    var respData = (response && response.data) || {};
+                    $status.text(respData.message || i18n.suggestFailed || "Couldn't get suggestions.").css('color', '#991b1b');
+                }
+            }).fail(function () {
+                $btn.prop('disabled', false);
+                $status.text(i18n.suggestFailed || "Couldn't get suggestions.").css('color', '#991b1b');
+            });
+        });
+
+        // Delegated: add a suggestion to the editable list (respecting the cap).
+        $('#sitestaffr-visibility-suggestions-list').on('click', '.sitestaffr-visibility-suggestion-add', function () {
+            var $li = $(this).closest('li');
+            var $list = $('#sitestaffr-visibility-prompts-list');
+            var listEl = $list[0];
+            if (!listEl) {
+                return;
+            }
+            var max = parseInt($list.attr('data-max'), 10) || 10;
+            if (listEl.children.length >= max) {
+                notify(i18n.maxPrompts || 'You can track up to 10 prompts.');
+                return;
+            }
+            listEl.appendChild(buildPromptRow({
+                id: $li.attr('data-id') || '',
+                text: $li.attr('data-text') || '',
+                type: $li.attr('data-type') || 'branded'
+            }));
+            $li.remove();
+            $status.text(i18n.unsavedPrompts || 'Save prompts to keep your changes.').css('color', '#646970');
+
+            var listNode = document.getElementById('sitestaffr-visibility-suggestions-list');
+            var panelNode = document.getElementById('sitestaffr-visibility-suggestions');
+            if (panelNode && listNode && listNode.children.length === 0) {
+                panelNode.hidden = true;
+            }
+        });
+    }
+
     $(document).ready(function () {
         var $card = $('#sitestaffr-visibility-card');
         if (!$card.length) {
@@ -515,5 +618,6 @@
         initPromptsAdd();
         initPromptsDelete();
         initPromptsSave();
+        initPromptsSuggest();
     });
 })(jQuery);

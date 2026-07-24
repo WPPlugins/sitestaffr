@@ -229,6 +229,17 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
+	 * AI-Visibility suggest-prompts middleware path.
+	 *
+	 * @since 1.36.2
+	 *
+	 * @return string
+	 */
+	public static function path_visibility_suggest_prompts() {
+		return '/api/v1/visibility/suggest-prompts';
+	}
+
+	/**
 	 * Email request middleware timeout in seconds.
 	 *
 	 * @since 0.14.269

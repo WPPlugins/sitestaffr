@@ -941,6 +941,7 @@ class SiteStaffr_Admin {
         // AI-Visibility Tracker (admin-only — no wp_ajax_nopriv_ counterparts).
         add_action( 'wp_ajax_sitestaffr_visibility_check_now', array( $this, 'ajax_visibility_check_now' ) );
         add_action( 'wp_ajax_sitestaffr_visibility_send_report', array( $this, 'ajax_visibility_send_report' ) );
+        add_action( 'wp_ajax_sitestaffr_visibility_suggest_prompts', array( $this, 'ajax_visibility_suggest_prompts' ) );
         add_action( 'wp_ajax_sitestaffr_visibility_update_prompts', array( $this, 'ajax_visibility_update_prompts' ) );
 
     }
@@ -1841,6 +1842,11 @@ class SiteStaffr_Admin {
                     'saving'             => __( 'Saving...', 'sitestaffr' ),
                     'saved'              => __( 'Saved!', 'sitestaffr' ),
                     'saveFailed'         => __( 'Save failed. Please try again.', 'sitestaffr' ),
+                    'add'                => __( 'Add', 'sitestaffr' ),
+                    'suggesting'         => __( 'Finding suggestions…', 'sitestaffr' ),
+                    'noSuggestions'      => __( 'No new suggestions right now.', 'sitestaffr' ),
+                    'suggestFailed'      => __( "Couldn't get suggestions. Please try again.", 'sitestaffr' ),
+                    'unsavedPrompts'     => __( 'Save prompts to keep your changes.', 'sitestaffr' ),
                 ),
             ) );
         }

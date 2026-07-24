@@ -904,6 +904,10 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                         <?php endforeach; ?>
                     </ul>
                     <div class="sitestaffr-visibility-prompts-actions">
+                        <button type="button" id="sitestaffr-visibility-prompts-suggest" class="button">
+                            <span class="dashicons dashicons-lightbulb" aria-hidden="true"></span>
+                            <?php esc_html_e( 'Suggest prompts', 'sitestaffr' ); ?>
+                        </button>
                         <button type="button" id="sitestaffr-visibility-prompts-add" class="button">
                             <span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
                             <?php esc_html_e( 'Add prompt', 'sitestaffr' ); ?>
@@ -913,6 +917,13 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                             <?php esc_html_e( 'Save prompts', 'sitestaffr' ); ?>
                         </button>
                         <span id="sitestaffr-visibility-prompts-status" class="sitestaffr-inline-status" aria-live="polite"></span>
+                    </div>
+                    <div id="sitestaffr-visibility-suggestions" class="sitestaffr-visibility-suggestions" hidden>
+                        <div class="sitestaffr-visibility-block-h">
+                            <h3><?php esc_html_e( 'Suggested prompts', 'sitestaffr' ); ?></h3>
+                            <span class="meta"><?php esc_html_e( 'Based on where competitors are beating you', 'sitestaffr' ); ?></span>
+                        </div>
+                        <ul id="sitestaffr-visibility-suggestions-list" class="sitestaffr-visibility-suggestions-list"></ul>
                     </div>
                 </div>
 

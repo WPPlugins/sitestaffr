@@ -121,6 +121,37 @@ trait SiteStaffr_Admin_Visibility_Ajax_Trait {
     }
 
     /**
+     * Ask the middleware for fresh prompt suggestions that target the site's
+     * visibility gaps. Returns candidates for the owner to review and add — it
+     * does NOT save anything (the owner adds the ones they want, then Saves the
+     * prompt list as usual).
+     *
+     * @since 1.36.2
+     */
+    public function ajax_visibility_suggest_prompts() {
+        if ( ! check_ajax_referer( 'sitestaffr_visibility', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $suggestions = SiteStaffr_Visibility::suggest_prompts();
+
+        if ( is_wp_error( $suggestions ) ) {
+            wp_send_json_error( array(
+                'message' => $suggestions->get_error_message() ? $suggestions->get_error_message() : __( "Couldn't get suggestions. Please try again.", 'sitestaffr' ),
+            ) );
+            return;
+        }
+
+        wp_send_json_success( array( 'prompts' => array_values( (array) $suggestions ) ) );
+    }
+
+    /**
      * Save an edited prompt list (owner-authored prompts replace the seeded
      * set) and reschedule the monthly tick so the change takes effect
      * without waiting out a stale schedule.
