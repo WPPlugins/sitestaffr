@@ -2381,7 +2381,10 @@
 					input: {
 						turn_detection: {
 							type: 'semantic_vad',
-							eagerness: 'high',
+							// Collecting mode: visitors pause mid-recall while dictating
+							// digits or spelling emails — low eagerness keeps the AI from
+							// talking over them ("It's uh..." → instant re-prompt).
+							eagerness: this.conversationMode === 'collecting' ? 'low' : 'high',
 							interrupt_response: false,
 							create_response: !this._pageScopedAutoRetrieval
 						}

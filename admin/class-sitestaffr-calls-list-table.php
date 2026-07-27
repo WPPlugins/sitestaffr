@@ -362,6 +362,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             $summary_html = '<span class="sitestaffr-persona-badge sitestaffr-persona-badge--onboarding">' . esc_html__( 'Onboarding Lead', 'sitestaffr' ) . '</span> ' . $summary_html;
         }
 
+        // Salesforce sync status is shown in the Conversation Details "Captured
+        // Lead" card (not inline here — a per-row badge is noise for every lead).
+
         // Add row actions
         $actions = array();
 
@@ -451,6 +454,22 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                 esc_attr( __( 'Are you sure you want to move this conversation to trash?', 'sitestaffr' ) ),
                 __( 'Trash', 'sitestaffr' )
             );
+
+            // Retry Salesforce push for a lead that failed or is queued.
+            if ( ! empty( $item->is_qualified_lead ) && in_array( ( isset( $item->salesforce_sync ) ? $item->salesforce_sync : '' ), array( 'failed', 'queued' ), true ) ) {
+                $sf_retry_url = wp_nonce_url(
+                    add_query_arg( array(
+                        'action'  => 'sf_retry_single',
+                        'call_id' => $item->id,
+                    ) ),
+                    'sitestaffr_sf_retry_' . $item->id
+                );
+                $actions['sf_retry'] = sprintf(
+                    '<a href="%s">%s</a>',
+                    esc_url( $sf_retry_url ),
+                    __( 'Retry Salesforce', 'sitestaffr' )
+                );
+            }
         }
 
         return $summary_html . $this->row_actions( $actions );

@@ -276,6 +276,128 @@ if ( ! defined( 'WPINC' ) ) {
                     </div>
                 </div>
             </section>
+
+            <?php
+            // ── Integrations — connect a CRM so qualified leads flow there in real time.
+            $sitestaffr_sf_return = isset( $_GET['salesforce'] ) ? sanitize_key( wp_unslash( $_GET['salesforce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display flag from the OAuth redirect.
+            if ( class_exists( 'SiteStaffr_Salesforce' ) ) :
+                // A fresh OAuth return should reflect reality immediately, not the cache.
+                if ( 'connected' === $sitestaffr_sf_return || 'error' === $sitestaffr_sf_return ) {
+                    delete_transient( SiteStaffr_Salesforce::STATUS_TRANSIENT );
+                }
+                // Never-connected sites skip the middleware round-trip entirely — the
+                // Settings page must not block on a Salesforce call it doesn't need.
+                if ( get_option( SiteStaffr_Salesforce::CONNECTED_FLAG ) || 'connected' === $sitestaffr_sf_return ) {
+                    $sitestaffr_sf_status = SiteStaffr_Salesforce::get_status();
+                } else {
+                    $sitestaffr_sf_status = array( 'connected' => false );
+                }
+                $sitestaffr_sf_connected = ! empty( $sitestaffr_sf_status['connected'] );
+                $sitestaffr_sf_nonce     = wp_create_nonce( 'sitestaffr_ajax_nonce' );
+                ?>
+                <section class="sitestaffr-settings-card sitestaffr-settings-card-integrations">
+                    <header class="sitestaffr-settings-card-header">
+                        <h2>
+                            <span class="dashicons dashicons-networking" aria-hidden="true"></span>
+                            <?php esc_html_e( 'Integrations', 'sitestaffr' ); ?>
+                        </h2>
+                    </header>
+                    <div class="sitestaffr-settings-card-body">
+                        <?php if ( 'connected' === $sitestaffr_sf_return ) : ?>
+                            <div class="sitestaffr-integration-notice is-success"><?php esc_html_e( 'Salesforce connected. New qualified leads will now sync automatically.', 'sitestaffr' ); ?></div>
+                        <?php elseif ( 'error' === $sitestaffr_sf_return ) : ?>
+                            <div class="sitestaffr-integration-notice is-error"><?php esc_html_e( 'Salesforce connection did not complete. Please try connecting again.', 'sitestaffr' ); ?></div>
+                        <?php endif; ?>
+
+                        <div class="sitestaffr-integration">
+                            <div class="sitestaffr-integration-logo">
+                                <img src="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'assets/images/salesforce-logo.svg?v=' . SITESTAFFR_VERSION ); ?>" alt="<?php esc_attr_e( 'Salesforce', 'sitestaffr' ); ?>" />
+                            </div>
+                            <div class="sitestaffr-integration-main">
+                                <div class="sitestaffr-integration-heading">
+                                    <span class="sitestaffr-integration-name"><?php esc_html_e( 'Salesforce', 'sitestaffr' ); ?></span>
+                                    <?php if ( $sitestaffr_sf_connected ) : ?>
+                                        <span class="sitestaffr-integration-status is-connected">
+                                            <span class="sitestaffr-integration-dot" aria-hidden="true"></span>
+                                            <?php
+                                            if ( ! empty( $sitestaffr_sf_status['org_name'] ) ) {
+                                                echo esc_html( sprintf(
+                                                    /* translators: %s: Salesforce org name */
+                                                    __( 'Connected · %s', 'sitestaffr' ),
+                                                    $sitestaffr_sf_status['org_name']
+                                                ) );
+                                            } else {
+                                                esc_html_e( 'Connected', 'sitestaffr' );
+                                            }
+                                            ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
+                                <p class="sitestaffr-integration-desc">
+                                    <?php esc_html_e( 'Send every qualified lead to your Salesforce as a Lead record in real time — contact, recap, and a link to the full conversation.', 'sitestaffr' ); ?>
+                                </p>
+                                <?php if ( isset( $sitestaffr_sf_status['edition_ok'] ) && false === $sitestaffr_sf_status['edition_ok'] ) : ?>
+                                    <p class="description sitestaffr-sf-edition-warning"><?php esc_html_e( "Your Salesforce edition doesn't include REST API access, which this integration requires (Enterprise/Unlimited, or Professional with the API add-on).", 'sitestaffr' ); ?></p>
+                                <?php endif; ?>
+                            </div>
+                            <div class="sitestaffr-integration-action">
+                                <?php if ( $sitestaffr_sf_connected ) : ?>
+                                    <button type="button" class="button" id="sitestaffr-sf-disconnect"><?php esc_html_e( 'Disconnect', 'sitestaffr' ); ?></button>
+                                <?php else : ?>
+                                    <button type="button" class="button button-primary" id="sitestaffr-sf-connect"><?php esc_html_e( 'Connect Salesforce', 'sitestaffr' ); ?></button>
+                                <?php endif; ?>
+                                <span id="sitestaffr-sf-status" class="sitestaffr-inline-status"></span>
+                            </div>
+                        </div>
+                        <?php if ( ! $sitestaffr_sf_connected ) : ?>
+                            <p class="sitestaffr-integration-hint">
+                                <span class="dashicons dashicons-info-outline" aria-hidden="true"></span>
+                                <?php esc_html_e( 'When you connect, Salesforce shows a standard security notice for third-party apps — that\'s expected. Just click Allow to finish.', 'sitestaffr' ); ?>
+                            </p>
+                        <?php endif; ?>
+                    </div>
+                </section>
+                <script>
+                ( function () {
+                    var nonce = '<?php echo esc_js( $sitestaffr_sf_nonce ); ?>';
+                    var statusEl = document.getElementById( 'sitestaffr-sf-status' );
+                    var connectBtn = document.getElementById( 'sitestaffr-sf-connect' );
+                    var disconnectBtn = document.getElementById( 'sitestaffr-sf-disconnect' );
+                    var connectingLabel = '<?php echo esc_js( __( 'Connecting…', 'sitestaffr' ) ); ?>';
+                    var disconnectingLabel = '<?php echo esc_js( __( 'Disconnecting…', 'sitestaffr' ) ); ?>';
+                    function post( action, busyLabel, onDone ) {
+                        if ( statusEl ) { statusEl.textContent = busyLabel; }
+                        var body = new URLSearchParams();
+                        body.append( 'action', action );
+                        body.append( 'nonce', nonce );
+                        fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body } )
+                            .then( function ( r ) { return r.json(); } )
+                            .then( onDone )
+                            .catch( function () { if ( statusEl ) { statusEl.textContent = '<?php echo esc_js( __( 'Something went wrong. Please try again.', 'sitestaffr' ) ); ?>'; } } );
+                    }
+                    if ( connectBtn ) {
+                        connectBtn.addEventListener( 'click', function () {
+                            post( 'sitestaffr_sf_connect', connectingLabel, function ( res ) {
+                                if ( res && res.success && res.data && res.data.authorize_url ) {
+                                    window.location = res.data.authorize_url;
+                                } else if ( statusEl ) {
+                                    statusEl.textContent = ( res && res.data && res.data.message ) || '<?php echo esc_js( __( 'Could not start the connection.', 'sitestaffr' ) ); ?>';
+                                }
+                            } );
+                        } );
+                    }
+                    if ( disconnectBtn ) {
+                        disconnectBtn.addEventListener( 'click', function () {
+                            if ( ! window.confirm( '<?php echo esc_js( __( 'Disconnect Salesforce? New leads will stop syncing there.', 'sitestaffr' ) ); ?>' ) ) { return; }
+                            post( 'sitestaffr_sf_disconnect', disconnectingLabel, function ( res ) {
+                                if ( res && res.success ) { window.location.reload(); }
+                                else if ( statusEl ) { statusEl.textContent = ( res && res.data && res.data.message ) || '<?php echo esc_js( __( 'Could not disconnect.', 'sitestaffr' ) ); ?>'; }
+                            } );
+                        } );
+                    }
+                } )();
+                </script>
+            <?php endif; ?>
         </div>
 
     </div>

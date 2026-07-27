@@ -324,6 +324,7 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                         <span class="sitestaffr-blog-progress-icon dashicons dashicons-welcome-learn-more" aria-hidden="true"></span>
                     </div>
                     <p class="sitestaffr-blog-progress-step"></p>
+                    <p class="sitestaffr-blog-progress-notice" style="display: none;" role="status"></p>
                 </div>
             </div>
         </section>

@@ -247,10 +247,30 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
                 return;
             }
 
-            // No local draft yet. If the middleware reports a delivery_error, the push
-            // failed and there is no fallback content channel — surface the failure so
-            // the row does not loop on "Finalizing…" forever.
-            $delivery_error = isset( $result['delivery_error'] ) ? (string) $result['delivery_error'] : '';
+            // No local draft yet. A failed push is NOT necessarily terminal: since
+            // 1.32.0 the middleware parks the finished post and the 5-minute pickup
+            // cron pulls it in. When the middleware reports a pickup is pending, keep
+            // the row generating and keep polling — sweep_stuck_jobs() fails it at 30
+            // minutes if the pickup never lands, so it cannot loop forever.
+            //
+            // Before this branch existed the row was marked failed on any delivery
+            // error and the raw error was shown to the user, while the poller imported
+            // the post ~3 min later regardless (live case 2026-07-24, job
+            // blog_1784931140_07ac47: host bot-protection answered the push with a
+            // "Checking your browser…" interstitial).
+            $delivery_error  = isset( $result['delivery_error'] ) ? (string) $result['delivery_error'] : '';
+            $awaiting_pickup = ! empty( $result['awaiting_pickup'] );
+
+            if ( '' !== $delivery_error && $awaiting_pickup ) {
+                wp_send_json_success( array(
+                    'status'   => 'generating',
+                    'step'     => __( 'Finishing delivery…', 'sitestaffr' ),
+                    'progress' => 95,
+                    'notice'   => __( 'Your site did not accept the handoff on the first try, so the post is being retried. This usually completes within 5 minutes and it will appear in your drafts. You can safely leave this page.', 'sitestaffr' ),
+                ) );
+                return;
+            }
+
             if ( '' !== $delivery_error ) {
                 SiteStaffr_Blog_Manager::update_job( $row_id, 'failed', array(
                     'response_payload' => wp_json_encode( $result ),

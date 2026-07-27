@@ -85,10 +85,17 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
             'bulk_permanently_deleted' => __( 'Selected conversations permanently deleted.', 'sitestaffr' ),
             'all_marked_read'          => __( 'All conversations marked as read.', 'sitestaffr' ),
             'unbanned'                 => __( 'Ban removed.', 'sitestaffr' ),
+            'sf_retried'               => __( 'Lead synced to Salesforce.', 'sitestaffr' ),
+        );
+
+        $error_messages = array(
+            'sf_retry_failed' => __( 'Could not sync the lead to Salesforce. Check the connection under Settings → Integrations, then try again.', 'sitestaffr' ),
         );
 
         if ( isset( $notice_messages[ $message ] ) ) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $notice_messages[ $message ] ) . '</p></div>';
+        } elseif ( isset( $error_messages[ $message ] ) ) {
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html( $error_messages[ $message ] ) . '</p></div>';
         }
     }
     ?>

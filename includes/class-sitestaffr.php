@@ -199,6 +199,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
 
         /**
+         * Native Salesforce integration — Connect/Disconnect + real-time lead push.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-salesforce.php';
+
+        /**
          * Dashboard triage — pure partition/grouping for the admin dashboard.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-triage.php';
@@ -498,6 +503,12 @@ class SiteStaffr {
         // Flag qualified leads (name + phone/email) at conversation end.
         // Accepts 3 of the 4 args: $call_id, $call_status, $contact_fields.
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Leads', 'maybe_flag_qualified_lead', 5, 3 );
+
+        // Native Salesforce push — runs AFTER the flag (priority 20) and only
+        // schedules a non-blocking WP-Cron push when connected. The cron handler
+        // does the actual send. Excludes bulk backfill (which doesn't fire this hook).
+        $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Salesforce', 'maybe_push_on_completed', 20, 3 );
+        $this->loader->add_action( SiteStaffr_Salesforce::PUSH_HOOK, 'SiteStaffr_Salesforce', 'push_lead', 10, 1 );
 
     }
 

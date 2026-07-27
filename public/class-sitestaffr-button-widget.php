@@ -269,8 +269,8 @@ class SiteStaffr_Button_Widget {
 			'--btn-padding-x: ' . esc_attr( $padding_x ),
 			'--btn-padding-y: ' . esc_attr( $padding_y ),
 			'--btn-border-radius: ' . esc_attr( $border_radius ),
-			'--btn-border-width: ' . esc_attr( $border_width ),
-			'--btn-border-style: ' . esc_attr( $border_style ),
+			'--btn-bdw: ' . esc_attr( $border_width ),
+			'--btn-bds: ' . esc_attr( $border_style ),
 			'--btn-icon-size: ' . esc_attr( $icon_size ),
 			'--btn-icon-color: ' . esc_attr( $icon_color ),
 		);
@@ -290,7 +290,7 @@ class SiteStaffr_Button_Widget {
 
 		// Border color
 		if ( ! empty( $border_color ) && $border_width !== '0' && $border_style !== 'none' ) {
-			$style_vars[] = '--btn-border-color: ' . esc_attr( $border_color );
+			$style_vars[] = '--btn-bdc: ' . esc_attr( $border_color );
 		}
 
 		// Box shadow

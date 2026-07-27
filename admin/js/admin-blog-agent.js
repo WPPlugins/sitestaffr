@@ -123,6 +123,7 @@
             clearInterval(pollTimer);
             pollTimer = null;
         }
+        setProgressNotice('');
     }
 
     function checkStatus() {
@@ -170,6 +171,10 @@
                     }, 1000);
                 } else if (data.status === 'generating') {
                     updateProgress(data.progress || 0, data.step || sitestaffrBlogData.i18n.generating);
+                    // Delivery-retry reassurance: the push was refused (usually host
+                    // bot protection) and the post is being pulled in instead. Tell
+                    // the user it is recoverable rather than leaving a silent spinner.
+                    setProgressNotice(data.notice);
                 }
             } else {
                 if (response.data?.status === 'failed') {
@@ -216,6 +221,17 @@
         ];
     }
     var CIRCLE_CIRCUMFERENCE = 2 * Math.PI * 60; // r=60 → 376.99
+
+    // Show (or clear) the secondary line under the progress step. Text only —
+    // the message originates server-side and is never trusted as markup.
+    function setProgressNotice(message) {
+        var $notice = $('.sitestaffr-blog-progress-notice');
+        if (message) {
+            $notice.text(message).show();
+        } else {
+            $notice.text('').hide();
+        }
+    }
 
     function updateProgress(percent, step) {
         var offset = CIRCLE_CIRCUMFERENCE - (percent / 100) * CIRCLE_CIRCUMFERENCE;

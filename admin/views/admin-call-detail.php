@@ -362,6 +362,20 @@ $detail_back_url = 'leads' === $detail_ctx
 									<p><?php echo esc_html( $lead_interest ); ?></p>
 								</div>
 							<?php endif; ?>
+							<?php
+							$sf_sync   = isset( $call->salesforce_sync ) ? sanitize_key( $call->salesforce_sync ) : '';
+							$sf_states = array(
+								'synced' => array( __( 'Synced', 'sitestaffr' ) . ' ✓', '#10b981' ),
+								'queued' => array( __( 'Queued — will retry', 'sitestaffr' ), '#b26a00' ),
+								'failed' => array( __( 'Failed to sync', 'sitestaffr' ), '#b32d2e' ),
+							);
+							if ( isset( $sf_states[ $sf_sync ] ) ) :
+								?>
+							<div class="sitestaffr-info-field">
+								<label><?php esc_html_e( 'Salesforce', 'sitestaffr' ); ?></label>
+								<p><span style="font-weight:600;color:<?php echo esc_attr( $sf_states[ $sf_sync ][1] ); ?>;"><?php echo esc_html( $sf_states[ $sf_sync ][0] ); ?></span></p>
+							</div>
+							<?php endif; ?>
 							<p class="sitestaffr-lead-card-link">
 								<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=leads' ), 'sitestaffr_view' ) ); ?>">
 									<?php esc_html_e( 'View all Qualified Leads', 'sitestaffr' ); ?> &rarr;

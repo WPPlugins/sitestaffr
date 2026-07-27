@@ -77,6 +77,8 @@ class SiteStaffr_Database {
             lead_phone VARCHAR(64) NULL,
             lead_email VARCHAR(191) NULL,
             lead_interest TEXT NULL,
+            salesforce_sync VARCHAR(20) NULL,
+            salesforce_lead_id VARCHAR(32) NULL,
             source_page_url TEXT NULL,
             source_page_title VARCHAR(255) NULL,
             deleted_at DATETIME DEFAULT NULL,
@@ -1446,6 +1448,33 @@ class SiteStaffr_Database {
             );
             if ( false !== $result ) {
                 $upgrades_performed = true;
+            }
+        }
+
+        // ── Salesforce lead-sync state (native Salesforce integration) ──
+        // Per-lead push status (pending|synced|queued|failed|skipped; NULL = never
+        // attempted) + the created Salesforce Lead Id. Drives the leads-list sync
+        // indicator + Retry.
+        $salesforce_columns = array(
+            'salesforce_sync'    => 'VARCHAR(20) NULL',
+            'salesforce_lead_id' => 'VARCHAR(32) NULL',
+        );
+        foreach ( $salesforce_columns as $column => $definition ) {
+            $exists = $wpdb->get_results(
+                $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, $column )
+            );
+            if ( empty( $exists ) ) {
+                // Column definitions are constant strings from the array above (not user input).
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $result = $wpdb->query(
+                    $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN ' . $column . ' ' . $definition, $calls_table )
+                );
+                if ( false === $result ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add ' . $column . ' column to calls table - ' . $wpdb->last_error );
+                } else {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added ' . $column . ' column to calls table' );
+                    $upgrades_performed = true;
+                }
             }
         }
 

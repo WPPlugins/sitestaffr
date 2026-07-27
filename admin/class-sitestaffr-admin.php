@@ -32,6 +32,7 @@ require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-knowle
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-agent-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-blog-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-visibility-ajax.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-salesforce-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin-view-query-service.php';
 
 
@@ -62,6 +63,7 @@ class SiteStaffr_Admin {
     use SiteStaffr_Admin_Agent_Ajax_Trait;
     use SiteStaffr_Admin_Blog_Ajax_Trait;
     use SiteStaffr_Admin_Visibility_Ajax_Trait;
+    use SiteStaffr_Admin_Salesforce_Ajax_Trait;
 
     /**
      * Maximum allowed length for business description.
@@ -909,6 +911,11 @@ class SiteStaffr_Admin {
 
         // Register AJAX handler for report-issue (Sprint 2).
         add_action( 'wp_ajax_sitestaffr_report_issue', array( $this, 'ajax_report_issue' ) );
+
+        // Salesforce integration (Settings → Integrations).
+        add_action( 'wp_ajax_sitestaffr_sf_connect', array( $this, 'ajax_sf_connect' ) );
+        add_action( 'wp_ajax_sitestaffr_sf_disconnect', array( $this, 'ajax_sf_disconnect' ) );
+        add_action( 'wp_ajax_sitestaffr_sf_status', array( $this, 'ajax_sf_status' ) );
 
         // Knowledge sync AJAX handlers (AI Knowledge page).
         add_action( 'wp_ajax_sitestaffr_knowledge_get_content_list', array( $this, 'ajax_knowledge_get_content_list' ) );
@@ -2451,6 +2458,7 @@ class SiteStaffr_Admin {
                 'permanent_delete_single' => 'sitestaffr_permanent_delete_' . $call_id,
                 'empty_trash'             => 'sitestaffr_empty_trash',
                 'unban_single'            => 'sitestaffr_unban',
+                'sf_retry_single'         => 'sitestaffr_sf_retry_' . $call_id,
             );
             if ( ! isset( $nonce_map[ $action ] ) || ! wp_verify_nonce( $nonce, $nonce_map[ $action ] ) ) {
                 wp_die( esc_html__( 'Security check failed.', 'sitestaffr' ) );
@@ -2479,6 +2487,16 @@ class SiteStaffr_Admin {
                         SiteStaffr_Ban_Manager::unban_by_key( sanitize_text_field( wp_unslash( $_GET['ban_key'] ) ) );
                     }
                     $redirect_url = add_query_arg( array( 'message' => 'unbanned', 'view' => 'banned', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), remove_query_arg( 'ban_key', $redirect_url ) );
+                    break;
+
+                case 'sf_retry_single':
+                    if ( class_exists( 'SiteStaffr_Salesforce' ) ) {
+                        $sf_result = SiteStaffr_Salesforce::push_lead( $call_id );
+                        $sf_message = ( 'synced' === $sf_result ) ? 'sf_retried' : 'sf_retry_failed';
+                    } else {
+                        $sf_message = 'sf_retry_failed';
+                    }
+                    $redirect_url = add_query_arg( array( 'message' => $sf_message, '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
                     break;
 
                 case 'delete_single':

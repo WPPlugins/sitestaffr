@@ -32,8 +32,8 @@
 	--btn-padding-x: 24px;
 	--btn-padding-y: 12px;
 	--btn-border-radius: 80px;
-	--btn-border-width: 0;
-	--btn-border-color: transparent;
+	--btn-bdw: 0;
+	--btn-bdc: transparent;
 	--btn-box-shadow: none;
 	--btn-icon-size: 18px;
 	--btn-icon-color: var(--btn-text-color);
@@ -50,7 +50,7 @@
 	font-weight: var(--btn-font-weight);
 	text-transform: var(--btn-text-transform);
 	border-radius: var(--btn-border-radius);
-	border: var(--btn-border-width) var(--btn-border-style, solid) var(--btn-border-color);
+	border: var(--btn-bdw) var(--btn-bds, solid) var(--btn-bdc);
 	box-shadow: var(--btn-box-shadow);
 	cursor: pointer;
 	transition: all 0.3s ease;

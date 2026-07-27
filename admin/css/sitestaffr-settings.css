@@ -1759,6 +1759,149 @@ a.sitestaffr-dash-tile--leads:focus {
     margin-bottom: 4px;
 }
 
+/* Integration row (logo tile · name/status/description · action). */
+.sitestaffr-integration {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 4px 0 2px;
+}
+
+.sitestaffr-integration-logo {
+    flex: 0 0 auto;
+    width: 56px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fff;
+    border: 1px solid var(--sitestaffr-border, #e2e4e7);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.sitestaffr-integration-logo img {
+    width: 38px;
+    height: auto;
+    display: block;
+}
+
+.sitestaffr-integration-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.sitestaffr-integration-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.sitestaffr-integration-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--sitestaffr-text, #1d2327);
+}
+
+.sitestaffr-integration-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.sitestaffr-integration-status.is-connected {
+    color: #0a7d57;
+    background: #e6f6ee;
+}
+
+.sitestaffr-integration-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sitestaffr-success, #10b981);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.sitestaffr-integration-desc {
+    margin: 6px 0 0;
+    color: var(--sitestaffr-text-muted, #646970);
+    font-size: 13px;
+    line-height: 1.5;
+    max-width: 62ch;
+}
+
+.sitestaffr-integration-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 10px 14px;
+    background: var(--sitestaffr-light-teal, #E0F7FA);
+    border-radius: 8px;
+    color: #00838F;
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.sitestaffr-integration-hint .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    margin-top: 1px;
+}
+
+.sitestaffr-integration-action {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.sitestaffr-integration-action .sitestaffr-inline-status {
+    font-size: 12px;
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+/* Slim inline connect/disconnect result banner (replaces the heavy WP notice). */
+.sitestaffr-integration-notice {
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    margin-bottom: 16px;
+    border: 1px solid transparent;
+}
+
+.sitestaffr-integration-notice.is-success {
+    color: #0a7d57;
+    background: #e6f6ee;
+    border-color: #b7e4cd;
+}
+
+.sitestaffr-integration-notice.is-error {
+    color: #b32d2e;
+    background: #fdecec;
+    border-color: #f3c2c2;
+}
+
+@media (max-width: 600px) {
+    .sitestaffr-integration {
+        flex-wrap: wrap;
+    }
+
+    .sitestaffr-integration-action {
+        width: 100%;
+        align-items: flex-start;
+        margin-top: 10px;
+    }
+}
+
 .sitestaffr-account-field p {
     margin: 0 0 4px;
 }
