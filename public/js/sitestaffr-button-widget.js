@@ -649,7 +649,10 @@
 		}
 
 		_renderInline(text) {
+			// Links first so URL characters can't be mangled by bold/italic passes.
+			// http(s) or site-relative URLs only; text is already HTML-escaped.
 			return text
+				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
 				.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
 				.replace(/\*(.+?)\*/g, '<em>$1</em>')
 				.replace(/`(.+?)`/g, '<code>$1</code>');

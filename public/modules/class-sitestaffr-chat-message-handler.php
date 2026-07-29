@@ -103,17 +103,19 @@ class SiteStaffr_Chat_Message_Handler {
 			);
 		}
 
-		// Page Expert Mode: include site pages directory for navigation.
-		if ( 'page_scoped' === $knowledge_mode ) {
-			if ( empty( $business_info['knowledge_context'] ) ) {
+		// Site pages directory for navigation links. All modes — search mode
+		// needs it so the AI can answer "where can I find X?" with a real link
+		// (was page_scoped-only until 1.38.0).
+		if ( empty( $business_info['knowledge_context'] ) ) {
+			if ( 'page_scoped' === $knowledge_mode ) {
 				$business_info['knowledge_context'] = array(
 					'mode'      => $knowledge_mode,
 					'chunks'    => array(),
 					'sitePages' => SiteStaffr_Knowledge_Manager::get_site_pages(),
 				);
-			} else {
-				$business_info['knowledge_context']['sitePages'] = SiteStaffr_Knowledge_Manager::get_site_pages();
 			}
+		} else {
+			$business_info['knowledge_context']['sitePages'] = SiteStaffr_Knowledge_Manager::get_site_pages();
 		}
 
 		// Parse contact_fields from client (JSON-encoded visitor contact state).

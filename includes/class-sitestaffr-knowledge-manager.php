@@ -274,6 +274,7 @@ class SiteStaffr_Knowledge_Manager {
                 'chunk_title'     => ! empty( $row->chunk_title ) ? $row->chunk_title : null,
                 'content'         => $row->chunk_text,
                 'relevance_score' => $score_map[ $cid ],
+                'url'             => self::get_chunk_url( intval( $row->post_id ) ),
             );
         }
 
@@ -433,6 +434,7 @@ class SiteStaffr_Knowledge_Manager {
                 'content'         => $row->chunk_text,
                 'relevance_score' => $cos,
                 'vector_score'    => $cos,
+                'url'             => self::get_chunk_url( intval( $row->post_id ) ),
             );
         }
 
@@ -665,6 +667,23 @@ class SiteStaffr_Knowledge_Manager {
         }
 
         return $output;
+    }
+
+    /**
+     * Relative permalink for a chunk's source post, or null when unresolvable
+     * (e.g. manually added chunks without a real post).
+     *
+     * Lets the AI answer "where can I find X?" with the actual page link.
+     *
+     * @param int $post_id Source post ID.
+     * @return string|null Site-relative URL.
+     */
+    private static function get_chunk_url( $post_id ) {
+        if ( $post_id <= 0 ) {
+            return null;
+        }
+        $permalink = get_permalink( $post_id );
+        return $permalink ? wp_make_link_relative( $permalink ) : null;
     }
 
     /**

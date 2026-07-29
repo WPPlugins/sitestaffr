@@ -334,6 +334,12 @@
 	border-radius: 3px;
 	font-size: 0.9em;
 }
+.sitestaffr-chat-message--assistant a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	font-weight: 500;
+}
 
 .sitestaffr-chat-message--streaming {
 	/* No extra styles needed — content arrives progressively */

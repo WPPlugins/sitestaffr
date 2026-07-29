@@ -182,7 +182,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 				: 'marin';
 		}
 
-		// --- Persist standalone options (mirrors sanitize_settings behaviour) ---
+		// --- Persist standalone options (mirrors sanitize_settings behavior) ---
 		update_option( 'sitestaffr_business_phone', $business_phone );
 		self::save_business_description_option( $business_context );
 		update_option( 'sitestaffr_business_hours', $business_hours );

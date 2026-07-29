@@ -1,7 +1,7 @@
 /**
  * SiteStaffr Settings Page — admin JS
  *
- * Handles all interactive behaviour for the Settings admin page:
+ * Handles all interactive behavior for the Settings admin page:
  *   - Copy phone-number button
  *   - Guidance modal open/close/escape
  *   - Business-name inline validation + AJAX save (business settings)

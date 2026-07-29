@@ -734,7 +734,7 @@
 
             // Show a spinner on the clicked button: the server generates a fresh
             // replacement topic (an AI call), so give the owner clear feedback that
-            // work is happening rather than a silently greyed-out button.
+            // work is happening rather than a silently grayed-out button.
             var originalBtnHtml = $btn.html();
             $btn.addClass('is-skipping').html(
                 '<span class="sitestaffr-blog-skip-spinner dashicons dashicons-update" aria-hidden="true"></span>' + sitestaffrBlogData.i18n.skipping
