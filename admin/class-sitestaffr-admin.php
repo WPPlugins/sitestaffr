@@ -78,6 +78,19 @@ class SiteStaffr_Admin {
     const CUSTOM_GREETING_TONE_DEFAULT = 'warm_neutral';
 
     /**
+     * How many new pages the Business Identity staleness nudge counts before it
+     * stops looking. The exact number stops mattering long before this; the
+     * notice reads "20+" at the cap. Bounds the query on a site that has not
+     * regenerated its profile in years.
+     *
+     * Lives on the class rather than the trait that uses it — trait constants
+     * need PHP 8.2 and this plugin supports 7.4.
+     *
+     * @since 1.37.1
+     */
+    const IDENTITY_STALENESS_COUNT_CAP = 20;
+
+    /**
      * The ID of this plugin.
      *
      * @since    1.0.0
@@ -3288,7 +3301,7 @@ class SiteStaffr_Admin {
                 );
             }
 
-            update_option( 'sitestaffr_business_description', $business_description );
+            self::save_business_description_option( $business_description );
             $sanitized['business_context'] = $business_description;
         }
 
@@ -4887,7 +4900,7 @@ class SiteStaffr_Admin {
 
             $description_result = $this->sanitize_business_description( $business_description_raw );
             $business_description = $description_result['value'];
-            update_option( 'sitestaffr_business_description', $business_description );
+            self::save_business_description_option( $business_description );
             $settings['business_context'] = $business_description;
         } else {
             // Preserve existing value from standalone option or settings array

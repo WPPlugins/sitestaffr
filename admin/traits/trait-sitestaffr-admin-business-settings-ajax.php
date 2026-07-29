@@ -184,7 +184,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 		// --- Persist standalone options (mirrors sanitize_settings behaviour) ---
 		update_option( 'sitestaffr_business_phone', $business_phone );
-		update_option( 'sitestaffr_business_description', $business_context );
+		self::save_business_description_option( $business_context );
 		update_option( 'sitestaffr_business_hours', $business_hours );
 
 		$widget_settings = get_option( 'sitestaffr_widget_settings', array() );
@@ -361,7 +361,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 		// Save business description to standalone option AND settings array
 		if ( ! empty( $description ) ) {
-			update_option( 'sitestaffr_business_description', $description );
+			self::save_business_description_option( $description );
 			$settings['business_context'] = $description;
 		}
 

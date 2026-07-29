@@ -13,6 +13,94 @@ if ( ! defined( 'WPINC' ) ) {
  * Encapsulates website-to-description AJAX flows.
  */
 trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
+
+    /**
+     * Save the Business Identity summary and stamp when it last changed.
+     *
+     * `sitestaffr_business_description_updated` used to be written only when the
+     * profile was *generated*, so a hand-edited profile read as never-updated —
+     * and the staleness nudge below would have called it permanently stale. Every
+     * write site goes through here instead.
+     *
+     * Stamped only when the text actually changes, so saving an unrelated setting
+     * on the same form does not silently reset the signal. The epoch is UTC
+     * (`time()`, not `current_time()`) to match the browser-supplied `since` the
+     * generation recovery poll compares it against.
+     *
+     * @since 1.37.1
+     * @param string $description Sanitized business description.
+     * @return void
+     */
+    public static function save_business_description_option( $description ) {
+        $description = (string) $description;
+        $previous    = (string) get_option( 'sitestaffr_business_description', '' );
+
+        update_option( 'sitestaffr_business_description', $description );
+
+        if ( $description !== $previous ) {
+            update_option( 'sitestaffr_business_description_updated', time() );
+        }
+    }
+
+    /**
+     * Count published pages and public CPT entries created since the Business
+     * Identity was last written.
+     *
+     * A new page or service entry is what changes what a business *is* — a new
+     * location, a new service line, a new product. That is the signal worth
+     * nudging on, and it is one query with no threshold to tune.
+     *
+     * `post` is deliberately excluded: the Blog Agent publishes on autopilot, so
+     * a blog-triggered nudge would fire every week forever and get trained into
+     * background noise.
+     *
+     * Returns 0 when the timestamp option is missing. An identity that was never
+     * generated is a different state — not a stale one — and must never be
+     * reported as out of date.
+     *
+     * @since 1.37.1
+     * @return int Number of qualifying entries, capped at IDENTITY_STALENESS_COUNT_CAP.
+     */
+    public static function count_content_published_since_identity() {
+        $updated_at = (int) get_option( 'sitestaffr_business_description_updated', 0 );
+        if ( $updated_at <= 0 ) {
+            return 0;
+        }
+
+        $types = get_post_types( array( 'public' => true ), 'names' );
+        $types = array_diff(
+            array_values( $types ),
+            array( 'post', 'attachment', 'revision', 'nav_menu_item', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face' )
+        );
+
+        if ( empty( $types ) ) {
+            return 0;
+        }
+
+        // Compare against post_date_gmt: the stored timestamp is UTC, and the
+        // default date_query column (post_date) is site-local.
+        $ids = get_posts(
+            array(
+                'post_type'              => array_values( $types ),
+                'post_status'            => 'publish',
+                'posts_per_page'         => self::IDENTITY_STALENESS_COUNT_CAP,
+                'fields'                 => 'ids',
+                'no_found_rows'          => true,
+                'update_post_meta_cache' => false,
+                'update_post_term_cache' => false,
+                'date_query'             => array(
+                    array(
+                        'column'    => 'post_date_gmt',
+                        'after'     => gmdate( 'Y-m-d H:i:s', $updated_at ),
+                        'inclusive' => false,
+                    ),
+                ),
+            )
+        );
+
+        return count( $ids );
+    }
+
     /**
      * AJAX handler for saving business description.
      *
@@ -47,13 +135,12 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         }
 
         // Save to database
-        update_option( 'sitestaffr_business_description', $description );
-        update_option( 'sitestaffr_business_description_updated', current_time( 'timestamp' ) );
+        self::save_business_description_option( $description );
 
         // Return success
         wp_send_json_success( array(
             'message' => __( 'Description saved successfully', 'sitestaffr' ),
-            'timestamp' => current_time( 'timestamp' )
+            'timestamp' => (int) get_option( 'sitestaffr_business_description_updated', 0 ),
         ) );
     }
 
@@ -257,7 +344,11 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             return $increment_result;
         }
 
-        // Save generated description (timestamp used by recovery endpoint).
+        // Save generated description. The timestamp is written unconditionally
+        // here — not via save_business_description_option(), which only stamps on
+        // a real change — because ajax_check_fresh_description() polls it to tell
+        // "generation finished" from "still running". A regeneration that lands on
+        // the same text still has to resolve that poll.
         update_option( 'sitestaffr_business_description', $description );
         update_option( 'sitestaffr_business_description_updated', time() );
         $save_settings = get_option( 'sitestaffr_settings', array() );

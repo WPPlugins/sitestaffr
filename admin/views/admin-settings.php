@@ -117,6 +117,12 @@ if ( ! defined( 'WPINC' ) ) {
                                             $remaining_gens = method_exists( $this, 'get_remaining_description_generations' )
                                                 ? max( 0, (int) $this->get_remaining_description_generations() )
                                                 : 0;
+                                            // Pages/CPT entries published since the profile was last written.
+                                            // 0 also means "never generated" — that is a different state, not a stale one.
+                                            $new_since_identity = method_exists( $this, 'count_content_published_since_identity' )
+                                                ? (int) $this->count_content_published_since_identity()
+                                                : 0;
+                                            $staleness_cap = SiteStaffr_Admin::IDENTITY_STALENESS_COUNT_CAP;
                                             ?>
                                             <div class="sitestaffr-business-profile-col">
                                                 <div class="sitestaffr-profile-col-head">
@@ -139,6 +145,25 @@ if ( ! defined( 'WPINC' ) ) {
                                                         <p id="sitestaffr-gen-status" class="sitestaffr-gen-status" aria-live="polite"></p>
                                                     </div>
                                                 </div>
+                                                <?php if ( $new_since_identity > 0 ) : ?>
+                                                    <div class="sitestaffr-integration-notice is-warning" role="status">
+                                                        <?php
+                                                        $count_label = $new_since_identity >= $staleness_cap
+                                                            ? sprintf( '%d+', $staleness_cap )
+                                                            : number_format_i18n( $new_since_identity );
+                                                        printf(
+                                                            /* translators: %s is a page count, e.g. "3" or "20+". */
+                                                            esc_html( _n(
+                                                                '%s new page has been published since this profile was written. Regenerate it so your agents know what changed — or edit it yourself below.',
+                                                                '%s new pages have been published since this profile was written. Regenerate it so your agents know what changed — or edit it yourself below.',
+                                                                $new_since_identity,
+                                                                'sitestaffr'
+                                                            ) ),
+                                                            esc_html( $count_label )
+                                                        );
+                                                        ?>
+                                                    </div>
+                                                <?php endif; ?>
                                                 <div class="sitestaffr-profile-doc">
                                                         <div class="sitestaffr-profile-region sitestaffr-profile-region--summary">
                                                             <div class="sitestaffr-profile-region-head">

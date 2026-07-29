@@ -1890,6 +1890,12 @@ a.sitestaffr-dash-tile--leads:focus {
     border-color: #f3c2c2;
 }
 
+.sitestaffr-integration-notice.is-warning {
+    color: #5c3d00;
+    background: #fff8eb;
+    border-color: #f0d18a;
+}
+
 @media (max-width: 600px) {
     .sitestaffr-integration {
         flex-wrap: wrap;

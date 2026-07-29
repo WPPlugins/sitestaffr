@@ -1063,20 +1063,59 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * How many recent blog posts the internal-link candidate list carries.
+     *
+     * @since 1.37.1
+     */
+    const LINK_CANDIDATE_POST_LIMIT = 50;
+
+    /**
+     * How many recent pages / CPT entries the candidate list carries, queried
+     * separately from posts so a site that publishes daily cannot push its
+     * marketing pages out of the window.
+     *
+     * @since 1.37.1
+     */
+    const LINK_CANDIDATE_PAGE_LIMIT = 25;
+
+    /**
      * Build the internal-link candidate list (published content + signals).
+     *
+     * Posts and pages/CPTs are queried separately and merged. A single window of
+     * the 50 most recent items across all types meant that on a site publishing
+     * daily — which is exactly what the Blog Agent does — the evergreen marketing
+     * pages aged out within weeks and stopped being linkable at all.
      *
      * @since 1.24.0
      * @return array<int,array>
      */
     public static function get_existing_content_candidates() {
         $existing_content = array();
-        $posts_pages      = get_posts(
-            array(
-                'post_type'      => self::get_indexable_post_types(),
-                'post_status'    => 'publish',
-                'posts_per_page' => 50,
-            )
-        );
+        $indexable        = self::get_indexable_post_types();
+        $page_types       = array_values( array_diff( $indexable, array( 'post' ) ) );
+
+        $query_recent = function ( $types, $limit ) {
+            if ( empty( $types ) ) {
+                return array();
+            }
+            return get_posts(
+                array(
+                    'post_type'      => array_values( (array) $types ),
+                    'post_status'    => 'publish',
+                    'posts_per_page' => $limit,
+                    'orderby'        => 'date',
+                    'order'          => 'DESC',
+                )
+            );
+        };
+
+        $posts_pages = array();
+        if ( in_array( 'post', $indexable, true ) ) {
+            $posts_pages = $query_recent( array( 'post' ), self::LINK_CANDIDATE_POST_LIMIT );
+        }
+        foreach ( $query_recent( $page_types, self::LINK_CANDIDATE_PAGE_LIMIT ) as $page_obj ) {
+            $posts_pages[] = $page_obj;
+        }
 
         if ( empty( $posts_pages ) ) {
             return $existing_content;
@@ -1096,6 +1135,11 @@ class SiteStaffr_Blog_Manager {
         $raw_parents    = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_parent != 0 AND post_parent IN ({$placeholders})", $page_ids ) );
         $parent_ids_map = array_flip( array_map( 'intval', $raw_parents ) );
 
+        // Pages whose content lives in a PHP template report an empty
+        // post_content, so one batched lookup pulls their real text from the
+        // knowledge rows the sync pipeline already wrote for them.
+        $synced_excerpts = self::get_synced_excerpts_for_empty_posts( $posts_pages );
+
         foreach ( $posts_pages as $post_obj ) {
             $pid = (int) $post_obj->ID;
 
@@ -1112,6 +1156,30 @@ class SiteStaffr_Blog_Manager {
             $excerpt = $post_obj->post_excerpt
                 ? wp_strip_all_tags( $post_obj->post_excerpt )
                 : $stripped_content;
+
+            // A page rendered entirely by a PHP template (SiteStaffr's own
+            // /salesforce/ and /blog-agent/, a theme's landing pages) stores no
+            // post_content, so it reported 0 words and the middleware dropped it
+            // as a sub-50-word stub — these pages could never be internal-link
+            // targets. Send word_count as null instead: the middleware only
+            // filters on `typeof word_count === 'number'`, so null reads as
+            // "unknown" and keeps the page eligible, with no middleware change.
+            //
+            // A genuinely empty page — no template, nothing ever synced — is a
+            // real stub and keeps reporting 0.
+            if ( '' === trim( $stripped_content ) ) {
+                $recovered = isset( $synced_excerpts[ $pid ] ) ? $synced_excerpts[ $pid ] : '';
+                if ( '' === $recovered ) {
+                    $recovered = self::get_meta_description( $pid );
+                }
+                if ( '' !== $recovered || self::has_rendering_template( $post_obj ) ) {
+                    $word_count = null;
+                    if ( '' === trim( (string) $excerpt ) ) {
+                        $excerpt = $recovered;
+                    }
+                }
+            }
+
             $excerpt = wp_trim_words( $excerpt, 30, '' );
 
             $existing_content[] = array(
@@ -1129,15 +1197,115 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * First synced knowledge chunk for every candidate whose post_content is empty.
+     *
+     * The sync pipeline already solves template-rendered pages — it fetches the
+     * permalink and extracts the rendered text into `chunk_text`. Reading that
+     * back is one indexed query, so the candidate payload (rebuilt on every
+     * generation) gains a real excerpt without a single HTTP fetch.
+     *
+     * @since 1.37.1
+     * @param array<int,WP_Post> $posts Candidate posts.
+     * @return array<int,string> post_id => excerpt text.
+     */
+    private static function get_synced_excerpts_for_empty_posts( $posts ) {
+        $empty_ids = array();
+        foreach ( $posts as $post_obj ) {
+            if ( '' === trim( wp_strip_all_tags( $post_obj->post_content ) ) ) {
+                $empty_ids[] = (int) $post_obj->ID;
+            }
+        }
+
+        $empty_ids = array_values( array_unique( array_filter( $empty_ids ) ) );
+        if ( empty( $empty_ids ) || ! class_exists( 'SiteStaffr_Database' ) ) {
+            return array();
+        }
+
+        global $wpdb;
+        $table        = SiteStaffr_Database::get_knowledge_table();
+        $placeholders = implode( ',', array_fill( 0, count( $empty_ids ), '%d' ) );
+
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT post_id, chunk_text FROM %i WHERE post_id IN ({$placeholders}) AND chunk_text IS NOT NULL ORDER BY post_id ASC, chunk_index ASC",
+                array_merge( array( $table ), $empty_ids )
+            )
+        );
+
+        $excerpts = array();
+        foreach ( (array) $rows as $row ) {
+            $pid = (int) $row->post_id;
+            if ( isset( $excerpts[ $pid ] ) ) {
+                continue; // First chunk only — ordered by chunk_index.
+            }
+            $text = trim( wp_strip_all_tags( (string) $row->chunk_text ) );
+            if ( '' !== $text ) {
+                $excerpts[ $pid ] = $text;
+            }
+        }
+
+        return $excerpts;
+    }
+
+    /**
+     * Yoast / Rank Math meta description for a post, when there is one.
+     *
+     * Last-resort excerpt for a template-rendered page that has not been synced
+     * to the knowledge base yet — an owner-written summary of the page is still
+     * far better ranking material than an empty string.
+     *
+     * @since 1.37.1
+     * @param int $post_id Post ID.
+     * @return string
+     */
+    private static function get_meta_description( $post_id ) {
+        foreach ( array( '_yoast_wpseo_metadesc', 'rank_math_description' ) as $meta_key ) {
+            $value = get_post_meta( $post_id, $meta_key, true );
+            if ( is_string( $value ) && '' !== trim( $value ) ) {
+                return trim( wp_strip_all_tags( $value ) );
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Whether a post's content is rendered by a PHP template rather than stored
+     * in post_content.
+     *
+     * Mirrors the check the knowledge sync already makes when it decides an
+     * empty-post_content page is worth fetching: an explicitly assigned page
+     * template, or an automatic `page-{slug}.php` from the template hierarchy.
+     *
+     * @since 1.37.1
+     * @param WP_Post $post_obj Post object.
+     * @return bool
+     */
+    private static function has_rendering_template( $post_obj ) {
+        $template_slug = get_page_template_slug( $post_obj->ID );
+        if ( ! empty( $template_slug ) && 'default' !== $template_slug ) {
+            return true;
+        }
+
+        if ( 'page' === $post_obj->post_type && ! empty( $post_obj->post_name ) ) {
+            if ( file_exists( get_stylesheet_directory() . '/page-' . $post_obj->post_name . '.php' ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Lightweight list of ALL published titles across the site, for topic de-dup.
      *
      * Derived from the comprehensive content index, so it spans EVERY public post
      * type — including custom post types (e.g. a clinic's procedures), which the
      * old post+page-only query missed. get_existing_content_candidates() is capped
-     * at the 50 most recent (it carries excerpts for internal-link ranking), so on
-     * established sites older content fell outside its window and the planner could
-     * re-suggest a topic the site already covers. Titles only; no content leaves
-     * the site beyond the title string (content-privacy).
+     * at the most recent 50 posts + 25 pages (it carries excerpts for internal-link
+     * ranking), so on established sites older content falls outside its window and
+     * the planner could re-suggest a topic the site already covers. Titles only;
+     * no content leaves the site beyond the title string (content-privacy).
      *
      * @since 1.29.4
      * @param int $limit Max titles to return.
