@@ -432,7 +432,25 @@
 
 			document.body.appendChild(panel);
 			this.panelEl = panel;
+			this._bindChatLinkClicks(panel);
 			return panel;
+		}
+
+		/**
+		 * Links in AI messages navigate in the same tab, so following one ends
+		 * the conversation. Record that as the end reason before the page
+		 * unloads. Delegated from the panel so streamed bubbles are covered too.
+		 */
+		_bindChatLinkClicks(panel) {
+			panel.addEventListener('click', (e) => {
+				const target = e.target;
+				if (!target || typeof target.closest !== 'function') return;
+				if (!target.closest('a[data-sitestaffr-link]')) return;
+				// Never preventDefault — the browser still follows the link.
+				if (this.chatInstance) {
+					this.chatInstance.endConversationViaLinkClick();
+				}
+			});
 		}
 
 		async openChatPanel() {
@@ -671,8 +689,14 @@
 		_renderInline(text) {
 			// Links first so URL characters can't be mangled by bold/italic passes.
 			// http(s) or site-relative URLs only; text is already HTML-escaped.
+			// Same tab, not _blank: following a link ends the conversation, and
+			// the delegated handler stamps ended_by=link_clicked before unload.
 			return text
-				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" class="sitestaffr-chat-link" data-sitestaffr-link="1">$1</a>')
+				// Anything still in link syntax had an unusable href — typically a
+				// "(#)" placeholder the model invented when it had no real URL.
+				// Show the label so the visitor never sees raw markdown brackets.
+				.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
 				.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
 				.replace(/\*(.+?)\*/g, '<em>$1</em>')
 				.replace(/`(.+?)`/g, '<code>$1</code>');

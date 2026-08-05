@@ -135,6 +135,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 							'ai_ended'     => __( 'AI wrapped up', 'sitestaffr' ),
 							'visitor_left' => __( 'Visitor left', 'sitestaffr' ),
 							'timed_out'    => __( 'Timed out (inactivity)', 'sitestaffr' ),
+							'link_clicked' => __( 'Visitor clicked a link', 'sitestaffr' ),
 						);
 						$sitestaffr_ended_by = isset( $call->ended_by ) ? $call->ended_by : '';
 						if ( isset( $sitestaffr_ended_by_labels[ $sitestaffr_ended_by ] ) ) :

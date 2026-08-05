@@ -326,7 +326,7 @@ class SiteStaffr_Public_Conversation_Usage {
 	 */
 	public static function parse_ended_by_field() {
 		$ended_by = SiteStaffr_Public_Request_Guards::get_post_key_field( 'ended_by' );
-		return in_array( $ended_by, array( 'ai_ended', 'visitor_left', 'timed_out' ), true ) ? $ended_by : null;
+		return in_array( $ended_by, array( 'ai_ended', 'visitor_left', 'timed_out', 'link_clicked' ), true ) ? $ended_by : null;
 	}
 
 	/**

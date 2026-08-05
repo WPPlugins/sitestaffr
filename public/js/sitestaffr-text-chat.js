@@ -431,6 +431,30 @@
 	};
 
 	/**
+	 * The visitor followed a link in an AI message.
+	 *
+	 * Chat links navigate in the same tab, so this IS the end of the
+	 * conversation — the page is about to unload. Flush with sendBeacon, which
+	 * survives unload where the regular fetch() save would be cancelled.
+	 *
+	 * Forces a re-save even when one already fired: tab-switch beacon saves are
+	 * routine mid-conversation, and without this the click would be dropped and
+	 * the record left saying "visitor left". The server updates on re-save
+	 * (keyed by session_id) and never re-fires the completed hook, so ended_by
+	 * is corrected without a second notification email.
+	 */
+	SiteStaffrTextChat.prototype.endConversationViaLinkClick = function () {
+		if (this._endedBy === 'link_clicked') {
+			return;
+		}
+		this._endedBy = 'link_clicked';
+		this._clearInactivityTimer();
+		this.saved = false;
+		this.ended = false;
+		this.saveViaBeacon();
+	};
+
+	/**
 	 * Save conversation via AJAX (async).
 	 */
 	SiteStaffrTextChat.prototype._save = function () {
@@ -513,8 +537,10 @@
 		params.append('contact_fields', JSON.stringify(this.contactMemory));
 		params.append('page_url', window.location.href);
 		params.append('page_title', document.title || '');
-		// Beacon fires when the visitor leaves the page mid-chat.
-		params.append('ended_by', 'visitor_left');
+		// Beacon fires when the visitor leaves the page mid-chat. A reason
+		// already set is more specific than "left" — e.g. they followed a link,
+		// which unloads the page through this same path.
+		params.append('ended_by', this._endedBy || 'visitor_left');
 		if (this.submissionSource) {
 			params.append('submission_source', this.submissionSource);
 		}

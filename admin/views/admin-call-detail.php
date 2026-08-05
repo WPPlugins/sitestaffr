@@ -304,6 +304,7 @@ $detail_back_url = 'leads' === $detail_ctx
 									'ai_ended'     => __( 'AI wrapped up', 'sitestaffr' ),
 									'visitor_left' => __( 'Visitor left', 'sitestaffr' ),
 									'timed_out'    => __( 'Timed out (inactivity)', 'sitestaffr' ),
+									'link_clicked' => __( 'Visitor clicked a link', 'sitestaffr' ),
 								);
 								$call_ended_by = isset( $call->ended_by ) ? $call->ended_by : '';
 								if ( isset( $ended_by_labels[ $call_ended_by ] ) ) :

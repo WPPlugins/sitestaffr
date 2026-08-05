@@ -149,7 +149,7 @@ class SiteStaffr_Email_Notifications {
 
         // Chat-ended indicator: only forward allowlisted values; legacy rows /
         // absent column stay omitted so middleware renders nothing.
-        if ( isset( $call->ended_by ) && in_array( $call->ended_by, array( 'ai_ended', 'visitor_left', 'timed_out' ), true ) ) {
+        if ( isset( $call->ended_by ) && in_array( $call->ended_by, array( 'ai_ended', 'visitor_left', 'timed_out', 'link_clicked' ), true ) ) {
             $email_data['ended_by'] = $call->ended_by;
         }
 
