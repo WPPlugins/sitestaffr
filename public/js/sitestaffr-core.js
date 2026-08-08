@@ -1295,16 +1295,28 @@
 		 * Format contactMemory into a VISITOR CONTEXT prompt header.
 		 * Injected at the top of each mode's instructions on transition so
 		 * the AI carries collected contact fields across state changes.
+		 *
+		 * The empty state is STATED, never implied by an absent section: prompt
+		 * rules reason about this block ("Trust VISITOR CONTEXT"), and a small
+		 * realtime model reads a missing section far more loosely than an
+		 * explicit "nothing captured" (Loria voice incident 2026-08-06). Keep
+		 * the wording in sync with the text-channel builder, buildVisitorContext
+		 * in middleware routes/chat.js.
 		 */
 		formatVisitorContext() {
 			var fields = this.contactMemory || {};
+			var value = function (v) {
+				return (typeof v === 'string' && v.trim()) ? v.trim() : '';
+			};
 			var lines = [];
-			if (fields.name)     lines.push('Name: ' + fields.name);
-			if (fields.phone)    lines.push('Phone: ' + fields.phone);
-			if (fields.email)    lines.push('Email: ' + fields.email);
-			if (fields.reason)   lines.push('Reason: ' + fields.reason);
-			if (fields.location) lines.push('Location: ' + fields.location);
-			if (lines.length === 0) return '';
+			if (value(fields.name))     lines.push('Name: ' + value(fields.name));
+			if (value(fields.phone))    lines.push('Phone: ' + value(fields.phone));
+			if (value(fields.email))    lines.push('Email: ' + value(fields.email));
+			if (value(fields.reason))   lines.push('Reason: ' + value(fields.reason));
+			if (value(fields.location)) lines.push('Location: ' + value(fields.location));
+			if (lines.length === 0) {
+				return '## VISITOR CONTEXT\nNothing captured yet — no name, phone, email, reason, or location on file.\n\n';
+			}
 			return '## VISITOR CONTEXT\n' + lines.join('\n') + '\n\n';
 		}
 
@@ -2089,8 +2101,15 @@
 						|| 'Collection mode active.';
 					var mem = this.contactMemory || {};
 					var hasName = !!mem.name;
-					var hasContact = !!(mem.phone || mem.email);
-					if (hasName && hasContact) {
+					// "Nothing left to collect" means every contact field is already on
+					// file — NOT merely a name plus one method. Treating name+phone as
+					// complete locked the widget out of collecting mode for the rest of
+					// the call, so an email given later was captured under ANSWERING-mode
+					// instructions, which carry update_contact_field but none of the
+					// spelling / spell-back / single-confirmation rules. That is how
+					// "S-I-N-G-H-S" was stored as "sings" (Loria Medical 2026-08-08).
+					var nothingLeftToCollect = hasName && !!mem.phone && !!mem.email;
+					if (nothingLeftToCollect) {
 						var allFields = [];
 						if (mem.name) allFields.push('name: ' + mem.name);
 						if (mem.phone) allFields.push('phone: ' + mem.phone);

@@ -57,7 +57,26 @@ class SiteStaffr_Billing_State {
 		$status = isset( $cache['subscription_status'] ) ? $cache['subscription_status'] : '';
 
 		$inactive_statuses = array( 'trial_expired', 'canceled', 'unpaid', 'past_due' );
-		return in_array( $status, $inactive_statuses, true );
+		if ( in_array( $status, $inactive_statuses, true ) ) {
+			return true;
+		}
+
+		if ( 'trial_active' === $status && ! empty( $cache['trial_expires_at'] ) ) {
+			$expires = strtotime( $cache['trial_expires_at'] );
+			if ( false !== $expires && time() > $expires ) {
+				return true;
+			}
+		}
+
+		if ( 'active' === $status ) {
+			$included = isset( $cache['included_seconds_remaining'] ) ? (int) $cache['included_seconds_remaining'] : -1;
+			$addon    = isset( $cache['addon_seconds_remaining'] ) ? (int) $cache['addon_seconds_remaining'] : -1;
+			if ( $included >= 0 && $addon >= 0 && ( $included + $addon ) === 0 ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
