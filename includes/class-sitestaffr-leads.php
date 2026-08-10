@@ -653,7 +653,7 @@ class SiteStaffr_Leads {
 		$rows[] = array( 'Date', 'Name', 'Phone', 'Email', 'Interest', 'Handled', 'Transcript URL' );
 		foreach ( (array) $leads as $lead ) {
 			$transcript_url = class_exists( 'SiteStaffr_Magic_Link' )
-				? SiteStaffr_Magic_Link::generate_url( (int) $lead->id )
+				? SiteStaffr_Magic_Link::generate_transcript_url( (int) $lead->id )
 				: '';
 			$rows[] = array(
 				self::csv_safe_cell( self::format_lead_date( $lead ) ),

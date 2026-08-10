@@ -146,7 +146,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 						<tbody>
 							<?php foreach ( $leads as $sitestaffr_lead ) : ?>
 								<?php
-								$sitestaffr_transcript_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_url( (int) $sitestaffr_lead->id ) : '';
+								$sitestaffr_transcript_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_transcript_url( (int) $sitestaffr_lead->id ) : '';
 								$sitestaffr_clean_phone    = preg_replace( '/[^\d+]/', '', (string) $sitestaffr_lead->lead_phone );
 								$sitestaffr_is_handled     = SiteStaffr_Leads::is_handled( $sitestaffr_lead );
 								?>

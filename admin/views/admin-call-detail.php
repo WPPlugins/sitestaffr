@@ -527,7 +527,7 @@ $detail_back_url = 'leads' === $detail_ctx
 						// The tokenized transcript view IS the branded record: Print / Download
 						// prints that page (rendered offscreen), and Copy share link hands the same
 						// page to someone without a WordPress login.
-						$transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_url( $call_id ) : '';
+						$transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_transcript_url( $call_id, 14 * DAY_IN_SECONDS ) : '';
 						if ( '' !== $transcript_share_url ) :
 							?>
 						<div class="sitestaffr-quick-action">

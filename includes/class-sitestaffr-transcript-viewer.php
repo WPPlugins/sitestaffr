@@ -73,14 +73,15 @@ class SiteStaffr_Transcript_Viewer {
 			);
 		}
 
-		// Verify HMAC signature. Links with an exp param are expiring
-		// report-issue share links (scoped signature, 1.31.0); links without
-		// are the original non-expiring owner-notification links.
+		// Verify HMAC signature. Links with an exp param are the scoped, expiring
+		// shape (report-issue since 1.31.0, owner notifications since 1.40.0);
+		// links without are legacy non-expiring owner links, honoured only until
+		// SiteStaffr_Magic_Link::LEGACY_LINK_CUTOFF.
 		if ( $expiry > 0 ) {
 			if ( $expiry < time() ) {
 				status_header( 410 );
 				wp_die(
-					esc_html__( 'This conversation link has expired. Ask the client to submit a new report to generate a fresh link.', 'sitestaffr' ),
+					esc_html__( 'This conversation link has expired. Links to conversations expire so a transcript is not left readable forever. Open the conversation from your SiteStaffr dashboard, or use the link in a more recent notification email.', 'sitestaffr' ),
 					esc_html__( 'Link Expired', 'sitestaffr' ),
 					array( 'response' => 410 )
 				);
@@ -94,13 +95,27 @@ class SiteStaffr_Transcript_Viewer {
 					array( 'response' => 403 )
 				);
 			}
-		} elseif ( ! SiteStaffr_Magic_Link::verify( $call_id, $signature ) ) {
-			status_header( 403 );
-			wp_die(
-				esc_html__( 'This transcript link is invalid or has expired.', 'sitestaffr' ),
-				esc_html__( 'Invalid Link', 'sitestaffr' ),
-				array( 'response' => 403 )
-			);
+		} else {
+			// Legacy shape: a bare signed id with no expiry. Refuse it after the
+			// sunset, with its own message — a generic "invalid link" would read
+			// as a bug to an owner clicking a link that used to work.
+			if ( SiteStaffr_Magic_Link::legacy_links_expired() ) {
+				status_header( 410 );
+				wp_die(
+					esc_html__( 'This link is from an older email and no longer opens. Conversation links used to last forever; they now expire so a transcript is not left readable indefinitely. Open the conversation from your SiteStaffr dashboard, or use the link in a recent notification email.', 'sitestaffr' ),
+					esc_html__( 'Link Expired', 'sitestaffr' ),
+					array( 'response' => 410 )
+				);
+			}
+
+			if ( ! SiteStaffr_Magic_Link::verify( $call_id, $signature ) ) {
+				status_header( 403 );
+				wp_die(
+					esc_html__( 'This transcript link is invalid or has expired.', 'sitestaffr' ),
+					esc_html__( 'Invalid Link', 'sitestaffr' ),
+					array( 'response' => 403 )
+				);
+			}
 		}
 
 		// Load call record.

@@ -134,14 +134,12 @@ class SiteStaffr_Salesforce {
 
 		$recap = isset( $call->ai_summary ) ? wp_strip_all_tags( stripslashes( (string) $call->ai_summary ) ) : '';
 
+		// 30 days, the same as the owner's own notification link. This one lands in a
+		// third-party CRM, so there is no case for it living longer. It was 90 days —
+		// the longest-lived transcript link the plugin produced — until 1.40.0.
 		$transcript_url = '';
 		if ( class_exists( 'SiteStaffr_Magic_Link' ) ) {
-			$transcript_url = SiteStaffr_Magic_Link::generate_scoped_url(
-				'transcript-view',
-				(int) $call->id,
-				'sitestaffr_transcript',
-				90 * DAY_IN_SECONDS
-			);
+			$transcript_url = SiteStaffr_Magic_Link::generate_transcript_url( (int) $call->id );
 		}
 
 		return array(
@@ -156,6 +154,32 @@ class SiteStaffr_Salesforce {
 			'channel'       => $channel,
 			'transcript_url' => $transcript_url,
 		);
+	}
+
+	/**
+	 * Whether a call row should offer a manual push to Salesforce.
+	 *
+	 * Includes leads that already synced. Their transcript link expires like any
+	 * other and nothing re-syncs it — the push is one-shot on conversation
+	 * completion — so without a re-push the URL in the CRM is dead for good, and the
+	 * person hitting it is a rep inside Salesforce who may have no WordPress login.
+	 * The middleware push is idempotent on session_id, so re-pushing updates the same
+	 * Lead with a fresh link rather than creating a duplicate.
+	 *
+	 * 'skipped' and never-attempted rows are excluded: a re-push would only skip again.
+	 *
+	 * @since  1.40.0
+	 * @param  object $call Call row (needs is_qualified_lead, salesforce_sync).
+	 * @return bool
+	 */
+	public static function can_repush( $call ) {
+		if ( ! is_object( $call ) || empty( $call->is_qualified_lead ) ) {
+			return false;
+		}
+
+		$sync = isset( $call->salesforce_sync ) ? (string) $call->salesforce_sync : '';
+
+		return in_array( $sync, array( 'failed', 'queued', 'synced' ), true );
 	}
 
 	/**

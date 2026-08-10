@@ -185,6 +185,17 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
+	 * Agent-health alert email middleware path.
+	 *
+	 * @since 1.40.0
+	 *
+	 * @return string
+	 */
+	public static function path_send_health_alert_email() {
+		return '/api/email/send-health-alert';
+	}
+
+	/**
 	 * Welcome email (setup wizard completed) middleware path.
 	 *
 	 * @since 1.31.0

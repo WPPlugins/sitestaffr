@@ -232,6 +232,7 @@ $admin = $this;
                 $notifications_enabled  = ! isset( $sitestaffr_notif_settings['email_notifications_enabled'] ) || $sitestaffr_notif_settings['email_notifications_enabled'];
                 $notification_email     = ! empty( $sitestaffr_notif_settings['notification_email'] ) ? $sitestaffr_notif_settings['notification_email'] : get_option( 'admin_email' );
                 $notification_cc_emails = ! empty( $sitestaffr_notif_settings['notification_cc_emails'] ) ? $sitestaffr_notif_settings['notification_cc_emails'] : '';
+                $notification_scope     = SiteStaffr_Notification_Scope::from_settings( $sitestaffr_notif_settings );
                 ?>
                 <div class="sitestaffr-email-layout">
                     <div class="sitestaffr-email-primary">
@@ -247,6 +248,25 @@ $admin = $this;
                                     <input type="checkbox" id="sitestaffr_email_notifications_enabled" name="sitestaffr_email_notifications_enabled" value="1" <?php checked( $notifications_enabled ); ?> />
                                     <?php esc_html_e( 'Send email notifications when conversations are completed', 'sitestaffr' ); ?>
                                 </label>
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-email-row">
+                            <div class="sitestaffr-email-row-label">
+                                <label for="sitestaffr_notification_scope"><?php esc_html_e( 'Email Me About', 'sitestaffr' ); ?></label>
+                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'A qualified lead is a conversation where the visitor left their name plus a phone number or email address. Choosing qualified leads only means you still see every conversation in your dashboard — you just are not emailed about the ones with no way to follow up.', 'sitestaffr' ); ?>">
+                                    <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                                </span>
+                            </div>
+                            <div class="sitestaffr-email-row-control">
+                                <select id="sitestaffr_notification_scope" name="sitestaffr_notification_scope" class="regular-text">
+                                    <option value="<?php echo esc_attr( SiteStaffr_Notification_Scope::SCOPE_ALL ); ?>" <?php selected( $notification_scope, SiteStaffr_Notification_Scope::SCOPE_ALL ); ?>>
+                                        <?php esc_html_e( 'Every conversation', 'sitestaffr' ); ?>
+                                    </option>
+                                    <option value="<?php echo esc_attr( SiteStaffr_Notification_Scope::SCOPE_QUALIFIED ); ?>" <?php selected( $notification_scope, SiteStaffr_Notification_Scope::SCOPE_QUALIFIED ); ?>>
+                                        <?php esc_html_e( 'Qualified leads only', 'sitestaffr' ); ?>
+                                    </option>
+                                </select>
                             </div>
                         </div>
 

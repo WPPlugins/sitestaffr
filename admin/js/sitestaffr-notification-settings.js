@@ -41,6 +41,7 @@
 			var enabled = document.getElementById( 'sitestaffr_email_notifications_enabled' );
 			var email = document.getElementById( 'sitestaffr_notification_email' );
 			var cc = document.getElementById( 'sitestaffr_notification_cc_emails' );
+			var scope = document.getElementById( 'sitestaffr_notification_scope' );
 
 			saveBtn.disabled = true;
 			status.saving();
@@ -49,7 +50,11 @@
 				action: 'sitestaffr_save_notification_settings',
 				enabled: enabled && enabled.checked ? 1 : 0,
 				email: email ? email.value : '',
-				cc_emails: cc ? cc.value : ''
+				cc_emails: cc ? cc.value : '',
+				// Empty when the control is missing; the server treats an empty value
+				// as "not supplied" and keeps whatever is stored, rather than
+				// resetting the owner's choice back to the default.
+				notification_scope: scope ? scope.value : ''
 			} ).then( function ( res ) {
 				saveBtn.disabled = false;
 				if ( res && res.success ) {

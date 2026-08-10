@@ -169,6 +169,18 @@ class SiteStaffr_Billing_State {
 
 		self::update_cache_from_payload( $payload, 'middleware_pull' );
 		self::maybe_send_depletion_email();
+
+		/**
+		 * Fires after the billing cache is successfully refreshed from the middleware.
+		 *
+		 * Agent-health alerts piggyback this rather than adding a cron: detection
+		 * lands inside the existing TTL, which is ample for something a human takes
+		 * hours to act on.
+		 *
+		 * @since 1.40.0
+		 */
+		do_action( 'sitestaffr_billing_cache_refreshed' );
+
 		return true;
 	}
 

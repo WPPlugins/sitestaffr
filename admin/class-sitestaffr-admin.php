@@ -3396,6 +3396,13 @@ class SiteStaffr_Admin {
         } elseif ( isset( $existing['notification_email'] ) && ! isset( $sanitized['notification_email'] ) ) {
             $sanitized['notification_email'] = $existing['notification_email'];
         }
+        // Which conversations email at all. Preserve the stored value when the field
+        // is absent, so a partial settings save can't silently reset it to default.
+        if ( isset( $input[ SiteStaffr_Notification_Scope::SETTING_KEY ] ) ) {
+            $sanitized[ SiteStaffr_Notification_Scope::SETTING_KEY ] = SiteStaffr_Notification_Scope::sanitize( $input[ SiteStaffr_Notification_Scope::SETTING_KEY ] );
+        } elseif ( isset( $existing[ SiteStaffr_Notification_Scope::SETTING_KEY ] ) ) {
+            $sanitized[ SiteStaffr_Notification_Scope::SETTING_KEY ] = SiteStaffr_Notification_Scope::sanitize( $existing[ SiteStaffr_Notification_Scope::SETTING_KEY ] );
+        }
         if ( isset( $input['notification_cc_emails'] ) ) {
             $cc_parts = preg_split( '/[,;\r\n]+/', (string) $input['notification_cc_emails'] );
             $cc_clean = array();

@@ -455,8 +455,10 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                 __( 'Trash', 'sitestaffr' )
             );
 
-            // Retry Salesforce push for a lead that failed or is queued.
-            if ( ! empty( $item->is_qualified_lead ) && in_array( ( isset( $item->salesforce_sync ) ? $item->salesforce_sync : '' ), array( 'failed', 'queued' ), true ) ) {
+            // Push (or re-push) a lead to Salesforce. Offered for already-synced
+            // leads too, so an expired transcript link in the CRM can be refreshed —
+            // see SiteStaffr_Salesforce::can_repush().
+            if ( class_exists( 'SiteStaffr_Salesforce' ) && SiteStaffr_Salesforce::can_repush( $item ) ) {
                 $sf_retry_url = wp_nonce_url(
                     add_query_arg( array(
                         'action'  => 'sf_retry_single',
@@ -464,10 +466,13 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
                     ) ),
                     'sitestaffr_sf_retry_' . $item->id
                 );
+                $sf_synced = ( isset( $item->salesforce_sync ) && 'synced' === $item->salesforce_sync );
                 $actions['sf_retry'] = sprintf(
                     '<a href="%s">%s</a>',
                     esc_url( $sf_retry_url ),
-                    __( 'Retry Salesforce', 'sitestaffr' )
+                    $sf_synced
+                        ? __( 'Re-sync to Salesforce', 'sitestaffr' )
+                        : __( 'Retry Salesforce', 'sitestaffr' )
                 );
             }
         }

@@ -168,6 +168,9 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 		$enabled = isset( $_POST['enabled'] ) ? (bool) absint( wp_unslash( $_POST['enabled'] ) ) : true;
 		$email   = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+		// An absent or empty value means "not supplied" — keep what is stored rather
+		// than resetting the owner's choice to the default.
+		$scope_raw = isset( $_POST['notification_scope'] ) ? sanitize_text_field( wp_unslash( $_POST['notification_scope'] ) ) : '';
 		$cc_raw  = isset( $_POST['cc_emails'] )
 			? sanitize_textarea_field( wp_unslash( $_POST['cc_emails'] ) )
 			: '';
@@ -207,6 +210,10 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 
 		$settings['email_notifications_enabled'] = $enabled;
+		if ( '' !== $scope_raw ) {
+			$settings[ SiteStaffr_Notification_Scope::SETTING_KEY ] = SiteStaffr_Notification_Scope::sanitize( $scope_raw );
+		}
+		$scope = SiteStaffr_Notification_Scope::from_settings( $settings );
 		if ( ! empty( $email ) ) {
 			$settings['notification_email'] = $email;
 		}
@@ -233,6 +240,7 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			array(
 				'message'   => __( 'Notification settings saved.', 'sitestaffr' ),
 				'enabled'   => $enabled,
+				'scope'     => $scope,
 				'email'     => ! empty( $email ) ? $email : ( isset( $settings['notification_email'] ) ? $settings['notification_email'] : '' ),
 				'cc_emails' => $settings['notification_cc_emails'],
 			)

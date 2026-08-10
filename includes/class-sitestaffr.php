@@ -199,6 +199,16 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
 
         /**
+         * Which conversations produce an email notification (all vs qualified only).
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-notification-scope.php';
+
+        /**
+         * Agent-health alerts — emails the owner when the agent pauses and recovers.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-agent-health-alerts.php';
+
+        /**
          * Native Salesforce integration — Connect/Disconnect + real-time lead push.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-salesforce.php';
@@ -265,6 +275,11 @@ class SiteStaffr {
         // the blog autopilot tick above, but monthly and with no plugin-side
         // enable toggle — see SiteStaffr_Visibility::reschedule() for why.
         add_action( 'sitestaffr_visibility_tick', array( 'SiteStaffr_Visibility', 'run_tick' ) );
+
+        // Agent-health alerts ride the billing-cache refresh rather than their own
+        // cron: a paused agent is discovered inside the existing TTL, which is
+        // ample for something a human takes hours to act on.
+        add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Agent_Health_Alerts', 'maybe_alert' ) );
 
         // Pull-delivery poller: recovers posts whose middleware push was blocked
         // by host bot-protection (parked middleware-side, 24h TTL). Every 5 min.

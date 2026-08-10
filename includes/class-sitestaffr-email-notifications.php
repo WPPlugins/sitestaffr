@@ -115,6 +115,19 @@ class SiteStaffr_Email_Notifications {
             return false;
         }
 
+        // Honour the owner's notification scope. Default is every conversation;
+        // "qualified" limits automatic emails to conversations that captured a lead.
+        // The qualified flag is set at priority 5 by
+        // SiteStaffr_Leads::maybe_flag_qualified_lead, before this notify (10).
+        if ( ! SiteStaffr_Notification_Scope::should_notify(
+            SiteStaffr_Notification_Scope::from_settings( $settings ),
+            ! empty( $call->is_qualified_lead ),
+            $manual
+        ) ) {
+            SiteStaffr_Logger::legacy( "SiteStaffr Email: Call {$call_id} is not a qualified lead and the notification scope is qualified-only - skipped" );
+            return false;
+        }
+
         SiteStaffr_Logger::legacy( "SiteStaffr Email: Sending notification for billable call {$call_id}" );
 
         // Build structured email data for middleware
@@ -590,6 +603,41 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
+     * Send an agent-health alert to the owner.
+     *
+     * Deliberately ignores `email_notifications_enabled`. That toggle means "stop
+     * emailing me about conversations"; a paused agent is a service failure, not a
+     * routine update — and the owner most likely to mute conversation email is the
+     * one least likely to notice the outage in wp-admin.
+     *
+     * @since    1.40.0
+     * @param    string $variant One of payment|trial|minutes|all_clear.
+     * @return   bool            True if the middleware accepted the send.
+     */
+    public function send_health_alert( $variant ) {
+        $settings = get_option( 'sitestaffr_settings', array() );
+        $to       = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
+
+        if ( empty( $to ) || ! is_email( $to ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Health: No valid notification email configured - health alert skipped' );
+            return false;
+        }
+
+        $email_data = array(
+            'variant'       => (string) $variant,
+            'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+            'manage_url'    => 'https://sitestaffr.com/manage/',
+        );
+
+        return (bool) $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_health_alert_email(),
+            $to,
+            $email_data,
+            $this->get_additional_notification_recipients( $settings, $to )
+        );
+    }
+
+    /**
      * Send email via middleware (SendGrid).
      *
      * Makes an HMAC-signed POST request to the middleware email endpoint.
@@ -1016,7 +1064,7 @@ class SiteStaffr_Email_Notifications {
      * @return   string             URL to view call in dashboard.
      */
     public function get_call_url( $call_id ) {
-        return SiteStaffr_Magic_Link::generate_url( $call_id );
+        return SiteStaffr_Magic_Link::generate_transcript_url( $call_id );
     }
 
     /**
