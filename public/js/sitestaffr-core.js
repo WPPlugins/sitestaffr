@@ -2500,9 +2500,25 @@
 				return;
 			}
 
-			const duration = this.conversationStartTime
+			// OVER-BILLING GUARD (2026-08-10): this path measures wall-clock from conversation
+			// start to TAB CLOSE, not to call end. On a clean hangup that is harmless — cleanup
+			// nulls conversationStartTime first, so this is 0 — but browsers suspend the
+			// scheduleSessionDurationCap() setTimeout in background tabs, so a visitor who starts
+			// a voice chat and switches away leaves the conversation open and closes the tab hours
+			// later. That elapsed time was being reported as billable duration.
+			//
+			// Measured on production: 18 of 688 usage events carried 55.7% of all voice minutes
+			// ever recorded, every one above the 10-minute cap. No paying site was affected
+			// (exempt sandbox + legacy dev installs), but the mechanism was live.
+			//
+			// The server clamps this too (services/voice-duration-clamp.js) and IS the control —
+			// a client-reported billing quantity can never be trusted. This is defence in depth.
+			const elapsedSeconds = this.conversationStartTime
 				? Math.floor((Date.now() - this.conversationStartTime) / 1000)
 				: 0;
+			// Math.max guards a backwards clock jump: a negative duration is rejected by the
+			// middleware (400) and the session would go silently unbilled.
+			const duration = Math.max(0, Math.min(elapsedSeconds, Math.floor(this.maxSessionDurationMs / 1000)));
 			const sessionId = this.sessionId || 'unknown';
 			const channelSource = this.config.channelSource || 'widget';
 			const capturedEmail = (this.contactMemory && typeof this.contactMemory.email === 'string')

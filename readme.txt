@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai, voice agent, chatbot, live chat, customer support
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.40.0
+Stable tag: 1.40.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -170,6 +170,16 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. Widget during active listening/speaking voice interaction.
 
 == Changelog ==
+
+= 1.40.3 - 2026-08-11 =
+* Fixed: Cancelling no longer sends you an email saying a payment failed. If you cancel a site on purpose, nothing has gone wrong and there is nothing to fix — so you now hear nothing. That email is only sent when a payment genuinely fails and your agent stops because of it.
+* Fixed: Sites on a complimentary plan are no longer told their agent has paused when it is answering normally.
+
+= 1.40.2 - 2026-08-10 =
+* Fixed: Voice conversations are no longer over-counted when a visitor leaves the page open. If someone started a voice chat, switched to another tab and closed their browser hours later, all of that idle time could be counted against your minutes. Only the conversation itself counts now.
+
+= 1.40.1 - 2026-08-10 =
+* Fixed: A blog post that fails partway through writing no longer loses its topic. The topic returns to your Upcoming Topics list and is written on the next run, instead of disappearing.
 
 = 1.40.0 - 2026-08-10 =
 * Security: Links to conversation transcripts now expire. The "view conversation" link in your notification emails used to work forever, for anyone who had it — so a forwarded email or an old mailbox left a private conversation readable indefinitely. New links last 30 days, and the share link on a conversation lasts 14 days. Every email sends a fresh one.

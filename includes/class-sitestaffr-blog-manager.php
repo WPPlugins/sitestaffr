@@ -2101,7 +2101,20 @@ class SiteStaffr_Blog_Manager {
         global $wpdb;
 
         $cutoff = gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - 30 * MINUTE_IN_SECONDS );
-        $swept  = $wpdb->query(
+
+        // Read the doomed rows BEFORE failing them: an autopilot row's topic was
+        // popped off the queue when generation started, and a row that never
+        // produced a post must give that topic back. A row stuck this long is
+        // an interruption by definition — the documented cause is a middleware
+        // restart killing the background pipeline.
+        $stuck = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT * FROM {$wpdb->prefix}sitestaffr_blog_posts WHERE status = 'generating' AND created_at < %s",
+                $cutoff
+            )
+        );
+
+        $swept = $wpdb->query(
             $wpdb->prepare(
                 "UPDATE {$wpdb->prefix}sitestaffr_blog_posts SET status = 'failed' WHERE status = 'generating' AND created_at < %s",
                 $cutoff
@@ -2112,7 +2125,144 @@ class SiteStaffr_Blog_Manager {
             SiteStaffr_Logger::legacy( 'SiteStaffr Blog: stuck-job sweep failed ' . (int) $swept . ' generation(s) older than 30 minutes.' );
         }
 
+        if ( is_array( $stuck ) ) {
+            foreach ( $stuck as $row ) {
+                self::restore_topic_for_job( $row );
+            }
+        }
+
         return (int) $swept;
+    }
+
+    /**
+     * Recover autopilot generations the middleware reports as interrupted.
+     *
+     * The 30-minute sweep above is the backstop. This is the fast path: since
+     * the middleware grew a SIGTERM handler it marks in-flight jobs
+     * failed + retryable within seconds of a deploy, so a row can be recovered
+     * on the next 5-minute tick instead of half an hour later.
+     *
+     * Only `retryable` failures give the topic back. A genuine generation
+     * failure (a topic the pipeline cannot write) must NOT return to the queue,
+     * or autopilot would retry it forever.
+     *
+     * @since 1.40.1
+     * @return int Rows recovered.
+     */
+    public static function recover_interrupted_jobs() {
+        global $wpdb;
+
+        $generating = $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}sitestaffr_blog_posts WHERE status = 'generating' LIMIT 20"
+        );
+
+        if ( empty( $generating ) ) {
+            return 0;
+        }
+
+        $client    = new SiteStaffr_AI_Client();
+        $recovered = 0;
+
+        foreach ( $generating as $row ) {
+            if ( empty( $row->job_id ) ) {
+                continue;
+            }
+
+            $status = $client->get_blog_status( $row->job_id );
+            // A transport error is not evidence of anything — leave the row for
+            // the 30-minute sweep rather than failing it on a flaky call.
+            if ( is_wp_error( $status ) || ! is_array( $status ) ) {
+                continue;
+            }
+            if ( ! isset( $status['status'] ) || 'failed' !== $status['status'] ) {
+                continue;
+            }
+
+            self::update_job( (int) $row->id, 'failed', array(
+                'response_payload' => wp_json_encode( $status ),
+                'completed_at'     => current_time( 'mysql' ),
+            ) );
+
+            if ( ! empty( $status['retryable'] ) && self::restore_topic_for_job( $row ) ) {
+                $recovered++;
+            }
+        }
+
+        if ( $recovered ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Blog: returned ' . (int) $recovered . ' interrupted topic(s) to the queue for retry.' );
+        }
+
+        return $recovered;
+    }
+
+    /**
+     * Put an interrupted autopilot job's topic back on the queue.
+     *
+     * Autopilot consumes a topic the moment generation starts
+     * (pop_next_approved_topic marks it 'used', replace_consumed_topic pulls a
+     * fresh one). If the generation then dies, that topic is gone and the post
+     * is lost — which is exactly the failure this recovery exists for. The
+     * request path already does this when the initial call fails; this covers
+     * the job dying afterwards.
+     *
+     * Capped at one retry: a topic that keeps getting interrupted stops being
+     * worth the credit, and an uncapped return could loop.
+     *
+     * @since 1.40.1
+     * @param object $row Job row.
+     * @return bool Whether a topic was returned to the queue.
+     */
+    private static function restore_topic_for_job( $row ) {
+        if ( empty( $row->request_payload ) ) {
+            return false;
+        }
+
+        $payload = json_decode( $row->request_payload, true );
+        if ( ! is_array( $payload ) || empty( $payload['autopilot'] ) ) {
+            // Manual generations don't consume a queue topic — nothing to give back.
+            return false;
+        }
+
+        $topic_id    = isset( $payload['topic_id'] ) ? (string) $payload['topic_id'] : '';
+        $topic_title = isset( $payload['topic'] ) ? (string) $payload['topic'] : '';
+
+        $queue    = self::get_topic_queue();
+        $restored = false;
+
+        foreach ( $queue as &$entry ) {
+            // Prefer the recorded id; fall back to the title for rows created
+            // before topic_id was stored.
+            $matches = ( '' !== $topic_id && isset( $entry['id'] ) && $entry['id'] === $topic_id )
+                || ( '' === $topic_id && '' !== $topic_title && isset( $entry['topic'] ) && $entry['topic'] === $topic_title );
+
+            if ( ! $matches ) {
+                continue;
+            }
+            // Only a consumed topic can be given back; if it is already
+            // actionable again something else restored it.
+            if ( ! isset( $entry['status'] ) || 'used' !== $entry['status'] ) {
+                break;
+            }
+
+            $retries = isset( $entry['retry_count'] ) ? (int) $entry['retry_count'] : 0;
+            if ( $retries >= 1 ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr Blog: topic already retried once after an interruption, leaving it consumed.' );
+                break;
+            }
+
+            $entry['status']      = 'approved';
+            $entry['retry_count'] = $retries + 1;
+            unset( $entry['used_at'] );
+            $restored = true;
+            break;
+        }
+        unset( $entry );
+
+        if ( $restored ) {
+            self::save_topic_queue( $queue );
+        }
+
+        return $restored;
     }
 
     public static function run_autopilot_tick() {
@@ -2174,8 +2324,11 @@ class SiteStaffr_Blog_Manager {
 
             // The autopilot flag lives in OUR row, not the middleware's payload —
             // the webhook reads it from here to decide draft vs publish.
+            // topic_id is what lets an interrupted generation put THIS topic back
+            // on the queue rather than matching on title text.
             self::create_job( sanitize_text_field( $result['job_id'] ), $topic['topic'], $topic['keyword'], array(
                 'topic'       => $topic['topic'],
+                'topic_id'    => isset( $topic['id'] ) ? $topic['id'] : '',
                 'keyword'     => $topic['keyword'],
                 'preferences' => $preferences,
                 'autopilot'   => true,

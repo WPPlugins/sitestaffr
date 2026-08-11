@@ -228,6 +228,13 @@ class SiteStaffr_Billing_State {
 			'trial_started_at'                => isset( $payload['trial_started_at'] ) ? sanitize_text_field( $payload['trial_started_at'] ) : null,
 			'trial_expires_at'                => isset( $payload['trial_expires_at'] ) ? sanitize_text_field( $payload['trial_expires_at'] ) : null,
 			'scheduled_downgrade_plan'        => isset( $payload['scheduled_downgrade_plan'] ) ? sanitize_key( $payload['scheduled_downgrade_plan'] ) : null,
+			// This cache is an explicit whitelist, so a field the middleware sends is DROPPED
+			// unless it is listed here. Exempt sites are never paused by billing (the middleware's
+			// checkEntitlement short-circuits on this flag), and without it the agent-health check
+			// reports a false outage — which staging.sitestaffr.com did on 2026-08-11.
+			// Strict `true` matches the middleware contract: a missing or non-boolean value means
+			// NOT exempt, because failing open would silence real alerts for paying customers.
+			'exempt_from_usage_limits'        => ( isset( $payload['exempt_from_usage_limits'] ) && true === $payload['exempt_from_usage_limits'] ),
 			'last_synced_at'                  => gmdate( 'c' ),
 			'cache_ttl'                       => self::DEFAULT_TTL,
 			'source'                          => sanitize_text_field( $source ),

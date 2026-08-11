@@ -298,6 +298,11 @@ class SiteStaffr {
         // must not hang forever). A payload that survives after all still
         // self-heals a swept row via the import path.
         add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'sweep_stuck_jobs' ) );
+        // Fast path for the same failure: the middleware now marks in-flight
+        // jobs failed + retryable on SIGTERM, so an interrupted autopilot post
+        // is recovered on the next 5-min tick instead of after the 30-min
+        // sweep — and its topic goes back on the queue to be retried once.
+        add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'recover_interrupted_jobs' ) );
 
         // Reservoir refill: single background event scheduled whenever the
         // topic pool runs low (batch planning takes ~30-60s middleware-side —

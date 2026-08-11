@@ -61,6 +61,18 @@ class SiteStaffr_Agent_Health_Alerts {
 	const STATE_HEALTHY = 'healthy';
 
 	/**
+	 * The owner cancelled on purpose. The agent is stopped, but this is not a fault
+	 * and needs no email — they know why it stopped and there is nothing to fix.
+	 *
+	 * Deliberately NOT mapped to STATE_HEALTHY: healthy would send a false "your agent
+	 * is back" all-clear to anyone who went past_due and then cancelled.
+	 *
+	 * @since 1.40.3
+	 * @var string
+	 */
+	const STATE_CANCELED = 'canceled';
+
+	/**
 	 * Variant sent when the agent starts answering again.
 	 *
 	 * @var string
@@ -96,7 +108,24 @@ class SiteStaffr_Agent_Health_Alerts {
 
 		$status = isset( $cache['subscription_status'] ) ? (string) $cache['subscription_status'] : '';
 
-		if ( in_array( $status, array( 'unpaid', 'past_due', 'canceled' ), true ) ) {
+		// Exempt sites are never paused by billing: checkEntitlement() short-circuits on
+		// exempt_from_usage_limits and returns allowed, whatever the subscription says. Telling
+		// a comped customer their agent is down — when it is answering — is the worst kind of
+		// false alert. Strict `true` only: a cache that serialized the flag as "0"/"false" must
+		// not silence a REAL outage for a paying customer.
+		if ( isset( $cache['exempt_from_usage_limits'] ) && true === $cache['exempt_from_usage_limits'] ) {
+			return self::STATE_HEALTHY;
+		}
+
+		// A VOLUNTARY cancellation is not a payment failure. The middleware already draws this
+		// distinction: routes/billing.js sets 'unpaid' when payment retries are exhausted (we
+		// stopped them) and 'canceled' when the customer chose to leave. Only the former is a
+		// problem the owner can fix, so only the former earns an email.
+		if ( 'canceled' === $status ) {
+			return self::STATE_CANCELED;
+		}
+
+		if ( in_array( $status, array( 'unpaid', 'past_due' ), true ) ) {
 			return self::STATE_PAYMENT;
 		}
 
@@ -142,6 +171,12 @@ class SiteStaffr_Agent_Health_Alerts {
 	public static function decide( $current, $stored ) {
 		$current = (string) $current;
 		$stored  = (string) $stored;
+
+		// A voluntary cancellation is silent from every prior state. It is not an all-clear
+		// either — the agent really is stopped, it just stopped on purpose.
+		if ( self::STATE_CANCELED === $current ) {
+			return '';
+		}
 
 		if ( self::STATE_HEALTHY === $current ) {
 			return ( '' !== $stored ) ? self::VARIANT_ALL_CLEAR : '';
