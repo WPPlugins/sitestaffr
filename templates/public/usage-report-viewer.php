@@ -142,6 +142,63 @@ if ( $avg_seconds > 0 ) {
 			</div>
 		</div>
 
+		<?php if ( 'configured' === $hours_state || ! empty( $top_pages ) ) : ?>
+		<div class="sitestaffr-tv-card">
+			<div class="sitestaffr-tv-card-header">
+				<h2><?php echo esc_html__( 'When & Where', 'sitestaffr' ); ?></h2>
+			</div>
+			<div class="sitestaffr-tv-card-body">
+
+				<?php if ( 'configured' === $hours_state ) : ?>
+					<div class="sitestaffr-report-metrics">
+						<div class="sitestaffr-report-metric">
+							<span class="sitestaffr-report-metric-value"><?php echo esc_html( $after_hours_pct . '%' ); ?></span>
+							<span class="sitestaffr-report-metric-label"><?php echo esc_html__( 'Arrived After Hours', 'sitestaffr' ); ?></span>
+						</div>
+						<div class="sitestaffr-report-metric">
+							<span class="sitestaffr-report-metric-value"><?php echo esc_html( number_format_i18n( $after_hours['after_hours'] ) ); ?></span>
+							<span class="sitestaffr-report-metric-label"><?php echo esc_html__( 'After-Hours Conversations', 'sitestaffr' ); ?></span>
+						</div>
+						<div class="sitestaffr-report-metric">
+							<span class="sitestaffr-report-metric-value"><?php echo esc_html( number_format_i18n( $after_hours['after_hours_leads'] ) ); ?></span>
+							<span class="sitestaffr-report-metric-label"><?php echo esc_html__( 'After-Hours Qualified Leads', 'sitestaffr' ); ?></span>
+						</div>
+					</div>
+				<?php endif; ?>
+
+				<?php if ( ! empty( $top_pages ) ) : ?>
+					<table class="sitestaffr-report-table">
+						<thead>
+							<tr>
+								<th><?php echo esc_html__( 'Page', 'sitestaffr' ); ?></th>
+								<th><?php echo esc_html__( 'Conversations', 'sitestaffr' ); ?></th>
+								<th><?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+							<?php foreach ( $top_pages as $page_row ) : ?>
+								<tr>
+									<td>
+										<?php
+										if ( $page_row['is_unknown'] ) {
+											echo esc_html__( 'Not recorded', 'sitestaffr' );
+										} else {
+											echo esc_html( '' !== $page_row['title'] ? $page_row['title'] : $page_row['page'] );
+										}
+										?>
+									</td>
+									<td><?php echo esc_html( number_format_i18n( $page_row['conversations'] ) ); ?></td>
+									<td><?php echo esc_html( number_format_i18n( $page_row['leads'] ) ); ?></td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php endif; ?>
+
+			</div>
+		</div>
+		<?php endif; ?>
+
 		<div class="sitestaffr-tv-footer">
 			<?php echo esc_html__( 'Powered by SiteStaffr — AI staff for your website.', 'sitestaffr' ); ?>
 		</div>

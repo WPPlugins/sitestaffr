@@ -422,6 +422,235 @@ class SiteStaffr_Admin_View_Query_Service {
 		);
 	}
 
+	/**
+	 * After-hours conversation and qualified-lead counts for a period.
+	 *
+	 * Bucketing happens in PHP, not SQL: started_at is an unambiguous UTC
+	 * epoch, and converting it in MySQL would need CONVERT_TZ, which depends
+	 * on timezone tables many hosts do not load. PHP also handles DST
+	 * transitions inside a billing cycle correctly.
+	 *
+	 * Two passes rather than one because conversations and qualified leads
+	 * use different exclusion rules upstream; each pass mirrors the filter of
+	 * the total it must reconcile with, so both results stay strict subsets
+	 * of the numbers already on screen.
+	 *
+	 * @since 1.41.0
+	 *
+	 * @param string              $period_start_dt Inclusive window start.
+	 * @param string              $period_end_dt   Window end.
+	 * @param array<string,array> $schedule        Structured weekly schedule.
+	 * @return array{total:int,after_hours:int,after_hours_leads:int,after_hours_pct:int}
+	 */
+	public function get_after_hours_stats( $period_start_dt, $period_end_dt, $schedule ) {
+		$result = array(
+			'total'             => 0,
+			'after_hours'       => 0,
+			'after_hours_leads' => 0,
+			'after_hours_pct'   => 0,
+		);
+
+		// Mirrors get_dashboard_period_counts() — end-inclusive.
+		$conversations = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT started_at, created_at
+				 FROM {$this->calls_table}
+				 WHERE created_at >= %s
+				 AND created_at <= %s
+				 AND (minute_quota_exceeded = 0 OR minute_quota_exceeded IS NULL)
+				 AND (is_test_call = 0 OR is_test_call IS NULL)",
+				$period_start_dt,
+				$period_end_dt
+			)
+		);
+
+		$result['total'] = is_array( $conversations ) ? count( $conversations ) : 0;
+
+		if ( ! is_array( $schedule ) || empty( $schedule ) ) {
+			return $result;
+		}
+
+		$timezone = wp_timezone();
+
+		$result['after_hours'] = self::count_after_hours( $conversations, $schedule, $timezone );
+
+		// Mirrors SiteStaffr_Leads::get_lead_count_between() — end-exclusive.
+		$leads = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT started_at, created_at
+				 FROM {$this->calls_table}
+				 WHERE is_qualified_lead = 1
+				 AND is_test_call = 0
+				 AND deleted_at IS NULL
+				 AND persona != 'onboarding'
+				 AND created_at >= %s
+				 AND created_at < %s",
+				$period_start_dt,
+				$period_end_dt
+			)
+		);
+
+		$result['after_hours_leads'] = self::count_after_hours( $leads, $schedule, $timezone );
+
+		if ( $result['total'] > 0 ) {
+			$result['after_hours_pct'] = (int) round( ( $result['after_hours'] / $result['total'] ) * 100 );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Count how many of these call rows fall outside the schedule.
+	 *
+	 * @param array<int,object>|null $rows     Call rows with started_at/created_at.
+	 * @param array<string,array>    $schedule Structured weekly schedule.
+	 * @param DateTimeZone           $timezone Site timezone.
+	 * @return int
+	 */
+	private static function count_after_hours( $rows, $schedule, $timezone ) {
+		$count = 0;
+
+		foreach ( (array) $rows as $row ) {
+			if ( SiteStaffr_Business_Hours::is_after_hours( self::to_local( $row, $timezone ), $schedule ) ) {
+				++$count;
+			}
+		}
+
+		return $count;
+	}
+
+	/**
+	 * Conversations and qualified leads grouped by the page they started on.
+	 *
+	 * Normalizes in SQL — query string, fragment and a trailing slash are
+	 * stripped — so /pricing/?utm_source=x and /pricing do not fragment into
+	 * separate rows.
+	 *
+	 * Rows with no recorded page are grouped into a single "unknown" entry
+	 * appended last and excluded from the top-N ranking. They are not hidden:
+	 * suppressing them would misstate the total against the conversation count
+	 * displayed on the same screen. They come from rows saved before the
+	 * column existed, and from voice conversations that never reached the save
+	 * path that fills it in.
+	 *
+	 * The lead column carries the same exclusions as
+	 * SiteStaffr_Leads::get_lead_count_between() so it reconciles with the
+	 * headline qualified-lead total.
+	 *
+	 * @since 1.41.0
+	 *
+	 * @param string $period_start_dt Inclusive window start.
+	 * @param string $period_end_dt   Inclusive window end.
+	 * @param int    $limit           Maximum ranked pages to return.
+	 * @return array<int,array{page:string,title:string,conversations:int,leads:int,is_unknown:bool}>
+	 */
+	public function get_top_source_pages( $period_start_dt, $period_end_dt, $limit = 8 ) {
+		$limit = max( 1, (int) $limit );
+
+		// Strip fragment, then query string, then a single trailing slash.
+		$normalized = "TRIM(TRAILING '/' FROM SUBSTRING_INDEX(SUBSTRING_INDEX(source_page_url, '#', 1), '?', 1))";
+
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT {$normalized} AS page,
+				        MAX(source_page_title) AS title,
+				        COUNT(*) AS conversations,
+				        SUM(CASE WHEN is_qualified_lead = 1
+				                  AND deleted_at IS NULL
+				                  AND persona != 'onboarding'
+				                 THEN 1 ELSE 0 END) AS leads
+				 FROM {$this->calls_table}
+				 WHERE created_at >= %s
+				 AND created_at <= %s
+				 AND (minute_quota_exceeded = 0 OR minute_quota_exceeded IS NULL)
+				 AND (is_test_call = 0 OR is_test_call IS NULL)
+				 GROUP BY page
+				 ORDER BY conversations DESC",
+				$period_start_dt,
+				$period_end_dt
+			)
+		);
+
+		$ranked  = array();
+		$unknown = null;
+
+		foreach ( (array) $rows as $row ) {
+			$page = isset( $row->page ) ? trim( (string) $row->page ) : '';
+
+			if ( '' === $page ) {
+				if ( null === $unknown ) {
+					// Label is left to the view — is_unknown is the signal, and
+					// the admin screen and the client-facing report are free to
+					// word it differently.
+					$unknown = array(
+						'page'          => '',
+						'title'         => '',
+						'conversations' => 0,
+						'leads'         => 0,
+						'is_unknown'    => true,
+					);
+				}
+				$unknown['conversations'] += (int) $row->conversations;
+				$unknown['leads']         += (int) $row->leads;
+				continue;
+			}
+
+			$ranked[] = array(
+				'page'          => $page,
+				'title'         => isset( $row->title ) ? (string) $row->title : '',
+				'conversations' => (int) $row->conversations,
+				'leads'         => (int) $row->leads,
+				'is_unknown'    => false,
+			);
+		}
+
+		$ranked = array_slice( $ranked, 0, $limit );
+
+		if ( null !== $unknown ) {
+			$ranked[] = $unknown;
+		}
+
+		return $ranked;
+	}
+
+	/**
+	 * Convert a call row to a local moment.
+	 *
+	 * started_at is the UTC epoch and is preferred. It defaults to 0 in the
+	 * schema, so rows without it fall back to created_at, which is already
+	 * stored in site-local time.
+	 *
+	 * @param object       $row      Row with started_at and created_at.
+	 * @param DateTimeZone $timezone Site timezone.
+	 * @return DateTimeImmutable
+	 */
+	private static function to_local( $row, $timezone ) {
+		$started_at = isset( $row->started_at ) ? (int) $row->started_at : 0;
+
+		// Convert milliseconds to seconds if needed — matches
+		// SiteStaffr_Leads::format_lead_date() and
+		// SiteStaffr_Transcript_Viewer::format_call_date().
+		if ( $started_at > 9999999999 ) {
+			$started_at = (int) floor( $started_at / 1000 );
+		}
+
+		if ( $started_at > 0 ) {
+			$utc = new DateTimeImmutable( '@' . $started_at );
+			return $utc->setTimezone( $timezone );
+		}
+
+		$created_at = isset( $row->created_at ) ? (string) $row->created_at : '';
+		if ( '' !== $created_at ) {
+			try {
+				return new DateTimeImmutable( $created_at, $timezone );
+			} catch ( Exception $e ) {
+				// Fall through to now.
+			}
+		}
+
+		return new DateTimeImmutable( 'now', $timezone );
+	}
+
 	// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 }
 // phpcs:enable PluginCheck.Security.DirectDB.UnescapedDBParameter

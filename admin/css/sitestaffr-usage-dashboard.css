@@ -1634,3 +1634,74 @@
    PRINT — the Print / Download button prints this page directly, so hide the
    controls and keep the cycle summary, chart and tables intact.
    ========================================================================== */
+
+/* When & where conversations happen */
+.sitestaffr-coverage-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+	gap: 24px;
+	align-items: start;
+}
+
+.sitestaffr-coverage-panel h3 {
+	margin: 0 0 8px;
+	font-size: 13px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #6b7280;
+}
+
+.sitestaffr-coverage-figure {
+	margin: 0 0 4px;
+	font-size: 40px;
+	font-weight: 700;
+	line-height: 1.1;
+	color: #00838F;
+}
+
+.sitestaffr-coverage-sub {
+	margin: 0;
+	color: #4b5563;
+}
+
+.sitestaffr-coverage-empty p {
+	margin: 0 0 12px;
+	color: #4b5563;
+}
+
+.sitestaffr-pages-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.sitestaffr-pages-table th,
+.sitestaffr-pages-table td {
+	padding: 8px 10px;
+	text-align: left;
+	border-bottom: 1px solid #e5e7eb;
+}
+
+.sitestaffr-pages-table th:nth-child(n+2),
+.sitestaffr-pages-table td:nth-child(n+2) {
+	width: 1%;
+	white-space: nowrap;
+	text-align: right;
+}
+
+.sitestaffr-pages-table td:first-child {
+	max-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sitestaffr-pages-unknown td {
+	color: #6b7280;
+	font-style: italic;
+}
+
+@media screen and (max-width: 782px) {
+	.sitestaffr-coverage-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

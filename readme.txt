@@ -1,62 +1,80 @@
-=== SiteStaffr – AI Voice & Text Agent for WordPress ===
+=== SiteStaffr – AI Chatbot and Voice Agent for WordPress ===
 Contributors: sitestaffr
-Tags: ai, voice agent, chatbot, live chat, customer support
+Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.40.3
+Stable tag: 1.41.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Let visitors talk or type with a 24/7 AI agent that answers using your website content, captures leads, and saves transcripts.
+AI chatbot and voice agent for your site. It answers visitors day or night, captures their name and email or phone, and emails you the lead.
 
 == Description ==
 
-SiteStaffr adds an AI-powered voice and text chat agent to your WordPress site — visitors can talk or type, and your agent answers 24/7 using knowledge from your own website pages. Every conversation is logged with a full transcript, AI-generated summary, and follow-up notes, so no lead or inquiry falls through the cracks.
+SiteStaffr adds an AI agent to your WordPress site. Visitors can type their question or speak it, and your agent answers 24/7 using what it knows from your own website pages. Every conversation is saved with a full transcript, an AI summary, and suggested follow-up, so nothing gets lost.
+
+Text chat is unlimited on every paid plan, with no per-conversation fees. Voice is included on every plan too, so a visitor who would rather speak can do that on your website instead of calling. When a visitor leaves their name and their email or phone, the lead lands in your inbox.
 
 No phone lines. No code. Install in minutes. Free for 30 days.
 
+**AI Text Chat**
+
+* Unlimited AI text chat on every paid plan, with no per-conversation fees
+* A chat widget on every page, for the visitors who would rather type than call
+* Answers drawn straight from your own website content
+* Takes down a visitor's name and their email or phone without sending them to a form
+
 **Voice Agent**
 
-* Browser-based voice conversations powered by WebRTC — no phone number required
-* 10 distinct AI voices to match your brand personality
-* Natural multi-turn conversations with real-time responses
-* Automatic contact collection during conversations
-
-**Text Chat**
-
-* Built-in text chat widget for visitors who prefer typing
-* Flat-rate messaging — answer visitor questions all day, with no per-conversation fees
-* Always-on knowledge retrieval for instant, accurate answers
-* Fast contact collection with structured data capture
+* Visitors can talk to your agent without leaving your website
+* No phone call to place, no number to set up, nothing for them to install
+* 10 AI voices to match how your business sounds
+* Contact details are captured mid-conversation, the same as in chat
 
 **AI Knowledge Base**
 
-* Sync your website pages directly to the AI knowledge base
-* Hybrid search (vector + keyword) for accurate answers about your services and pricing
-* Your AI agent learns your business — no manual scripting required
+* Sync your website pages so your agent answers from your own content
+* Finds the right page even when a visitor asks in their own words
+* Your agent learns your business, so there is nothing to script
 
 **Built for Business**
 
-* 57+ language support — serve visitors in their preferred language
+* 57+ languages, so visitors get answers in the language they use
 * Full conversation transcripts stored in WordPress
-* AI-generated follow-up summaries after every conversation
-* Email notifications with one-click transcript access
-* Usage dashboard with conversation metrics and minutes tracking
-* Customizable widget appearance — colors, position, border styles, and icon
+* An AI summary and suggested follow-up after every conversation
+* Email alerts with one-click access to the transcript
+* A usage dashboard showing conversations, leads, and voice minutes
+* Change how the widget looks: colors, position, border styles, and icon
+
+**Also Included**
+
+* Blog Agent writes SEO blog posts for your site, grounded in your business, ready for you to review before they publish
+* AI Visibility checks whether ChatGPT, Perplexity, and Gemini mention your business when people ask about your field
 
 **Two Widget Styles**
 
-* Fixed-position widget with voice + text chat
+* Fixed-position widget with text chat and voice
 * Inline button variant via `[sitestaffr_button]` shortcode
 
 **Great For**
 
-* Contractors and home services
-* Dental and medical offices
-* Legal practices
-* Real estate teams
-* Any WordPress business that wants a 24/7 AI-powered agent
+* Dental practices
+* Medical practices
+* Med spas and aesthetics
+* Chiropractic and physical therapy
+* Veterinary clinics
+* Law firms
+* Accounting and tax
+* Insurance agencies
+* Real estate
+* Home services
+* HVAC and plumbing
+* Pest control
+* Auto repair shops
+* Salons and barbershops
+* Fitness studios
+* Any WordPress business that wants its website answering 24/7
 
 == Installation ==
 
@@ -68,17 +86,17 @@ No phone lines. No code. Install in minutes. Free for 30 days.
 
 == External Services ==
 
-This plugin relies on SiteStaffr cloud services and third-party infrastructure providers to deliver voice, AI, and billing features.
+This plugin relies on SiteStaffr cloud services and third-party infrastructure providers to deliver chat, voice, AI, and billing features.
 
 **SiteStaffr Cloud Service (Required)**
-* Purpose: Site registration, authenticated voice session orchestration, post-conversation processing, and AI blog content generation (manual and scheduled Autopilot posts, including topic suggestions)
+* Purpose: Site registration, authenticated chat and voice session orchestration, post-conversation processing, and AI blog content generation (manual and scheduled Autopilot posts, including topic suggestions)
 * Data sent: Site URL, installation identifier, business context/settings, transcript text, and usage metadata required to deliver service features. For blog generation: the post topic/keyword, your business name and description, titles/URLs/short excerpts of your published pages and the internal link targets of your recent generated posts, drafts included (for internal linking and link variety), and your site's category/tag names. Generated posts are delivered directly back to your site and are not stored on SiteStaffr servers.
 * Privacy Policy: https://sitestaffr.com/privacy
 * Terms of Service: https://sitestaffr.com/terms
 
 **OpenAI (Required via SiteStaffr service)**
-* Purpose: Real-time voice conversation, AI-generated summaries, and AI blog content/image generation
-* Data sent: Voice stream during active sessions, transcript text, and prompt context needed to generate responses/summaries; for blog posts, the topic and business context needed to research and write the article
+* Purpose: Text chat replies, real-time voice conversation, AI-generated summaries, and AI blog content/image generation
+* Data sent: Chat messages, voice audio during active sessions, transcript text, and prompt context needed to generate responses/summaries; for blog posts, the topic and business context needed to research and write the article
 * Provider Policy: https://openai.com/policies/privacy-policy
 
 **Stripe (Required for paid plans and add-ons)**
@@ -92,18 +110,18 @@ This plugin relies on SiteStaffr cloud services and third-party infrastructure p
 * Provider Policy: https://cloud.google.com/privacy
 
 **Data Handling**
-* Transcripts and call metadata are stored in your WordPress database
+* Transcripts and conversation metadata are stored in your WordPress database
 * Configuration/auth metadata is stored for service operation
 * Audio recordings are not persisted by this plugin
 
-By using this plugin, you acknowledge relevant call/session data is transmitted to SiteStaffr cloud services to provide functionality.
+By using this plugin, you acknowledge relevant conversation and session data is transmitted to SiteStaffr cloud services to provide functionality.
 
 == Privacy ==
 
-SiteStaffr processes customer interaction data to provide voice agent functionality.
+SiteStaffr processes visitor conversation data to provide chat and voice agent functionality.
 
 Data may include:
-* Caller contact details (if provided)
+* Visitor contact details (if provided)
 * Transcript text
 * Session timing and usage metrics
 * Business configuration you enter in settings
@@ -114,19 +132,27 @@ SiteStaffr does not use your data for advertising.
 
 = How does SiteStaffr work? =
 
-Visitors click the widget on your site and start a voice or text conversation. SiteStaffr's AI uses your synced website content to answer questions accurately. After each conversation, you get a transcript, summary, and follow-up notes in your WordPress admin.
+Visitors click the widget on your site and start a text or voice conversation. SiteStaffr's AI uses your synced website content to answer their questions. After each conversation, you get a transcript, a summary, and suggested follow-up in your WordPress admin.
 
-= Do I need a phone number or any third-party accounts? =
+= Is this a chatbot or a voice agent? =
 
-No. Voice conversations happen directly in the browser using WebRTC. SiteStaffr handles all the AI infrastructure — there's nothing else to set up or manage.
+Both, in one widget. Most visitors type, so text chat is unlimited on every paid plan with no per-conversation fees. Anyone who would rather talk can do that on your site, using the voice minutes your plan includes.
+
+= Will I be charged per conversation? =
+
+No. Text chat is unlimited on every paid plan and is never billed per conversation. Voice is the part that varies by plan, and it is measured in voice minutes.
+
+= Do I need a phone number or any other accounts? =
+
+No. Visitors talk to your agent on your own website, so there is no call to place and no number to set up. You do not need your own OpenAI account either, because the AI is included in your plan.
 
 = How does the AI know about my business? =
 
-You sync your website pages from the AI Knowledge page in wp-admin. SiteStaffr indexes your content so the AI can answer questions about your services, pricing, hours, and more.
+You sync your website pages from the AI Knowledge page in wp-admin. SiteStaffr learns your content so the AI can answer questions about your services, pricing, hours, and more.
 
 = What languages does it support? =
 
-SiteStaffr supports 57+ languages for both voice and text conversations. Visitors can speak or type in their preferred language.
+SiteStaffr supports 57+ languages for both text and voice conversations. Visitors can type or speak in their preferred language.
 
 = Can I customize the widget appearance? =
 
@@ -146,30 +172,36 @@ Yes. SiteStaffr includes a free 30-day trial so you can test it on your site bef
 
 == Plans & Free Trial ==
 
-SiteStaffr includes a **30-day free trial** to evaluate every feature before committing to a plan.
+SiteStaffr includes a **30-day free trial** so you can try every feature before you pick a plan.
 
-After your trial, choose a plan that fits your site:
+After your trial, choose the plan that fits your site:
 
-* **Free Trial** — Full-featured access for 30 days
-* **Starter** — Everyday AI voice and text chat for smaller sites
-* **Business** — More voice minutes and higher limits for growing, higher-volume sites
-* **Pro** — Our most voice minutes and highest limits for busy sites
+* **Free Trial**: full access for 30 days
+* **Starter**: unlimited text chat plus everyday voice, for smaller sites
+* **Business**: unlimited text chat plus more voice minutes, for growing sites
+* **Pro**: unlimited text chat plus our most voice minutes, for busy sites
 
-Every paid plan includes generous flat-rate text chat with no per-conversation fees; plans differ mainly by included voice minutes. Optional add-ons can extend voice minutes and knowledge pages.
+Every paid plan includes unlimited AI text chat with no per-conversation fees. What changes between plans is the voice minutes they include. Optional add-ons can add more voice minutes and more knowledge pages.
 
 Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan details.
 
 == Screenshots ==
 
-1. Frontend widget in action on a live page (idle, fixed-position).
-2. SiteStaffr admin dashboard with recent calls and transcript history.
-3. Setup wizard flow for quick onboarding and site connection.
-4. Widget customization settings (colors, icon, and position).
-5. Call transcript detail view with summary and follow-up notes.
-6. Inline button widget variant using the `[sitestaffr_button]` shortcode.
-7. Widget during active listening/speaking voice interaction.
+1. The chat widget open on a live page, ready for a visitor to type.
+2. Your dashboard opens with the leads captured this billing cycle, and who still needs a reply.
+3. Every conversation in one list, with lead badges, channel and duration.
+4. Usage and Billing shows your leads, how many conversations arrived while you were closed, and which pages start them.
+5. Widget and Button settings, including style presets and your own brand color.
+6. Settings, where your business profile tells your agent what you do.
+7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.41.0 - 2026-08-12 =
+* Added: After-hours conversations on Usage & Billing — the share of conversations that arrived while you were closed, including how many of them were qualified leads.
+* Added: Top pages on Usage & Billing — which pages start conversations, and which ones produce qualified leads.
+* Added: Both appear in your shareable usage report, so you can hand the proof to your team or agency without giving them a login.
+* Fixed: Plan prices and included voice minutes in wp-admin now match current pricing — Starter $29 (100 voice minutes), Business $69 (300), Pro $129 (600), each with unlimited AI text chat. The Usage & Billing page and the setup wizard had kept showing the old figures.
 
 = 1.40.3 - 2026-08-11 =
 * Fixed: Cancelling no longer sends you an email saying a payment failed. If you cancel a site on purpose, nothing has gone wrong and there is nothing to fix — so you now hear nothing. That email is only sent when a payment genuinely fails and your agent stops because of it.
@@ -336,170 +368,10 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 = 1.28.1 - 2026-06-19 =
 * Fixed: Text chat now aborts a hung or stalled request after 30 seconds with a clear "please try again" message, instead of leaving the visitor staring at a typing indicator. Re-armed on each streamed chunk, so slow-but-alive responses are never cut off.
 
-= 1.28.0 - 2026-06-19 =
-* Added: Review and publish Blog Agent posts straight from an email — a secure, expiring link opens a branded review page where you can edit the title, body, SEO fields, and featured image, then Publish or Discard, all with no WordPress login.
-* Added: Autopilot delivery choice — publish automatically (with a "published" preview email) or hold each post as a draft and send a review link first.
-* Added: A dedicated Blog Agent email recipient list (separate from conversation notifications), a recipient picker for sending review links, and agent-labeled test emails.
-* Fixed: JSON-LD schema no longer shows as raw text on the review page; SEO titles/descriptions are trimmed at a word boundary (no trailing "…"); blog emails use a sharper featured image; deleted posts no longer linger in the drafts list.
-* Changed: The review page opens as a clean read-only preview with an Edit button (taller resizable editor, live image preview, SEO title editing); notification settings moved under My AI Agent → Voice & Behavior.
-
-= 1.27.2 - 2026-06-18 =
-* Changed: The Qualified Leads page now shows your full lead history (newest first) instead of only the current billing cycle, so it's never empty just because a new cycle started.
-
-= 1.27.1 - 2026-06-18 =
-* Fixed: The Qualified Leads page now uses your real billing cycle start date instead of the first of the month, and reliably lists leads already collected this cycle.
-* Changed: Moved the Qualified Leads link to the Conversations page and removed the reset-link button.
-
-= 1.27.0 - 2026-06-18 =
-* New: Qualified leads list — conversations that capture a name plus a phone or email are flagged as leads, and a private "Leads" page (no login needed) shows this billing cycle's leads newest-first with click-to-call/email and a link to the full conversation.
-* New: Download your leads as a CSV (Excel-ready) for your spreadsheet or CRM.
-* New: The link to your Leads page rides in the footer of the notification emails you already receive — no extra emails are sent.
-* New: A "Reset leads link" button in Settings rotates the private link if it's ever shared by mistake.
-
-= 1.26.0 - 2026-06-18 =
-* New: The AI Knowledge page flags pages you've edited since their last sync and offers a one-click "Re-sync changed pages", so your AI never answers from outdated content.
-* Improved: Blog post counts are now managed entirely on our servers — they stay accurate, can't drift, and we can adjust a site's monthly allowance when needed.
-* Fixed: Generating a blog post now uses exactly one post credit, and a misleading "running low on blog credits" notice was removed.
-* Changed: The answer "Source" details now appear only in your admin conversation view, not on shareable transcript links or their printed PDFs.
-
-= 1.25.6 - 2026-06-18 =
-* Improved: Blog post counts are now managed entirely on our servers, so they stay accurate, can't drift, and we can adjust a site's monthly allowance when needed (for example, to make up for an issue).
-* Changed: Removed an internal "Reset Monthly Counters" button from Diagnostics; the read-only blog usage view stays.
-
-= 1.25.5 - 2026-06-17 =
-* Fixed: Generating a Blog Agent post now uses exactly one post credit. A single post was sometimes counted as two against your monthly allowance.
-* Fixed: Removed a misleading "running low on blog credits" notice (there are no add-on blog credits to buy).
-* Changed: The answer "Source" details now appear only in your admin conversation view — they no longer show on the shareable transcript link or its printed PDF.
-
-= 1.25.4 - 2026-06-17 =
-* New: The AI Knowledge page now clearly flags pages you've edited since their last sync with a "Changed since sync" badge, a count banner, and a status legend — so you can tell at a glance when the AI is working from outdated content.
-* New: One-click "Re-sync changed pages" button re-indexes only the pages that changed, so your AI answers always reflect your latest content.
-
-= 1.25.3 - 2026-06-17 =
-* New: Blog Agent — edit an upcoming topic's title and keyword inline before you generate the post. Editing is instant and uses no topic credit.
-* Improved: The Upcoming Topics and Generated Posts tables now line up their Keyword columns, and the row action buttons sit in a tidy, properly sized column.
-
-= 1.25.0 - 2026-06-16 =
-* New: Source attribution in conversation transcripts. Each AI answer (in the admin detail view and the magic-link viewer) can reveal its top knowledge source as a collapsible "Source" disclosure — with a friendly match: high/medium/low relevance band and a "Jump to this section" link that takes you to the exact spot on the source page.
-
-= 1.24.3 - 2026-06-14 =
-* Fixed: Saved voice call transcripts no longer show an internal control word (like "end_session") in the agent's closing line. These are now removed so your call logs, transcript links, and report emails read cleanly.
-
-= 1.24.2 - 2026-06-13 =
-* Fixed: Blog Agent now always appears under My AI Agent. It was hidden behind a leftover development flag, so it only showed on sites that manually enabled it. Blog Agent is now permanently on for all plans.
-
-= 1.24.1 - 2026-06-13 =
-* Changed: Blog post credits now reset on your billing renewal date instead of the 1st of the month. Trials include one post for the whole trial, and upgrading gives you a fresh allowance right away.
-* Improved: The Blog Agent page shows your real reset date instead of "this month".
-
-= 1.24.0 - 2026-06-12 =
-* New: Blog Agent — your website's AI content writer. Generates SEO-optimized blog posts grounded in your business: research, writing, metadata, categories/tags that reuse your site's taxonomy, internal links to your real pages, FAQ sections, and a brand-colored featured image.
-* New: Suggested topic queue with one-click Generate and Skip, plus a Suggest Topic button on the New Post form.
-* New: Autopilot — scheduled, hands-off post generation on your chosen weekly cadence, publishing automatically or landing as drafts for review.
-* New: Monthly post allowances follow your plan — Starter 2, Business 4, Pro 8 (trial 1) — enforced by the SiteStaffr service.
-* Improved: Posts are delivered server-to-server with signed requests; your browser doesn't need to stay open.
-* Improved: Generated posts always receive a real category, never name competitors, and never store your business content on SiteStaffr servers.
-
-= 1.23.19 - 2026-06-10 =
-* Improved: Deleting a Blog Agent entry now moves its WordPress post to the Trash (recoverable for 30 days) instead of deleting it permanently.
-* New: Ready drafts have a Publish button right in the drafts list — no need to open the preview.
-
-= 1.23.18 - 2026-06-10 =
-* Changed: The Autopilot section appears in Blog Agent settings on plans that include it.
-
-= 1.23.17 - 2026-06-10 =
-* Changed: Autopilot is available to all plans — your plan's monthly post allowance is the only limit, applied by the SiteStaffr service.
-* Improved: Generated posts always receive a category — no more Uncategorized posts.
-* Improved: Blog posts never name or recommend competing products; your business is always the recommendation.
-
-= 1.23.16 - 2026-06-10 =
-* New: Blog Agent monthly post limits now follow your plan — Starter 2, Business 4, Pro 8 (trial 1), with topic suggestions at double your post limit.
-* New: Autopilot scheduled generation is available on the Business and Pro plans.
-* Improved: Clear, plan-aware messages when a monthly limit is reached.
-
-= 1.23.15 - 2026-06-10 =
-* Improved: Publish times now display consistently as "ET" (Eastern Time) everywhere, on one line, instead of mixing EST/EDT.
-* Improved: With Autopilot enabled, the empty drafts message now says your next post is on the way instead of pointing to the New Post tab.
-
-= 1.23.14 - 2026-06-10 =
-* New: Skipping a topic now brings in a fresh replacement right away — the queue stays topped up at 8 upcoming topics (while monthly topic credits last).
-* Improved: Published posts now show "Published" instead of "Ready" in the drafts list.
-* Changed: Removed the topic-approval toggle — every suggested topic is scheduled automatically, and Skip is how you reject one.
-
-= 1.23.13 - 2026-06-10 =
-* New: Upcoming topics now show the date and time each post will publish (Eastern Time).
-* Improved: Featured images now use a keyword-rich filename and a descriptive media title, and echo your widget's brand color in their palette.
-* Improved: Blog posts no longer link to competing businesses — external citations are restricted to neutral, non-commercial sources.
-* Removed: Image Upload Smoke Test section.
-
-= 1.23.12 - 2026-06-10 =
-* New: Blog Agent Autopilot now runs entirely on your own site — the schedule (WP-Cron), topic queue, and monthly budgets all live in your WordPress database. No business or content data is stored on SiteStaffr servers.
-* Improved: Upcoming topics are suggested on demand and stored locally; approve or skip them right from the Blog Agent page.
-* Fixed: Site categories and tags are now actually sent with generation requests so the AI reuses your existing taxonomy.
-
-= 1.23.11 - 2026-06-09 =
-* Improved: Blog Agent FAQ sections now render with proper spacing between questions and answers, on the published post and in the preview window.
-* Improved: Blog Agent sends a short excerpt for each existing page so generated posts choose internal links that match the blog topic and the section they appear in.
-
-= 1.23.10 - 2026-06-09 =
-* Changed: Bumped the Blog Agent Phase 1 staging/dev handoff version after the merged admin styling and preview Publish updates so WordPress recognizes the refreshed test zip as newer.
-
-= 1.23.9 - 2026-06-09 =
-* New: Blog Agent manual post preview now has a primary Publish button, with Open in Editor and Close as secondary actions.
-* Improved: Blog Agent now reuses existing categories and tags more conservatively during generated-post publishing.
-* Improved: Blog Agent admin tab and card styling now has scoped fallbacks so the Generate Blog Post tab remains polished if shared CSS load order changes.
-
-= 1.23.6 - 2026-06-07 =
-* New: Google Tag Manager / dataLayer conversion tracking — the widget pushes open, conversation-start, lead-captured, qualified-lead, and conversation-end events (with engagement-depth metadata) so you can trigger GA4, Facebook, or any tag-manager tags without extra setup. The Widget & Button settings page includes an event reference table and a full step-by-step Google Analytics 4 setup guide.
-
-= 1.22.18 - 2026-06-05 =
-* Improved: AI knowledge responses now automatically protect sensitive contact information in retrieved content.
-* Improved: WordPress 7.0 compatibility fixes for admin button styling.
-* Improved: SEO metadata compatibility with RankMath and sites without an SEO plugin.
-
-= 1.18.0 - 2026-04-29 =
-* New: My AI Agent page — centralized voice and behavior settings with voice selector, custom greeting, and AI instruction controls.
-* New: AI instruction toggles for contact collection and personal information handling.
-* Improved: Knowledge search accuracy with hybrid vector + keyword retrieval.
-* Improved: Text chat response speed — knowledge answers now arrive faster.
-* Improved: Text chat contact collection is significantly faster.
-
-= 1.15.0 - 2026-04-22 =
-* Improved: Voice and text chat now use the same hybrid search for consistent, accurate knowledge answers.
-* Improved: Better handling of similar content (e.g., multiple pricing tiers on the same page).
-
-= 1.12.0 - 2026-03-27 =
-* Improved: Widget settings redesigned with tabbed layout (Appearance / Behavior).
-* New: Border style controls (solid, dashed, dotted, double, none) for both widget types.
-* Improved: Mobile-friendly transcript and session detail views.
-
-= 1.11.0 - 2026-03-25 =
-* Improved: AI business description generator now produces more accurate, structured descriptions.
-
-= 1.7.0 - 2026-03-21 =
-* New: AI Knowledge page — sync your website pages so the AI can answer questions about your business.
-* New: Knowledge-powered voice and text chat sessions.
-
-= 1.4.0 - 2026-03-17 =
-* New: Persona support — use `[sitestaffr_button persona=”sales”]` and `[sitestaffr_widget persona=”support”]` for role-specific AI behavior.
-* New: Inline button widget variant with customizable appearance.
-
-= 1.2.0 - 2026-03-06 =
-* New: One-click transcript viewer — access full conversation details directly from email notifications.
-* New: Per-corner border radius controls for widget customization.
-* Improved: Setup wizard with AI-powered business description generator.
-
-= 1.0.0 - 2026-03-02 =
-* First public release.
-* Browser-based AI voice agent widget with WebRTC.
-* Text chat widget for visitors who prefer typing.
-* Conversation transcripts, AI-generated summaries, and follow-up notes.
-* Admin dashboard with usage metrics and conversation history.
-* Setup wizard for quick onboarding.
-* Widget customization (colors, position, icon, border styles).
-* Email notifications for new conversations.
-
 == Upgrade Notice ==
+
+= 1.41.0 =
+Adds after-hours conversations and top pages to Usage & Billing, so you can see what share of conversations arrived while you were closed, how many were qualified leads, and which pages produce them. Both also appear in your shareable usage report. Also corrects the plan prices and voice minutes shown in wp-admin. Recommended for all sites.
 
 = 1.39.1 =
 Fixes chat answers showing broken link text such as "[Patient Images](#)" instead of a clickable link. Chat links now open in the same tab, and a visitor following one is recorded as "Visitor clicked a link" rather than "Visitor left". Recommended for all sites, especially any still on 1.38.x or earlier.

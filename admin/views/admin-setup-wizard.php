@@ -169,9 +169,10 @@ if ( empty( $account_email ) ) {
 
                         <div class="sitestaffr-plan-card" data-plan="starter">
                             <div class="sitestaffr-plan-name"><?php esc_html_e( 'Starter', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$10<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '60 minutes included', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-plan-price">$29<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
+                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '100 voice minutes included', 'sitestaffr' ); ?></div>
                             <ul class="sitestaffr-plan-features">
+                                <li><?php esc_html_e( 'Unlimited AI text chat', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( '2 AI voice options', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( 'Email summaries after every conversation', 'sitestaffr' ); ?></li>
@@ -184,9 +185,10 @@ if ( empty( $account_email ) ) {
                         <div class="sitestaffr-plan-card sitestaffr-plan-popular" data-plan="business">
                             <div class="sitestaffr-plan-badge"><?php esc_html_e( 'Most Popular', 'sitestaffr' ); ?></div>
                             <div class="sitestaffr-plan-name"><?php esc_html_e( 'Business', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$50<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '300 minutes included', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-plan-price">$69<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
+                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '300 voice minutes included', 'sitestaffr' ); ?></div>
                             <ul class="sitestaffr-plan-features">
+                                <li><?php esc_html_e( 'Unlimited AI text chat', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( '5 AI voice options', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( 'Custom greeting message', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>
@@ -198,9 +200,10 @@ if ( empty( $account_email ) ) {
 
                         <div class="sitestaffr-plan-card" data-plan="pro">
                             <div class="sitestaffr-plan-name"><?php esc_html_e( 'Pro', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$100<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '700 minutes included', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-plan-price">$129<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
+                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '600 voice minutes included', 'sitestaffr' ); ?></div>
                             <ul class="sitestaffr-plan-features">
+                                <li><?php esc_html_e( 'Unlimited AI text chat', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( 'All 10 AI voices', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( 'Custom greeting message', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>

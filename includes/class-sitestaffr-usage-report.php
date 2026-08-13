@@ -115,6 +115,12 @@ class SiteStaffr_Usage_Report {
 		$avg_seconds   = $stats['avg_seconds'];
 		$total_minutes = $stats['minutes_used'];
 
+		// When & where — same shared definition the Usage screen reads.
+		$hours_state     = $stats['hours_state'];
+		$after_hours     = $stats['after_hours'];
+		$top_pages       = $stats['top_pages'];
+		$after_hours_pct = $after_hours['after_hours_pct'];
+
 		$minutes_map = array();
 		foreach ( $stats['daily_minutes'] as $row ) {
 			$minutes_map[ (string) $row->day_key ] = (int) $row->total;

@@ -140,6 +140,14 @@ class SiteStaffr_Usage_Cycle {
 		$conversations = isset( $counts['total_calls'] ) ? (int) $counts['total_calls'] : 0;
 		$billable      = isset( $counts['billable_calls'] ) ? (int) $counts['billable_calls'] : 0;
 
+		$hours_state    = SiteStaffr_Business_Hours::get_state();
+		$hours_schedule = SiteStaffr_Business_Hours::get_schedule();
+		$after_hours    = $query_service->get_after_hours_stats(
+			$start_dt,
+			$end_dt,
+			is_array( $hours_schedule ) ? $hours_schedule : array()
+		);
+
 		return array(
 			'window'        => $window,
 			'conversations' => $conversations,
@@ -152,6 +160,9 @@ class SiteStaffr_Usage_Cycle {
 			'avg_seconds'   => (float) $query_service->get_average_call_duration_seconds_for_period( $start_dt, $end_dt ),
 			'daily_minutes' => $query_service->get_daily_minutes_rows( $start_dt, $end_dt ),
 			'daily_volume'  => $query_service->get_daily_conversation_rows( $start_dt, $end_dt ),
+			'hours_state'   => $hours_state,
+			'after_hours'   => $after_hours,
+			'top_pages'     => $query_service->get_top_source_pages( $start_dt, $end_dt, 8 ),
 		);
 	}
 }

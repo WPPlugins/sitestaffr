@@ -112,6 +112,7 @@ class SiteStaffr {
          * The class responsible for setup wizard REST API endpoints.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-setup-api.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-business-hours.php';
 
         /**
          * Shared business info enrichment utilities (fallback injection).

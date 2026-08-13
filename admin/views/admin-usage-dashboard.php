@@ -64,50 +64,52 @@ $plan_key   = isset( $billing_cache['plan_name'] ) ? sanitize_key( $billing_cach
 $scheduled_downgrade_plan = ! empty( $billing_cache['scheduled_downgrade_plan'] ) ? sanitize_key( $billing_cache['scheduled_downgrade_plan'] ) : null;
 
 $plan_labels = array(
-	'trial'    => __( 'Free Trial (30 mins)', 'sitestaffr' ),
-	'starter'  => __( 'Starter ($10/month)', 'sitestaffr' ),
-	'business' => __( 'Business ($50/month)', 'sitestaffr' ),
-	'pro'      => __( 'Pro ($100/month)', 'sitestaffr' ),
+	'trial'    => __( 'Free Trial (30 voice mins)', 'sitestaffr' ),
+	'starter'  => __( 'Starter ($29/month)', 'sitestaffr' ),
+	'business' => __( 'Business ($69/month)', 'sitestaffr' ),
+	'pro'      => __( 'Pro ($129/month)', 'sitestaffr' ),
 );
 
 $plan_upgrade_cards = array(
 	'starter'  => array(
 		'label'   => __( 'Starter', 'sitestaffr' ),
-		'price'   => __( '$10/month', 'sitestaffr' ),
-		'minutes' => 60,
+		'price'   => __( '$29/month', 'sitestaffr' ),
+		'minutes' => 100,
 		'rank'    => 1,
 		'features' => array(
 			__( 'Best for small businesses just getting started', 'sitestaffr' ),
-			__( 'Great entry point for a small number of conversations', 'sitestaffr' ),
+			__( 'Unlimited AI text chat', 'sitestaffr' ),
 		),
 	),
 	'business' => array(
 		'label'   => __( 'Business', 'sitestaffr' ),
-		'price'   => __( '$50/month', 'sitestaffr' ),
+		'price'   => __( '$69/month', 'sitestaffr' ),
 		'minutes' => 300,
 		'rank'    => 2,
 		'features' => array(
 			__( 'Ideal for growing local businesses', 'sitestaffr' ),
-			__( 'Balanced capacity for steady daily conversations', 'sitestaffr' ),
+			__( 'Unlimited AI text chat, more voice minutes', 'sitestaffr' ),
 		),
 	),
 	'pro'      => array(
 		'label'   => __( 'Pro', 'sitestaffr' ),
-		'price'   => __( '$100/month', 'sitestaffr' ),
-		'minutes' => 700,
+		'price'   => __( '$129/month', 'sitestaffr' ),
+		'minutes' => 600,
 		'rank'    => 3,
 		'features' => array(
 			__( 'Best fit for high-volume operations', 'sitestaffr' ),
-			__( 'Maximum included minutes for peak traffic periods', 'sitestaffr' ),
+			__( 'Unlimited AI text chat, most voice minutes', 'sitestaffr' ),
 		),
 	),
 );
 
+// Voice minutes per plan. Must match PLAN_CONFIG.included_seconds in the middleware
+// (config/billing.js) — the middleware is authoritative; this is display only.
 $plan_quotas = array(
 	'trial'    => 30,
-	'starter'  => 60,
+	'starter'  => 100,
 	'business' => 300,
-	'pro'      => 700,
+	'pro'      => 600,
 );
 
 $status_labels = array(
@@ -230,6 +232,21 @@ $selected_cycle_end_ts   = $sitestaffr_cycle['end_ts'];
 $period_start_dt         = $sitestaffr_cycle['start_dt'];
 $period_end_dt           = $sitestaffr_cycle['query_end_dt'];
 $period_end_ts           = strtotime( $period_end_dt );
+
+// When & Where. These call the same query methods that
+// SiteStaffr_Usage_Cycle::get_stats() wraps for the shareable report, so both
+// surfaces show the same numbers — but this view already runs the rest of that
+// bundle itself further down, and calling get_stats() here would re-issue every
+// one of those queries a second time.
+$sitestaffr_hours_state    = SiteStaffr_Business_Hours::get_state();
+$sitestaffr_hours_schedule = SiteStaffr_Business_Hours::get_schedule();
+$sitestaffr_after_hours    = $sitestaffr_admin_view_query_service->get_after_hours_stats(
+	$period_start_dt,
+	$period_end_dt,
+	is_array( $sitestaffr_hours_schedule ) ? $sitestaffr_hours_schedule : array()
+);
+$sitestaffr_top_pages       = $sitestaffr_admin_view_query_service->get_top_source_pages( $period_start_dt, $period_end_dt, 8 );
+$sitestaffr_after_hours_pct = $sitestaffr_after_hours['after_hours_pct'];
 $cycle_end_ts            = $selected_cycle_end_ts;
 
 // Resolve historical cycle snapshot (if available) for plan/quota/remaining accuracy.
@@ -806,6 +823,85 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 			<?php else : ?>
 				<p class="sitestaffr-chart-empty"><?php esc_html_e( 'No conversation data yet in this billing period.', 'sitestaffr' ); ?></p>
 			<?php endif; ?>
+		</div>
+	</div>
+
+	<!-- When & Where -->
+	<div class="sitestaffr-usage-section">
+		<div class="sitestaffr-section-header-with-filters">
+			<h2><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e( 'When & Where', 'sitestaffr' ); ?></h2>
+		</div>
+		<div class="sitestaffr-stats-box sitestaffr-coverage-grid">
+
+			<div class="sitestaffr-coverage-panel">
+				<h3><?php esc_html_e( 'After Hours', 'sitestaffr' ); ?></h3>
+				<?php if ( 'configured' === $sitestaffr_hours_state ) : ?>
+					<p class="sitestaffr-coverage-figure"><?php echo esc_html( $sitestaffr_after_hours_pct . '%' ); ?></p>
+					<p class="sitestaffr-coverage-sub">
+						<?php
+						printf(
+							/* translators: %1$s: after-hours conversations, %2$s: total conversations, %3$s: after-hours qualified leads. */
+							esc_html__( '%1$s of %2$s conversations arrived while you were closed — including %3$s qualified leads.', 'sitestaffr' ),
+							esc_html( number_format_i18n( $sitestaffr_after_hours['after_hours'] ) ),
+							esc_html( number_format_i18n( $sitestaffr_after_hours['total'] ) ),
+							esc_html( number_format_i18n( $sitestaffr_after_hours['after_hours_leads'] ) )
+						);
+						?>
+					</p>
+				<?php else : ?>
+					<div class="sitestaffr-coverage-empty">
+						<p>
+							<?php
+							if ( 'always_open' === $sitestaffr_hours_state ) {
+								esc_html_e( 'Your hours are set to 24/7, so there are no after-hours conversations to measure.', 'sitestaffr' );
+							} else {
+								esc_html_e( 'We could not read your opening hours, so after-hours conversations cannot be measured.', 'sitestaffr' );
+							}
+							?>
+						</p>
+						<p>
+							<a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-settings' ) ); ?>">
+								<?php esc_html_e( 'Set your opening hours', 'sitestaffr' ); ?>
+							</a>
+						</p>
+					</div>
+				<?php endif; ?>
+			</div>
+
+			<div class="sitestaffr-coverage-panel">
+				<h3><?php esc_html_e( 'Top Pages', 'sitestaffr' ); ?></h3>
+				<?php if ( empty( $sitestaffr_top_pages ) ) : ?>
+					<p class="sitestaffr-chart-empty"><?php esc_html_e( 'No conversations in this billing period yet.', 'sitestaffr' ); ?></p>
+				<?php else : ?>
+					<table class="sitestaffr-pages-table">
+						<thead>
+							<tr>
+								<th scope="col"><?php esc_html_e( 'Page', 'sitestaffr' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'Conversations', 'sitestaffr' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'Qualified Leads', 'sitestaffr' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+							<?php foreach ( $sitestaffr_top_pages as $sitestaffr_page_row ) : ?>
+								<tr<?php echo $sitestaffr_page_row['is_unknown'] ? ' class="sitestaffr-pages-unknown"' : ''; ?>>
+									<td>
+										<?php if ( $sitestaffr_page_row['is_unknown'] ) : ?>
+											<?php esc_html_e( 'Not recorded', 'sitestaffr' ); ?>
+										<?php else : ?>
+											<a href="<?php echo esc_url( $sitestaffr_page_row['page'] ); ?>" target="_blank" rel="noopener">
+												<?php echo esc_html( '' !== $sitestaffr_page_row['title'] ? $sitestaffr_page_row['title'] : $sitestaffr_page_row['page'] ); ?>
+											</a>
+										<?php endif; ?>
+									</td>
+									<td><?php echo esc_html( number_format_i18n( $sitestaffr_page_row['conversations'] ) ); ?></td>
+									<td><?php echo esc_html( number_format_i18n( $sitestaffr_page_row['leads'] ) ); ?></td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php endif; ?>
+			</div>
+
 		</div>
 	</div>
 
