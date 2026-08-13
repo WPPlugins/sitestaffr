@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.41.0
+Stable tag: 1.41.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -196,6 +196,9 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.41.1 - 2026-08-13 =
+* Fixed: The voice minute add-on now shows its current price of $20 for 60 minutes. wp-admin had kept advertising $10 for 50 minutes, so the buy window quoted less than you would actually be charged. The running total as you change the quantity was affected too, not just the first line.
 
 = 1.41.0 - 2026-08-12 =
 * Added: After-hours conversations on Usage & Billing — the share of conversations that arrived while you were closed, including how many of them were qualified leads.

@@ -954,7 +954,7 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
                         </span>
                         <div class="sitestaffr-sidebar-content">
                             <div class="sitestaffr-action-title"><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-action-desc"><?php esc_html_e( '50 min add-on for $10', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( '60 min add-on for $20', 'sitestaffr' ); ?></div>
                         </div>
                         <span class="dashicons dashicons-arrow-right-alt2"></span>
                     </button>

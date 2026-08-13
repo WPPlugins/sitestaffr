@@ -73,7 +73,7 @@ if ( isset( $included ) || isset( $purchased ) || isset( $total ) ) {
 			</div>
 			<div class="sitestaffr-modal-summary" aria-live="polite">
 				<div class="sitestaffr-modal-summary-line">
-					<span class="sitestaffr-modal-summary-minutes" id="sitestaffr-modal-minutes"><?php esc_html_e( '50 minutes', 'sitestaffr' ); ?></span>
+					<span class="sitestaffr-modal-summary-minutes" id="sitestaffr-modal-minutes"><?php esc_html_e( '60 minutes', 'sitestaffr' ); ?></span>
 					<span class="sitestaffr-modal-summary-price" id="sitestaffr-modal-price"><?php esc_html_e( '$10', 'sitestaffr' ); ?></span>
 				</div>
 			</div>
