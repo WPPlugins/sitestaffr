@@ -1344,6 +1344,20 @@
 	width: 100%;
 }
 
+/* The neon toggle carries a sentence of explanation, so it takes the rest of the
+   essentials row rather than sitting in a narrow control-width column. */
+.sitestaffr-ws-field--neon {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	flex: 1 1 320px;
+	min-width: 260px;
+}
+
+.sitestaffr-ws-field--neon .sitestaffr-ws-toggle-description {
+	max-width: 46ch;
+}
+
 /* ==========================================================================
    ADVANCED CUSTOMIZATION ACCORDION + INTENT GROUPS
    ========================================================================== */
@@ -1462,4 +1476,372 @@
 		margin-left: 0;
 		flex-basis: 100%;
 	}
+}
+
+/* Neon preset swatch — a lit ring over a dark disc, which is the preset in one
+   glyph. The other swatches show a SHAPE; this one has to show a treatment, so it
+   keeps the round silhouette and changes only what the preset actually changes. */
+.sitestaffr-ws-preset-swatch--neon {
+	/* Matches the Soft swatch, because Neon now pre-fills the Soft shape. A swatch
+	   that shows a circle for a preset that applies a speech-bubble corner is a
+	   small lie the owner only finds after clicking it. */
+	border-radius: 10px 10px 10px 0;
+	background: #0b1a24;
+	border: 2px solid var(--sitestaffr-teal, #1FB6CC);
+	box-shadow:
+		0 0 6px 1px rgba(31, 182, 204, 0.55),
+		inset 0 0 6px rgba(31, 182, 204, 0.45);
+}
+
+/* Glow strength: a range plus its live value. The number is not editable on its
+   own — two inputs for one value is how they drift apart. */
+.sitestaffr-ws-field .sitestaffr-ws-range {
+	width: 100%;
+	margin: 6px 0 0;
+	accent-color: var(--sitestaffr-teal, #1FB6CC);
+}
+
+.sitestaffr-ws-range-value {
+	display: block;
+	margin-top: 2px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: #64748b;
+}
+
+.sitestaffr-ws-group-note {
+	margin: 6px 0 0;
+	font-size: 11px;
+	line-height: 1.5;
+	color: #64748b;
+}
+
+/* ---------------------------------------------------------------------------
+   Button list — the Button section is a list of buttons, one open at a time.
+   Default is the first card, not a separate screen.
+   --------------------------------------------------------------------------- */
+
+.sitestaffr-ws-section-header #sitestaffr-button-add {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.sitestaffr-ws-section-header #sitestaffr-button-add .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+}
+
+.sitestaffr-ws-button-list-hint {
+	margin: 0;
+	padding: 10px 16px 0;
+}
+
+.sitestaffr-ws-button-list {
+	padding: 12px 16px 0;
+}
+
+.sitestaffr-ws-button-card {
+	border: 1px solid #e2e4e7;
+	border-radius: 6px;
+	margin-bottom: 10px;
+	background: #fff;
+}
+
+.sitestaffr-ws-button-card.is-open {
+	border-color: #1FB6CC;
+	box-shadow: 0 0 0 1px rgba(31, 182, 204, 0.25);
+}
+
+.sitestaffr-ws-button-card-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	cursor: pointer;
+	background: #fbfbfc;
+	border-radius: 6px 6px 0 0;
+}
+
+.sitestaffr-ws-button-card:not(.is-open) .sitestaffr-ws-button-card-head {
+	border-radius: 6px;
+}
+
+.sitestaffr-ws-button-card-head:focus-visible {
+	outline: 2px solid #1FB6CC;
+	outline-offset: -2px;
+}
+
+.sitestaffr-ws-button-card-name {
+	font-weight: 600;
+	font-size: 14px;
+}
+
+.sitestaffr-ws-button-card-tag,
+.sitestaffr-ws-button-card-ci {
+	font-size: 11px;
+	color: #50575e;
+	background: #f0f0f1;
+	border-radius: 10px;
+	padding: 1px 8px;
+}
+
+.sitestaffr-ws-button-card-tag.is-off {
+	background: #fcf0f1;
+	color: #b32d2e;
+}
+
+/* The shortcode is the thing people come to this screen to copy — give it room
+   and push the row actions to the far edge. */
+.sitestaffr-ws-button-card-code {
+	margin-left: auto;
+	font-size: 12px;
+	background: #f6f7f7;
+	padding: 3px 8px;
+	border-radius: 3px;
+}
+
+.sitestaffr-ws-button-card-actions {
+	display: flex;
+	gap: 2px;
+}
+
+.sitestaffr-ws-button-card-actions .button-link {
+	color: #787c82;
+	padding: 2px;
+	line-height: 1;
+}
+
+.sitestaffr-ws-button-card-actions .button-link:hover {
+	color: #1FB6CC;
+}
+
+.sitestaffr-ws-button-card-actions .sitestaffr-ws-card-delete:hover {
+	color: #b32d2e;
+}
+
+.sitestaffr-ws-button-card-body:empty {
+	display: none;
+}
+
+/* Instructions — the same list-of-directives shape the business profile's
+   Custom Instructions use, so the two screens read as one product. */
+.sitestaffr-ws-ci-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 4px;
+}
+
+.sitestaffr-ws-ci-head h4 {
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.sitestaffr-ws-ci-head .button {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.sitestaffr-ws-ci-head .button .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px;
+	border: 1px solid #e2e4e7;
+	border-radius: 4px;
+	margin-top: 8px;
+	background: #fff;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-text {
+	flex: 1;
+	font-size: 13px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-actions {
+	display: flex;
+	gap: 2px;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-actions button {
+	background: none;
+	border: 0;
+	cursor: pointer;
+	color: #787c82;
+	padding: 2px;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-actions button:hover {
+	color: #1FB6CC;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-form {
+	margin-top: 10px;
+	padding: 10px;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	background: #fbfbfc;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-textarea {
+	width: 100%;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-form-footer {
+	display: flex;
+	align-items: center;
+	margin-top: 8px;
+	gap: 10px;
+}
+
+.sitestaffr-ws-ci .sitestaffr-ci-form-actions {
+	margin-left: auto;
+	display: flex;
+	gap: 6px;
+}
+
+/* `.sitestaffr-ws-field` sets `display: flex`, which beats the user-agent's
+   `[hidden] { display: none }` — hiding a field with the attribute alone
+   silently does nothing. Same fix as admin-visibility.css:17. */
+.sitestaffr-ws-behavior [hidden] {
+	display: none !important;
+}
+
+/* The parked editor, when every card is collapsed. It stays in the DOM because
+   autosave collects its fields by selector — a detached pane would save nothing.
+   `!important` because `.sitestaffr-ws-section-body` sets its own display, which
+   beats the user-agent `[hidden]` rule. That is the SECOND time this bit here;
+   see .sitestaffr-ws-behavior [hidden] above. */
+#sitestaffr-button-editor[hidden] {
+	display: none !important;
+}
+
+/* Inherited business instructions, shown on each button with a per-button
+   opt-out. Visually quieter than the button's own list: these are read-only
+   here, and the only control is whether this button uses them. */
+.sitestaffr-ws-ci-inherited {
+	padding-bottom: 14px;
+	margin-bottom: 14px;
+	border-bottom: 1px solid #e2e4e7;
+}
+
+.sitestaffr-ws-ci-inherited .sitestaffr-ci-card {
+	background: #fbfbfc;
+}
+
+/* Off at the business level: this button may narrow what it inherits, never
+   widen it, so the row is shown but its switch is dead. */
+.sitestaffr-ws-ci-inherited .sitestaffr-ci-card.is-source-off {
+	opacity: 0.55;
+}
+
+.sitestaffr-ws-ci-inherited .sitestaffr-ci-card.is-source-off .sitestaffr-ci-text {
+	text-decoration: line-through;
+}
+
+.sitestaffr-ws-ci-switches {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid #e2e4e7;
+}
+
+.sitestaffr-ws-ci-switches h4 {
+	margin: 0 0 10px;
+}
+
+.sitestaffr-ws-ci-switches .sitestaffr-ws-field > label {
+	width: 180px;
+}
+
+.sitestaffr-ws-ci-switches select {
+	min-width: 220px;
+}
+
+/* ---------------------------------------------------------------------------
+   Business instructions, in a dialog.
+
+   "Edit these" on a button opens the site-wide instruction list here rather
+   than sending the owner to My AI Agent and losing the button they were
+   configuring. The list itself is styled by sitestaffr-custom-instructions.css,
+   which ships with the shared editor — only the dialog's own chrome is here, so
+   the list cannot look like one thing on this screen and another on My AI Agent.
+   --------------------------------------------------------------------------- */
+.sitestaffr-modal--ci {
+	max-width: 640px;
+	width: 100%;
+}
+
+.sitestaffr-modal--ci .sitestaffr-modal-header h2 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.sitestaffr-modal--ci .sitestaffr-modal-footer {
+	justify-content: space-between;
+}
+
+.sitestaffr-modal--ci .sitestaffr-ci-add-btn .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	vertical-align: text-bottom;
+}
+
+/* ---------------------------------------------------------------------------
+   What a button collects.
+
+   The key is shown beside each field on purpose: it is the enum value the model
+   is handed and the name a captured answer is stored under, so an owner
+   renaming "their business name" needs to see that the key moved too.
+   --------------------------------------------------------------------------- */
+.sitestaffr-ws-ci-fields {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid #e2e4e7;
+}
+
+.sitestaffr-ws-cf-inputs {
+	display: flex;
+	gap: 12px;
+	align-items: flex-end;
+}
+
+.sitestaffr-ws-cf-inputs .sitestaffr-ws-field {
+	flex: 1;
+}
+
+.sitestaffr-ws-cf-inputs .sitestaffr-ws-field--compact {
+	flex: 0 0 200px;
+}
+
+.sitestaffr-ws-cf-inputs input[type="text"],
+.sitestaffr-ws-cf-inputs select {
+	width: 100%;
+}
+
+.sitestaffr-ws-cf-key {
+	font-size: 11px;
+	color: #787c82;
+	background: #f0f0f1;
+	border-radius: 3px;
+	padding: 1px 6px;
+	white-space: nowrap;
 }

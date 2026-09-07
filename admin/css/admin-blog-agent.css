@@ -924,3 +924,316 @@
 	color: var(--sitestaffr-teal-dark, #00838F);
 	font-style: italic;
 }
+
+/* Profile tab — the Detailed Business Profile.
+   The panel carries .sitestaffr-settings, which caps textarea.large-text at 520px. That is the
+   right measure for the short Agent Summary but wrong here: this is a multi-section reference
+   document, and Mario's call is that the field and everything around it run the full width of
+   the card. Overriding max-width alone is not enough — .sitestaffr-blog-form has its own 640px
+   cap — so both are released. */
+#blog-tab-profile .sitestaffr-blog-form,
+#blog-tab-profile .sitestaffr-blog-form-field,
+#blog-tab-profile .sitestaffr-profile-region-help,
+#blog-tab-profile .sitestaffr-profile-auto-note,
+#blog-tab-profile .sitestaffr-blog-form-actions {
+	max-width: none;
+	width: 100%;
+}
+
+#blog-tab-profile textarea.large-text {
+	max-width: none;
+	width: 100%;
+	min-height: 460px;
+	line-height: 1.6;
+	resize: vertical;
+	box-sizing: border-box;
+}
+
+#blog-tab-profile .sitestaffr-char-count {
+	max-width: none;
+	text-align: right;
+	color: #646970;
+}
+
+#blog-tab-profile .sitestaffr-profile-auto-note {
+	margin-top: 10px;
+	color: #646970;
+}
+
+/* ── Featured-image settings ──────────────────────────────────────────────
+   Style thumbnails, brand-color swatches and the logo picker. The strip is a
+   second face on the style select, not a second control — selection state has
+   to track the select in both directions. */
+
+.sitestaffr-blog-subheading {
+	margin: 24px 0 12px;
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #646970;
+}
+
+.sitestaffr-blog-style-strip {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+	/* The hover preview escapes each thumb, so nothing here may clip it. */
+	position: relative;
+}
+
+#sitestaffr-blog-image-direction {
+	width: 100%;
+	max-width: 620px;
+	resize: vertical;
+}
+
+/* Sized so all five presets sit on ONE row inside the settings column — a strip
+   that wraps 4 + 1 reads as two groups rather than one set of alternatives. At
+   112px the sample is too small to judge a style, which is what the hover
+   preview below is for. */
+.sitestaffr-blog-style-thumb {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 3px;
+	/* Five presets on one row inside the ~620px settings column: 5 x 112 + 4 x 8
+	   gaps = 592. A strip that wraps reads as two groups rather than one set of
+	   alternatives, which is why this is sized rather than left to flex. */
+	width: 112px;
+	background: #fff;
+	border: 2px solid #dcdcde;
+	border-radius: 6px;
+	cursor: pointer;
+	text-align: center;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sitestaffr-blog-style-thumb:hover {
+	border-color: #a7aaad;
+}
+
+.sitestaffr-blog-style-thumb.is-selected {
+	border-color: #2271b1;
+	box-shadow: 0 0 0 1px #2271b1;
+}
+
+.sitestaffr-blog-style-thumb img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 3px;
+}
+
+.sitestaffr-blog-style-thumb span {
+	font-size: 11px;
+	line-height: 1.3;
+	color: #1d2327;
+}
+
+.sitestaffr-blog-logo-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.sitestaffr-blog-logo-preview {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 160px;
+	min-height: 64px;
+	padding: 8px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.sitestaffr-blog-logo-preview img {
+	max-width: 200px;
+	max-height: 64px;
+	height: auto;
+}
+
+.sitestaffr-blog-logo-preview span {
+	color: #646970;
+	font-size: 12px;
+}
+
+.sitestaffr-blog-swatches-field {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.sitestaffr-blog-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sitestaffr-blog-swatch {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+
+.sitestaffr-blog-swatch-remove {
+	margin-left: 2px;
+	padding: 0 5px;
+	background: none;
+	border: none;
+	color: #b32d2e;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.sitestaffr-blog-swatch-remove:hover {
+	color: #8a2424;
+}
+
+/* Aspect-ratio picker: clickable panels, same as the style strip. The swatch is
+   drawn at the REAL ratio so the shape carries the meaning and the numbers only
+   confirm it. */
+.sitestaffr-blog-ratio-strip {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.sitestaffr-blog-ratio-option {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	width: 112px;
+	padding: 10px 6px 8px;
+	background: #fff;
+	border: 2px solid #dcdcde;
+	border-radius: 6px;
+	cursor: pointer;
+	text-align: center;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sitestaffr-blog-ratio-option:hover {
+	border-color: #a7aaad;
+}
+
+.sitestaffr-blog-ratio-option.is-selected {
+	border-color: #2271b1;
+	box-shadow: 0 0 0 1px #2271b1;
+}
+
+/* Fixed-height band so five different ratios sit on one baseline instead of
+   making the row as tall as the tallest option. */
+.sitestaffr-blog-ratio-box {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 56px;
+}
+
+/* Height-driven, width derived from aspect-ratio. Setting BOTH a width and a
+   max-height makes the browser resolve the conflict by ignoring the ratio, which
+   drew Square 1:1 as a wide rectangle — the one thing this control exists to
+   show. Widest case is 16:9 at 50px tall = 89px, inside the panel's 100px. */
+.sitestaffr-blog-ratio-box > span {
+	display: block;
+	height: 50px;
+	width: auto;
+	background: #dfe6ea;
+	border-radius: 2px;
+}
+
+.sitestaffr-blog-ratio-option.is-selected .sitestaffr-blog-ratio-box > span {
+	background: #2271b1;
+}
+
+.sitestaffr-blog-ratio-name {
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.2;
+	color: #1d2327;
+}
+
+.sitestaffr-blog-ratio-size {
+	font-size: 10px;
+	line-height: 1.2;
+	color: #646970;
+}
+
+
+/* Hover / keyboard-focus preview for the style samples.
+
+   A 112px thumbnail is too small to tell Photographic from Clean 3D Render, so
+   the real decision is made here. The shipped asset is 800x450 for exactly this
+   reason — scaling the strip-sized image up would show the user a blurry version
+   of the thing they are being asked to judge. */
+/* Anchored to the STRIP, not the hovered thumb. Anchoring per-thumb made the
+   preview land in a different place for every sample, and the second one was
+   centred on a thumb near the left edge, so it hung ~93px outside the settings
+   column — which reads as the preview being a different size. Fixed position
+   means the image is the only thing that changes as you move along the strip. */
+.sitestaffr-blog-style-zoom {
+	position: absolute;
+	bottom: calc(100% + 10px);
+	left: 50%;
+	transform: translateX(-50%) scale(0.96);
+	transform-origin: bottom center;
+	width: 520px;
+	max-width: min(520px, 90vw);
+	padding: 6px;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 8px;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+	z-index: 100;
+}
+
+.sitestaffr-blog-style-thumb:hover .sitestaffr-blog-style-zoom,
+.sitestaffr-blog-style-thumb:focus-visible .sitestaffr-blog-style-zoom {
+	opacity: 1;
+	visibility: visible;
+	transform: translateX(-50%) scale(1);
+}
+
+.sitestaffr-blog-style-zoom img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 4px;
+}
+
+.sitestaffr-blog-style-zoom-label {
+	display: block;
+	padding-top: 6px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #1d2327;
+	text-align: center;
+}
+
+/* The presets are named after their medium, which is coherent but does not help
+   a dentist decide. The hint answers "which one is for me" here, in the preview
+   that is already open at the moment of choosing. */
+.sitestaffr-blog-style-zoom-hint {
+	display: block;
+	padding-top: 2px;
+	font-size: 11px;
+	line-height: 1.35;
+	color: #646970;
+	text-align: center;
+}
+
+

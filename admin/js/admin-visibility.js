@@ -455,53 +455,81 @@
     function initPromptsDelete() {
         $('#sitestaffr-visibility-prompts-list').on('click', '.sitestaffr-visibility-prompt-delete', function () {
             $(this).closest('li').remove();
+            // Removing a row fires no input/change event, so autosave cannot see it.
+            // Without this an owner deletes a prompt, sees no Save button, and the
+            // prompt is still there on reload.
+            if (promptsAutosave) { promptsAutosave.flush(); }
         });
     }
 
-    function initPromptsSave() {
-        $('#sitestaffr-visibility-prompts-save').on('click', function () {
-            var $btn = $(this);
-            var $status = $('#sitestaffr-visibility-prompts-status');
-            if ($btn.prop('disabled')) {
+    var promptsAutosave = null;
+
+    function collectPrompts() {
+        var prompts = [];
+        $('#sitestaffr-visibility-prompts-list > li').each(function () {
+            var $row = $(this);
+            var text = $.trim($row.find('.sitestaffr-visibility-prompt-input').val() || '');
+            if (!text) {
                 return;
             }
+            var type = $row.find('.sitestaffr-visibility-prompt-type').val();
+            prompts.push({
+                id: $row.attr('data-id') || '',
+                text: text,
+                type: (type === 'unbranded') ? 'unbranded' : 'branded'
+            });
+        });
+        return prompts;
+    }
 
-            var prompts = [];
-            $('#sitestaffr-visibility-prompts-list > li').each(function () {
-                var $row = $(this);
-                var text = $.trim($row.find('.sitestaffr-visibility-prompt-input').val() || '');
-                if (!text) {
-                    return;
-                }
-                var type = $row.find('.sitestaffr-visibility-prompt-type').val();
-                prompts.push({
-                    id: $row.attr('data-id') || '',
-                    text: text,
-                    type: (type === 'unbranded') ? 'unbranded' : 'branded'
+    // Tracked prompts autosave — no Save button.
+    //
+    // The old click handler re-rendered the whole list from the response. That is fine
+    // once, on a deliberate click, and wrong on every keystroke: rebuilding the rows
+    // under someone who is typing takes their focus and their cursor position. So the
+    // list is NOT re-rendered here; only the server-assigned ids are copied back onto
+    // the rows that did not have one, which is the single thing the response carries
+    // that the DOM does not already know.
+    function initPromptsSave() {
+        var $list = $('#sitestaffr-visibility-prompts-list');
+        if (!$list.length || !window.SiteStaffrSaveUX) {
+            return;
+        }
+
+        promptsAutosave = SiteStaffrSaveUX.autosave({
+            container: '#sitestaffr-visibility-prompts-list',
+            status: '#sitestaffr-visibility-prompts-status',
+            save: function (done) {
+                var prompts = collectPrompts();
+                $.post(data.ajaxurl, {
+                    action: 'sitestaffr_visibility_update_prompts',
+                    nonce: data.nonce,
+                    prompts: prompts
+                }, function (response) {
+                    if (response && response.success && response.data) {
+                        var saved = response.data.prompts || [];
+                        // Rows are returned in the order they were sent, and only rows
+                        // with text were sent — so walk the non-empty rows in step.
+                        var i = 0;
+                        $('#sitestaffr-visibility-prompts-list > li').each(function () {
+                            var $row = $(this);
+                            if (!$.trim($row.find('.sitestaffr-visibility-prompt-input').val() || '')) {
+                                return;
+                            }
+                            if (saved[i] && saved[i].id) {
+                                $row.attr('data-id', saved[i].id);
+                            }
+                            i++;
+                        });
+                        done(true);
+                    } else {
+                        var respData = (response && response.data) || {};
+                        done(false, respData.message || i18n.saveFailed);
+                    }
+                }).fail(function () {
+                    done(false, i18n.saveFailed);
                 });
-            });
-
-            $btn.prop('disabled', true);
-            $status.text(i18n.saving || 'Saving...').css('color', '#666');
-
-            $.post(data.ajaxurl, {
-                action: 'sitestaffr_visibility_update_prompts',
-                nonce: data.nonce,
-                prompts: prompts
-            }, function (response) {
-                $btn.prop('disabled', false);
-                if (response && response.success && response.data) {
-                    renderPromptsList(response.data.prompts || prompts);
-                    $status.text(i18n.saved || 'Saved!').css('color', '#10b981');
-                    setTimeout(function () { $status.text(''); }, 2000);
-                } else {
-                    var respData = (response && response.data) || {};
-                    $status.text(respData.message || i18n.saveFailed || 'Save failed.').css('color', '#991b1b');
-                }
-            }).fail(function () {
-                $btn.prop('disabled', false);
-                $status.text(i18n.saveFailed || 'Save failed.').css('color', '#991b1b');
-            });
+            }
         });
     }
 

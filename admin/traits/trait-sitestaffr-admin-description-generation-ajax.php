@@ -43,62 +43,126 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
     }
 
     /**
-     * Count published pages and public CPT entries created since the Business
-     * Identity was last written.
+     * Write the generated identity text.
      *
-     * A new page or service entry is what changes what a business *is* — a new
-     * location, a new service line, a new product. That is the signal worth
-     * nudging on, and it is one query with no threshold to tune.
+     * Only ever reached deliberately: the owner pressed Rewrite Profile, or they
+     * turned on automatic profile updates. Nothing here decides whether it is
+     * allowed to run — that decision belongs to the caller, and keeping it there
+     * is why this stayed a plain write instead of growing a guard.
      *
-     * `post` is deliberately excluded: the Blog Agent publishes on autopilot, so
-     * a blog-triggered nudge would fire every week forever and get trained into
-     * background noise.
-     *
-     * Returns 0 when the timestamp option is missing. An identity that was never
-     * generated is a different state — not a stale one — and must never be
-     * reported as out of date.
-     *
-     * @since 1.37.1
-     * @return int Number of qualifying entries, capped at IDENTITY_STALENESS_COUNT_CAP.
+     * @since 1.42.10
+     * @param string $summary Summary text (also mirrored into business_context).
+     * @param string $profile Detailed profile body; empty leaves the stored one alone.
+     * @param string $target  Which boxes this run may write: 'both', 'summary' or 'profile'.
+     *                        Since 1.42.17 each box is updated from the screen it lives on,
+     *                        so a run started from one screen must not rewrite the other's text.
+     * @return string The profile body as stored.
      */
-    public static function count_content_published_since_identity() {
-        $updated_at = (int) get_option( 'sitestaffr_business_description_updated', 0 );
-        if ( $updated_at <= 0 ) {
-            return 0;
+    private static function commit_identity_text( $summary, $profile, $target = 'both' ) {
+        // Both callers pass model output that was stored, not re-read from a
+        // settings form, so neither has been through the Settings API's
+        // sanitizer — that is registered on `admin_init`, which does not fire
+        // for admin-ajax.php or cron.
+        $summary = sanitize_textarea_field( (string) $summary );
+        $profile = sanitize_textarea_field( (string) $profile );
+
+        $write_summary = SiteStaffr_Identity_Job::target_includes( $target, 'summary' );
+        $write_profile = SiteStaffr_Identity_Job::target_includes( $target, 'profile' );
+
+        $settings = get_option( 'sitestaffr_settings', array() );
+        if ( ! is_array( $settings ) ) {
+            $settings = array();
         }
 
-        $types = get_post_types( array( 'public' => true ), 'names' );
-        $types = array_diff(
-            array_values( $types ),
-            array( 'post', 'attachment', 'revision', 'nav_menu_item', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face' )
-        );
-
-        if ( empty( $types ) ) {
-            return 0;
+        if ( $write_summary ) {
+            // The timestamp is written unconditionally — not via
+            // save_business_description_option(), which only stamps on a real change —
+            // because ajax_check_fresh_description() polls it to tell "generation
+            // finished" from "still running". A regeneration that lands on the same
+            // text still has to resolve that poll.
+            //
+            // A profile-only run deliberately does NOT stamp it: that poll means
+            // "the summary is fresh", and answering it after a run that never
+            // touched the summary would be a lie. Profile-only runs are followed
+            // through the identity-job status endpoint instead.
+            update_option( 'sitestaffr_business_description', $summary );
+            update_option( 'sitestaffr_business_description_updated', time() );
+            $settings['business_context'] = $summary;
         }
 
-        // Compare against post_date_gmt: the stored timestamp is UTC, and the
-        // default date_query column (post_date) is site-local.
-        $ids = get_posts(
-            array(
-                'post_type'              => array_values( $types ),
-                'post_status'            => 'publish',
-                'posts_per_page'         => self::IDENTITY_STALENESS_COUNT_CAP,
-                'fields'                 => 'ids',
-                'no_found_rows'          => true,
-                'update_post_meta_cache' => false,
-                'update_post_term_cache' => false,
-                'date_query'             => array(
-                    array(
-                        'column'    => 'post_date_gmt',
-                        'after'     => gmdate( 'Y-m-d H:i:s', $updated_at ),
-                        'inclusive' => false,
-                    ),
-                ),
-            )
-        );
+        if ( $write_profile && '' !== $profile ) {
+            $settings['business_profile'] = $profile;
+        }
 
-        return count( $ids );
+        update_option( 'sitestaffr_settings', $settings );
+
+        return isset( $settings['business_profile'] ) ? (string) $settings['business_profile'] : '';
+    }
+
+    /**
+     * The pages the agent should learn from that it has not read a current copy of.
+     *
+     * One question, one answer: the recurring job queues exactly this list and
+     * the Settings notice counts exactly this list, so what the number claims
+     * and what the button does cannot drift apart. A page the job would never
+     * index can therefore never make the site look permanently out of date.
+     *
+     * @since 1.42.10
+     * @return array<int,array{id:int,title:string,post_type:string}>
+     */
+    public function get_candidates_needing_index() {
+        $candidates = $this->get_auto_sync_candidates_for_rest( 'knowledge' );
+        if ( empty( $candidates ) ) {
+            return array();
+        }
+
+        $needing = SiteStaffr_Knowledge_Manager::filter_post_ids_needing_index(
+            wp_list_pluck( $candidates, 'id' )
+        );
+        if ( empty( $needing ) ) {
+            return array();
+        }
+
+        $needing = array_flip( array_map( 'intval', $needing ) );
+
+        return array_values( array_filter( $candidates, function ( $candidate ) use ( $needing ) {
+            return isset( $needing[ (int) $candidate['id'] ] );
+        } ) );
+    }
+
+    /**
+     * Count pages the agent has not read yet, or has read a stale version of.
+     *
+     * Cached, because answering it honestly is expensive: the candidate scan
+     * reads every published post to measure its text, and this runs on every
+     * render of the Settings page. The count only changes when content changes
+     * or when the agent reads something, so it is invalidated from exactly
+     * those two places rather than recomputed per page load.
+     *
+     * @since 1.42.10
+     * @return int Pages needing an index pass, capped at IDENTITY_STALENESS_COUNT_CAP.
+     */
+    public function count_content_needing_index() {
+        $cached = get_transient( self::NEEDS_INDEX_COUNT_TRANSIENT );
+        if ( false !== $cached ) {
+            return (int) $cached;
+        }
+
+        $count = min( count( $this->get_candidates_needing_index() ), self::IDENTITY_STALENESS_COUNT_CAP );
+
+        set_transient( self::NEEDS_INDEX_COUNT_TRANSIENT, $count, HOUR_IN_SECONDS );
+
+        return $count;
+    }
+
+    /**
+     * Forget the cached count. Hooked to content edits and run after indexing.
+     *
+     * @since 1.42.10
+     * @return void
+     */
+    public static function clear_needs_index_count_cache() {
+        delete_transient( self::NEEDS_INDEX_COUNT_TRANSIENT );
     }
 
     /**
@@ -249,7 +313,17 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             return;
         }
 
-        wp_send_json_success( self::identity_job_payload( SiteStaffr_Identity_Job::start() ) );
+        // The wizard omits the scope and gets 'all' — a new site has nothing
+        // indexed, so "only what changed" would be the whole site anyway, at the
+        // cost of a query per page. Settings sends 'changed'.
+        $scope = isset( $_POST['scope'] ) ? sanitize_key( wp_unslash( $_POST['scope'] ) ) : 'all';
+
+        // Which box the run may rewrite. Settings sends 'summary', Blog Agent →
+        // Profile sends 'profile', and the wizard omits it and gets 'both' —
+        // a first run writes the whole identity from one generation.
+        $target = isset( $_POST['target'] ) ? sanitize_key( wp_unslash( $_POST['target'] ) ) : 'both';
+
+        wp_send_json_success( self::identity_job_payload( SiteStaffr_Identity_Job::start( false, $scope, $target ) ) );
     }
 
     /**
@@ -287,20 +361,49 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         if ( 'generating' === $status ) {
             $percent = 80;
         }
-        if ( 'done' === $status ) {
+        if ( 'done' === $status || 'up_to_date' === $status ) {
             $percent = 100;
         }
 
+        // Legacy state written before 1.42.17 has no target and came from a run
+        // that wrote both.
+        $target = isset( $state['identity_target'] )
+            ? SiteStaffr_Identity_Job::sanitize_target( $state['identity_target'] )
+            : 'both';
+
+        // Only a finished job has text to hand back, and only then is the extra
+        // read worth paying for — this runs on every poll of a job that advances
+        // one page per cron tick.
+        //
+        // A box the run was not allowed to touch hands back nothing, so a screen
+        // can never overwrite a field with text this run did not write. The
+        // browser treats an empty string as "leave it alone".
+        $description = '';
+        if ( 'done' === $status && SiteStaffr_Identity_Job::target_includes( $target, 'summary' ) ) {
+            $description = (string) get_option( 'sitestaffr_business_description', '' );
+        }
+
+        $profile = '';
+        if ( 'done' === $status && SiteStaffr_Identity_Job::target_includes( $target, 'profile' ) ) {
+            $stored  = get_option( 'sitestaffr_settings', array() );
+            $profile = is_array( $stored ) && isset( $stored['business_profile'] )
+                ? (string) $stored['business_profile']
+                : '';
+        }
+
         return array(
-            'status'      => $status,
-            'percent'     => min( 100, max( 0, $percent ) ),
-            'total'       => $total,
-            'done'        => $done,
-            'synced'      => isset( $state['synced'] ) ? (int) $state['synced'] : 0,
-            'current'     => isset( $state['current'] ) ? (string) $state['current'] : '',
-            'error'       => isset( $state['error'] ) ? (string) $state['error'] : '',
-            'error_code'  => isset( $state['error_code'] ) ? (string) $state['error_code'] : '',
-            'description' => ( 'done' === $status ) ? (string) get_option( 'sitestaffr_business_description', '' ) : '',
+            'status'           => $status,
+            'identity_target'  => $target,
+            'business_profile' => $profile,
+            'profile_updated' => ! empty( $state['profile_updated'] ),
+            'percent'         => min( 100, max( 0, $percent ) ),
+            'total'           => $total,
+            'done'            => $done,
+            'synced'          => isset( $state['synced'] ) ? (int) $state['synced'] : 0,
+            'current'         => isset( $state['current'] ) ? (string) $state['current'] : '',
+            'error'           => isset( $state['error'] ) ? (string) $state['error'] : '',
+            'error_code'      => isset( $state['error_code'] ) ? (string) $state['error_code'] : '',
+            'description'     => $description,
         );
     }
 
@@ -313,7 +416,9 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      *
      * @return array|WP_Error Success payload, or WP_Error on failure.
      */
-    public function generate_and_store_business_identity() {
+    public function generate_and_store_business_identity( $target = 'both' ) {
+        $target = SiteStaffr_Identity_Job::sanitize_target( $target );
+
         $rate_limit_result = $this->check_description_gen_rate_limit();
         if ( is_wp_error( $rate_limit_result ) ) {
             return $rate_limit_result;
@@ -344,27 +449,17 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             return $increment_result;
         }
 
-        // Save generated description. The timestamp is written unconditionally
-        // here — not via save_business_description_option(), which only stamps on
-        // a real change — because ajax_check_fresh_description() polls it to tell
-        // "generation finished" from "still running". A regeneration that lands on
-        // the same text still has to resolve that poll.
-        update_option( 'sitestaffr_business_description', $description );
-        update_option( 'sitestaffr_business_description_updated', time() );
-        $save_settings = get_option( 'sitestaffr_settings', array() );
-        if ( ! is_array( $save_settings ) ) {
-            $save_settings = array();
-        }
-        $save_settings['business_context'] = $description;
         // Detailed Business Profile is stored BODY-ONLY (summary lives in business_context);
         // strip the SUMMARY section so it is never duplicated. Blog Agent combines both at read-time.
+        //
+        // Sanitized here rather than relying on the Settings API: `sanitize_settings`
+        // is registered on `admin_init`, which fires on neither admin-ajax.php nor
+        // WP-Cron, and this path now runs unattended on cron.
         $profile_body = ! empty( $description_result['business_profile'] )
-            ? self::strip_summary_section( (string) $description_result['business_profile'] )
+            ? sanitize_textarea_field( self::strip_summary_section( (string) $description_result['business_profile'] ) )
             : '';
-        if ( '' !== $profile_body ) {
-            $save_settings['business_profile'] = $profile_body;
-        }
-        update_option( 'sitestaffr_settings', $save_settings );
+
+        self::commit_identity_text( $description, $profile_body, $target );
 
         $success_data = array(
             'message'      => __( 'Business identity generated successfully.', 'sitestaffr' ),
@@ -764,8 +859,8 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * @since 1.14.0
      * @return array Array of { id, title, post_type } arrays.
      */
-    public function get_auto_sync_candidates_for_rest() {
-        $posts = $this->get_auto_sync_candidates();
+    public function get_auto_sync_candidates_for_rest( $context = 'description' ) {
+        $posts = $this->get_auto_sync_candidates( $context );
         $result = array();
         foreach ( $posts as $post ) {
             $result[] = array(
@@ -785,9 +880,11 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * and caps at 20.
      *
      * @since 1.14.0
+     * @param string $context 'description' (default, back-compatible) or 'knowledge'.
+     *                        See the exclusion lists below — the two jobs need opposite things.
      * @return array Array of WP_Post objects ranked by priority.
      */
-    private function get_auto_sync_candidates() {
+    private function get_auto_sync_candidates( $context = 'description' ) {
         $public_types    = get_post_types( array( 'public' => true ), 'names' );
         $queryable_types = get_post_types( array( 'publicly_queryable' => true ), 'names' );
         $ui_types        = get_post_types( array( 'show_ui' => true ), 'names' );
@@ -814,9 +911,55 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         }
 
         $min_chars = 500;
-        $cap       = 20;
 
-        $exclude_title_keywords = array( 'blog', 'news', 'press', 'archive', 'tag', 'category', 'privacy', 'terms', 'cookie', 'legal', 'disclaimer', 'login', 'cart', 'checkout', 'manage', 'account', 'register', 'sign up', 'sign in', 'reset password', 'my account', 'dashboard', 'maintenance', 'testimonials', 'reviews', 'success stories', 'case studies', 'before and after', 'results', 'transformations' );
+        // ONE LIST, TWO JOBS, OPPOSITE NEEDS — which is why this is now split by context.
+        //
+        // Writing the business DESCRIPTION should not draw on testimonials, reviews or
+        // results pages: the description is meant to say what the business is, and a
+        // description drafted from success stories reads like marketing copy and invents
+        // claims. Excluding them there is correct.
+        //
+        // Seeding KNOWLEDGE has the opposite need. Those same pages are the highest-intent
+        // content on the site and exactly what visitors ask for. Measured on the flagship
+        // 2026-08-12: case studies 0 of 8 indexed, blog posts 0 of 8, and a before-and-after
+        // gallery published since June with nothing in the knowledge base at all — while the
+        // incident that started this thread was a visitor asking to see results.
+        //
+        // The knowledge list therefore excludes only pages that are FUNCTIONALLY not content:
+        // authentication, transactional and system pages, plus listing pages whose text is
+        // duplicated from the posts they list. Everything else is fair game and gets filtered
+        // on merit by $min_chars.
+        $exclude_for_description = array( 'blog', 'news', 'press', 'archive', 'tag', 'category', 'privacy', 'terms', 'cookie', 'legal', 'disclaimer', 'login', 'cart', 'checkout', 'manage', 'account', 'register', 'sign up', 'sign in', 'reset password', 'my account', 'dashboard', 'maintenance', 'testimonials', 'reviews', 'success stories', 'case studies', 'before and after', 'results', 'transformations' );
+        $exclude_for_knowledge   = array( 'archive', 'tag', 'category', 'login', 'cart', 'checkout', 'account', 'my account', 'register', 'sign up', 'sign in', 'reset password', 'dashboard', 'maintenance' );
+
+        // The cap is a COVERAGE limit, not a safety limit. The job runs one page per cron
+        // tick (see class-sitestaffr-identity-job.php), so a larger cap costs more ticks and
+        // more embeddings, never a timeout. 20 is right for a description — you do not need
+        // more than that to say what a business does — and far too few to represent a site:
+        // it left the flagship with 11% of its pages indexed. 100 matches the site-directory
+        // cap already used elsewhere in this plugin.
+        $is_knowledge = ( 'knowledge' === $context );
+        $cap          = $is_knowledge ? 100 : 20;
+
+        $exclude_title_keywords = $is_knowledge ? $exclude_for_knowledge : $exclude_for_description;
+
+        /**
+         * Filter the page cap for a given candidate context.
+         *
+         * @since 1.42.9
+         * @param int    $cap     Maximum pages to return.
+         * @param string $context 'description' or 'knowledge'.
+         */
+        $cap = (int) apply_filters( 'sitestaffr_auto_sync_cap', $cap, $context );
+
+        /**
+         * Filter the title-keyword exclusions for a given candidate context.
+         *
+         * @since 1.42.9
+         * @param string[] $exclude_title_keywords Lowercase substrings matched against the title.
+         * @param string   $context                'description' or 'knowledge'.
+         */
+        $exclude_title_keywords = (array) apply_filters( 'sitestaffr_auto_sync_exclusions', $exclude_title_keywords, $context );
         $priority_title_keywords = array( 'about', 'services', 'pricing', 'fees', 'faq', 'contact', 'team', 'staff', 'hours', 'procedures', 'products', 'plans', 'how it works', 'getting started', 'locations' );
 
         $homepage_id = (int) get_option( 'page_on_front' );

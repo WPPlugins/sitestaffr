@@ -93,10 +93,32 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
-        // For onboarding conversations, build recap directly from contact fields (skip AI API call).
-        $persona = isset( $call_data->persona ) ? sanitize_key( $call_data->persona ) : 'default';
-        if ( 'onboarding' === $persona && ! empty( $contact_fields ) && is_array( $contact_fields ) && array_filter( $contact_fields, 'strlen' ) ) {
-            $recap_html = $this->build_onboarding_recap_html( $contact_fields );
+        // A button that declares the fields it collects gets its recap built straight from them —
+        // no AI call, because there is nothing to summarize that the field list does not already
+        // say. ⚠️ Keyed on the button DECLARING fields, not on the key `onboarding`: any button
+        // can collect a custom set now, and the old check meant only one magic key got a readable
+        // recap while everything else fell through to a prose summary of a form-filling exchange.
+        $persona         = isset( $call_data->persona ) ? sanitize_key( $call_data->persona ) : 'default';
+        $declared_fields = class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::resolve( $persona ) : null;
+        $declared_fields = ( is_array( $declared_fields ) && ! empty( $declared_fields['contact_fields'] ) )
+            ? $declared_fields['contact_fields']
+            : array();
+
+        if ( ! empty( $declared_fields ) && ! empty( $contact_fields ) && is_array( $contact_fields ) && array_filter( $contact_fields, 'strlen' ) ) {
+            // ⚠️ Last chance to catch a value the agent heard and never wrote down.
+            //
+            // The collection prompt has said "save it before you confirm" for months, and on
+            // 2026-08-30 a real voice call did the opposite: it asked for a business name,
+            // heard it, read it back correctly, and the caller hung up during that one turn.
+            // Both parties said the value out loud and nothing stored it. This is the state
+            // that stops depending on the model getting the order right.
+            $contact_fields = $this->recover_missing_declared_fields(
+                $call_id,
+                $contact_fields,
+                $declared_fields
+            );
+
+            $recap_html = $this->build_onboarding_recap_html( $contact_fields, $declared_fields );
             $result = SiteStaffr_Database::update_call_ai_summary( $call_id, $recap_html, '' );
             if ( false !== $result ) {
                 SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Stored onboarding recap for call $call_id" );
@@ -400,6 +422,129 @@ class SiteStaffr_AI_Summary_Generator {
      * @param    array    $transcript   Array of transcript objects.
      * @return   bool|WP_Error         True if complete, WP_Error if incomplete (non-fatal).
      */
+    /**
+     * Fill declared fields the agent heard but never saved, from the transcript.
+     *
+     * ⚠️ Why this is not just a better prompt. The collection instructions have said "SAVE IT
+     * BEFORE YOU CONFIRM — the visitor may leave mid-confirmation" for months. On 2026-08-30 a
+     * real voice call on sitestaffr.com asked for a business name, heard "Mario's Business,
+     * LLC", read it back correctly, and the caller hung up during that one turn. Both parties
+     * said the value out loud and nothing stored it. That is the third time on this feature
+     * that a rule written as prose has failed, so this round is state instead.
+     *
+     * Deliberately conservative, and the middleware enforces all three: it never overwrites a
+     * field that function calling already captured, it never accepts a value that does not
+     * appear in something the VISITOR said (the agent reads every value back, so its own
+     * speech is the richest possible source of plausible wrong answers), and a recovered
+     * phone or email passes exactly the same format validation as a live-captured one.
+     *
+     * Failure is silent by design. This is a safety net; a conversation must still save and
+     * still produce a recap when it cannot run.
+     *
+     * @since 1.53.8
+     * @param int   $call_id         Call being recapped.
+     * @param array $contact_fields  Fields captured through function calling.
+     * @param array $declared_fields The button's declared field list.
+     * @return array Contact fields, with anything recoverable filled in.
+     */
+    private function recover_missing_declared_fields( $call_id, $contact_fields, $declared_fields ) {
+        $missing = array();
+        foreach ( $declared_fields as $field ) {
+            if ( ! is_array( $field ) || empty( $field['key'] ) ) {
+                continue;
+            }
+            $key = $field['key'];
+            if ( ! isset( $contact_fields[ $key ] ) || '' === trim( (string) $contact_fields[ $key ] ) ) {
+                $missing[] = $key;
+            }
+        }
+
+        if ( empty( $missing ) ) {
+            return $contact_fields;
+        }
+
+        $transcripts = SiteStaffr_Database::get_call_transcripts( $call_id );
+        if ( empty( $transcripts ) ) {
+            return $contact_fields;
+        }
+
+        $entries = array();
+        foreach ( $transcripts as $message ) {
+            $text = isset( $message->message_text ) ? trim( (string) $message->message_text ) : '';
+            if ( '' === $text ) {
+                continue;
+            }
+            $entries[] = array(
+                'role' => ( isset( $message->speaker ) && 'ai' === $message->speaker ) ? 'assistant' : 'visitor',
+                'text' => $text,
+            );
+        }
+
+        if ( empty( $entries ) ) {
+            return $contact_fields;
+        }
+
+        $site_token = get_option( 'sitestaffr_site_token' );
+        if ( empty( $site_token ) ) {
+            return $contact_fields;
+        }
+
+        $timestamp = time();
+        $body      = array(
+            'site_token'      => $site_token,
+            'site_url'        => get_site_url(),
+            'timestamp'       => $timestamp,
+            'transcript'      => $entries,
+            'declared_fields' => array_values( $declared_fields ),
+            'contact_fields'  => $contact_fields,
+        );
+
+        $response = wp_remote_post(
+            rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/summary/recover-fields',
+            array(
+                'body'    => wp_json_encode( $body ),
+                'headers' => array(
+                    'Content-Type'           => 'application/json',
+                    'X-SiteStaffr-Signature' => $this->generate_request_signature( $body, $timestamp ),
+                    'X-SiteStaffr-Timestamp' => $timestamp,
+                ),
+                'timeout' => 20,
+            )
+        );
+
+        if ( is_wp_error( $response ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr recovery: request failed for call ' . $call_id . ' — ' . $response->get_error_message() );
+            return $contact_fields;
+        }
+
+        $decoded = json_decode( wp_remote_retrieve_body( $response ), true );
+        if ( ! is_array( $decoded ) || empty( $decoded['recovered'] ) || ! is_array( $decoded['recovered'] ) ) {
+            return $contact_fields;
+        }
+
+        $filled = array();
+        foreach ( $decoded['recovered'] as $key => $value ) {
+            // Only ever fill a field that is BOTH declared by this button and still empty —
+            // the response is remote input, and a recovered value must not be able to
+            // introduce a key the button never declared or overwrite a captured one.
+            if ( ! in_array( $key, $missing, true ) ) {
+                continue;
+            }
+            $value = sanitize_text_field( (string) $value );
+            if ( '' === $value ) {
+                continue;
+            }
+            $contact_fields[ $key ] = $value;
+            $filled[]               = $key;
+        }
+
+        if ( ! empty( $filled ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr recovery: filled ' . implode( ', ', $filled ) . ' for call ' . $call_id );
+        }
+
+        return $contact_fields;
+    }
+
     private function validate_transcript_completeness( $call_id, $transcript ) {
         if ( empty( $transcript ) || ! is_array( $transcript ) ) {
             return new WP_Error(
@@ -967,17 +1112,38 @@ class SiteStaffr_AI_Summary_Generator {
      * Build recap HTML directly from onboarding contact fields (no AI API call needed).
      *
      * @since 1.4.0
-     * @param array $contact_fields Captured onboarding fields.
+     * @param array $contact_fields  Captured fields.
+     * @param array $declared_fields The button's declared field list, in the order it asks.
      * @return string HTML recap.
      */
-    private function build_onboarding_recap_html( $contact_fields ) {
-        $field_labels = array(
-            'name'          => __( 'Contact Name', 'sitestaffr' ),
-            'business_name' => __( 'Business Name', 'sitestaffr' ),
-            'website_url'   => __( 'Website', 'sitestaffr' ),
-            'email'         => __( 'Email', 'sitestaffr' ),
-            'phone'         => __( 'Phone', 'sitestaffr' ),
-        );
+    private function build_onboarding_recap_html( $contact_fields, $declared_fields = array() ) {
+        // The button's own list, in its own order and wording — a fixed map here meant a custom
+        // field was captured, stored, and then left out of the recap nobody could see it in.
+        $field_labels = array();
+
+        foreach ( (array) $declared_fields as $declared ) {
+            $key = isset( $declared['key'] ) ? sanitize_key( $declared['key'] ) : '';
+            if ( '' === $key ) {
+                continue;
+            }
+
+            // Written for the AI to say ("their business name"); trim the possessive for a label.
+            $label = isset( $declared['label'] ) && '' !== $declared['label']
+                ? preg_replace( '/^(their|your)\s+/i', '', $declared['label'] )
+                : str_replace( '_', ' ', $key );
+
+            $field_labels[ $key ] = ucfirst( $label );
+        }
+
+        if ( empty( $field_labels ) ) {
+            $field_labels = array(
+                'name'          => __( 'Contact Name', 'sitestaffr' ),
+                'business_name' => __( 'Business Name', 'sitestaffr' ),
+                'website_url'   => __( 'Website', 'sitestaffr' ),
+                'email'         => __( 'Email', 'sitestaffr' ),
+                'phone'         => __( 'Phone', 'sitestaffr' ),
+            );
+        }
 
         $rows = '';
         foreach ( $field_labels as $key => $label ) {
@@ -992,7 +1158,7 @@ class SiteStaffr_AI_Summary_Generator {
             } elseif ( 'phone' === $key ) {
                 $clean_phone = preg_replace( '/[^\d+]/', '', $raw_value );
                 $value_html  = '<a href="tel:' . esc_attr( $clean_phone ) . '">' . esc_html( $raw_value ) . '</a>';
-            } elseif ( 'website_url' === $key ) {
+            } elseif ( 'website_url' === $key || 0 === strpos( $raw_value, 'http' ) ) {
                 // Default to https:// if no protocol specified.
                 $url_with_scheme = $raw_value;
                 if ( ! preg_match( '/^https?:\/\//i', $url_with_scheme ) ) {

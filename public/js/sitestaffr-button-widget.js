@@ -100,6 +100,17 @@
 				pluginUrl: sitestaffr_button_data.plugin_url || '',
 				channelSource: 'button',
 				persona: this.container.dataset.persona || '',
+				// What this button is allowed to capture. The voice core only accepts an
+				// update_contact_field call for a key it already holds, so a declared field the
+				// client does not know about is answered by the visitor and then dropped.
+				contactFields: (function (raw) {
+					try {
+						var parsed = JSON.parse(raw || '[]');
+						return Array.isArray(parsed) ? parsed : [];
+					} catch (e) {
+						return [];
+					}
+				})(this.container.dataset.contactFields),
 			};
 
 			this.config = config;
@@ -180,7 +191,8 @@
 			// Expose for page-level JS hooks (e.g., onboarding card)
 			this.container._sitestaffrWidget = this;
 
-			// Onboarding card elements (only present when persona="onboarding").
+			// The captured-details card. Rendered whenever the button DECLARES fields to collect
+			// — it used to exist only for a button keyed `onboarding`, with five fixed rows.
 			this.onboardingCard = this.container.parentElement
 				? this.container.parentElement.querySelector('.sitestaffr-onboarding-card')
 				: null;
@@ -212,6 +224,11 @@
 				}
 				return;
 			}
+
+			// Claim the attribution for this conversation before the first event fires, so every
+			// later event — including sitestaffr_qualified_lead, which is the one worth
+			// attributing — carries the button that opened it.
+			window._sitestaffrGTM.setButtonKey(this.config.persona);
 
 			// GTM dataLayer: widget opened
 			(window.dataLayer = window.dataLayer || []).push(Object.assign({
@@ -418,18 +435,19 @@
 		}
 
 		/**
-		 * Links in AI messages navigate in the same tab, so following one ends
-		 * the conversation. Record that as the end reason before the page
-		 * unloads. Delegated from the panel so streamed bubbles are covered too.
+		 * Links in AI messages open in a new tab, so following one leaves this
+		 * conversation running. Record the click and let the browser do the rest.
+		 * Delegated from the panel so streamed bubbles are covered too.
 		 */
 		_bindChatLinkClicks(panel) {
 			panel.addEventListener('click', (e) => {
 				const target = e.target;
 				if (!target || typeof target.closest !== 'function') return;
-				if (!target.closest('a[data-sitestaffr-link]')) return;
+				const link = target.closest('a[data-sitestaffr-link]');
+				if (!link) return;
 				// Never preventDefault — the browser still follows the link.
-				if (this.chatInstance) {
-					this.chatInstance.endConversationViaLinkClick();
+				if (this.chatInstance && typeof this.chatInstance.recordLinkClick === 'function') {
+					this.chatInstance.recordLinkClick(link.getAttribute('href'));
 				}
 			});
 		}
@@ -483,6 +501,7 @@
 					pluginUrl: this.config.pluginUrl,
 					channelSource: 'button',
 					persona: this.config.persona || 'default',
+					contactFields: this.config.contactFields || [],
 					saveNonce: sitestaffr_button_data.save_nonce || '',
 					finalizeNonce: sitestaffr_button_data.finalize_nonce || '',
 					chatNonce: sitestaffr_button_data.chat_nonce || '',
@@ -509,11 +528,19 @@
 				onError: (message) => this.appendNotice(message),
 				});
 
-				// Display greeting instantly (no API call needed)
-				var greeting = sitestaffr_button_data.chat_greeting || 'Hi! How can I help you today?';
-				if (this.config.persona === 'onboarding') {
-					greeting = "Hi there, thanks for your interest in SiteStaffr! Let's get you set up \u2014 could I start with your name?";
-				}
+				// Display greeting instantly (no API call needed).
+				//
+				// \u26a0\ufe0f There used to be a special case here: a button keyed `onboarding` opened with
+				// "thanks for your interest in SiteStaffr!" \u2014 left behind when the middleware's
+				// onboarding persona was deleted. On any site but ours that is our brand name in a
+				// customer's chat panel, on a button they happened to name `onboarding`. A button
+				// is an ordinary button; it opens with the site's greeting like every other one.
+				// This button's own greeting wins over the site's. `sitestaffr_button_data` is
+				// localized once per page, so it cannot differ between two buttons on one page.
+				var ownGreeting = (this.container.dataset.greeting || '').trim();
+				var greeting = ownGreeting
+					|| sitestaffr_button_data.chat_greeting
+					|| 'Hi! How can I help you today?';
 				this.appendMessage('assistant', greeting);
 				this.chatInstance.start();
 			}
@@ -669,10 +696,13 @@
 		_renderInline(text) {
 			// Links first so URL characters can't be mangled by bold/italic passes.
 			// http(s) or site-relative URLs only; text is already HTML-escaped.
-			// Same tab, not _blank: following a link ends the conversation, and
-			// the delegated handler stamps ended_by=link_clicked before unload.
+			//
+			// _blank, deliberately: same-tab navigation unloaded the page and
+			// killed the conversation mid-capture. `rel` is required with it —
+			// without noopener the opened page gets a handle on this window via
+			// window.opener and can navigate it.
 			return text
-				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" class="sitestaffr-chat-link" data-sitestaffr-link="1">$1</a>')
+				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" class="sitestaffr-chat-link" data-sitestaffr-link="1" target="_blank" rel="noopener noreferrer">$1</a>')
 				// Anything still in link syntax had an unusable href — typically a
 				// "(#)" placeholder the model invented when it had no real URL.
 				// Show the label so the visitor never sees raw markdown brackets.
@@ -776,6 +806,7 @@
 						pluginUrl: self.config.pluginUrl,
 						channelSource: 'button',
 						persona: self.config.persona || 'default',
+						contactFields: self.config.contactFields || [],
 						saveNonce: sitestaffr_button_data.save_nonce || '',
 						finalizeNonce: sitestaffr_button_data.finalize_nonce || '',
 						chatNonce: sitestaffr_button_data.chat_nonce || '',
@@ -851,14 +882,22 @@
 		}
 
 		/**
-		 * Copy widget CSS custom properties to a body-appended element.
+		 * Copy widget CSS custom properties and skin to a body-appended element.
+		 *
+		 * Body-appended panels are siblings of the widget, not children, so nothing
+		 * reaches them through the cascade — both the variables and the neon class
+		 * have to be carried over by hand.
 		 */
 		_propagateCssVars(el) {
 			const style = getComputedStyle(this.container);
-			['--widget-bg-color', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
+			['--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
 				const val = style.getPropertyValue(prop).trim();
 				if (val) el.style.setProperty(prop, val);
 			});
+
+			if (this.container.classList.contains('sitestaffr-theme-neon')) {
+				el.classList.add('sitestaffr-theme-neon');
+			}
 		}
 
 		/**
@@ -1143,7 +1182,10 @@
 			if (this.inConversation || (this.core && this.core.isInConversation())) {
 				switch (this.currentState) {
 					case 'connecting':
-						text = 'Connecting...';
+						// Same AI disclosure as the main widget — see the note there. Kept
+						// identical in both, because a visitor meets whichever one the site
+						// happens to embed.
+						text = 'Connecting to AI Assistant...';
 						break;
 					case 'listening':
 						text = this.uiConfig.listeningText;

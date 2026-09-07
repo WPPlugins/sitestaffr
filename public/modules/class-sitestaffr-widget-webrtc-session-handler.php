@@ -96,12 +96,11 @@ class SiteStaffr_Widget_WebRTC_Session_Handler {
 			'collect_contact'          => isset( $saved_settings['ai_collect_contact'] ) ? (bool) $saved_settings['ai_collect_contact'] : true,
 			'disregard_personal_info'  => isset( $saved_settings['ai_disregard_personal_info'] ) ? (bool) $saved_settings['ai_disregard_personal_info'] : false,
 		);
-		// Accept optional persona from shortcode (sanitize + allow-list for defense in depth)
-		$persona_raw = SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' );
-		$allowed_personas = array( 'default', 'onboarding', 'informational' );
-		if ( ! empty( $persona_raw ) && in_array( $persona_raw, $allowed_personas, true ) ) {
-			$business_info['persona'] = $persona_raw;
-		}
+		// Accept optional persona from the shortcode. The permitted set is the buttons this owner
+		// created; a tampered key can only select among those, and anything else is 'default'.
+		// Instruction text is resolved here, server-side — the browser sends only the key.
+		$persona_raw   = SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' );
+		$business_info = array_merge( $business_info, SiteStaffr_Buttons::request_payload( $persona_raw ) );
 		// Include page-specific knowledge context if available.
 		$current_post_id = isset( $_POST['current_post_id'] ) ? absint( wp_unslash( $_POST['current_post_id'] ) ) : 0;
 		$knowledge_mode  = isset( $saved_settings['knowledge_mode'] ) ? sanitize_key( $saved_settings['knowledge_mode'] ) : 'search';

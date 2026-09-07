@@ -75,6 +75,8 @@ class SiteStaffr_Deactivator {
 		// Visibility tracker's monthly tick re-arms itself via activation / the
 		// admin_init self-heal in class-sitestaffr.php.
 		wp_clear_scheduled_hook( 'sitestaffr_visibility_tick' );
+		// Auto-index re-arms itself on the next admin_init after reactivation.
+		wp_clear_scheduled_hook( 'sitestaffr_knowledge_auto_index' );
 
 		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );

@@ -75,30 +75,30 @@ class SiteStaffr_Email_Notifications {
 
         // Check if notifications are enabled (automatic sends only; a manual
         // "Email Conversation" is an explicit user action and always sends).
-        if ( ! $manual && isset( $settings['email_notifications_enabled'] ) && ! $settings['email_notifications_enabled'] ) {
+        if ( ! $manual && ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_CONVERSATION ) ) {
             if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-                SiteStaffr_Logger::legacy( 'SiteStaffr Email: Notifications are disabled in settings' );
+                SiteStaffr_Logger::legacy( 'SiteStaffr Email: Conversation notifications are switched off' );
             }
             return false;
         }
 
-        // Resolve recipients: explicit picker list, else configured primary + CC.
+        // Get call data.
+        $call = $this->get_call_data( $call_id );
+        if ( ! $call ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: Cannot send notification - call not found: ' . $call_id );
+            return false;
+        }
+
+        // Resolve recipients: explicit picker list, else whatever Settings ->
+        // Email Notifications says for this event.
         if ( $manual ) {
             list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
         } else {
-            $to            = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
-            $cc_recipients = $this->get_additional_notification_recipients( $settings, $to );
+            list( $to, $cc_recipients ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_CONVERSATION );
         }
 
         if ( empty( $to ) || ! is_email( $to ) ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid notification email configured' );
-            return false;
-        }
-
-        // Get call data
-        $call = $this->get_call_data( $call_id );
-        if ( ! $call ) {
-            SiteStaffr_Logger::legacy( 'SiteStaffr Email: Cannot send notification - call not found: ' . $call_id );
             return false;
         }
 
@@ -229,10 +229,10 @@ class SiteStaffr_Email_Notifications {
         if ( $manual ) {
             list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
         } else {
-            if ( ! $this->blog_notifications_enabled() ) {
+            if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_BLOG_READY ) ) {
                 return false;
             }
-            list( $to, $cc_recipients ) = $this->resolve_blog_recipients();
+            list( $to, $cc_recipients ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_BLOG_READY );
         }
         if ( empty( $to ) || ! is_email( $to ) ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid recipient for blog-ready notice' );
@@ -301,11 +301,10 @@ class SiteStaffr_Email_Notifications {
             return true;
         }
 
-        // Blog agent's own enable toggle + recipient list (dedicated option).
-        if ( ! $this->blog_notifications_enabled() ) {
+        if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_BLOG_PUBLISHED ) ) {
             return false;
         }
-        list( $to, $cc_recipients ) = $this->resolve_blog_recipients();
+        list( $to, $cc_recipients ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_BLOG_PUBLISHED );
         if ( empty( $to ) || ! is_email( $to ) ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Email: No valid recipient for blog-published notice' );
             return false;
@@ -347,7 +346,7 @@ class SiteStaffr_Email_Notifications {
     /**
      * Send the monthly "AI visibility" report email for a completed run.
      *
-     * Recipients are the Blog Agent's own email list (resolve_blog_recipients(),
+     * Recipients come from Settings -> Email Notifications (its own row since 1.42.12,
      * NO fallback to conversation notifications — same rule as the blog-ready
      * notice). The middleware's /send-visibility-report route is per-recipient
      * with no CC support, so each configured address (primary + CC) gets its
@@ -362,7 +361,12 @@ class SiteStaffr_Email_Notifications {
      * @return bool True if at least one recipient's email was sent successfully.
      */
     public function send_visibility_report( array $run ) {
-        list( $primary, $cc ) = $this->resolve_blog_recipients();
+        // Until 1.42.12 this silently borrowed the BLOG agent's recipient list, and
+        // sent nowhere at all when blog email was blank. It has its own row now.
+        if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_VISIBILITY ) ) {
+            return false;
+        }
+        list( $primary, $cc ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_VISIBILITY );
 
         $recipients = array();
         $seen       = array();
@@ -551,7 +555,7 @@ class SiteStaffr_Email_Notifications {
      *
      * @since    1.0.0
      * @param    string|null    $to    Optional email address to send to.
-     * @param    string         $agent_label Which agent the test is for ("Voice & Text
+     * @param    string         $agent_label Which agent the test is for ("Text & Voice
      *                                  Agent" / "Blog Agent"), shown in the email so the
      *                                  recipient knows which test arrived.
      * @return   bool                  True if email sent successfully, false otherwise.
@@ -562,8 +566,9 @@ class SiteStaffr_Email_Notifications {
 
         $cc_recipients = array();
         if ( ! $to ) {
-            $to = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
-            $cc_recipients = $this->get_additional_notification_recipients( $settings, $to );
+            // With no address given, a test goes wherever a real conversation
+            // notification would — which is the question a test is asked to answer.
+            list( $to, $cc_recipients ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_CONVERSATION );
         }
 
         if ( empty( $to ) || ! is_email( $to ) ) {
@@ -616,7 +621,16 @@ class SiteStaffr_Email_Notifications {
      */
     public function send_health_alert( $variant ) {
         $settings = get_option( 'sitestaffr_settings', array() );
-        $to       = ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email' );
+
+        if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_HEALTH )
+            && ! SiteStaffr_Email_Recipients::health_is_falling_back() ) {
+            return false;
+        }
+
+        // Keeps the WordPress-admin fallback: the alternative to the wrong person
+        // is nobody, and this is the email that says the agent stopped answering.
+        // What changed is that the settings screen now names the fallback.
+        list( $to, $health_cc ) = SiteStaffr_Email_Recipients::resolve_health();
 
         if ( empty( $to ) || ! is_email( $to ) ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Health: No valid notification email configured - health alert skipped' );
@@ -633,7 +647,7 @@ class SiteStaffr_Email_Notifications {
             SiteStaffr_Public_Middleware_Client::path_send_health_alert_email(),
             $to,
             $email_data,
-            $this->get_additional_notification_recipients( $settings, $to )
+            $health_cc
         );
     }
 
@@ -751,40 +765,6 @@ class SiteStaffr_Email_Notifications {
         return $api_secret;
     }
 
-    /**
-     * Get additional notification recipients from settings.
-     *
-     * @since 0.14.269
-     * @param array  $settings      Plugin settings.
-     * @param string $primary_email Primary recipient to exclude from CC list.
-     * @return array
-     */
-    private function get_additional_notification_recipients( $settings, $primary_email = '' ) {
-        $max_cc_recipients = 5;
-        if ( empty( $settings['notification_cc_emails'] ) || ! is_string( $settings['notification_cc_emails'] ) ) {
-            return array();
-        }
-
-        $emails = $this->parse_notification_email_list( $settings['notification_cc_emails'] );
-        if ( empty( $emails ) ) {
-            return array();
-        }
-
-        if ( empty( $primary_email ) ) {
-            return array_slice( $emails, 0, $max_cc_recipients );
-        }
-
-        $primary_normalized = strtolower( sanitize_email( $primary_email ) );
-        $filtered_emails = array_values(
-            array_filter(
-                $emails,
-                function ( $email ) use ( $primary_normalized ) {
-                    return strtolower( $email ) !== $primary_normalized;
-                }
-            )
-        );
-        return array_slice( $filtered_emails, 0, $max_cc_recipients );
-    }
 
     /**
      * Parse comma/semicolon/newline-separated email list.
@@ -867,45 +847,7 @@ class SiteStaffr_Email_Notifications {
         return $normalized;
     }
 
-    /**
-     * Resolve the Blog agent's own recipients into [primary $to, $cc[]].
-     *
-     * Reads the dedicated `sitestaffr_blog_notifications` option — fully separate
-     * from conversation notifications, with NO fallback. If no blog email is
-     * configured, $to is empty and no blog email is sent anywhere.
-     *
-     * @since 1.28.0
-     * @return array { 0: string $to, 1: array $cc }
-     */
-    private function resolve_blog_recipients() {
-        $blog = get_option( 'sitestaffr_blog_notifications', array() );
-        $to   = ! empty( $blog['email'] ) ? sanitize_email( $blog['email'] ) : '';
-        if ( empty( $to ) || ! is_email( $to ) ) {
-            return array( '', array() );
-        }
 
-        $cc = array();
-        if ( ! empty( $blog['cc'] ) ) {
-            foreach ( $this->parse_notification_email_list( $blog['cc'] ) as $cc_email ) {
-                if ( strtolower( $cc_email ) !== strtolower( $to ) ) {
-                    $cc[] = $cc_email;
-                }
-            }
-            $cc = array_slice( $cc, 0, 5 );
-        }
-        return array( $to, $cc );
-    }
-
-    /**
-     * Whether blog email notifications are enabled (dedicated option).
-     *
-     * @since 1.28.0
-     * @return bool
-     */
-    private function blog_notifications_enabled() {
-        $blog = get_option( 'sitestaffr_blog_notifications', array() );
-        return ! isset( $blog['enabled'] ) || $blog['enabled'];
-    }
 
     /**
      * Split an explicit recipient list into [primary $to, $cc[]].

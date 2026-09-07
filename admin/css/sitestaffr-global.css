@@ -1229,3 +1229,94 @@ button.sitestaffr-sidebar-button {
 .sitestaffr-plan-alert-dismiss:hover {
 	opacity: 1;
 }
+
+/* ─── Toggle switch ─────────────────────────────────────────────────────────
+   Shared component. Lived only in admin-my-agent.css until Settings needed
+   the same control for "keep my profile updated automatically" — a toggle
+   that looks different per screen is how one control starts reading as two.
+   admin-blog-agent.css keeps its own scoped copy; it wins on specificity. */
+.sitestaffr-toggle-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 0;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.sitestaffr-toggle-row:last-child {
+	border-bottom: none;
+}
+
+.sitestaffr-toggle-label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	font-size: 14px;
+	color: #1d2327;
+}
+
+.sitestaffr-toggle-switch {
+	position: relative;
+	display: inline-block;
+	width: 44px;
+	height: 24px;
+	flex-shrink: 0;
+}
+
+.sitestaffr-toggle-switch input {
+	opacity: 0;
+	width: 0;
+	height: 0;
+	position: absolute;
+}
+
+.sitestaffr-toggle-slider {
+	position: absolute;
+	cursor: pointer;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background-color: #b4b9be;
+	border-radius: 24px;
+	transition: background-color 0.2s ease;
+}
+
+.sitestaffr-toggle-slider::before {
+	content: "";
+	position: absolute;
+	height: 18px;
+	width: 18px;
+	left: 3px;
+	bottom: 3px;
+	background-color: #fff;
+	border-radius: 50%;
+	transition: transform 0.2s ease;
+}
+
+.sitestaffr-toggle-switch input:checked + .sitestaffr-toggle-slider {
+	background-color: #1FB6CC;
+}
+
+.sitestaffr-toggle-switch input:checked + .sitestaffr-toggle-slider::before {
+	transform: translateX(20px);
+}
+
+.sitestaffr-toggle-switch input:focus-visible + .sitestaffr-toggle-slider {
+	outline: 2px solid #1FB6CC;
+	outline-offset: 2px;
+}
+
+/* Color comes from the shared component states (.sitestaffr-inline-status). */
+.sitestaffr-toggle-status {
+	font-size: 12px;
+	margin-left: 8px;
+}
+
+@media screen and (max-width: 782px) {
+	/* Keep the switch aligned to the first text line when the label wraps. */
+	.sitestaffr-toggle-row {
+		align-items: flex-start;
+	}
+}

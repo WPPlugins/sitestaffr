@@ -250,6 +250,19 @@ class SiteStaffr_Widget {
 			wp_enqueue_style( 'sitestaffr-chat-panel', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css', array(), SITESTAFFR_VERSION );
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array(), SITESTAFFR_VERSION, true );
 		}
+
+		// Neon skin last — it overrides tokens declared in both stylesheets above,
+		// so it has to load after whichever of them are present. Only shipped when
+		// the site has actually turned it on; a light-background site never pays
+		// for the bytes.
+		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
+		if ( SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $widget_settings, 'fixed' ) ) {
+			$neon_deps = array( 'sitestaffr-widget' );
+			if ( $needs_chat_assets ) {
+				$neon_deps[] = 'sitestaffr-chat-panel';
+			}
+			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', $neon_deps, SITESTAFFR_VERSION );
+		}
 	}
 
 	/**
@@ -303,6 +316,14 @@ class SiteStaffr_Widget {
 	 */
 	private function get_fixed_icon_svg( $icon ) {
 		switch ( $icon ) {
+			case 'typing':
+				return '<svg class="sitestaffr-icon sitestaffr-icon-phone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-9.1 8.5 8.9 8.9 0 0 1-3.5-.8L3 21l1.8-5.4a8.5 8.5 0 0 1-.8-3.6 8.5 8.5 0 0 1 8.5-8.5 8.5 8.5 0 0 1 8.5 8.5z"></path><circle cx="8.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"></circle><circle cx="12" cy="11.5" r="0.9" fill="currentColor" stroke="none"></circle><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"></circle></svg>';
+			case 'bubble':
+				return '<svg class="sitestaffr-icon sitestaffr-icon-phone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-9.1 8.5 8.9 8.9 0 0 1-3.5-.8L3 21l1.8-5.4a8.5 8.5 0 0 1-.8-3.6 8.5 8.5 0 0 1 8.5-8.5 8.5 8.5 0 0 1 8.5 8.5z"></path></svg>';
+			case 'sparkle':
+				return '<svg class="sitestaffr-icon sitestaffr-icon-phone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.1 5.3 5.3 2.1-5.3 2.1L12 17.4l-2.1-5.3-5.3-2.1 5.3-2.1z"></path><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"></path><path d="M5 3l.6 1.5L7.1 5l-1.5.6L5 7.1l-.6-1.5L2.9 5l1.5-.6z"></path></svg>';
+			case 'waveform':
+				return '<svg class="sitestaffr-icon sitestaffr-icon-phone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.5" y1="10" x2="2.5" y2="14"></line><line x1="6.5" y1="6.5" x2="6.5" y2="17.5"></line><line x1="10.5" y1="3" x2="10.5" y2="21"></line><line x1="14.5" y1="8.5" x2="14.5" y2="15.5"></line><line x1="18" y1="5.5" x2="18" y2="18.5"></line><line x1="21.5" y1="10" x2="21.5" y2="14"></line></svg>';
 			case 'microphone':
 				return '<svg class="sitestaffr-icon sitestaffr-icon-phone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
 					. '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>'

@@ -5,6 +5,7 @@
     var completeRetries = 0;
     var currentJobId = null;
     var currentRowId = null;
+    var profileAutosave = null;
     var currentImageGeneration = sitestaffrBlogData.settings && sitestaffrBlogData.settings.image_generation;
 
     // Tab behavior lives in the shared SiteStaffrTabs component
@@ -43,7 +44,8 @@
                 tone: $('#sitestaffr-blog-run-tone').val(),
                 word_count_target: $('#sitestaffr-blog-run-wc-target').val(),
                 language: $('#sitestaffr-blog-run-language').val(),
-                image_generation: imageGeneration ? 1 : 0
+                image_generation: imageGeneration ? 1 : 0,
+                image_style: $('#sitestaffr-blog-run-style').val() || ''
             }, function(response) {
                 if (response.success) {
                     currentJobId = response.data.job_id;
@@ -573,43 +575,246 @@
         });
     }
 
+    // Held so the image controls can queue a save for changes that fire NO
+    // native event — a color picker committing through iris, a swatch being
+    // added or removed, a logo chosen in the media modal. With no Save button on
+    // screen, a change that only marks the section dirty is silently lost.
+    var blogSettingsAutosave = null;
+
+    // Blog Agent → Settings: autosaves, no button. Selects and toggles save on the
+    // spot; the image direction box is free text, so it waits out the debounce.
     function initSettingsSave() {
-        $('#sitestaffr-blog-save-settings').on('click', function() {
-            var $btn = $(this);
-            var $status = $('#sitestaffr-blog-settings-status');
+        var $form = $('.sitestaffr-blog-settings-form');
+        if (!$form.length) return;
 
-            $btn.prop('disabled', true);
-            $status.text(sitestaffrBlogData.i18n.saving).css('color', '#666');
+        blogSettingsAutosave = SiteStaffrSaveUX.autosave({
+            container: '.sitestaffr-blog-settings-form',
+            status: '#sitestaffr-blog-settings-status',
+            save: function(done) {
+                var scheduleDays = [];
+                $('input[name="schedule_days[]"]:checked').each(function() {
+                    scheduleDays.push($(this).val());
+                });
 
-            var scheduleDays = [];
-            $('input[name="schedule_days[]"]:checked').each(function() {
-                scheduleDays.push($(this).val());
+                var brandColors = [];
+                $('#sitestaffr-blog-swatches .sitestaffr-blog-swatch-field').each(function() {
+                    var value = ($(this).val() || '').trim();
+                    if (value) { brandColors.push(value); }
+                });
+
+                $.post(ajaxurl, {
+                    action: 'sitestaffr_blog_save_settings',
+                    nonce: sitestaffrBlogData.nonces.blog,
+                    tone: $('#sitestaffr-blog-tone').val(),
+                    word_count_target: $('#sitestaffr-blog-wc-target').val(),
+                    language: $('#sitestaffr-blog-language').val(),
+                    autopilot_enabled: $('#sitestaffr-blog-autopilot').is(':checked') ? 1 : 0,
+                    autopilot_delivery: $('input[name="autopilot_delivery"]:checked').val() || 'publish',
+                    image_generation: $('#sitestaffr-blog-image-gen').is(':checked') ? 1 : 0,
+                    image_style: $('#sitestaffr-blog-image-style').val(),
+                    image_aspect_ratio: $('#sitestaffr-blog-image-ratio').val(),
+                    image_use_logo: $('#sitestaffr-blog-image-use-logo').is(':checked') ? 1 : 0,
+                    image_logo_id: $('#sitestaffr-blog-logo-id').val() || 0,
+                    image_use_brand_colors: $('#sitestaffr-blog-image-use-colors').is(':checked') ? 1 : 0,
+                    'image_brand_colors[]': brandColors,
+                    image_direction: $('#sitestaffr-blog-image-direction').val(),
+                    'schedule_days[]': scheduleDays,
+                    schedule_time: $('#sitestaffr-blog-schedule-time').val()
+                }, function(response) {
+                    if (response && response.success) {
+                        sitestaffrBlogData.settings.image_generation = $('#sitestaffr-blog-image-gen').is(':checked');
+                        done(true);
+                    } else {
+                        done(false, (response && response.data && response.data.message) || sitestaffrBlogData.i18n.saveFailed);
+                    }
+                }).fail(function() {
+                    done(false, sitestaffrBlogData.i18n.saveFailed);
+                });
+            }
+        });
+    }
+
+    // New Post form: the per-run style strip. Same picker as Settings, but it
+    // writes a form value rather than a saved setting, so it must not autosave —
+    // and it hides with the run's own image toggle.
+    function initRunStylePicker() {
+        var $wrap = $('#sitestaffr-blog-run-style-wrap');
+        if (!$wrap.length) return;
+
+        // The panel says these "start with your saved defaults", so until the
+        // user picks a run style this one follows the setting. Without it,
+        // changing the default in Settings and switching tabs without a reload
+        // leaves this showing the previous default — silently, and the post is
+        // generated with it.
+        var touched = false;
+
+        function paint(value) {
+            $('#sitestaffr-blog-run-style').val(value);
+            $wrap.find('.sitestaffr-blog-style-thumb').each(function() {
+                var selected = String($(this).data('style')) === value;
+                $(this).toggleClass('is-selected', selected).attr('aria-checked', selected ? 'true' : 'false');
             });
+        }
 
-            $.post(ajaxurl, {
-                action: 'sitestaffr_blog_save_settings',
-                nonce: sitestaffrBlogData.nonces.blog,
-                tone: $('#sitestaffr-blog-tone').val(),
-                word_count_target: $('#sitestaffr-blog-wc-target').val(),
-                language: $('#sitestaffr-blog-language').val(),
-                autopilot_enabled: $('#sitestaffr-blog-autopilot').is(':checked') ? 1 : 0,
-                autopilot_delivery: $('input[name="autopilot_delivery"]:checked').val() || 'publish',
-                image_generation: $('#sitestaffr-blog-image-gen').is(':checked') ? 1 : 0,
-                'schedule_days[]': scheduleDays,
-                schedule_time: $('#sitestaffr-blog-schedule-time').val()
-            }, function(response) {
-                $btn.prop('disabled', false);
-                if (response.success) {
-                    sitestaffrBlogData.settings.image_generation = $('#sitestaffr-blog-image-gen').is(':checked');
-                    $status.text(sitestaffrBlogData.i18n.saved).css('color', '#10b981');
-                    setTimeout(function() { $status.text(''); }, 2000);
-                } else {
-                    $status.text(response.data?.message || sitestaffrBlogData.i18n.saveFailed).css('color', '#991b1b');
+        $wrap.on('click', '.sitestaffr-blog-style-thumb', function() {
+            touched = true;
+            paint(String($(this).data('style')));
+        });
+
+        $('#sitestaffr-blog-image-style').on('change', function() {
+            if (!touched) { paint($(this).val()); }
+        });
+
+        $('#sitestaffr-blog-run-image-gen').on('change', function() {
+            $wrap.toggle(this.checked);
+        });
+    }
+
+    // Featured-image settings: style thumbnails, brand-color swatches and the
+    // logo picker. Everything here writes into the same autosaved settings form.
+    function initImageSettings() {
+        var $strip = $('.sitestaffr-blog-style-strip');
+        var $swatches = $('#sitestaffr-blog-swatches');
+        if (!$strip.length && !$swatches.length) return;
+
+        function queueSave() {
+            if (blogSettingsAutosave) {
+                blogSettingsAutosave.markDirty();
+                blogSettingsAutosave.queue();
+            }
+        }
+
+        // --- style + aspect ratio panels ----------------------------------
+        // Both are panel pickers backed by a HIDDEN input. A hidden input fires
+        // no event the autosave binding listens for, so each click has to queue
+        // the save itself — the same trap as the color picker below.
+        function initPanelPicker(stripSelector, optionSelector, dataKey, inputSelector) {
+            var $container = $(stripSelector);
+            if (!$container.length) return;
+
+            $container.on('click', optionSelector, function() {
+                var value = String($(this).data(dataKey));
+                if ($(inputSelector).val() === value) return; // no change, no save
+                $(inputSelector).val(value);
+                $container.find(optionSelector).each(function() {
+                    var selected = String($(this).data(dataKey)) === value;
+                    $(this).toggleClass('is-selected', selected).attr('aria-checked', selected ? 'true' : 'false');
+                });
+                if (blogSettingsAutosave) {
+                    blogSettingsAutosave.markDirty();
+                    blogSettingsAutosave.flush();
                 }
-            }).fail(function() {
-                $btn.prop('disabled', false);
-                $status.text(sitestaffrBlogData.i18n.saveFailed).css('color', '#991b1b');
+                // A hidden input assigned with .val() fires nothing; the run-form
+                // picker listens for this to stay in step with the saved default.
+                $(inputSelector).trigger('change');
             });
+        }
+
+        initPanelPicker('.sitestaffr-blog-settings-form .sitestaffr-blog-style-strip', '.sitestaffr-blog-style-thumb', 'style', '#sitestaffr-blog-image-style');
+        initPanelPicker('.sitestaffr-blog-settings-form .sitestaffr-blog-ratio-strip', '.sitestaffr-blog-ratio-option', 'ratio', '#sitestaffr-blog-image-ratio');
+
+        // --- the whole block only exists while image generation is on ------
+        $('#sitestaffr-blog-image-gen').on('change', function() {
+            $('#sitestaffr-blog-image-options').toggle(this.checked);
+        });
+
+        // --- branding options only exist while their toggle is on ----------
+        $('#sitestaffr-blog-image-use-logo').on('change', function() {
+            $('#sitestaffr-blog-logo-options').toggle(this.checked);
+        });
+        $('#sitestaffr-blog-image-use-colors').on('change', function() {
+            $('#sitestaffr-blog-color-options').toggle(this.checked);
+        });
+
+        // --- brand color swatches -----------------------------------------
+        var maxColors = parseInt($swatches.attr('data-max'), 10) || 5;
+
+        function syncAddButton() {
+            $('#sitestaffr-blog-swatch-add').prop('disabled', $swatches.children('.sitestaffr-blog-swatch').length >= maxColors);
+        }
+
+        function initPicker($field) {
+            if (!$.fn.wpColorPicker) return;
+            $field.wpColorPicker({
+                // iris commits through .val() and fires no event the autosave
+                // binding listens for, so queue explicitly.
+                change: queueSave,
+                clear: queueSave
+            });
+        }
+
+        $swatches.children('.sitestaffr-blog-swatch').each(function() {
+            initPicker($(this).find('.sitestaffr-blog-swatch-field'));
+        });
+        syncAddButton();
+
+        $('#sitestaffr-blog-swatch-add').on('click', function() {
+            if ($swatches.children('.sitestaffr-blog-swatch').length >= maxColors) return;
+            var $swatch = $(
+                '<span class="sitestaffr-blog-swatch">' +
+                '<input type="text" class="sitestaffr-blog-swatch-field" value="#000000" />' +
+                '<button type="button" class="sitestaffr-blog-swatch-remove" aria-label="' +
+                (sitestaffrBlogData.i18n.removeColor || 'Remove color') + '">&times;</button>' +
+                '</span>'
+            );
+            $swatches.append($swatch);
+            initPicker($swatch.find('.sitestaffr-blog-swatch-field'));
+            syncAddButton();
+            queueSave();
+        });
+
+        $swatches.on('click', '.sitestaffr-blog-swatch-remove', function() {
+            $(this).closest('.sitestaffr-blog-swatch').remove();
+            syncAddButton();
+            queueSave();
+        });
+
+        // --- logo ----------------------------------------------------------
+        var logoFrame = null;
+
+        function setLogo(id, url) {
+            $('#sitestaffr-blog-logo-id').val(id);
+            $('#sitestaffr-blog-logo-img').attr('src', url).toggle(!!url);
+            $('#sitestaffr-blog-logo-empty').toggle(!url);
+            $('#sitestaffr-blog-logo-reset').toggle(!!id);
+            $('#sitestaffr-blog-logo-warning').toggle(!url);
+            if (url) {
+                $('#sitestaffr-blog-logo-replace').text(sitestaffrBlogData.i18n.replace || 'Replace');
+            }
+            queueSave();
+        }
+
+        $('#sitestaffr-blog-logo-replace').on('click', function(e) {
+            e.preventDefault();
+            if (!window.wp || !wp.media) return;
+            if (!logoFrame) {
+                logoFrame = wp.media({
+                    title: sitestaffrBlogData.i18n.chooseLogo || 'Choose a logo',
+                    button: { text: sitestaffrBlogData.i18n.useThisLogo || 'Use this logo' },
+                    library: { type: 'image' },
+                    multiple: false
+                });
+                logoFrame.on('select', function() {
+                    var attachment = logoFrame.state().get('selection').first().toJSON();
+                    var url = (attachment.sizes && attachment.sizes.medium)
+                        ? attachment.sizes.medium.url
+                        : attachment.url;
+                    setLogo(attachment.id, url);
+                });
+            }
+            logoFrame.open();
+        });
+
+        // Clearing the override falls back to the site's own logo, which the
+        // server resolves — so reload rather than guess the URL here.
+        $('#sitestaffr-blog-logo-reset').on('click', function(e) {
+            e.preventDefault();
+            $('#sitestaffr-blog-logo-id').val(0);
+            if (blogSettingsAutosave) {
+                blogSettingsAutosave.markDirty();
+                blogSettingsAutosave.flush();
+            }
+            window.setTimeout(function() { window.location.reload(); }, 600);
         });
     }
 
@@ -851,11 +1056,179 @@
         $row.removeClass('is-editing');
     }
 
+    // Profile tab — autosaves, no button. It saves on its own action, never through
+    // sitestaffr_save_business_settings, which writes every business key and would blank
+    // the phone, hours and greeting this screen does not render.
+    //
+    // The toggle beside it posts through the SAME handler, so flipping it also persists
+    // whatever is in the textarea — one save path for one screen.
+    function initProfileSave() {
+        var $textarea = $('#business_profile');
+        if (!$textarea.length) return;
+
+        profileAutosave = SiteStaffrSaveUX.autosave({
+            container: '#blog-tab-profile',
+            status: '#sitestaffr-business-profile-status',
+            save: function(done) {
+                $.post(ajaxurl, {
+                    action: 'sitestaffr_save_business_profile',
+                    nonce: sitestaffrBlogData.nonces.blog,
+                    business_profile: $textarea.val() || '',
+                    auto_update_profile: $('#auto_update_profile').is(':checked') ? 1 : 0
+                }, function(response) {
+                    if (response && response.success) {
+                        // Echo back what was stored so a server-side trim or SUMMARY
+                        // strip is visible immediately rather than only after a reload.
+                        // Skipped while the field has focus: rewriting a textarea
+                        // someone is typing in moves their cursor to the end.
+                        if (typeof response.data.business_profile === 'string'
+                            && !$textarea.is(':focus')
+                            && response.data.business_profile !== $textarea.val()) {
+                            $textarea.val(response.data.business_profile).trigger('input');
+                        }
+                        done(true);
+                    } else {
+                        done(false, (response && response.data && response.data.message) || sitestaffrBlogData.i18n.saveFailed);
+                    }
+                }).fail(function() {
+                    done(false, sitestaffrBlogData.i18n.saveFailed);
+                });
+            }
+        });
+    }
+
+    // Detailed Profile character counter. render_textarea_field() prints the "n / max" markup
+    // but binds nothing, so without this the counter renders once and then lies as you type.
+    // Ported verbatim from sitestaffr-settings-page.js when the field moved here in 1.42.17 —
+    // same cap enforcement and same 90% warning threshold, so behavior did not change with the
+    // screen.
+    function initProfileCounter() {
+        var $textarea = $('#business_profile');
+        var $counter  = $('#sitestaffr-business-profile-counter');
+
+        if (!$textarea.length || !$counter.length) {
+            return;
+        }
+
+        var maxLength = parseInt($counter.data('maxlength'), 10) || 15000;
+
+        function update() {
+            var value = $textarea.val() || '';
+
+            if (value.length > maxLength) {
+                value = value.substring(0, maxLength);
+                $textarea.val(value);
+            }
+
+            $counter.find('.sitestaffr-char-current').text(value.length);
+            $counter.toggleClass('warning', value.length > Math.floor(maxLength * 0.9));
+        }
+
+        $textarea.on('input', update);
+        update();
+    }
+
+    // "Update from my website" — the same identity job Settings runs, scoped to
+    // the Detailed Profile. The server refuses to write the Summary for a run
+    // targeted at 'profile', so this cannot reach across screens even if the
+    // browser asked it to.
+    //
+    // NOTE: this is a THIRD copy of the identity-job polling loop (Settings and
+    // the setup wizard have the others). Extracting a shared poller means
+    // touching onboarding, which is why it has been left; it is recorded as debt
+    // rather than pretended away.
+    function initProfileUpdate() {
+        var $btn = $('#btn-profile-update-now');
+        if (!$btn.length) return;
+
+        var $card    = $('#sitestaffr-profile-update');
+        var $status  = $('#sitestaffr-profile-gen-status');
+        var $confirm = $card.find('.sitestaffr-profile-write-confirm');
+        var $progress = $card.find('.sitestaffr-gen-progress');
+        var timer = null;
+
+        function setStatus(type, message) {
+            $status.removeClass('sitestaffr-gen-success sitestaffr-gen-error sitestaffr-gen-loading')
+                .addClass('sitestaffr-gen-' + type).text(message);
+        }
+
+        function finish() {
+            $btn.prop('disabled', false);
+            $progress.removeClass('is-active');
+            if (timer) { clearTimeout(timer); timer = null; }
+        }
+
+        function jobPost(action, extra) {
+            return $.post(ajaxurl, $.extend({
+                action: action,
+                nonce: sitestaffrBlogData.nonces.identityJob
+            }, extra || {}));
+        }
+
+        function apply(job) {
+            if (!job || !job.status) { finish(); setStatus('error', sitestaffrBlogData.i18n.profileFailed); return; }
+
+            if (job.status === 'up_to_date') { finish(); setStatus('success', sitestaffrBlogData.i18n.profileUpToDate); return; }
+            if (job.status === 'failed')     { finish(); setStatus('error', job.error || sitestaffrBlogData.i18n.profileFailed); return; }
+
+            if (job.status === 'done') {
+                finish();
+                // Empty means "this run was not allowed to write that box" — never
+                // blank the field on the strength of a response that omitted it.
+                if (job.business_profile) {
+                    // trigger('input') keeps the character counter honest. It also queues
+                    // one autosave of text the server has ALREADY stored — harmless and
+                    // idempotent — so the section is marked clean here rather than leaving
+                    // the unload guard armed over a change nobody made.
+                    $('#business_profile').val(job.business_profile).trigger('input');
+                    if (profileAutosave) profileAutosave.markClean();
+                }
+                setStatus('success', sitestaffrBlogData.i18n.profileUpdated);
+                return;
+            }
+
+            setStatus('loading', job.status === 'generating'
+                ? sitestaffrBlogData.i18n.profileWriting
+                : sitestaffrBlogData.i18n.profileReading);
+            timer = setTimeout(poll, 2500);
+        }
+
+        function poll() {
+            jobPost('sitestaffr_identity_job_status')
+                .done(function(r) { apply(r && r.success ? r.data : null); })
+                .fail(function() { finish(); setStatus('error', sitestaffrBlogData.i18n.profileFailed); });
+        }
+
+        function run() {
+            $confirm.attr('hidden', true);
+            $btn.prop('disabled', true);
+            $progress.addClass('is-active');
+            setStatus('loading', sitestaffrBlogData.i18n.profileReading);
+            jobPost('sitestaffr_start_identity_job', { scope: 'changed', target: 'profile' })
+                .done(function(r) { apply(r && r.success ? r.data : null); })
+                .fail(function() { finish(); setStatus('error', sitestaffrBlogData.i18n.profileFailed); });
+        }
+
+        // Text the owner wrote is replaced, so it is confirmed first. An empty box
+        // has nothing to lose and runs straight away — same rule as Settings.
+        $btn.on('click', function() {
+            if (($('#business_profile').val() || '').trim() === '') { run(); return; }
+            $confirm.removeAttr('hidden');
+        });
+        $card.on('click', '.sitestaffr-profile-write-go', run);
+        $card.on('click', '.sitestaffr-profile-write-cancel', function() { $confirm.attr('hidden', true); });
+    }
+
     $(document).ready(function() {
         initGenerateForm();
         initSuggestTopic();
         initDraftsActions();
         initSettingsSave();
+        initImageSettings();
+        initRunStylePicker();
+        initProfileSave();
+        initProfileCounter();
+        initProfileUpdate();
         initPreviewActions();
 
         // Autopilot toggle.

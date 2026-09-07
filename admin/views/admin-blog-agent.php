@@ -59,6 +59,32 @@ $blog_language_options = array(
     'fr' => __( 'French', 'sitestaffr' ),
     'pt' => __( 'Portuguese', 'sitestaffr' ),
 );
+// Featured-image settings.
+$blog_image_styles      = SiteStaffr_Blog_Manager::get_image_style_options();
+$blog_image_style_hints = SiteStaffr_Blog_Manager::get_image_style_hints();
+$blog_image_ratios      = SiteStaffr_Blog_Manager::get_image_aspect_ratio_options();
+$blog_image_style       = isset( $blog_settings['image_style'] ) ? (string) $blog_settings['image_style'] : 'photographic';
+if ( ! isset( $blog_image_styles[ $blog_image_style ] ) ) {
+    $blog_image_style = 'photographic';
+}
+$blog_image_ratio       = isset( $blog_settings['image_aspect_ratio'] ) ? (string) $blog_settings['image_aspect_ratio'] : '1536x864';
+if ( ! isset( $blog_image_ratios[ $blog_image_ratio ] ) ) {
+    $blog_image_ratio = '1536x864';
+}
+$blog_logo_override_id  = isset( $blog_settings['image_logo_id'] ) ? (int) $blog_settings['image_logo_id'] : 0;
+$blog_logo_id           = SiteStaffr_Blog_Manager::resolve_logo_attachment_id( $blog_logo_override_id );
+// The user always sees exactly what will be sent, rather than trusting a toggle.
+$blog_logo_url          = $blog_logo_id ? wp_get_attachment_image_url( $blog_logo_id, 'medium' ) : '';
+$blog_brand_colors      = isset( $blog_settings['image_brand_colors'] ) && is_array( $blog_settings['image_brand_colors'] )
+    ? $blog_settings['image_brand_colors']
+    : array();
+// Version-stamped like the CSS/JS. Without this the sample images are cached by
+// URL and never refresh: staging kept serving the previous 400x225 samples after
+// a correct deploy of the 800x450 ones, because only the FILE changed and the URL
+// did not. A CDN in front of a customer site would do the same, for days.
+$blog_style_thumb_base  = SITESTAFFR_PLUGIN_URL . 'assets/images/blog-styles/';
+$blog_style_thumb_ver   = '?ver=' . SITESTAFFR_VERSION;
+
 $blog_language_default = substr( (string) $blog_settings['language'], 0, 2 );
 if ( ! isset( $blog_language_options[ $blog_language_default ] ) ) {
     $blog_language_default = 'en';
@@ -196,6 +222,7 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
         </button>
         <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-new-post" id="blog-tab-btn-new-post" tabindex="-1"><?php esc_html_e( 'New Post', 'sitestaffr' ); ?></button>
         <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-visibility" id="blog-tab-btn-visibility" tabindex="-1"><?php esc_html_e( 'AI Visibility', 'sitestaffr' ); ?></button>
+        <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-profile" id="blog-tab-btn-profile" tabindex="-1"><?php esc_html_e( 'Profile', 'sitestaffr' ); ?></button>
         <button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="blog-tab-settings" id="blog-tab-btn-settings" tabindex="-1"><?php esc_html_e( 'Settings', 'sitestaffr' ); ?></button>
     </div>
 
@@ -286,6 +313,34 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                                         <span><?php esc_html_e( 'Generate featured image', 'sitestaffr' ); ?></span>
                                     </div>
                                 </div>
+                            </div>
+
+                            <?php // Per-run style override. Starts on the saved default and applies to
+                                  // this post only, like the tone / word count / language above it. ?>
+                            <div class="sitestaffr-blog-form-field sitestaffr-blog-run-style-field"
+                                id="sitestaffr-blog-run-style-wrap"
+                                <?php echo ! empty( $blog_settings['image_generation'] ) ? '' : 'style="display:none;"'; ?>>
+                                <label id="sitestaffr-blog-run-style-label"><?php esc_html_e( 'Image style for this post', 'sitestaffr' ); ?></label>
+                                <input type="hidden" id="sitestaffr-blog-run-style" value="<?php echo esc_attr( $blog_image_style ); ?>" />
+                                <div class="sitestaffr-blog-style-strip" role="radiogroup" aria-labelledby="sitestaffr-blog-run-style-label">
+                                    <?php foreach ( $blog_image_styles as $style_value => $style_label ) : ?>
+                                        <button type="button" role="radio"
+                                            class="sitestaffr-blog-style-thumb<?php echo $blog_image_style === $style_value ? ' is-selected' : ''; ?>"
+                                            data-style="<?php echo esc_attr( $style_value ); ?>"
+                                            aria-checked="<?php echo $blog_image_style === $style_value ? 'true' : 'false'; ?>">
+                                            <img src="<?php echo esc_url( $blog_style_thumb_base . $style_value . '.webp' . $blog_style_thumb_ver ); ?>" alt="" loading="lazy" />
+                                            <span><?php echo esc_html( $style_label ); ?></span>
+                                            <span class="sitestaffr-blog-style-zoom" aria-hidden="true">
+                                                <img src="<?php echo esc_url( $blog_style_thumb_base . $style_value . '.webp' . $blog_style_thumb_ver ); ?>" alt="" loading="lazy" />
+                                                <span class="sitestaffr-blog-style-zoom-label"><?php echo esc_html( $style_label ); ?></span>
+                                                <?php if ( ! empty( $blog_image_style_hints[ $style_value ] ) ) : ?>
+                                                    <span class="sitestaffr-blog-style-zoom-hint"><?php echo esc_html( $blog_image_style_hints[ $style_value ] ); ?></span>
+                                                <?php endif; ?>
+                                            </span>
+                                        </button>
+                                    <?php endforeach; ?>
+                                </div>
+                                <p class="description"><?php esc_html_e( 'Applies to this post only. Your saved default is unchanged.', 'sitestaffr' ); ?></p>
                             </div>
                         </div>
 
@@ -433,6 +488,97 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
         </section>
     </div>
 
+    <!-- Profile Tab — the Detailed Business Profile.
+         Moved off the global Settings screen in 1.42.17. It is read ONLY by the Blog Agent
+         (get_content_business_description()) and the AI-Visibility tracker, never by chat or
+         voice, so it belongs with its readers rather than beside Business Information. It gets
+         its own tab rather than a slot on Blog Agent → Settings because it is written once and
+         left alone, while tone, autopilot and schedule are the knobs people return for. -->
+    <div id="blog-tab-profile" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-profile" hidden>
+        <section class="sitestaffr-settings-card">
+            <header class="sitestaffr-settings-card-header">
+                <h2>
+                    <span class="dashicons dashicons-id" aria-hidden="true"></span>
+                    <?php esc_html_e( 'Detailed Business Profile', 'sitestaffr' ); ?>
+                </h2>
+            </header>
+            <div class="sitestaffr-settings-card-body">
+                <p class="sitestaffr-profile-region-help">
+                    <?php esc_html_e( 'What the Blog Agent reads before it plans or writes a post, and what AI Visibility uses to work out which questions your business should show up for. Your voice and chat agent never sees this — it answers from the Agent Summary in Settings and your knowledge base.', 'sitestaffr' ); ?>
+                </p>
+                <div class="sitestaffr-blog-form-field">
+                    <label for="business_profile" class="screen-reader-text"><?php esc_html_e( 'Detailed Business Profile', 'sitestaffr' ); ?></label>
+                    <?php
+                    $this->render_textarea_field(
+                        array(
+                            'field_id'    => 'business_profile',
+                            'placeholder' => __( 'Written from the pages your agent has read — a detailed, structured profile of what your site actually covers. Edit freely; nothing rewrites this unless you ask it to.', 'sitestaffr' ),
+                            'rows'        => 16,
+                        )
+                    );
+                    ?>
+                </div>
+                <?php
+                // No Save button: this autosaves as you type, like every other settings
+                // surface. The status below is the only feedback, and it is the whole
+                // point — a button you have to remember is the thing being removed.
+                ?>
+                <div class="sitestaffr-blog-form-actions">
+                    <span id="sitestaffr-business-profile-status" class="sitestaffr-inline-status"></span>
+                </div>
+
+                <?php
+                // The same pair Settings has for the Agent Summary, scoped to THIS box:
+                // the toggle runs it for you, the button runs it now. Neither touches the
+                // Summary — that is updated from the screen it lives on. One operation,
+                // one screen, one box.
+                ?>
+                <div class="sitestaffr-profile-update" id="sitestaffr-profile-update">
+                    <div class="sitestaffr-profile-update-row">
+                        <div class="sitestaffr-profile-auto sitestaffr-toggle-row">
+                            <label class="sitestaffr-toggle-switch">
+                                <input
+                                    type="checkbox"
+                                    id="auto_update_profile"
+                                    name="auto_update_profile"
+                                    value="1"
+                                    <?php checked( SiteStaffr_Identity_Job::auto_profile_updates_enabled() ); ?>
+                                />
+                                <span class="sitestaffr-toggle-slider"></span>
+                            </label>
+                            <div class="sitestaffr-toggle-label">
+                                <span><?php esc_html_e( 'Update automatically', 'sitestaffr' ); ?></span>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            id="btn-profile-update-now"
+                            class="button button-secondary sitestaffr-generate-btn"
+                            aria-describedby="sitestaffr-profile-gen-status"
+                        >
+                            <span class="dashicons dashicons-update"></span>
+                            <?php esc_html_e( 'Update from my website', 'sitestaffr' ); ?>
+                        </button>
+                    </div>
+                    <p class="sitestaffr-profile-auto-note">
+                        <?php esc_html_e( 'Updating reads your pages and rewrites the profile above from them. Automatic updates run a few minutes after you publish or edit a page; leave that off to keep your own wording. Your Agent Summary is not affected.', 'sitestaffr' ); ?>
+                    </p>
+                    <div class="sitestaffr-profile-write-confirm" hidden>
+                        <p class="sitestaffr-profile-write-confirm-text">
+                            <?php esc_html_e( 'Updating replaces your Detailed Profile. Your current wording is not kept.', 'sitestaffr' ); ?>
+                        </p>
+                        <button type="button" class="button button-primary sitestaffr-profile-write-go"><?php esc_html_e( 'Update and replace', 'sitestaffr' ); ?></button>
+                        <button type="button" class="button-link sitestaffr-profile-write-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
+                    </div>
+                    <div class="sitestaffr-gen-progress" aria-hidden="true">
+                        <div class="sitestaffr-gen-progress-bar"></div>
+                    </div>
+                    <p id="sitestaffr-profile-gen-status" class="sitestaffr-gen-status" aria-live="polite"></p>
+                </div>
+            </div>
+        </section>
+    </div>
+
     <!-- Settings Tab -->
     <div id="blog-tab-settings" role="tabpanel" class="sitestaffr-agent-tabpanel sitestaffr-settings" aria-labelledby="blog-tab-btn-settings" hidden>
         <section class="sitestaffr-settings-card">
@@ -489,13 +635,140 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                             </label>
                             <div class="sitestaffr-toggle-label">
                                 <span>
-                                    <?php esc_html_e( 'Generate featured images by default', 'sitestaffr' ); ?>
+                                    <?php esc_html_e( 'Generate featured images', 'sitestaffr' ); ?>
                                     <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Manual posts can override this per run. Autopilot uses this saved default.', 'sitestaffr' ); ?>">
                                         <span class="dashicons dashicons-info" aria-hidden="true"></span>
                                     </span>
                                 </span>
                             </div>
                         </div>
+
+                        <?php // Every image setting is meaningless with generation off, so none of it renders. ?>
+                        <div id="sitestaffr-blog-image-options" <?php echo ! empty( $blog_settings['image_generation'] ) ? '' : 'style="display:none;"'; ?>>
+
+                        <div class="sitestaffr-blog-form-field">
+                            <label id="sitestaffr-blog-image-style-label"><?php esc_html_e( 'Image style', 'sitestaffr' ); ?></label>
+                            <input type="hidden" id="sitestaffr-blog-image-style" value="<?php echo esc_attr( $blog_image_style ); ?>" />
+                            <div class="sitestaffr-blog-style-strip" role="radiogroup" aria-labelledby="sitestaffr-blog-image-style-label">
+                                <?php foreach ( $blog_image_styles as $style_value => $style_label ) : ?>
+                                    <button type="button" role="radio"
+                                        class="sitestaffr-blog-style-thumb<?php echo $blog_image_style === $style_value ? ' is-selected' : ''; ?>"
+                                        data-style="<?php echo esc_attr( $style_value ); ?>"
+                                        aria-checked="<?php echo $blog_image_style === $style_value ? 'true' : 'false'; ?>">
+                                        <img src="<?php echo esc_url( $blog_style_thumb_base . $style_value . '.webp' . $blog_style_thumb_ver ); ?>" alt="" loading="lazy" />
+                                        <span><?php echo esc_html( $style_label ); ?></span>
+                                        <?php // Hover/focus preview. The asset ships at 800x450 precisely so this
+                                              // blow-up stays sharp; the strip renders the same file small. ?>
+                                        <span class="sitestaffr-blog-style-zoom" aria-hidden="true">
+                                            <img src="<?php echo esc_url( $blog_style_thumb_base . $style_value . '.webp' . $blog_style_thumb_ver ); ?>" alt="" loading="lazy" />
+                                            <span class="sitestaffr-blog-style-zoom-label"><?php echo esc_html( $style_label ); ?></span>
+                                            <?php if ( ! empty( $blog_image_style_hints[ $style_value ] ) ) : ?>
+                                                <span class="sitestaffr-blog-style-zoom-hint"><?php echo esc_html( $blog_image_style_hints[ $style_value ] ); ?></span>
+                                            <?php endif; ?>
+                                        </span>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-blog-form-field">
+                            <label id="sitestaffr-blog-image-ratio-label"><?php esc_html_e( 'Aspect ratio', 'sitestaffr' ); ?></label>
+                            <input type="hidden" id="sitestaffr-blog-image-ratio" value="<?php echo esc_attr( $blog_image_ratio ); ?>" />
+                            <div class="sitestaffr-blog-ratio-strip" role="radiogroup" aria-labelledby="sitestaffr-blog-image-ratio-label">
+                                <?php foreach ( $blog_image_ratios as $ratio_value => $ratio_label ) : ?>
+                                    <?php
+                                    // The swatch is drawn at the REAL ratio, so the shape itself is
+                                    // the affordance and the numbers are only confirmation.
+                                    list( $ratio_w, $ratio_h ) = array_map( 'intval', explode( 'x', $ratio_value ) );
+                                    $ratio_name = trim( strtok( (string) $ratio_label, '—' ) );
+                                    ?>
+                                    <button type="button" role="radio"
+                                        class="sitestaffr-blog-ratio-option<?php echo $blog_image_ratio === $ratio_value ? ' is-selected' : ''; ?>"
+                                        data-ratio="<?php echo esc_attr( $ratio_value ); ?>"
+                                        aria-checked="<?php echo $blog_image_ratio === $ratio_value ? 'true' : 'false'; ?>">
+                                        <span class="sitestaffr-blog-ratio-box" aria-hidden="true">
+                                            <span style="aspect-ratio: <?php echo esc_attr( $ratio_w . ' / ' . $ratio_h ); ?>;"></span>
+                                        </span>
+                                        <span class="sitestaffr-blog-ratio-name"><?php echo esc_html( $ratio_name ); ?></span>
+                                        <span class="sitestaffr-blog-ratio-size"><?php echo esc_html( $ratio_w . ' × ' . $ratio_h ); ?></span>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <h4 class="sitestaffr-blog-subheading"><?php esc_html_e( 'Branding', 'sitestaffr' ); ?></h4>
+
+                        <div class="sitestaffr-blog-form-field sitestaffr-toggle-row">
+                            <label class="sitestaffr-toggle-switch">
+                                <input type="checkbox" id="sitestaffr-blog-image-use-logo" value="1"
+                                    <?php checked( ! empty( $blog_settings['image_use_logo'] ) && $blog_logo_id ); ?> />
+                                <span class="sitestaffr-toggle-slider"></span>
+                            </label>
+                            <div class="sitestaffr-toggle-label">
+                                <span>
+                                    <?php esc_html_e( 'Use my logo', 'sitestaffr' ); ?>
+                                    <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Your real logo is sent to the image model as a reference so it can be placed naturally and reproduced faithfully — never described in words and redrawn.', 'sitestaffr' ); ?>">
+                                        <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <?php // Only rendered while the toggle is on — an inert control beside an off switch is noise. ?>
+                        <div class="sitestaffr-blog-form-field sitestaffr-blog-logo-row" id="sitestaffr-blog-logo-options"
+                            <?php echo ( ! empty( $blog_settings['image_use_logo'] ) && $blog_logo_id ) ? '' : 'style="display:none;"'; ?>>
+                            <div class="sitestaffr-blog-logo-preview">
+                                <img id="sitestaffr-blog-logo-img"
+                                    src="<?php echo esc_url( $blog_logo_url ); ?>"
+                                    alt="<?php esc_attr_e( 'Logo preview', 'sitestaffr' ); ?>"
+                                    <?php echo $blog_logo_url ? '' : 'style="display:none;"'; ?> />
+                                <span id="sitestaffr-blog-logo-empty" <?php echo $blog_logo_url ? 'style="display:none;"' : ''; ?>><?php esc_html_e( 'No logo found', 'sitestaffr' ); ?></span>
+                            </div>
+                            <input type="hidden" id="sitestaffr-blog-logo-id" value="<?php echo esc_attr( $blog_logo_override_id ); ?>" />
+                            <button type="button" class="button" id="sitestaffr-blog-logo-replace"><?php echo $blog_logo_url ? esc_html__( 'Replace', 'sitestaffr' ) : esc_html__( 'Choose a logo', 'sitestaffr' ); ?></button>
+                            <button type="button" class="button-link" id="sitestaffr-blog-logo-reset" <?php echo $blog_logo_override_id ? '' : 'style="display:none;"'; ?>><?php esc_html_e( 'Use site logo', 'sitestaffr' ); ?></button>
+                            <p class="description" id="sitestaffr-blog-logo-warning" <?php echo $blog_logo_url ? 'style="display:none;"' : ''; ?>>
+                                <?php esc_html_e( 'No logo found on this site. Choose one above, or set one in Appearance → Customize → Site Identity. Until then images are generated without it.', 'sitestaffr' ); ?>
+                            </p>
+                        </div>
+
+                        <div class="sitestaffr-blog-form-field sitestaffr-toggle-row">
+                            <label class="sitestaffr-toggle-switch">
+                                <input type="checkbox" id="sitestaffr-blog-image-use-colors" value="1" <?php checked( ! empty( $blog_settings['image_use_brand_colors'] ) ); ?> />
+                                <span class="sitestaffr-toggle-slider"></span>
+                            </label>
+                            <div class="sitestaffr-toggle-label">
+                                <span>
+                                    <?php esc_html_e( 'Use my brand colors', 'sitestaffr' ); ?>
+                                    <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'The first swatch is used as the dominant color and the rest as accents. Five is the cap — past that the model stops honoring a palette.', 'sitestaffr' ); ?>">
+                                        <span class="dashicons dashicons-info" aria-hidden="true"></span>
+                                    </span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="sitestaffr-blog-form-field sitestaffr-blog-swatches-field" id="sitestaffr-blog-color-options"
+                            <?php echo ! empty( $blog_settings['image_use_brand_colors'] ) ? '' : 'style="display:none;"'; ?>>
+                            <div id="sitestaffr-blog-swatches" class="sitestaffr-blog-swatches"
+                                data-max="<?php echo esc_attr( SiteStaffr_Blog_Manager::MAX_BRAND_COLORS ); ?>">
+                                <?php foreach ( $blog_brand_colors as $brand_color ) : ?>
+                                    <span class="sitestaffr-blog-swatch">
+                                        <input type="text" class="sitestaffr-blog-swatch-field" value="<?php echo esc_attr( $brand_color ); ?>" />
+                                        <button type="button" class="sitestaffr-blog-swatch-remove" aria-label="<?php esc_attr_e( 'Remove color', 'sitestaffr' ); ?>">&times;</button>
+                                    </span>
+                                <?php endforeach; ?>
+                            </div>
+                            <button type="button" class="button" id="sitestaffr-blog-swatch-add"><?php esc_html_e( 'Add color', 'sitestaffr' ); ?></button>
+                        </div>
+
+                        <div class="sitestaffr-blog-form-field">
+                            <label for="sitestaffr-blog-image-direction"><?php esc_html_e( 'Image direction', 'sitestaffr' ); ?></label>
+                            <textarea id="sitestaffr-blog-image-direction" rows="3"
+                                placeholder="<?php esc_attr_e( 'e.g. Always show a bright, uncluttered clinic interior. Never show surgical instruments.', 'sitestaffr' ); ?>"><?php echo esc_textarea( isset( $blog_settings['image_direction'] ) ? $blog_settings['image_direction'] : '' ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'Optional. Appended to every image prompt.', 'sitestaffr' ); ?></p>
+                        </div>
+
+                        </div><?php // /#sitestaffr-blog-image-options ?>
                     </div>
 
                     <?php if ( SiteStaffr_Blog_Manager::is_autopilot_allowed() ) : ?>
@@ -567,11 +840,8 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                     </div>
                     <?php endif; ?>
 
+                    <?php // Autosaves — no Save button. ?>
                     <div class="sitestaffr-blog-form-actions">
-                        <button type="button" id="sitestaffr-blog-save-settings" class="button button-primary">
-                            <span class="dashicons dashicons-saved" aria-hidden="true"></span>
-                            <?php esc_html_e( 'Save Settings', 'sitestaffr' ); ?>
-                        </button>
                         <span id="sitestaffr-blog-settings-status" class="sitestaffr-inline-status"></span>
                     </div>
 
@@ -580,7 +850,7 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
         </section>
 
         <!-- Blog email recipients — its own list + enable, separate from conversation
-             notifications. Mirrors the Voice & Text agent's notification card. -->
+             notifications. Mirrors the Text & Voice agent's notification card. -->
         <section class="sitestaffr-settings-card sitestaffr-settings-card-email sitestaffr-email-notifications">
             <header class="sitestaffr-settings-card-header">
                 <h2>
@@ -590,65 +860,19 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
             </header>
             <div class="sitestaffr-settings-card-body">
                 <?php
-                $sitestaffr_blog_notif = get_option( 'sitestaffr_blog_notifications', array() );
-                $blog_notif_enabled    = ! isset( $sitestaffr_blog_notif['enabled'] ) || $sitestaffr_blog_notif['enabled'];
-                $blog_notif_email      = ! empty( $sitestaffr_blog_notif['email'] ) ? $sitestaffr_blog_notif['email'] : '';
-                $blog_notif_cc         = ! empty( $sitestaffr_blog_notif['cc'] ) ? $sitestaffr_blog_notif['cc'] : '';
+                // Moved to Settings -> Email Notifications in 1.42.12, where the blog
+                // events sit alongside every other email with their own recipients.
+                // Two editors for one setting is two sources of truth.
                 ?>
-                <div class="sitestaffr-email-layout">
-                    <div class="sitestaffr-email-primary">
-                        <div class="sitestaffr-email-row">
-                            <div class="sitestaffr-email-row-label">
-                                <label for="sitestaffr-blog-notif-enabled"><?php esc_html_e( 'Enable Notifications', 'sitestaffr' ); ?></label>
-                            </div>
-                            <div class="sitestaffr-email-row-control">
-                                <label class="sitestaffr-email-checkbox-label">
-                                    <input type="checkbox" id="sitestaffr-blog-notif-enabled" value="1" <?php checked( $blog_notif_enabled ); ?> />
-                                    <?php esc_html_e( 'Send email notifications for blog posts', 'sitestaffr' ); ?>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="sitestaffr-email-row">
-                            <div class="sitestaffr-email-row-label">
-                                <label for="sitestaffr-blog-notif-email"><?php esc_html_e( 'Notification Email', 'sitestaffr' ); ?></label>
-                            </div>
-                            <div class="sitestaffr-email-row-control">
-                                <input type="email" id="sitestaffr-blog-notif-email" value="<?php echo esc_attr( $blog_notif_email ); ?>" class="regular-text" placeholder="blog@email.com" />
-                            </div>
-                        </div>
-
-                        <div class="sitestaffr-email-row">
-                            <div class="sitestaffr-email-row-label">
-                                <label for="sitestaffr-blog-notif-cc"><?php esc_html_e( 'Additional Emails (CC)', 'sitestaffr' ); ?></label>
-                                <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'Separate multiple emails with commas. Up to 5 additional addresses can be CC\'d.', 'sitestaffr' ); ?>">
-                                    <span class="dashicons dashicons-info" aria-hidden="true"></span>
-                                </span>
-                            </div>
-                            <div class="sitestaffr-email-row-control">
-                                <input type="text" id="sitestaffr-blog-notif-cc" value="<?php echo esc_attr( $blog_notif_cc ); ?>" class="regular-text sitestaffr-notification-cc-input" placeholder="manager@example.com, team@example.com" />
-                            </div>
-                        </div>
-
-                        <div class="sitestaffr-email-row sitestaffr-email-row-actions">
-                            <button type="button" id="sitestaffr-blog-notif-save" class="button button-primary">
-                                <span class="dashicons dashicons-saved"></span>
-                                <span class="sitestaffr-save-notif-text"><?php esc_html_e( 'Save Notification Settings', 'sitestaffr' ); ?></span>
-                            </button>
-                            <span id="sitestaffr-blog-notif-save-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>
-                        </div>
-                    </div>
-
-                    <aside class="sitestaffr-email-test-panel">
-                        <h3><?php esc_html_e( 'Test Email Notifications', 'sitestaffr' ); ?></h3>
-                        <p><?php esc_html_e( 'Send a test email to verify your notification settings are working correctly.', 'sitestaffr' ); ?></p>
-                        <button type="button" id="sitestaffr-blog-notif-test" class="button button-secondary">
-                            <span class="dashicons dashicons-email"></span>
-                            <?php esc_html_e( 'Send Test Email', 'sitestaffr' ); ?>
-                        </button>
-                        <span id="sitestaffr-blog-notif-test-status" class="sitestaffr-inline-status"></span>
-                    </aside>
-                </div>
+                <p>
+                    <?php esc_html_e( 'Blog emails, and everything else SiteStaffr sends, are set in one place. Posts ready to review and posts published each have their own row, so they can go to different people.', 'sitestaffr' ); ?>
+                </p>
+                <p>
+                    <a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-settings#sitestaffr-email-notifications' ) ); ?>">
+                        <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Open Email Notifications', 'sitestaffr' ); ?>
+                    </a>
+                </p>
             </div>
         </section>
     </div>
@@ -912,10 +1136,6 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                         <button type="button" id="sitestaffr-visibility-prompts-add" class="button">
                             <span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
                             <?php esc_html_e( 'Add prompt', 'sitestaffr' ); ?>
-                        </button>
-                        <button type="button" id="sitestaffr-visibility-prompts-save" class="button button-primary">
-                            <span class="dashicons dashicons-saved" aria-hidden="true"></span>
-                            <?php esc_html_e( 'Save prompts', 'sitestaffr' ); ?>
                         </button>
                         <span id="sitestaffr-visibility-prompts-status" class="sitestaffr-inline-status" aria-live="polite"></span>
                     </div>

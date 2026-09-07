@@ -18,6 +18,26 @@ if ( ! defined( 'WPINC' ) ) {
 
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 
+// The Brand color control is seeded from whichever saved color the active preset
+// actually treats AS the brand. For most presets that is the background. Under
+// Neon it is the GLOW: neon's background is a dark surface, so seeding from the
+// background made the control reload holding #0B1A24, and re-applying the preset
+// then set the glow to near-black -- a glow you cannot see, from a control that
+// looked like it was just showing your brand color.
+if ( ! function_exists( 'sitestaffr_ws_brand_seed' ) ) {
+	function sitestaffr_ws_brand_seed( $settings, $prefix ) {
+		$is_neon = isset( $settings[ $prefix . '_preset' ] ) && 'neon' === $settings[ $prefix . '_preset' ];
+		$key     = $is_neon ? $prefix . '_glow_color' : $prefix . '_background_color';
+
+		if ( ! empty( $settings[ $key ] ) ) {
+			return $settings[ $key ];
+		}
+
+		return '#1FB6CC';
+	}
+}
+
+
 // Get current settings
 $settings = get_option( 'sitestaffr_widget_settings', array() );
 
@@ -126,11 +146,12 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'rounded' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="rounded"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--rounded" aria-hidden="true"></span><?php esc_html_e( 'Rounded', 'sitestaffr' ); ?></button>
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'square' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="square"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--square" aria-hidden="true"></span><?php esc_html_e( 'Square', 'sitestaffr' ); ?></button>
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'outline' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="outline"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--outline" aria-hidden="true"></span><?php esc_html_e( 'Outline', 'sitestaffr' ); ?></button>
+						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'neon' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="neon"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--neon" aria-hidden="true"></span><?php esc_html_e( 'Neon', 'sitestaffr' ); ?></button>
 					</div>
 					<div class="sitestaffr-ws-presets-side">
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_brand_color"><?php esc_html_e( 'Brand color', 'sitestaffr' ); ?></label>
-							<input type="text" id="fixed_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="fixed" data-default-color="#1FB6CC" value="<?php echo esc_attr( isset( $settings['fixed_background_color'] ) ? $settings['fixed_background_color'] : '#1FB6CC' ); ?>" />
+							<input type="text" id="fixed_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="fixed" data-default-color="#1FB6CC" value="<?php echo esc_attr( sitestaffr_ws_brand_seed( $settings, 'fixed' ) ); ?>" />
 						</div>
 						<button type="button" class="button sitestaffr-ws-reset-preset" data-preset-section="fixed" title="<?php esc_attr_e( 'Restore this preset\'s stock look — shape, style and the default brand color', 'sitestaffr' ); ?>" <?php disabled( '' === $fixed_preset ); ?>><?php esc_html_e( 'Reset to preset', 'sitestaffr' ); ?></button>
 					</div>
@@ -165,11 +186,22 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_icon"><?php esc_html_e( 'Type', 'sitestaffr' ); ?></label>
 							<select id="fixed_icon" name="sitestaffr_widget_settings[fixed_icon]">
-								<option value="sitestaffr" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'sitestaffr', 'sitestaffr' ); ?>><?php esc_html_e( 'SiteStaffr', 'sitestaffr' ); ?></option>
-								<option value="phone" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'sitestaffr', 'phone' ); ?>><?php esc_html_e( 'Phone', 'sitestaffr' ); ?></option>
-								<option value="microphone" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'sitestaffr', 'microphone' ); ?>><?php esc_html_e( 'Microphone', 'sitestaffr' ); ?></option>
-								<option value="chat" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'sitestaffr', 'chat' ); ?>><?php esc_html_e( 'Chat', 'sitestaffr' ); ?></option>
-								<option value="headset" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'sitestaffr', 'headset' ); ?>><?php esc_html_e( 'Headset', 'sitestaffr' ); ?></option>
+								<option value="typing" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'typing' ); ?>><?php esc_html_e( 'Typing bubble', 'sitestaffr' ); ?></option>
+								<option value="bubble" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'bubble' ); ?>><?php esc_html_e( 'Speech bubble', 'sitestaffr' ); ?></option>
+								<option value="chat" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'chat' ); ?>><?php esc_html_e( 'Chat', 'sitestaffr' ); ?></option>
+								<option value="sparkle" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'sparkle' ); ?>><?php esc_html_e( 'AI sparkle', 'sitestaffr' ); ?></option>
+								<option value="waveform" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'waveform' ); ?>><?php esc_html_e( 'Voice waveform', 'sitestaffr' ); ?></option>
+								<option value="microphone" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'microphone' ); ?>><?php esc_html_e( 'Microphone', 'sitestaffr' ); ?></option>
+								<option value="sitestaffr" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'sitestaffr' ); ?>><?php esc_html_e( 'SiteStaffr', 'sitestaffr' ); ?></option>
+								<?php // Kept renderable but not offered — see $valid_fixed_icons in
+								// sanitize_widget_settings(). Shown only to the site already using it, so
+								// nobody's saved choice silently changes underneath them. ?>
+								<?php if ( isset( $settings['fixed_icon'] ) && 'headset' === $settings['fixed_icon'] ) : ?>
+								<option value="headset" selected><?php esc_html_e( 'Headset (retired)', 'sitestaffr' ); ?></option>
+								<?php endif; ?>
+								<?php if ( isset( $settings['fixed_icon'] ) && 'phone' === $settings['fixed_icon'] ) : ?>
+								<option value="phone" selected><?php esc_html_e( 'Phone (retired)', 'sitestaffr' ); ?></option>
+								<?php endif; ?>
 							</select>
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
@@ -203,6 +235,23 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<input type="text" id="fixed_hover_background_color" name="sitestaffr_widget_settings[fixed_hover_background_color]" value="<?php echo esc_attr( isset( $settings['fixed_hover_background_color'] ) ? $settings['fixed_hover_background_color'] : '#1AA5BA' ); ?>" class="sitestaffr-color-field" data-default-color="#1AA5BA" />
 						</div>
 					</div>
+				</div>
+
+				<!-- Glow (Neon preset) -->
+				<div class="sitestaffr-ws-group">
+					<h4><?php esc_html_e( 'Glow', 'sitestaffr' ); ?></h4>
+					<div class="sitestaffr-ws-field-row">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label for="fixed_glow_color"><?php esc_html_e( 'Color', 'sitestaffr' ); ?></label>
+							<input type="text" id="fixed_glow_color" name="sitestaffr_widget_settings[fixed_glow_color]" value="<?php echo esc_attr( isset( $settings['fixed_glow_color'] ) ? $settings['fixed_glow_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
+						</div>
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label for="fixed_glow_strength"><?php esc_html_e( 'Strength', 'sitestaffr' ); ?></label>
+							<input type="range" id="fixed_glow_strength" name="sitestaffr_widget_settings[fixed_glow_strength]" value="<?php echo esc_attr( isset( $settings['fixed_glow_strength'] ) ? intval( $settings['fixed_glow_strength'] ) : 60 ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
+							<output class="sitestaffr-ws-range-value" for="fixed_glow_strength"><?php echo esc_html( isset( $settings['fixed_glow_strength'] ) ? intval( $settings['fixed_glow_strength'] ) : 60 ); ?></output>
+						</div>
+					</div>
+					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen.', 'sitestaffr' ); ?></p>
 				</div>
 
 				<!-- Border -->
@@ -285,7 +334,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					<div class="sitestaffr-ws-field">
 						<label for="fixed_mode"><?php esc_html_e( 'Widget Mode', 'sitestaffr' ); ?></label>
 						<select id="fixed_mode" name="sitestaffr_widget_settings[mode]">
-							<option value="both" <?php selected( $fixed_mode, 'both' ); ?>><?php esc_html_e( 'Voice & Text (visitor chooses)', 'sitestaffr' ); ?></option>
+							<option value="both" <?php selected( $fixed_mode, 'both' ); ?>><?php esc_html_e( 'Text & Voice (visitor chooses)', 'sitestaffr' ); ?></option>
 							<option value="voice" <?php selected( $fixed_mode, 'voice' ); ?>><?php esc_html_e( 'Voice Only', 'sitestaffr' ); ?></option>
 							<option value="text" <?php selected( $fixed_mode, 'text' ); ?>><?php esc_html_e( 'Text Chat Only', 'sitestaffr' ); ?></option>
 						</select>
@@ -333,7 +382,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 			</div>
 		</div>
 		<div class="sitestaffr-ws-section-footer">
-			<button type="button" class="button button-primary sitestaffr-ws-save-btn" data-section="fixed"><?php esc_html_e( 'Save Widget Settings', 'sitestaffr' ); ?></button>
+			<?php // Autosaves — no Save button. ?>
 			<span class="sitestaffr-ws-save-status"></span>
 		</div>
 	</div>
@@ -351,10 +400,24 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 				<h3><?php esc_html_e( 'Button Widget', 'sitestaffr' ); ?></h3>
 				<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'An inline button you can place anywhere in your content using the shortcode. Fully customizable text, colors, icons, and styling. Ideal for embedding within pages or posts.', 'sitestaffr' ); ?>"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>
 			</div>
-			<span class="sitestaffr-ws-shortcode-label"><?php esc_html_e( 'Shortcode:', 'sitestaffr' ); ?></span>
-			<code class="sitestaffr-ws-shortcode-click" data-shortcode="[sitestaffr_button]" title="<?php esc_attr_e( 'Click to copy shortcode', 'sitestaffr' ); ?>">[sitestaffr_button]</code>
+			<button type="button" class="button button-secondary" id="sitestaffr-button-add">
+				<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+				<?php esc_html_e( 'Add a Button', 'sitestaffr' ); ?>
+			</button>
 		</div>
-		<div class="sitestaffr-ws-section-body sitestaffr-ws-two-col">
+
+		<p class="sitestaffr-ws-button-list-hint description">
+			<?php esc_html_e( 'Each button keeps its own look and its own instructions to the AI. Anything you set in the shortcode itself still wins.', 'sitestaffr' ); ?>
+		</p>
+
+		<?php
+		// One card per button. Default is simply the first of them, not a separate concept: it
+		// reads through to these same widget settings, which is what keeps existing preset-less
+		// shortcodes rendering unchanged. Rows are rendered by JS from the localized records so
+		// adding a button does not need a page reload; this is the no-JS fallback shape.
+		?>
+		<div id="sitestaffr-button-list" class="sitestaffr-ws-button-list"></div>
+		<div id="sitestaffr-button-editor" class="sitestaffr-ws-section-body sitestaffr-ws-two-col">
 			<div class="sitestaffr-ws-preview-col sitestaffr-ws-preview-col--sticky">
 				<div class="sitestaffr-ws-preview-toolbar" role="group" aria-label="<?php esc_attr_e( 'Preview background', 'sitestaffr' ); ?>">
 					<button type="button" class="sitestaffr-ws-backdrop-btn is-active" data-backdrop="light"><?php esc_html_e( 'Light', 'sitestaffr' ); ?></button>
@@ -381,11 +444,12 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'rounded' === $button_preset ? ' is-active' : ''; ?>" data-preset="rounded"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--rounded" aria-hidden="true"></span><?php esc_html_e( 'Rounded', 'sitestaffr' ); ?></button>
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'square' === $button_preset ? ' is-active' : ''; ?>" data-preset="square"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--square" aria-hidden="true"></span><?php esc_html_e( 'Square', 'sitestaffr' ); ?></button>
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'outline' === $button_preset ? ' is-active' : ''; ?>" data-preset="outline"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--outline" aria-hidden="true"></span><?php esc_html_e( 'Outline', 'sitestaffr' ); ?></button>
+						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'neon' === $button_preset ? ' is-active' : ''; ?>" data-preset="neon"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--neon" aria-hidden="true"></span><?php esc_html_e( 'Neon', 'sitestaffr' ); ?></button>
 					</div>
 					<div class="sitestaffr-ws-presets-side">
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="button_brand_color"><?php esc_html_e( 'Brand color', 'sitestaffr' ); ?></label>
-							<input type="text" id="button_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="button" data-default-color="#1FB6CC" value="<?php echo esc_attr( isset( $settings['button_background_color'] ) ? $settings['button_background_color'] : '#1FB6CC' ); ?>" />
+							<input type="text" id="button_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="button" data-default-color="#1FB6CC" value="<?php echo esc_attr( sitestaffr_ws_brand_seed( $settings, 'button' ) ); ?>" />
 						</div>
 						<button type="button" class="button sitestaffr-ws-reset-preset" data-preset-section="button" title="<?php esc_attr_e( 'Restore this preset\'s stock look — shape, style and the default brand color', 'sitestaffr' ); ?>" <?php disabled( '' === $button_preset ); ?>><?php esc_html_e( 'Reset to preset', 'sitestaffr' ); ?></button>
 					</div>
@@ -406,6 +470,245 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					</div>
 					<input type="hidden" id="button_preset" name="sitestaffr_widget_settings[button_preset]" value="<?php echo esc_attr( $button_preset ); ?>" />
 				</div>
+
+				<?php
+				// Behavior, collapsed and below the styling. Instructions are a LIST of discrete
+				// directives rather than one blob — the same shape the business profile's Custom
+				// Instructions use, so a single directive can be switched off without deleting it
+				// or hunting through a paragraph.
+				?>
+				<details class="sitestaffr-ws-advanced sitestaffr-ws-behavior">
+					<summary>
+						<span class="dashicons dashicons-format-chat" aria-hidden="true"></span>
+						<?php esc_html_e( 'What this button tells the AI', 'sitestaffr' ); ?>
+						<span class="sitestaffr-ws-advanced-hint sitestaffr-ws-ci-summary"></span>
+					</summary>
+					<div class="sitestaffr-ws-advanced-body">
+
+						<?php
+						// Inherited first, because the question "what is this button already
+						// being told?" comes before "what else should it be told?". Opt-OUT:
+						// everything from My AI Agent applies unless switched off here, so a
+						// new business instruction reaches every button without being
+						// re-approved on each one.
+						?>
+						<?php
+						// Edited here, in a dialog, rather than by sending the owner to My AI Agent
+						// and losing the button they were working on. Same editor either way — the
+						// partial and its module are shared with that screen.
+						// Read once for the whole screen: the two behavior switches further down
+						// use the same option, and the dialog at the foot of the file reuses both
+						// of these. Named as the partial expects them.
+						$sitestaffr_agent_settings = get_option( 'sitestaffr_settings', array() );
+						$ci_list                   = isset( $sitestaffr_agent_settings['custom_instructions_list'] ) && is_array( $sitestaffr_agent_settings['custom_instructions_list'] )
+							? $sitestaffr_agent_settings['custom_instructions_list']
+							: array();
+						$ci_limit                  = method_exists( $this, 'get_current_plan_key' )
+							? SiteStaffr_Admin::get_custom_instructions_limit( $this->get_current_plan_key() )
+							: 0;
+						// Nothing to edit yet, or the plan has no instruction allowance: the control
+						// is dead rather than opening an empty dialog.
+						$sitestaffr_ci_editable = ! empty( $ci_list ) && $ci_limit > 0;
+						?>
+						<div class="sitestaffr-ws-ci sitestaffr-ws-ci-inherited">
+							<div class="sitestaffr-ws-ci-head">
+								<h4>
+									<?php esc_html_e( 'From your business', 'sitestaffr' ); ?>
+									<span class="sitestaffr-ci-count-badge" id="sitestaffr-btn-inherited-count">0</span>
+								</h4>
+								<button type="button" class="button button-secondary" id="sitestaffr-btn-edit-business-ci"
+									<?php disabled( ! $sitestaffr_ci_editable ); ?>>
+									<?php esc_html_e( 'Edit these', 'sitestaffr' ); ?>
+								</button>
+							</div>
+							<p class="description" id="sitestaffr-btn-no-business-ci"
+								<?php echo $sitestaffr_ci_editable ? ' style="display:none;"' : ''; ?>>
+								<em><?php esc_html_e( 'No global instructions yet — add them on My AI Agent and every button inherits them.', 'sitestaffr' ); ?></em>
+							</p>
+							<p class="description" id="sitestaffr-btn-inherited-hint"
+								<?php echo $sitestaffr_ci_editable ? '' : ' style="display:none;"'; ?>>
+								<?php esc_html_e( 'Your business-wide instructions. They apply to this button unless you switch one off here — that only affects this button.', 'sitestaffr' ); ?>
+							</p>
+							<div id="sitestaffr-btn-inherited-list"></div>
+						</div>
+
+						<div class="sitestaffr-ws-ci">
+							<div class="sitestaffr-ws-ci-head">
+								<h4>
+									<?php esc_html_e( 'This button only', 'sitestaffr' ); ?>
+									<span class="sitestaffr-ci-count-badge" id="sitestaffr-btn-ci-count">0</span>
+								</h4>
+								<button type="button" class="button button-secondary" id="sitestaffr-btn-ci-add">
+									<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+									<?php esc_html_e( 'Add Instruction', 'sitestaffr' ); ?>
+								</button>
+							</div>
+							<p class="description">
+								<?php esc_html_e( 'One directive per entry, followed on every conversation opened from this button. Instruction text cannot switch off contact collection or the AI\'s factual rules — use the controls below for that.', 'sitestaffr' ); ?>
+							</p>
+
+							<div id="sitestaffr-btn-ci-form" class="sitestaffr-ci-form" style="display:none;">
+								<textarea id="sitestaffr-btn-ci-text" class="sitestaffr-ci-textarea" rows="3"
+									maxlength="<?php echo esc_attr( class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::MAX_INSTRUCTION : 500 ); ?>"
+									placeholder="<?php esc_attr_e( 'e.g. This button is for franchise inquiries. Do not quote prices, and ask which city they are in.', 'sitestaffr' ); ?>"></textarea>
+								<div class="sitestaffr-ci-form-footer">
+									<span class="sitestaffr-ci-char-count">
+										<span class="sitestaffr-ci-char-current">0</span> / <?php echo esc_html( class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::MAX_INSTRUCTION : 500 ); ?>
+									</span>
+									<div class="sitestaffr-ci-form-actions">
+										<button type="button" class="button" id="sitestaffr-btn-ci-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
+										<button type="button" class="button button-primary" id="sitestaffr-btn-ci-save" disabled><?php esc_html_e( 'Save', 'sitestaffr' ); ?></button>
+									</div>
+								</div>
+								<input type="hidden" id="sitestaffr-btn-ci-edit-id" value="" />
+							</div>
+
+							<div id="sitestaffr-btn-ci-list"></div>
+						</div>
+
+						<?php
+						// What this button collects.
+						//
+						// ⚠️ This is the half that makes a button able to replace a hardcoded
+						// persona. Instruction text can describe what to ask for, but it cannot
+						// widen the `update_contact_field` enum the model is given — so without
+						// this the model has nowhere to PUT an answer, and anything beyond name,
+						// phone and email is asked for and then dropped on the floor.
+						?>
+						<div class="sitestaffr-ws-ci sitestaffr-ws-ci-fields">
+							<div class="sitestaffr-ws-ci-head">
+								<h4>
+									<?php esc_html_e( 'What this button collects', 'sitestaffr' ); ?>
+									<span class="sitestaffr-ci-count-badge" id="sitestaffr-btn-cf-count">0</span>
+								</h4>
+								<button type="button" class="button button-secondary" id="sitestaffr-btn-cf-add">
+									<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+									<?php esc_html_e( 'Add Field', 'sitestaffr' ); ?>
+								</button>
+							</div>
+							<p class="description">
+								<?php esc_html_e( 'Leave this empty and the button collects the usual name, phone and email. Add fields to change what it asks for — asking in the instructions is not enough on its own, because the AI can only save an answer to a field named here.', 'sitestaffr' ); ?>
+							</p>
+
+							<div id="sitestaffr-btn-cf-form" class="sitestaffr-ci-form" style="display:none;">
+								<div class="sitestaffr-ws-cf-inputs">
+									<div class="sitestaffr-ws-field">
+										<label for="sitestaffr-btn-cf-label"><?php esc_html_e( 'Ask for', 'sitestaffr' ); ?></label>
+										<input type="text" id="sitestaffr-btn-cf-label" maxlength="60"
+											placeholder="<?php esc_attr_e( 'e.g. their business name', 'sitestaffr' ); ?>" />
+									</div>
+									<?php
+									// Editable, not derived-and-hidden. The key is what a captured answer
+									// is stored under and what any report column is named, so "their
+									// business name" needs to be able to save as `business_name` rather
+									// than `their_business_name`.
+									?>
+									<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+										<label for="sitestaffr-btn-cf-key"><?php esc_html_e( 'Saved as', 'sitestaffr' ); ?></label>
+										<input type="text" id="sitestaffr-btn-cf-key" maxlength="32"
+											placeholder="<?php esc_attr_e( 'business_name', 'sitestaffr' ); ?>" />
+									</div>
+									<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+										<label for="sitestaffr-btn-cf-format"><?php esc_html_e( 'Kind', 'sitestaffr' ); ?></label>
+										<select id="sitestaffr-btn-cf-format">
+											<option value=""><?php esc_html_e( 'Text', 'sitestaffr' ); ?></option>
+											<option value="email"><?php esc_html_e( 'Email address', 'sitestaffr' ); ?></option>
+											<option value="us_phone"><?php esc_html_e( 'Phone number', 'sitestaffr' ); ?></option>
+											<option value="url"><?php esc_html_e( 'Website address', 'sitestaffr' ); ?></option>
+										</select>
+									</div>
+								</div>
+								<div class="sitestaffr-ci-form-footer">
+									<span class="sitestaffr-ci-char-count sitestaffr-ws-cf-key-hint"></span>
+									<div class="sitestaffr-ci-form-actions">
+										<button type="button" class="button" id="sitestaffr-btn-cf-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
+										<button type="button" class="button button-primary" id="sitestaffr-btn-cf-save" disabled><?php esc_html_e( 'Save', 'sitestaffr' ); ?></button>
+									</div>
+								</div>
+								<input type="hidden" id="sitestaffr-btn-cf-edit-key" value="" />
+							</div>
+
+							<div id="sitestaffr-btn-cf-list"></div>
+
+							<?php
+							// ⚠️ This is the difference between asking the AI to start collecting
+							// and the conversation actually starting in collection. Text chat has
+							// no greeting turn, so without this the first message is handled in
+							// answering mode, where "how do I get started" was answered with a link
+							// to the Get Started page instead of a first question.
+							?>
+							<div class="sitestaffr-ws-field sitestaffr-ws-field--check">
+								<label for="sitestaffr_button_start_collecting">
+									<input type="checkbox" id="sitestaffr_button_start_collecting" />
+									<?php esc_html_e( 'Start the conversation by collecting these details', 'sitestaffr' ); ?>
+								</label>
+								<p class="description">
+									<?php esc_html_e( 'The button opens by asking for the first field instead of waiting for a question. Use this for a get started or apply here button. Needs at least one field above.', 'sitestaffr' ); ?>
+								</p>
+							</div>
+						</div>
+
+						<?php
+						// The two site-wide switches, overridable per button. 'Use site setting'
+						// is the default and stays live — change the site and an inheriting
+						// button follows, rather than being pinned to whatever it was when the
+						// button was made.
+						$sitestaffr_site_collect   = ! isset( $sitestaffr_agent_settings['ai_collect_contact'] ) || $sitestaffr_agent_settings['ai_collect_contact'];
+						$sitestaffr_site_pii       = ! empty( $sitestaffr_agent_settings['ai_disregard_personal_info'] );
+						?>
+						<div class="sitestaffr-ws-ci sitestaffr-ws-ci-switches">
+							<h4><?php esc_html_e( 'Behavior for this button', 'sitestaffr' ); ?></h4>
+
+							<div class="sitestaffr-ws-field">
+								<label for="sitestaffr_button_collect"><?php esc_html_e( 'Collect contact details', 'sitestaffr' ); ?></label>
+								<select id="sitestaffr_button_collect">
+									<option value="inherit">
+										<?php
+										echo esc_html(
+											$sitestaffr_site_collect
+												? __( 'Use site setting (on)', 'sitestaffr' )
+												: __( 'Use site setting (off)', 'sitestaffr' )
+										);
+										?>
+									</option>
+									<option value="on"><?php esc_html_e( 'On for this button', 'sitestaffr' ); ?></option>
+									<option value="off"><?php esc_html_e( 'Off for this button', 'sitestaffr' ); ?></option>
+								</select>
+							</div>
+
+							<div class="sitestaffr-ws-field">
+								<label for="sitestaffr_button_pii"><?php esc_html_e( 'Ignore sensitive info', 'sitestaffr' ); ?></label>
+								<select id="sitestaffr_button_pii">
+									<option value="inherit">
+										<?php
+										echo esc_html(
+											$sitestaffr_site_pii
+												? __( 'Use site setting (on)', 'sitestaffr' )
+												: __( 'Use site setting (off)', 'sitestaffr' )
+										);
+										?>
+									</option>
+									<option value="on"><?php esc_html_e( 'On for this button', 'sitestaffr' ); ?></option>
+									<option value="off"><?php esc_html_e( 'Off for this button', 'sitestaffr' ); ?></option>
+								</select>
+							</div>
+
+							<?php
+							// Per button, because the site-wide greeting is localized once per PAGE
+							// and so cannot differ between two buttons sitting on the same page.
+							?>
+							<div class="sitestaffr-ws-field">
+								<label for="sitestaffr_button_greeting"><?php esc_html_e( 'Opening message', 'sitestaffr' ); ?></label>
+								<input type="text" id="sitestaffr_button_greeting" maxlength="200"
+									placeholder="<?php esc_attr_e( 'Leave empty and it opens with your first question', 'sitestaffr' ); ?>" />
+								<p class="description">
+									<?php esc_html_e( 'The first thing the visitor reads when this button opens. Leave it empty and a button that collects details opens with the line above, while any other button uses your site greeting. Worth writing your own: naming what the form is for reads far better than a generic hello.', 'sitestaffr' ); ?>
+								</p>
+							</div>
+						</div>
+
+					</div>
+				</details>
 
 				<details class="sitestaffr-ws-advanced">
 					<summary>
@@ -461,6 +764,23 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					</div>
 				</div>
 
+				<!-- Glow (Neon preset) -->
+				<div class="sitestaffr-ws-group">
+					<h4><?php esc_html_e( 'Glow', 'sitestaffr' ); ?></h4>
+					<div class="sitestaffr-ws-field-row">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label for="button_glow_color"><?php esc_html_e( 'Color', 'sitestaffr' ); ?></label>
+							<input type="text" id="button_glow_color" name="sitestaffr_widget_settings[button_glow_color]" value="<?php echo esc_attr( isset( $settings['button_glow_color'] ) ? $settings['button_glow_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
+						</div>
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label for="button_glow_strength"><?php esc_html_e( 'Strength', 'sitestaffr' ); ?></label>
+							<input type="range" id="button_glow_strength" name="sitestaffr_widget_settings[button_glow_strength]" value="<?php echo esc_attr( isset( $settings['button_glow_strength'] ) ? intval( $settings['button_glow_strength'] ) : 60 ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
+							<output class="sitestaffr-ws-range-value" for="button_glow_strength"><?php echo esc_html( isset( $settings['button_glow_strength'] ) ? intval( $settings['button_glow_strength'] ) : 60 ); ?></output>
+						</div>
+					</div>
+					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen.', 'sitestaffr' ); ?></p>
+				</div>
+
 				<!-- Icon -->
 				<div class="sitestaffr-ws-group">
 					<h4><?php esc_html_e( 'Icon', 'sitestaffr' ); ?></h4>
@@ -468,12 +788,23 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="button_icon"><?php esc_html_e( 'Type', 'sitestaffr' ); ?></label>
 							<select id="button_icon" name="sitestaffr_widget_settings[button_icon]">
-								<option value="sitestaffr" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'sitestaffr', 'sitestaffr' ); ?>><?php esc_html_e( 'SiteStaffr', 'sitestaffr' ); ?></option>
-								<option value="microphone" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'sitestaffr', 'microphone' ); ?>><?php esc_html_e( 'Microphone', 'sitestaffr' ); ?></option>
-								<option value="phone" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'sitestaffr', 'phone' ); ?>><?php esc_html_e( 'Phone', 'sitestaffr' ); ?></option>
-								<option value="chat" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'sitestaffr', 'chat' ); ?>><?php esc_html_e( 'Chat', 'sitestaffr' ); ?></option>
-								<option value="headset" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'sitestaffr', 'headset' ); ?>><?php esc_html_e( 'Headset', 'sitestaffr' ); ?></option>
-								<option value="none" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'sitestaffr', 'none' ); ?>><?php esc_html_e( 'None', 'sitestaffr' ); ?></option>
+								<option value="typing" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'typing' ); ?>><?php esc_html_e( 'Typing bubble', 'sitestaffr' ); ?></option>
+								<option value="bubble" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'bubble' ); ?>><?php esc_html_e( 'Speech bubble', 'sitestaffr' ); ?></option>
+								<option value="chat" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'chat' ); ?>><?php esc_html_e( 'Chat', 'sitestaffr' ); ?></option>
+								<option value="sparkle" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'sparkle' ); ?>><?php esc_html_e( 'AI sparkle', 'sitestaffr' ); ?></option>
+								<option value="waveform" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'waveform' ); ?>><?php esc_html_e( 'Voice waveform', 'sitestaffr' ); ?></option>
+								<option value="microphone" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'microphone' ); ?>><?php esc_html_e( 'Microphone', 'sitestaffr' ); ?></option>
+								<option value="sitestaffr" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'sitestaffr' ); ?>><?php esc_html_e( 'SiteStaffr', 'sitestaffr' ); ?></option>
+								<option value="none" <?php selected( isset( $settings['button_icon'] ) ? $settings['button_icon'] : 'typing', 'none' ); ?>><?php esc_html_e( 'None', 'sitestaffr' ); ?></option>
+								<?php // Kept renderable but not offered — see $valid_fixed_icons in
+								// sanitize_widget_settings(). Shown only to the site already using it, so
+								// nobody's saved choice silently changes underneath them. ?>
+								<?php if ( isset( $settings['button_icon'] ) && 'headset' === $settings['button_icon'] ) : ?>
+								<option value="headset" selected><?php esc_html_e( 'Headset (retired)', 'sitestaffr' ); ?></option>
+								<?php endif; ?>
+								<?php if ( isset( $settings['button_icon'] ) && 'phone' === $settings['button_icon'] ) : ?>
+								<option value="phone" selected><?php esc_html_e( 'Phone (retired)', 'sitestaffr' ); ?></option>
+								<?php endif; ?>
 							</select>
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
@@ -663,7 +994,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					<div class="sitestaffr-ws-field">
 						<label for="button_mode"><?php esc_html_e( 'Button Mode', 'sitestaffr' ); ?></label>
 						<select id="button_mode" name="sitestaffr_widget_settings[button_mode]">
-							<option value="both" <?php selected( $button_mode, 'both' ); ?>><?php esc_html_e( 'Voice & Text (visitor chooses)', 'sitestaffr' ); ?></option>
+							<option value="both" <?php selected( $button_mode, 'both' ); ?>><?php esc_html_e( 'Text & Voice (visitor chooses)', 'sitestaffr' ); ?></option>
 							<option value="voice" <?php selected( $button_mode, 'voice' ); ?>><?php esc_html_e( 'Voice Only', 'sitestaffr' ); ?></option>
 							<option value="text" <?php selected( $button_mode, 'text' ); ?>><?php esc_html_e( 'Text Chat Only', 'sitestaffr' ); ?></option>
 						</select>
@@ -691,7 +1022,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 			</div>
 		</div>
 		<div class="sitestaffr-ws-section-footer">
-			<button type="button" class="button button-primary sitestaffr-ws-save-btn" data-section="button"><?php esc_html_e( 'Save Button Settings', 'sitestaffr' ); ?></button>
+			<?php // Autosaves — no Save button. ?>
 			<span class="sitestaffr-ws-save-status"></span>
 		</div>
 	</div>
@@ -893,4 +1224,39 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 
 	</div><!-- /ws-tab-analytics -->
 </div>
+
+<?php
+// The business-wide instruction editor, in a dialog. Opened from a button's "From your
+// business" list so the owner never leaves the button they are configuring. Its contents are
+// the same partial the My AI Agent screen renders inline.
+if ( isset( $ci_limit ) && $ci_limit > 0 ) :
+?>
+<div class="sitestaffr-modal-overlay" id="sitestaffr-business-ci-modal" style="display:none;" aria-hidden="true" hidden>
+	<div class="sitestaffr-modal sitestaffr-modal--ci" role="dialog" aria-modal="true" aria-labelledby="sitestaffr-business-ci-title">
+		<div class="sitestaffr-modal-header">
+			<h2 id="sitestaffr-business-ci-title">
+				<?php esc_html_e( 'Business instructions', 'sitestaffr' ); ?>
+				<span class="sitestaffr-ci-count-badge"><?php echo count( $ci_list ); ?> / <?php echo (int) $ci_limit; ?></span>
+			</h2>
+			<button type="button" class="sitestaffr-modal-close" aria-label="<?php esc_attr_e( 'Close', 'sitestaffr' ); ?>">
+				<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>
+			</button>
+		</div>
+		<div class="sitestaffr-modal-body">
+			<p class="description">
+				<?php esc_html_e( 'These apply to every conversation on the site, including every button — a button can switch one off for itself, but not for everyone.', 'sitestaffr' ); ?>
+			</p>
+			<?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/custom-instructions-editor.php'; ?>
+		</div>
+		<div class="sitestaffr-modal-footer">
+			<button type="button" class="button button-secondary sitestaffr-ci-add-btn"
+				<?php disabled( count( $ci_list ) >= $ci_limit ); ?>>
+				<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+				<?php esc_html_e( 'Add Instruction', 'sitestaffr' ); ?>
+			</button>
+			<button type="button" class="button button-primary" data-sitestaffr-dismiss><?php esc_html_e( 'Done', 'sitestaffr' ); ?></button>
+		</div>
+	</div>
+</div>
+<?php endif; ?>
 <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>

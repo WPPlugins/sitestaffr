@@ -15,6 +15,68 @@
 	// Cross-widget panel coordination — only one panel open at a time
 	let floatingWidgetInstance = null;
 
+	/**
+	 * Keep the fullscreen mobile panel inside the VISUAL viewport.
+	 *
+	 * Below 480px the panel is `position: fixed` pinned to all four edges, which
+	 * measures the LAYOUT viewport. A soft keyboard does not shrink that — it
+	 * shrinks the visual viewport and scrolls it down over the layout viewport to
+	 * reveal the focused input. The panel stays anchored to a layout-viewport top
+	 * that is now above the screen, so the header and greeting scroll out of view
+	 * and the keyboard covers the bottom, leaving blank space where the header was.
+	 *
+	 * 100vh cannot fix this: it resolves against the same layout viewport and is
+	 * deliberately frozen at the un-shrunk height on mobile Safari. visualViewport
+	 * is the only API that reports what is actually on screen, so we publish its
+	 * height and offset as CSS custom properties and let the stylesheet consume
+	 * them. When the API is missing the vars go unset and the media query falls
+	 * back to its previous full-height behavior.
+	 */
+	const VisualViewportSync = (function() {
+		const vv = window.visualViewport;
+		let started = false;
+		let frame = null;
+
+		function apply() {
+			frame = null;
+			const root = document.documentElement;
+			// Above the breakpoint the stylesheet ignores these, but stale values
+			// would be wrong the moment the device rotates back into range.
+			if (!window.matchMedia('(max-width: 480px)').matches) {
+				root.style.removeProperty('--ss-vv-height');
+				root.style.removeProperty('--ss-vv-top');
+				return;
+			}
+			root.style.setProperty('--ss-vv-height', vv.height + 'px');
+			root.style.setProperty('--ss-vv-top', vv.offsetTop + 'px');
+		}
+
+		function schedule() {
+			if (frame !== null) return;
+			frame = requestAnimationFrame(apply);
+		}
+
+		/**
+		 * Started once on load rather than per panel-open, and never detached.
+		 *
+		 * There are three ways a panel can open and it would only take one of them
+		 * forgetting to call this to bring the bug back on that path. The listeners
+		 * are two rAF-coalesced CSS-variable writes that only fire when the viewport
+		 * actually moves, so there is nothing to gain by deferring them.
+		 */
+		function start() {
+			if (started || !vv) return;
+			started = true;
+			vv.addEventListener('resize', schedule);
+			vv.addEventListener('scroll', schedule);
+			window.addEventListener('orientationchange', schedule);
+			apply();
+		}
+
+		start();
+		return { start };
+	})();
+
 	document.addEventListener('sitestaffr:panel-opening', () => {
 		if (floatingWidgetInstance) {
 			// Close own panels if open
@@ -215,6 +277,10 @@
 				return;
 			}
 
+			// The floating widget claims attribution the same way a button does — a conversation
+			// starts from one or the other, never both.
+			window._sitestaffrGTM.setButtonKey(this.config.persona);
+
 			// GTM dataLayer: widget opened
 			(window.dataLayer = window.dataLayer || []).push(Object.assign({
 				event: 'sitestaffr_widget_open',
@@ -301,10 +367,16 @@
 
 			// Propagate widget CSS variables to card (appended to body).
 			const widgetStyle = getComputedStyle(this.widget);
-			['--widget-bg-color', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
+			['--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
 				const val = widgetStyle.getPropertyValue(prop).trim();
 				if (val) card.style.setProperty(prop, val);
 			});
+
+			// Propagate the neon skin — the card is a sibling in <body>, not a child,
+			// so it cannot pick the class up from the widget through the cascade.
+			if (this.widget.classList.contains('sitestaffr-theme-neon')) {
+				card.classList.add('sitestaffr-theme-neon');
+			}
 
 			// Propagate tooltip-bottom class so panel can raise itself above the raised widget.
 			if (this.widget.classList.contains('sitestaffr-tooltip--bottom')) {
@@ -355,7 +427,10 @@
 
 			panel.innerHTML = `
 				<div class="sitestaffr-chat-header">
-					<span class="sitestaffr-chat-header-title">${this._escapeHtml(businessName)}</span>
+					<div class="sitestaffr-chat-header-identity">
+						<span class="sitestaffr-chat-header-title">${this._escapeHtml(businessName)}</span>
+						<span class="sitestaffr-chat-header-subtitle">AI assistant</span>
+					</div>
 					<div class="sitestaffr-chat-header-actions">
 						${this.soundsEnabled ? `<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-mute-btn" aria-label="Toggle sounds">${speakerOnSvg}</button>` : ''}
 						<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-close-btn" aria-label="Close chat">
@@ -420,10 +495,16 @@
 			// Propagate widget CSS variables to panel (panel is appended to body,
 			// so it can't inherit from #sitestaffr-widget via CSS cascade).
 			const widgetStyle = getComputedStyle(this.widget);
-			['--widget-bg-color', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
+			['--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
 				const val = widgetStyle.getPropertyValue(prop).trim();
 				if (val) panel.style.setProperty(prop, val);
 			});
+
+			// Propagate the neon skin — the panel is a sibling in <body>, not a child,
+			// so it cannot pick the class up from the widget through the cascade.
+			if (this.widget.classList.contains('sitestaffr-theme-neon')) {
+				panel.classList.add('sitestaffr-theme-neon');
+			}
 
 			// Propagate tooltip-bottom class so panel can raise itself above the raised widget.
 			if (this.widget.classList.contains('sitestaffr-tooltip--bottom')) {
@@ -437,18 +518,19 @@
 		}
 
 		/**
-		 * Links in AI messages navigate in the same tab, so following one ends
-		 * the conversation. Record that as the end reason before the page
-		 * unloads. Delegated from the panel so streamed bubbles are covered too.
+		 * Links in AI messages open in a new tab, so following one leaves this
+		 * conversation running. Record the click and let the browser do the rest.
+		 * Delegated from the panel so streamed bubbles are covered too.
 		 */
 		_bindChatLinkClicks(panel) {
 			panel.addEventListener('click', (e) => {
 				const target = e.target;
 				if (!target || typeof target.closest !== 'function') return;
-				if (!target.closest('a[data-sitestaffr-link]')) return;
+				const link = target.closest('a[data-sitestaffr-link]');
+				if (!link) return;
 				// Never preventDefault — the browser still follows the link.
-				if (this.chatInstance) {
-					this.chatInstance.endConversationViaLinkClick();
+				if (this.chatInstance && typeof this.chatInstance.recordLinkClick === 'function') {
+					this.chatInstance.recordLinkClick(link.getAttribute('href'));
 				}
 			});
 		}
@@ -689,10 +771,13 @@
 		_renderInline(text) {
 			// Links first so URL characters can't be mangled by bold/italic passes.
 			// http(s) or site-relative URLs only; text is already HTML-escaped.
-			// Same tab, not _blank: following a link ends the conversation, and
-			// the delegated handler stamps ended_by=link_clicked before unload.
+			//
+			// _blank, deliberately: same-tab navigation unloaded the page and
+			// killed the conversation mid-capture. `rel` is required with it —
+			// without noopener the opened page gets a handle on this window via
+			// window.opener and can navigate it.
 			return text
-				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" class="sitestaffr-chat-link" data-sitestaffr-link="1">$1</a>')
+				.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2" class="sitestaffr-chat-link" data-sitestaffr-link="1" target="_blank" rel="noopener noreferrer">$1</a>')
 				// Anything still in link syntax had an unusable href — typically a
 				// "(#)" placeholder the model invented when it had no real URL.
 				// Show the label so the visitor never sees raw markdown brackets.
@@ -1023,7 +1108,12 @@
 			if (isActiveConversationState) {
 				switch (this.currentState) {
 					case 'connecting':
-						text = 'Connecting...';
+						// The voice widget's AI disclosure (BAA §8.4). It rides the connecting
+						// state on purpose: that state is not in `strings`, so an owner cannot
+						// rename it, and the `--off` tooltip rule exempts `state-connecting`, so
+						// an owner cannot hide it either. Both are true of no other voice surface
+						// — the idle tooltip is `fixed_tooltip_text` and is fully editable.
+						text = 'Connecting to AI Assistant...';
 						break;
 					case 'listening':
 						text = strings.listening || 'Listening...';

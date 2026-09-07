@@ -5,13 +5,6 @@
     // wins over any tab a returning user had remembered under the old layout.
     var AGENT_STORAGE_KEY = 'sitestaffr_agent_section';
 
-    // Component-styled replacement for the native alert().
-    function notify(message) {
-        if (window.SiteStaffrModal) {
-            window.SiteStaffrModal.alertDialog({ message: message });
-        }
-    }
-
     function initAgentSelector() {
         var $selector = $('.sitestaffr-agent-selector');
         if (!$selector.length) return;
@@ -114,35 +107,32 @@
     }
 
     function initVoiceSave() {
-        // Greeting + tone only persist via the Save button, so they carry the
-        // unsaved-changes guard. The voice select instant-saves on change
-        // (sitestaffr-settings-voice.js), so it is deliberately not tracked.
-        var greetingDirty = SiteStaffrSaveUX.trackDirty('.sitestaffr-agent-greeting-field');
-
-        $('#sitestaffr-save-agent-voice').on('click', function() {
-            var $btn = $(this);
-            var status = SiteStaffrSaveUX.status('#sitestaffr-agent-voice-save-status');
-            $btn.prop('disabled', true);
-            status.saving();
-
-            $.post(ajaxurl, {
-                action: 'sitestaffr_save_agent_voice',
-                nonce: sitestaffrAgentData.nonces.agent,
-                ai_voice: $('#sitestaffr-voice-select').val(),
-                custom_greeting: $('#custom_greeting').val() || '',
-                custom_greeting_tone: $('#custom_greeting_tone').val() || 'warm_neutral'
-            }, function(response) {
-                $btn.prop('disabled', false);
-                if (response.success) {
-                    status.saved();
-                    greetingDirty.markClean();
-                } else {
-                    status.error(response.data?.message);
-                }
-            }).fail(function() {
-                $btn.prop('disabled', false);
-                status.error();
-            });
+        // Autosaves — no Save button. The greeting and tone used to persist only on a
+        // click, which is why they carried the unsaved-changes guard; autosave() keeps
+        // that guard and simply removes the click. The voice select ALSO instant-saves
+        // via sitestaffr-settings-voice.js, so it is left out of the payload here to
+        // avoid two writers for one field.
+        SiteStaffrSaveUX.autosave({
+            // Greeting textarea + tone select (the tone renders inside this wrapper).
+            // Deliberately NOT the whole card: the voice select is a sibling with its
+            // own instant-save, and including it would give one field two writers.
+            container: '.sitestaffr-agent-greeting-field',
+            status: '#sitestaffr-agent-voice-save-status',
+            save: function(done) {
+                $.post(ajaxurl, {
+                    action: 'sitestaffr_save_agent_voice',
+                    nonce: sitestaffrAgentData.nonces.agent,
+                    ai_voice: $('#sitestaffr-voice-select').val(),
+                    custom_greeting: $('#custom_greeting').val() || '',
+                    custom_greeting_tone: $('#custom_greeting_tone').val() || 'warm_neutral'
+                }, function(response) {
+                    if (response && response.success) {
+                        done(true);
+                    } else {
+                        done(false, response && response.data && response.data.message);
+                    }
+                }).fail(function() { done(false); });
+            }
         });
     }
 
@@ -156,168 +146,15 @@
     }
 
     function initCustomInstructions() {
-        var $list = $('#sitestaffr-ci-list');
-        var $form = $('#sitestaffr-ci-form');
-        var $textarea = $('#sitestaffr-ci-text');
-        var $editId = $('#sitestaffr-ci-edit-id');
-        var $saveBtn = $('#sitestaffr-ci-save');
-        var $addBtn = $('#sitestaffr-add-ci');
-        var $charCount = $form.find('.sitestaffr-ci-char-current');
-        var $charWrap = $form.find('.sitestaffr-ci-char-count');
-        var limit = (sitestaffrAgentData.customInstructions || {}).limit || 0;
-
-        function getCount() {
-            return $list.find('.sitestaffr-ci-card').length;
-        }
-
-        function updateBadge() {
-            $('.sitestaffr-ci-count-badge').text(getCount() + ' / ' + limit);
-            $addBtn.prop('disabled', getCount() >= limit);
-        }
-
-        function resetForm() {
-            $form.hide();
-            $textarea.val('');
-            $editId.val('');
-            $charCount.text('0');
-            $charWrap.removeClass('is-over');
-            $saveBtn.prop('disabled', true);
-        }
-
-        function buildCard(data) {
-            var checked = data.enabled ? ' checked' : '';
-            var disabledClass = data.enabled ? '' : ' is-disabled';
-            return '<div class="sitestaffr-ci-card' + disabledClass + '" data-ci-id="' + data.id + '">' +
-                '<label class="sitestaffr-toggle-switch">' +
-                '<input type="checkbox" class="sitestaffr-ci-toggle"' + checked + ' />' +
-                '<span class="sitestaffr-toggle-slider"></span></label>' +
-                '<span class="sitestaffr-ci-text">' + $('<span>').text(data.text).html() + '</span>' +
-                '<span class="sitestaffr-ci-char-badge">' + data.text.length + ' / 200</span>' +
-                '<span class="sitestaffr-ci-status"></span>' +
-                '<div class="sitestaffr-ci-actions">' +
-                '<button type="button" class="sitestaffr-ci-edit" title="Edit"><span class="dashicons dashicons-edit-page"></span></button>' +
-                '<button type="button" class="sitestaffr-ci-delete" title="Delete"><span class="dashicons dashicons-trash"></span></button>' +
-                '</div></div>';
-        }
-
-        $textarea.on('input', function() {
-            var len = this.value.length;
-            $charCount.text(len);
-            $charWrap.toggleClass('is-over', len > 200);
-            $saveBtn.prop('disabled', len === 0 || len > 200);
-        });
-
-        $addBtn.on('click', function() {
-            if (getCount() >= limit) return;
-            resetForm();
-            $form.show();
-            $textarea.focus();
-        });
-
-        $('#sitestaffr-ci-cancel').on('click', function() {
-            resetForm();
-        });
-
-        $saveBtn.on('click', function() {
-            var text = $textarea.val().trim();
-            if (!text || text.length > 200) return;
-            var id = $editId.val();
-            $saveBtn.prop('disabled', true);
-
-            $.post(ajaxurl, {
-                action: 'sitestaffr_save_custom_instruction',
-                nonce: sitestaffrAgentData.nonces.agent,
-                id: id,
-                text: text
-            }, function(response) {
-                if (response.success) {
-                    if (id) {
-                        var $card = $list.find('[data-ci-id="' + id + '"]');
-                        $card.find('.sitestaffr-ci-text').text(response.data.text);
-                        $card.find('.sitestaffr-ci-char-badge').text(response.data.text.length + ' / 200');
-                    } else {
-                        $list.append(buildCard(response.data));
-                    }
-                    resetForm();
-                    updateBadge();
-                } else {
-                    notify(response.data?.message || sitestaffrAgentData.i18n.saveFailed);
-                    $saveBtn.prop('disabled', false);
-                }
-            }).fail(function() {
-                notify(sitestaffrAgentData.i18n.saveFailed);
-                $saveBtn.prop('disabled', false);
-            });
-        });
-
-        $list.on('change', '.sitestaffr-ci-toggle', function() {
-            var $input = $(this);
-            var $card = $input.closest('.sitestaffr-ci-card');
-            var id = $card.data('ci-id');
-            var value = $input.is(':checked') ? '1' : '0';
-            // Instant-save: status feedback only, no dirty tracking.
-            var status = SiteStaffrSaveUX.status($card.find('.sitestaffr-ci-status'));
-
-            $card.toggleClass('is-disabled', value === '0');
-            status.saving();
-
-            $.post(ajaxurl, {
-                action: 'sitestaffr_toggle_custom_instruction',
-                nonce: sitestaffrAgentData.nonces.agent,
-                id: id,
-                value: value
-            }, function(response) {
-                if (response.success) {
-                    status.saved();
-                } else {
-                    status.error();
-                    $input.prop('checked', !$input.is(':checked'));
-                    $card.toggleClass('is-disabled', !$input.is(':checked'));
-                }
-            }).fail(function() {
-                status.error();
-                $input.prop('checked', !$input.is(':checked'));
-                $card.toggleClass('is-disabled', !$input.is(':checked'));
-            });
-        });
-
-        $list.on('click', '.sitestaffr-ci-edit', function() {
-            var $card = $(this).closest('.sitestaffr-ci-card');
-            var id = $card.data('ci-id');
-            var text = $card.find('.sitestaffr-ci-text').text();
-            resetForm();
-            $editId.val(id);
-            $textarea.val(text);
-            $charCount.text(text.length);
-            $saveBtn.prop('disabled', false);
-            $form.show();
-            $textarea.focus();
-        });
-
-        $list.on('click', '.sitestaffr-ci-delete', function() {
-            var $card = $(this).closest('.sitestaffr-ci-card');
-            var id = $card.data('ci-id');
-            window.SiteStaffrModal.confirm({
-                message: sitestaffrAgentData.i18n.confirmDelete,
-                danger: true
-            }).then(function(ok) {
-                if (!ok) return;
-                $.post(ajaxurl, {
-                    action: 'sitestaffr_delete_custom_instruction',
-                    nonce: sitestaffrAgentData.nonces.agent,
-                    id: id
-                }, function(response) {
-                    if (response.success) {
-                        $card.remove();
-                        updateBadge();
-                        if ($editId.val() === id) resetForm();
-                    } else {
-                        notify(response.data?.message || sitestaffrAgentData.i18n.saveFailed);
-                    }
-                }).fail(function() {
-                    notify(sitestaffrAgentData.i18n.saveFailed);
-                });
-            });
+        // The editor itself is the shared module — the Button screen mounts the same
+        // markup inside a modal, so the behavior lives in one place.
+        window.SiteStaffrCustomInstructions.init(document.getElementById('sitestaffr-ci-root'), {
+            nonce: sitestaffrAgentData.nonces.agent,
+            limit: (sitestaffrAgentData.customInstructions || {}).limit || 0,
+            i18n: {
+                saveFailed: sitestaffrAgentData.i18n.saveFailed,
+                confirmDelete: sitestaffrAgentData.i18n.confirmDelete
+            }
         });
     }
 

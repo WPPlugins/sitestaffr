@@ -103,6 +103,32 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 				<button type="button" class="button" id="sitestaffr-knows-manage"><?php esc_html_e( 'Manage pages', 'sitestaffr' ); ?></button>
 			</li>
 
+			<li class="sitestaffr-knows-source">
+				<div class="sitestaffr-knows-source-main">
+					<h3>
+						<?php esc_html_e( 'Where every page lives', 'sitestaffr' ); ?>
+						<span class="sitestaffr-knows-dot" aria-hidden="true"></span>
+						<?php
+						// Rendered server-side so the count is right on first paint and
+						// survives a reload; the poller takes over only while building.
+						$sitestaffr_cards = class_exists( 'SiteStaffr_Page_Cards' )
+							? SiteStaffr_Admin::page_cards_status_payload()
+							: array( 'message' => '', 'done' => true );
+						?>
+						<span class="sitestaffr-knows-count" id="sitestaffr-page-cards-status"
+							<?php echo empty( $sitestaffr_cards['done'] ) ? ' data-building="1"' : ''; ?>><?php
+							echo esc_html( $sitestaffr_cards['message'] );
+						?></span>
+					</h3>
+					<p class="sitestaffr-knows-desc">
+						<?php esc_html_e( 'A one-line entry for every published page, so your agent can send a visitor straight to the right page with a working link. This works even for pages it has not read in full, like a photo gallery.', 'sitestaffr' ); ?>
+					</p>
+				</div>
+				<button type="button" class="button" id="sitestaffr-page-cards-backfill">
+					<?php esc_html_e( 'Build page directory', 'sitestaffr' ); ?>
+				</button>
+			</li>
+
 			<li class="sitestaffr-knows-source<?php echo $sitestaffr_manual_count > 0 ? '' : ' is-optional'; ?>">
 				<div class="sitestaffr-knows-source-main">
 					<h3>
@@ -135,7 +161,7 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 				<li><?php esc_html_e( 'It searches your synced pages and hand-added facts for the specific answer.', 'sitestaffr' ); ?></li>
 				<li><?php esc_html_e( 'If neither has it, it says so and offers to take a message — it does not guess.', 'sitestaffr' ); ?></li>
 			</ol>
-			<p class="description"><?php esc_html_e( 'Your hours, greeting and custom instructions shape how it answers — those live on the Voice & Text Agent tab.', 'sitestaffr' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Your hours, greeting and custom instructions shape how it answers — those live on the Text & Voice Agent tab.', 'sitestaffr' ); ?></p>
 		</details>
 	</section>
 

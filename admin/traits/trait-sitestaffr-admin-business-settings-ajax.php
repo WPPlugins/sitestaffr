@@ -18,6 +18,74 @@ if ( ! defined( 'WPINC' ) ) {
 trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 	/**
+	 * Sanitize a Detailed Business Profile body.
+	 *
+	 * Stored body-only — the summary lives separately in `business_context` — so a leading
+	 * SUMMARY block is stripped defensively and never duplicated. Shared by the Business
+	 * Information save and the Blog Agent → Profile save so the two entry points cannot
+	 * drift into sanitizing the same field differently.
+	 *
+	 * @since 1.42.17
+	 * @param string $raw Unslashed raw profile body.
+	 * @return string Sanitized, length-capped body.
+	 */
+	private function sanitize_business_profile_body( $raw ) {
+		$body = self::strip_summary_section( sanitize_textarea_field( (string) $raw ) );
+		if ( strlen( $body ) > self::BUSINESS_PROFILE_BODY_MAX_LENGTH ) {
+			$body = substr( $body, 0, self::BUSINESS_PROFILE_BODY_MAX_LENGTH );
+		}
+		return $body;
+	}
+
+	/**
+	 * AJAX: save the Detailed Business Profile on its own.
+	 *
+	 * My AI Agent → Blog Agent → Profile edits this one field. It deliberately does NOT reuse
+	 * ajax_save_business_settings(), which writes every business key unconditionally — a partial
+	 * post from this screen would blank the phone, hours and greeting it never rendered.
+	 *
+	 * @since 1.42.17
+	 * @return void
+	 */
+	public function ajax_save_business_profile() {
+		if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$business_profile = $this->sanitize_business_profile_body(
+			isset( $_POST['business_profile'] ) ? wp_unslash( $_POST['business_profile'] ) : '' // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_business_profile_body().
+		);
+
+		$settings = get_option( 'sitestaffr_settings', array() );
+		if ( ! is_array( $settings ) ) {
+			$settings = array();
+		}
+		$settings['business_profile'] = $business_profile;
+
+		// This screen owns the Detailed Profile's automatic opt-in, so it writes it
+		// on every save — and, mirroring the rule on the Settings side, it never
+		// touches `auto_update_summary`, which belongs to the other screen.
+		if ( isset( $_POST['auto_update_profile'] ) ) {
+			$settings['auto_update_profile'] = ! empty( $_POST['auto_update_profile'] ) ? 1 : 0;
+		}
+
+		update_option( 'sitestaffr_settings', $settings );
+
+		wp_send_json_success(
+			array(
+				'message'          => __( 'Profile saved.', 'sitestaffr' ),
+				'business_profile' => $business_profile,
+			)
+		);
+	}
+
+	/**
 	 * AJAX: Settings → Account & Connection middleware health check.
 	 *
 	 * @since 1.34.0
@@ -117,13 +185,18 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$business_context     = $description_result['value'];
 
 		// Detailed Business Profile body — stored body-only (summary lives in business_context).
-		// Strip any leading SUMMARY defensively so it is never duplicated.
-		$business_profile_raw = isset( $_POST['business_profile'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized below.
-			? wp_unslash( $_POST['business_profile'] )
-			: '';
-		$business_profile = self::strip_summary_section( sanitize_textarea_field( $business_profile_raw ) );
-		if ( strlen( $business_profile ) > self::BUSINESS_PROFILE_BODY_MAX_LENGTH ) {
-			$business_profile = substr( $business_profile, 0, self::BUSINESS_PROFILE_BODY_MAX_LENGTH );
+		//
+		// Since 1.42.17 this field is edited on My AI Agent → Blog Agent → Profile, NOT on this
+		// screen, so this form no longer posts it. An ABSENT field must therefore mean "leave it
+		// alone" — treating it as an empty string would silently wipe the profile every time
+		// someone saved Business Information from a screen that cannot even show it.
+		if ( isset( $_POST['business_profile'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_business_profile_body().
+			$business_profile = $this->sanitize_business_profile_body( wp_unslash( $_POST['business_profile'] ) );
+		} else {
+			$stored_settings  = get_option( 'sitestaffr_settings', array() );
+			$business_profile = is_array( $stored_settings ) && isset( $stored_settings['business_profile'] )
+				? (string) $stored_settings['business_profile']
+				: '';
 		}
 
 		$plan_key               = $this->get_current_plan_key();
@@ -208,6 +281,21 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$settings['custom_greeting']       = $custom_greeting;
 		$settings['custom_greeting_tone']  = $custom_greeting_tone;
 		$settings['ai_voice']              = $ai_voice;
+		// Opt-in: let an update rewrite the Agent Summary without being asked. Off
+		// unless the box is ticked — for a checkbox this screen DOES render, an
+		// absent value is an unticked one, so this must not fall back to the stored
+		// value.
+		//
+		// Since 1.42.17 the Detailed Profile has its own opt-in on Blog Agent →
+		// Profile, and this screen no longer renders it. `auto_update_profile` is
+		// therefore only written when it is actually posted: applying the same
+		// "absent means unticked" rule to a control that is not on this screen
+		// would switch the other screen's toggle off every time somebody saved
+		// Business Information. Same trap as `business_profile` itself.
+		$settings['auto_update_summary']   = ! empty( $_POST['auto_update_summary'] ) ? 1 : 0;
+		if ( isset( $_POST['auto_update_profile'] ) ) {
+			$settings['auto_update_profile'] = ! empty( $_POST['auto_update_profile'] ) ? 1 : 0;
+		}
 
 		update_option( 'sitestaffr_settings', $settings );
 

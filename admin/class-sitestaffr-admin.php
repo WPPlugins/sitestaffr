@@ -91,6 +91,16 @@ class SiteStaffr_Admin {
     const IDENTITY_STALENESS_COUNT_CAP = 20;
 
     /**
+     * Cached count of pages the agent has not read a current copy of. Answering
+     * it honestly means scanning every published post, and the Settings page
+     * asks on every render — so it is cached and invalidated on content edits
+     * and after the agent indexes, not recomputed per page load.
+     *
+     * @since 1.42.10
+     */
+    const NEEDS_INDEX_COUNT_TRANSIENT = 'sitestaffr_needs_index_count';
+
+    /**
      * The ID of this plugin.
      *
      * @since    1.0.0
@@ -831,7 +841,7 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_update_notification_email', array( $this, 'ajax_update_notification_email' ) );
 
         // Register the combined notification settings save handler
-        add_action( 'wp_ajax_sitestaffr_save_notification_settings', array( $this, 'ajax_save_notification_settings' ) );
+
 
         // Manual "Email" actions: email a conversation / a draft's review link to
         // selected (configured) recipients.
@@ -839,7 +849,7 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_email_review_link', array( $this, 'ajax_email_review_link' ) );
 
         // Blog agent's own notification recipients (separate from conversation).
-        add_action( 'wp_ajax_sitestaffr_save_blog_notification_settings', array( $this, 'ajax_save_blog_notification_settings' ) );
+        add_action( 'wp_ajax_sitestaffr_save_email_notifications', array( $this, 'ajax_save_email_notifications' ) );
 
         // Register AI voice autosave handler (Settings page)
         add_action( 'wp_ajax_sitestaffr_update_ai_voice', array( $this, 'ajax_update_ai_voice' ) );
@@ -894,12 +904,16 @@ class SiteStaffr_Admin {
 
         // Widget Settings per-section AJAX save.
         add_action( 'wp_ajax_sitestaffr_save_widget_section', array( $this, 'ajax_save_widget_section' ) );
+        add_action( 'wp_ajax_sitestaffr_manage_button', array( $this, 'ajax_manage_button' ) );
 
         // Stripe hosted Checkout session creation (Setup Wizard).
         add_action( 'wp_ajax_sitestaffr_create_wizard_checkout', array( $this, 'ajax_create_wizard_checkout' ) );
 
         // Business Information AJAX save (Settings page).
         add_action( 'wp_ajax_sitestaffr_save_business_settings', array( $this, 'ajax_save_business_settings' ) );
+        // Detailed Business Profile has its own save — it lives on Blog Agent → Profile, and the
+        // handler above would blank every business field that screen does not render.
+        add_action( 'wp_ajax_sitestaffr_save_business_profile', array( $this, 'ajax_save_business_profile' ) );
 
         // My AI Agent page AJAX handlers.
         add_action( 'wp_ajax_sitestaffr_save_agent_instruction', array( $this, 'ajax_save_agent_instruction' ) );
@@ -935,6 +949,8 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_knowledge_prepare_sync', array( $this, 'ajax_knowledge_prepare_sync' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_embed_chunk', array( $this, 'ajax_knowledge_embed_chunk' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_remove_post', array( $this, 'ajax_knowledge_remove_post' ) );
+        add_action( 'wp_ajax_sitestaffr_page_cards_backfill', array( $this, 'ajax_page_cards_backfill' ) );
+        add_action( 'wp_ajax_sitestaffr_page_cards_status', array( $this, 'ajax_page_cards_status' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_schema_check', array( $this, 'ajax_knowledge_schema_check' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_probe_embed', array( $this, 'ajax_knowledge_probe_embed' ) );
         add_action( 'wp_ajax_sitestaffr_save_knowledge_mode', array( $this, 'ajax_save_knowledge_mode' ) );
@@ -1427,11 +1443,26 @@ class SiteStaffr_Admin {
             // Enqueue WordPress color picker
             wp_enqueue_script( 'wp-color-picker' );
 
+            // Business instructions are edited from a button, in a dialog, so the screen needs
+            // the same editor the My AI Agent page mounts inline.
+            self::enqueue_custom_instructions_component();
+
+            // The site's own corner radii, read the same way the shortcode reads them (legacy
+            // single value first, then 80px), so a button with no radius of its own shows in
+            // the editor exactly what it renders.
+            $ws_settings          = get_option( 'sitestaffr_widget_settings', array() );
+            $ws_settings          = is_array( $ws_settings ) ? $ws_settings : array();
+            $ws_legacy_radius     = isset( $ws_settings['button_border_radius'] ) ? intval( $ws_settings['button_border_radius'] ) : 80;
+            $button_radius_top_default    = isset( $ws_settings['button_border_radius_top'] ) ? intval( $ws_settings['button_border_radius_top'] ) : $ws_legacy_radius;
+            $button_radius_right_default  = isset( $ws_settings['button_border_radius_right'] ) ? intval( $ws_settings['button_border_radius_right'] ) : $ws_legacy_radius;
+            $button_radius_bottom_default = isset( $ws_settings['button_border_radius_bottom'] ) ? intval( $ws_settings['button_border_radius_bottom'] ) : $ws_legacy_radius;
+            $button_radius_left_default   = isset( $ws_settings['button_border_radius_left'] ) ? intval( $ws_settings['button_border_radius_left'] ) : $ws_legacy_radius;
+
             // Enqueue widget settings live preview script
             wp_enqueue_script(
                 $this->plugin_name . '-widget-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-widget-settings.js',
-                array( 'jquery', 'wp-color-picker', 'sitestaffr-save-ux', 'sitestaffr-tabs' ),
+                array( 'jquery', 'wp-color-picker', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
                 SITESTAFFR_VERSION,
                 true
             );
@@ -1445,6 +1476,47 @@ class SiteStaffr_Admin {
                     'middleware_url'      => SITESTAFFR_MIDDLEWARE_URL,
                     'version'             => SITESTAFFR_VERSION,
                     'save_widget_nonce'   => wp_create_nonce( 'sitestaffr_save_widget_settings' ),
+                    // Every button record, so switching the picker repopulates the fields
+                    // without a round trip. Style only — instructions ride along because the
+                    // same section edits them, but they are owner-authored and admin-only.
+                    'buttons'             => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::all() : array(),
+                    'button_default_key'  => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::DEFAULT_KEY : 'default',
+                    // What the corner inputs should show for a button carrying no radius of its
+                    // own — it renders the site's, so the editor must too.
+                    'button_radius_default' => array(
+                        'top'    => $button_radius_top_default,
+                        'right'  => $button_radius_right_default,
+                        'bottom' => $button_radius_bottom_default,
+                        'left'   => $button_radius_left_default,
+                    ),
+                    // The My AI Agent list, so each button can show what it inherits.
+                    'business_instructions' => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::business_instructions() : array(),
+                    // The handful of strings the button list builds its rows from.
+                    'button_strings'      => array(
+                        'always_on'      => __( 'Always on', 'sitestaffr' ),
+                        'off'            => __( 'Off', 'sitestaffr' ),
+                        'instruction'    => __( 'instruction', 'sitestaffr' ),
+                        'instructions'   => __( 'instructions', 'sitestaffr' ),
+                        'none_yet'       => __( 'None yet', 'sitestaffr' ),
+                        'copy'           => __( 'Click to copy shortcode', 'sitestaffr' ),
+                        'duplicate'      => __( 'Duplicate', 'sitestaffr' ),
+                        'delete'         => __( 'Delete', 'sitestaffr' ),
+                        'edit'           => __( 'Edit', 'sitestaffr' ),
+                        'name_prompt'    => __( 'What should this button be called?', 'sitestaffr' ),
+                        'delete_confirm' => __( 'Delete this button? Pages using it will show the Default button instead.', 'sitestaffr' ),
+                        'failed'         => __( 'That did not work.', 'sitestaffr' ),
+                        'off_everywhere' => __( 'off everywhere', 'sitestaffr' ),
+                        'ci_delete_confirm' => __( 'Delete this instruction? It is removed from every button that inherits it.', 'sitestaffr' ),
+                        'cf_default'      => __( 'The usual name, phone and email.', 'sitestaffr' ),
+                        'cf_saved_as'     => __( 'Saved as', 'sitestaffr' ),
+                        'cf_format_email' => __( 'email', 'sitestaffr' ),
+                        'cf_format_us_phone' => __( 'phone', 'sitestaffr' ),
+                        'cf_format_url'   => __( 'website', 'sitestaffr' ),
+                    ),
+                    // The business instructions are edited in a dialog on this screen, through the
+                    // My AI Agent endpoints — hence that screen's nonce and plan allowance.
+                    'agent_nonce'         => wp_create_nonce( 'sitestaffr_agent_nonce' ),
+                    'ci_limit'            => self::get_custom_instructions_limit( $this->get_current_plan_key() ),
                     'sitestaffr_icon_svg' => file_get_contents( SITESTAFFR_PLUGIN_DIR . 'assets/images/sitestaffr-icon.svg' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local plugin asset
                     'plan_name'           => class_exists( 'SiteStaffr_Billing_State' ) ? sanitize_key( isset( SiteStaffr_Billing_State::get_cache()['plan_name'] ) ? SiteStaffr_Billing_State::get_cache()['plan_name'] : 'starter' ) : 'starter',
                 )
@@ -1472,6 +1544,7 @@ class SiteStaffr_Admin {
                 'nonces'         => array(
                     'admin'               => wp_create_nonce( 'sitestaffr_admin_nonce' ),
                     'generateDescription' => wp_create_nonce( 'sitestaffr_generate_business_description' ),
+                    'identityJob'         => wp_create_nonce( 'sitestaffr_identity_job' ),
                 ),
                 'i18n'           => array(
                     'copied'                 => __( 'Copied!', 'sitestaffr' ),
@@ -1480,6 +1553,13 @@ class SiteStaffr_Admin {
                     'saving'                 => __( 'Saving...', 'sitestaffr' ),
                     'saved'                  => __( 'Saved!', 'sitestaffr' ),
                     'settingsSaved'          => __( 'Settings saved.', 'sitestaffr' ),
+                    'sendingTest'            => __( 'Sending...', 'sitestaffr' ),
+                    'testEmailSent'          => __( 'Test email sent.', 'sitestaffr' ),
+                    'emailChange'            => __( 'Change', 'sitestaffr' ),
+                    'emailUseDefault'        => __( 'Use the default', 'sitestaffr' ),
+                    'emailNoAddress'         => __( 'No address set', 'sitestaffr' ),
+                    /* translators: %d: number of additional copied recipients. */
+                    'emailPlusMore'          => __( '+%d more', 'sitestaffr' ),
                     'error'                  => __( 'Error', 'sitestaffr' ),
                     'saveFailed'             => __( 'Save failed.', 'sitestaffr' ),
                     'networkError'           => __( 'Network error. Please try again.', 'sitestaffr' ),
@@ -1494,10 +1574,17 @@ class SiteStaffr_Admin {
                     'invalidCcEmails'        => __( 'Please enter valid CC email addresses, separated by commas.', 'sitestaffr' ),
                     'tooManyCcEmails'        => __( 'You can add up to 5 CC email addresses.', 'sitestaffr' ),
                     'errorSavingSettings'    => __( 'Error saving settings.', 'sitestaffr' ),
-                    'dailyLimitReached'      => __( 'You\'ve reached the daily limit for description generations. Please try again tomorrow.', 'sitestaffr' ),
-                    'scanningWebsite'        => __( 'Scanning website...', 'sitestaffr' ),
-                    'descriptionGenerated'   => __( 'Description generated!', 'sitestaffr' ),
+                    // dailyLimitReached / scanningWebsite / descriptionGenerated went
+                    // with the second control they belonged to. The one update this
+                    // screen has speaks through the knowledge* strings below.
                     'generationFailed'       => __( 'Generation failed.', 'sitestaffr' ),
+                    'knowledgeStarting'      => __( 'Looking for pages that changed...', 'sitestaffr' ),
+                    /* translators: %1: current page number, %2: total pages. */
+                    'knowledgeReading'       => __( 'Reading page %1 of %2...', 'sitestaffr' ),
+                    'knowledgeWritingProfile' => __( 'Updating your profile from what it read...', 'sitestaffr' ),
+                    'knowledgeUpdated'       => __( 'Your agent is up to date.', 'sitestaffr' ),
+                    'knowledgeStillRunning'  => __( 'Still reading your pages in the background — you can leave this page.', 'sitestaffr' ),
+                    'knowledgeUpToDate'      => __( 'Nothing has changed — your agent is already up to date.', 'sitestaffr' ),
                 ),
             ) );
 
@@ -1688,10 +1775,11 @@ class SiteStaffr_Admin {
             );
 
             // My AI Agent page JS (toggles, voice save; tabs = shared component).
+            self::enqueue_custom_instructions_component();
             wp_enqueue_script(
                 $this->plugin_name . '-admin-my-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-my-agent.js',
-                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs' ),
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
                 self::asset_version( 'admin/js/admin-my-agent.js' ),
                 true
             );
@@ -1710,33 +1798,17 @@ class SiteStaffr_Admin {
                     'limit' => self::get_custom_instructions_limit( $this->get_current_plan_key() ),
                 ),
             ) );
-            // Notification settings (relocated to the Voice & Behavior tab): save +
-            // test-email handlers, self-contained so they don't collide with the
-            // My AI Agent page's own voice/save script.
-            wp_enqueue_script(
-                $this->plugin_name . '-notification-settings',
-                SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-notification-settings.js',
-                array( 'sitestaffr-save-ux' ),
-                SITESTAFFR_VERSION,
-                true
-            );
-            wp_localize_script( $this->plugin_name . '-notification-settings', 'sitestaffrNotifSettings', array(
-                'ajaxurl' => admin_url( 'admin-ajax.php' ),
-                'nonce'   => wp_create_nonce( 'sitestaffr_admin_nonce' ),
-                'i18n'    => array(
-                    'sending' => __( 'Sending…', 'sitestaffr' ),
-                    'sent'    => __( 'Test email sent.', 'sitestaffr' ),
-                    'error'   => __( 'Something went wrong.', 'sitestaffr' ),
-                ),
-            ) );
-
             // Blog Agent JS (GA — always loaded on the My AI Agent page).
             // The blog draft "Email Review Link" picker uses the BLOG recipient list.
             $this->enqueue_email_modal_assets( $this->get_blog_recipients() );
+            // Blog Agent featured-image settings need the media modal (logo
+            // picker) and the color picker (brand-color swatches).
+            wp_enqueue_media();
+            wp_enqueue_style( 'wp-color-picker' );
             wp_enqueue_script(
                 $this->plugin_name . '-admin-blog-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-blog-agent.js',
-                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-tabs' ),
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-tabs', 'sitestaffr-save-ux', 'wp-color-picker' ),
                 self::asset_version( 'admin/js/admin-blog-agent.js' ),
                 true
             );
@@ -1744,11 +1816,20 @@ class SiteStaffr_Admin {
                 wp_localize_script( $this->plugin_name . '-admin-blog-agent', 'sitestaffrBlogData', array(
                     'nonces' => array(
                         'blog' => wp_create_nonce( 'sitestaffr_blog_nonce' ),
+                        // Blog Agent → Profile runs the same identity job Settings does,
+                        // scoped to the Detailed Profile.
+                        'identityJob' => wp_create_nonce( 'sitestaffr_identity_job' ),
                     ),
                     'i18n' => array(
                         'saving'         => __( 'Saving...', 'sitestaffr' ),
                         'saved'          => __( 'Saved!', 'sitestaffr' ),
                         'saveFailed'     => __( 'Save failed.', 'sitestaffr' ),
+                        // Blog Agent → Profile "Update from my website".
+                        'profileReading'   => __( 'Reading your website...', 'sitestaffr' ),
+                        'profileWriting'   => __( 'Writing your profile...', 'sitestaffr' ),
+                        'profileUpdated'   => __( 'Profile updated from your website.', 'sitestaffr' ),
+                        'profileUpToDate'  => __( 'Nothing has changed since the last update.', 'sitestaffr' ),
+                        'profileFailed'    => __( 'Could not update the profile.', 'sitestaffr' ),
                         'submitting'     => __( 'Submitting...', 'sitestaffr' ),
                         'starting'       => __( 'Starting generation...', 'sitestaffr' ),
                         'generating'     => __( 'Generating...', 'sitestaffr' ),
@@ -1798,6 +1879,10 @@ class SiteStaffr_Admin {
                         'confirmGenerateTopic' => __( 'Generate a post from this topic now? This uses 1 of your monthly post credits.', 'sitestaffr' ),
                         'upcomingTooltip'  => __( 'AI-suggested topics waiting to be written. Generate one now, skip it for a fresh replacement, or let Autopilot work through the list on schedule.', 'sitestaffr' ),
                         'imageGenFailed'   => __( 'Post saved. Featured image generation failed — add one manually in the editor.', 'sitestaffr' ),
+                        'removeColor'      => __( 'Remove color', 'sitestaffr' ),
+                        'replace'          => __( 'Replace', 'sitestaffr' ),
+                        'chooseLogo'       => __( 'Choose a logo', 'sitestaffr' ),
+                        'useThisLogo'      => __( 'Use this logo', 'sitestaffr' ),
                     ),
                     'settings' => array(
                         'image_generation'  => ! empty( $blog_settings['image_generation'] ),
@@ -1812,7 +1897,7 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-admin-visibility',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-visibility.js',
-                array( 'jquery', $this->plugin_name . '-modal' ),
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux' ),
                 self::asset_version( 'admin/js/admin-visibility.js' ),
                 true
             );
@@ -1974,6 +2059,42 @@ class SiteStaffr_Admin {
             'areYouSure' => __( 'Are you sure?', 'sitestaffr' ),
             'notice'     => __( 'Notice', 'sitestaffr' ),
         ) );
+    }
+
+    /**
+     * Enqueue the shared Custom Instructions editor.
+     *
+     * Used by My AI Agent (inline) and Widget & Button (in a dialog). Registered once, the same
+     * way the modal component is, so the second caller does not re-register it and drop the
+     * scripts that depend on it.
+     *
+     * @since 1.49.0
+     * @return void
+     */
+    public static function enqueue_custom_instructions_component() {
+        self::enqueue_modal_component();
+
+        if ( wp_script_is( 'sitestaffr-custom-instructions', 'registered' ) ) {
+            wp_enqueue_script( 'sitestaffr-custom-instructions' );
+            wp_enqueue_style( 'sitestaffr-custom-instructions' );
+            return;
+        }
+
+        // The list's own look travels with it, so a second host screen cannot drift from the first.
+        wp_enqueue_style(
+            'sitestaffr-custom-instructions',
+            SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-custom-instructions.css',
+            array(),
+            self::asset_version( 'admin/css/sitestaffr-custom-instructions.css' )
+        );
+
+        wp_enqueue_script(
+            'sitestaffr-custom-instructions',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-custom-instructions.js',
+            array( 'jquery', 'sitestaffr-modal', 'sitestaffr-save-ux' ),
+            self::asset_version( 'admin/js/sitestaffr-custom-instructions.js' ),
+            true
+        );
     }
 
     /**
@@ -2158,6 +2279,10 @@ class SiteStaffr_Admin {
             'sitestaffr-widget-settings',
             array( $this, 'display_widget_settings_page' )
         );
+
+        // Buttons are NOT their own page. They are edited in Widget & Button → Button, where the
+        // preview, style presets and advanced fields already live — a second screen would be the
+        // parallel model this feature exists to remove.
 
         // 6. Settings
         add_submenu_page(
@@ -2726,18 +2851,11 @@ class SiteStaffr_Admin {
             )
         );
 
-        add_settings_field(
-            'business_profile',
-            __( 'Detailed Business Profile', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'A detailed profile extracted from your website content — used to plan and write blog posts (not the live conversation). Auto-generated alongside the Identity; edit freely.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
-            array( $this, 'render_textarea_field' ),
-            'sitestaffr-settings',
-            'sitestaffr_business_section',
-            array(
-                'field_id' => 'business_profile',
-                'placeholder' => 'Auto-generated from your synced website content when you click Generate Profile — a detailed, structured profile of what your site actually covers. Edit freely.',
-                'rows' => 12
-            )
-        );
+        // NOTE: `business_profile` is deliberately NOT registered as a settings field. It moved to
+        // My AI Agent → Blog Agent → Profile in 1.42.17 and that view calls render_textarea_field()
+        // directly. Registering it here would render it nowhere while implying it belongs on the
+        // Settings screen — the dead-registration trap already documented for the voice/widget
+        // sections. It is still sanitized in sanitize_settings(), which is what actually persists it.
 
         // === Widget Settings Registration ===
         // Register widget settings option
@@ -3313,6 +3431,21 @@ class SiteStaffr_Admin {
                 $body = substr( $body, 0, self::BUSINESS_PROFILE_BODY_MAX_LENGTH );
             }
             $sanitized['business_profile'] = $body;
+        }
+
+        // Whether the daily indexing pass may also rewrite the two boxes above.
+        // This whitelist DROPS anything it does not name, so a setting missing
+        // from here saves successfully and then vanishes — which is exactly what
+        // it did until the round-trip was tested.
+        // Two per-box opt-ins since 1.42.17 — the Agent Summary is kept current from
+        // Settings, the Detailed Profile from Blog Agent → Profile. BOTH must be named
+        // here: this is a whitelist, and a key it does not name is dropped on save with
+        // no error, which is how a checkbox can look like it saved and simply not exist.
+        if ( isset( $input['auto_update_summary'] ) ) {
+            $sanitized['auto_update_summary'] = empty( $input['auto_update_summary'] ) ? 0 : 1;
+        }
+        if ( isset( $input['auto_update_profile'] ) ) {
+            $sanitized['auto_update_profile'] = empty( $input['auto_update_profile'] ) ? 0 : 1;
         }
 
         if ( isset( $input['custom_greeting'] ) ) {
@@ -4407,6 +4540,32 @@ class SiteStaffr_Admin {
             $sanitized['fixed_auto_display'] = ! empty( $input['fixed_auto_display'] );
         }
 
+        // Glow, per widget type. Read by the Neon preset; harmless for the others.
+        // Both are guarded by isset() so that saving one section cannot write a
+        // value into the other — ajax_save_widget_section() posts only its own
+        // fields and array_merge()s the result over the stored option, so a key
+        // invented here for the untouched section overwrites what is saved.
+        foreach ( array( 'fixed', 'button' ) as $glow_section ) {
+            $color_key = $glow_section . '_glow_color';
+            if ( isset( $input[ $color_key ] ) ) {
+                $sanitized[ $color_key ] = sanitize_hex_color( $input[ $color_key ] );
+            }
+
+            $strength_key = $glow_section . '_glow_strength';
+            if ( isset( $input[ $strength_key ] ) ) {
+                $sanitized[ $strength_key ] = max( 0, min( 100, intval( $input[ $strength_key ] ) ) );
+            }
+
+            // Neon moved from a standalone toggle to a style preset. The preset is
+            // authoritative from the moment one is saved, so the legacy boolean is
+            // retired here rather than left to linger — otherwise a site that had
+            // the old toggle on could never switch neon OFF by choosing another
+            // preset, because is_neon_enabled() still honors the flag on read.
+            if ( isset( $input[ $glow_section . '_preset' ] ) ) {
+                $sanitized[ $glow_section . '_neon_style' ] = false;
+            }
+        }
+
         // Active visual preset per widget (presets-row UI state).
         foreach ( array( 'fixed_preset', 'button_preset' ) as $preset_key ) {
             if ( isset( $input[ $preset_key ] ) ) {
@@ -4415,8 +4574,12 @@ class SiteStaffr_Admin {
         }
 
         // Fixed Widget Settings
-        $valid_fixed_icons = array( 'phone', 'microphone', 'chat', 'headset', 'sitestaffr' );
-        $sanitized['fixed_icon'] = isset( $input['fixed_icon'] ) && in_array( $input['fixed_icon'], $valid_fixed_icons, true ) ? $input['fixed_icon'] : 'sitestaffr';
+        // 'phone', 'headset' and 'chat' are no longer offered in the dropdown but stay
+        // valid here. Dropping a name from this list does not just hide it — it silently
+        // resets every site still using it the next time anything else on the screen is
+        // saved. Retiring an option and deleting it are different decisions.
+        $valid_fixed_icons = array( 'typing', 'bubble', 'sparkle', 'waveform', 'microphone', 'sitestaffr', 'chat', 'headset', 'phone' );
+        $sanitized['fixed_icon'] = isset( $input['fixed_icon'] ) && in_array( $input['fixed_icon'], $valid_fixed_icons, true ) ? $input['fixed_icon'] : 'typing';
 
         if ( isset( $input['fixed_icon_size'] ) ) {
             $icon_size_int = intval( $input['fixed_icon_size'] );
@@ -4585,10 +4748,10 @@ class SiteStaffr_Admin {
         }
 
         if ( isset( $input['button_icon'] ) ) {
-            $valid_icons = array( 'microphone', 'phone', 'chat', 'headset', 'sitestaffr', 'none' );
+            $valid_icons = array( 'typing', 'bubble', 'sparkle', 'waveform', 'microphone', 'sitestaffr', 'none', 'chat', 'headset', 'phone' );
             $sanitized['button_icon'] = in_array( $input['button_icon'], $valid_icons, true )
                 ? $input['button_icon']
-                : 'sitestaffr';
+                : 'typing';
         }
 
         if ( isset( $input['button_icon_position'] ) ) {
@@ -4755,6 +4918,7 @@ class SiteStaffr_Admin {
     public function display_widget_settings_page() {
         include_once SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-widget-settings.php';
     }
+
 
     /**
      * Display the AI Knowledge page.

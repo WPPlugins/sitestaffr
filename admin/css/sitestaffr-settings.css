@@ -1955,8 +1955,35 @@ a.sitestaffr-dash-tile--leads:focus {
     min-width: 0;
 }
 
+/* Since 1.42.17 this column holds ONE box, not two — the Detailed Profile moved to
+   Blog Agent → Profile. That left the column much shorter than the hours panel beside
+   it and a large dead zone under the Summary. The grid already stretches both columns,
+   so the fix is to pass that height down: the column flexes, the document takes the
+   slack, and the Summary field itself absorbs it. Everything below (the update row)
+   keeps its natural height, and picking "24/7 Operations" shortens the left column,
+   which correctly shrinks this one rather than stranding it tall. */
 .sitestaffr-settings .sitestaffr-business-profile-col {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.sitestaffr-settings .sitestaffr-business-profile-col .sitestaffr-profile-doc {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.sitestaffr-settings .sitestaffr-business-profile-col .sitestaffr-profile-region--summary {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.sitestaffr-settings .sitestaffr-business-profile-col .sitestaffr-profile-region--summary textarea {
+    flex: 1 1 auto;
 }
 
 /* Left-column fields stack label-over-input so they read cleanly in the narrow column. */
@@ -2023,46 +2050,16 @@ a.sitestaffr-dash-tile--leads:focus {
 
 /* Business Profile: Generate action at top, then ONE document card — a dark
    high-contrast SUMMARY panel above the white DETAILED PROFILE body. */
-/* Profile column header — title left, Generate Profile right, directly above the boxes it fills. */
+/* Profile column header — the title only. The update controls live at the
+   bottom of the column, under the boxes they rewrite. */
 .sitestaffr-settings .sitestaffr-profile-col-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
 }
 
 .sitestaffr-settings .sitestaffr-profile-col-title {
     font-size: 15px;
     font-weight: 700;
     color: #1d2327;
-}
-
-/* In the header the Generate control is a plain inline action, not a bordered card. */
-.sitestaffr-settings .sitestaffr-profile-col-head .sitestaffr-generate-card {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.sitestaffr-settings .sitestaffr-profile-col-head #btn-settings-generate-description {
-    width: auto;
-    min-width: 0;
-}
-
-.sitestaffr-settings .sitestaffr-profile-col-head .sitestaffr-gen-progress {
-    width: 80px;
-    flex: 0 0 auto;
-}
-
-.sitestaffr-settings .sitestaffr-profile-col-head .sitestaffr-gen-status {
-    margin: 0;
 }
 
 /* The unified document — summary panel + body read as one card. */
@@ -2072,6 +2069,57 @@ a.sitestaffr-dash-tile--leads:focus {
     overflow: hidden;
     background: #ffffff;
     box-shadow: 0 1px 3px rgba(15, 53, 71, 0.07);
+}
+
+/* One operation, two ways to run it, side by side: the toggle runs it for you,
+   the button runs it now. */
+.sitestaffr-settings .sitestaffr-profile-update {
+    margin: 12px 0 0;
+}
+
+.sitestaffr-settings .sitestaffr-profile-update-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+/* The shared toggle row draws a rule under itself for stacked lists. In a
+   single side-by-side row there is nothing to separate. */
+.sitestaffr-settings .sitestaffr-profile-update-row .sitestaffr-profile-auto {
+    padding: 0;
+    border-bottom: none;
+}
+
+.sitestaffr-settings .sitestaffr-profile-update-count {
+    display: block;
+    margin-top: 2px;
+}
+
+.sitestaffr-settings .sitestaffr-profile-write-confirm {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 10px 12px;
+    border: 1px solid #f0b849;
+    border-left-width: 4px;
+    border-radius: 6px;
+    background: #fcf9e8;
+}
+
+.sitestaffr-settings .sitestaffr-profile-write-confirm[hidden] {
+    display: none;
+}
+
+.sitestaffr-settings .sitestaffr-profile-write-confirm-text {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #1d2327;
 }
 
 .sitestaffr-settings .sitestaffr-profile-region {
@@ -2154,53 +2202,32 @@ a.sitestaffr-dash-tile--leads:focus {
     min-height: 280px;
 }
 
-/* Generate card — top of the profile block; fills the document below */
-.sitestaffr-settings .sitestaffr-generate-card {
-    margin-top: 0;
-    padding: 10px;
-    border: 1px solid #d5e2ec;
-    border-radius: 8px;
-    background: transparent;
-    box-shadow: none;
-}
-
-.sitestaffr-settings .sitestaffr-generate-card #btn-settings-generate-description {
+/* The button styling addressed #btn-settings-generate-description while both
+   controls lived in a bordered "generate card" at the top of the block. There
+   is one control now and it sits at the bottom, so the card is gone and these
+   follow it. The color declarations are gone on purpose: this is
+   .button-primary, so WordPress owns its color. */
+.sitestaffr-settings .sitestaffr-profile-update .sitestaffr-generate-btn {
     position: relative;
     overflow: hidden;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 5px;
-    width: 100%;
-    justify-content: center;
     min-height: 34px;
-    border-color: #bcd6ea;
-    color: #0d5e99;
-    background: #ffffff;
-    box-shadow: 0 1px 2px rgba(17, 74, 122, 0.08);
-    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
-.sitestaffr-settings .sitestaffr-generate-card #btn-settings-generate-description:hover {
-    border-color: #8db9d8;
-    color: #094f83;
-    background: #f6fbff;
+.sitestaffr-settings .sitestaffr-profile-update .sitestaffr-generate-btn:hover {
     transform: translateY(-1px);
     box-shadow: 0 2px 4px rgba(17, 74, 122, 0.12);
 }
 
-.sitestaffr-settings .sitestaffr-generate-card #btn-settings-generate-description.is-pressing {
+.sitestaffr-settings .sitestaffr-profile-update .sitestaffr-generate-btn.is-pressing {
     transform: translateY(0) scale(0.98);
     box-shadow: 0 1px 2px rgba(17, 74, 122, 0.12);
 }
 
-.sitestaffr-settings .sitestaffr-generate-card #btn-settings-generate-description:disabled {
-    color: #7a8692;
-    border-color: #d3dee8;
-    background: #f7fafc;
-    box-shadow: none;
-}
-
-.sitestaffr-settings .sitestaffr-generate-card .sitestaffr-gen-button-ripple {
+.sitestaffr-settings .sitestaffr-profile-update .sitestaffr-gen-button-ripple {
     position: absolute;
     left: 50%;
     top: 50%;
@@ -2212,7 +2239,7 @@ a.sitestaffr-dash-tile--leads:focus {
     pointer-events: none;
 }
 
-.sitestaffr-settings .sitestaffr-generate-card #btn-settings-generate-description.is-pressing .sitestaffr-gen-button-ripple {
+.sitestaffr-settings .sitestaffr-profile-update .sitestaffr-generate-btn.is-pressing .sitestaffr-gen-button-ripple {
     animation: sitestaffr-gen-ripple 460ms ease-out;
 }
 
@@ -2229,7 +2256,7 @@ a.sitestaffr-dash-tile--leads:focus {
     }
 }
 
-.sitestaffr-settings .sitestaffr-generate-card #btn-settings-generate-description .dashicons {
+.sitestaffr-settings .sitestaffr-profile-update .sitestaffr-generate-btn .dashicons {
     font-size: 14px;
     width: 14px;
     height: 14px;
@@ -2503,16 +2530,14 @@ a.sitestaffr-dash-tile--leads:focus {
     width: 100%;
 }
 
+/* Holds the autosave status only; the Save button it used to hold is gone.
+   It keeps a min-height so the card does not jump as "Saving/Saved" appears. */
 .sitestaffr-settings .sitestaffr-settings-save-wrap {
     margin-top: 16px;
+    min-height: 20px;
     display: flex;
     justify-content: flex-end;
     align-items: center;
-}
-
-.sitestaffr-settings .sitestaffr-settings-save-wrap .button-primary {
-    min-width: 140px;
-    font-weight: 600;
 }
 
 /* Business hours editor */
@@ -3429,6 +3454,22 @@ a.sitestaffr-dash-tile--leads:focus {
     text-decoration: underline;
 }
 
+/* The automatic version of the button above, as a toggle. Same operation, same
+   place on the page — a control that runs it on a schedule belongs under the
+   control that runs it once, not in a separate "advanced" register. */
+.sitestaffr-settings .sitestaffr-profile-auto {
+    margin: 0;
+    border-bottom: none;
+}
+
+.sitestaffr-settings .sitestaffr-profile-auto-note {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
 /* ==========================================================================
    Dashboard "receptionist's desk" redesign (2026-07-14 spec)
    Follow-up slips, day-grouped activity, agent-health sidebar, compact header.
@@ -3828,4 +3869,210 @@ a.sitestaffr-dash-tile:focus {
     border-color: var(--sitestaffr-teal);
     box-shadow: var(--sitestaffr-shadow-pop);
     color: var(--sitestaffr-text);
+}
+
+/* ==========================================================================
+   Email Notifications — one home for every email the plugin sends.
+   One default address at the top; one row per event, where a blank address
+   means "same as above". The blank-means-default field is what keeps this a
+   single table instead of a disclosure widget per row.
+   ========================================================================== */
+.sitestaffr-settings .sitestaffr-email-default {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 12px;
+    margin-bottom: 18px;
+}
+
+.sitestaffr-settings .sitestaffr-email-default label {
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.sitestaffr-settings .sitestaffr-email-default input {
+    width: 100%;
+    max-width: 420px;
+}
+
+.sitestaffr-settings .sitestaffr-email-default .description {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.sitestaffr-settings .sitestaffr-email-events {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin-top: 4px;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-what {
+    white-space: normal;
+}
+
+.sitestaffr-settings .sitestaffr-email-events th {
+    text-align: left;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sitestaffr-text-muted, #646970);
+    padding: 0 12px 6px 0;
+    border-bottom: 1px solid #dcdcde;
+}
+
+.sitestaffr-settings .sitestaffr-email-events td {
+    padding: 14px 12px 14px 0;
+    border-bottom: 1px solid #f0f0f1;
+    vertical-align: top;
+}
+
+.sitestaffr-settings .sitestaffr-email-events tr:last-child td {
+    border-bottom: none;
+}
+
+.sitestaffr-settings .sitestaffr-email-col-toggle {
+    width: 60px;
+}
+
+.sitestaffr-settings .sitestaffr-email-col-to {
+    width: 340px;
+}
+
+/* Each row states where it goes, on the right. The card is wide; the previous
+   version left everything past ~600px empty and answered "where does this go?"
+   only by opening a control. */
+.sitestaffr-settings .sitestaffr-email-event-to-cell {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-current {
+    color: #1d2327;
+}
+
+/* An inherited address is shown, but quietly — it is the default repeated, not a
+   decision made about this event. */
+.sitestaffr-settings .sitestaffr-email-event-current.is-inherited {
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+.sitestaffr-settings .sitestaffr-email-event-to-cell .sitestaffr-email-event-elsewhere {
+    margin: 0 0 0 10px;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-what strong {
+    display: block;
+    color: #1d2327;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-what .description {
+    display: block;
+    margin-top: 2px;
+    max-width: 72ch;
+}
+
+/* Group headings. Two audiences, shown as headings rather than tabs: with five
+   rows total, navigation would re-hide the two events this screen exists to
+   expose. */
+.sitestaffr-settings .sitestaffr-email-group th {
+    padding: 18px 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sitestaffr-text-muted, #646970);
+    text-align: left;
+    border-bottom: 1px solid #dcdcde;
+}
+
+.sitestaffr-settings .sitestaffr-email-events tr:first-child th {
+    padding-top: 0;
+}
+
+/* The per-event address is the exception, so it stays closed until asked for. */
+.sitestaffr-settings .sitestaffr-email-event-elsewhere {
+    display: inline-block;
+    font-size: 12px;
+}
+
+.sitestaffr-settings .sitestaffr-email-event.has-override .sitestaffr-email-event-elsewhere {
+    color: var(--sitestaffr-text-muted, #646970);
+}
+
+.sitestaffr-settings .sitestaffr-email-event-to {
+    display: block;
+    width: 320px;
+    margin: 8px 0 0 auto;
+    white-space: normal;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-to[hidden] {
+    display: none;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-to input {
+    width: 100%;
+    display: block;
+}
+
+.sitestaffr-settings .sitestaffr-email-event-to input + input {
+    margin-top: 6px;
+}
+
+/* An event switched off keeps its detail readable but stops advertising it. */
+.sitestaffr-settings .sitestaffr-email-event.is-off .sitestaffr-email-event-what {
+    opacity: 0.55;
+}
+
+.sitestaffr-settings .sitestaffr-email-footnote {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #f0f0f1;
+}
+
+/* The table is three columns of real content; below the WP admin breakpoint it
+   stacks so the address fields keep a usable width. */
+@media screen and (max-width: 782px) {
+    .sitestaffr-settings .sitestaffr-email-default {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+
+    .sitestaffr-settings .sitestaffr-email-events,
+    .sitestaffr-settings .sitestaffr-email-events tbody,
+    .sitestaffr-settings .sitestaffr-email-events tr,
+    .sitestaffr-settings .sitestaffr-email-events td {
+        display: block;
+        width: auto;
+    }
+
+    .sitestaffr-settings .sitestaffr-email-events thead {
+        display: none;
+    }
+
+    .sitestaffr-settings .sitestaffr-email-events tr {
+        padding: 12px 0;
+        border-bottom: 1px solid #f0f0f1;
+    }
+
+    .sitestaffr-settings .sitestaffr-email-events td {
+        padding: 0 0 8px;
+        border-bottom: none;
+    }
+
+    .sitestaffr-settings .sitestaffr-email-event-to-cell {
+        width: auto;
+        text-align: left;
+        white-space: normal;
+    }
+
+    .sitestaffr-settings .sitestaffr-email-event-to {
+        width: 100%;
+        margin-left: 0;
+    }
 }

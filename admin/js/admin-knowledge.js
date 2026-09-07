@@ -795,4 +795,69 @@
 
 	$(document).ready(init);
 
+
+		// Page directory: one line per published page so the agent can link a
+		// visitor straight to the right one. Queues only — the cron worker builds
+		// them, so a large site cannot time out this request.
+		//
+		// The queue drains on cron, which means the screen that started the work
+		// has to ask how it is going. Each poll is itself a WordPress request, so
+		// polling also keeps cron turning over on a quiet site — the reason the
+		// first run appeared to stall after one batch of ten.
+		var pageCardsTimer = null;
+
+		function renderPageCardStatus( data ) {
+			var $status = $( '#sitestaffr-page-cards-status' );
+			if ( ! data ) {
+				$status.text( 'Failed' );
+				return;
+			}
+			$status.text( data.message || '' );
+
+			if ( pageCardsTimer ) {
+				window.clearTimeout( pageCardsTimer );
+				pageCardsTimer = null;
+			}
+			if ( ! data.done ) {
+				pageCardsTimer = window.setTimeout( pollPageCards, 5000 );
+			}
+		}
+
+		function pollPageCards() {
+			$.post( sitestaffr_knowledge.ajax_url, {
+				action: 'sitestaffr_page_cards_status',
+				nonce:  sitestaffr_knowledge.nonce
+			} ).done( function ( res ) {
+				renderPageCardStatus( res && res.success ? res.data : null );
+			} ).fail( function () {
+				// A dropped poll is not a failed build. Keep the last known
+				// count on screen and try again rather than crying wolf.
+				pageCardsTimer = window.setTimeout( pollPageCards, 15000 );
+			} );
+		}
+
+		$( document ).on( 'click', '#sitestaffr-page-cards-backfill', function () {
+			var $btn = $( this );
+			$btn.prop( 'disabled', true );
+			$( '#sitestaffr-page-cards-status' ).text( 'Queueing…' );
+			$.post( sitestaffr_knowledge.ajax_url, {
+				action: 'sitestaffr_page_cards_backfill',
+				nonce:  sitestaffr_knowledge.nonce
+			} ).done( function ( res ) {
+				renderPageCardStatus( res && res.success ? res.data : null );
+			} ).fail( function () {
+				$( '#sitestaffr-page-cards-status' ).text( 'Failed' );
+			} ).always( function () {
+				$btn.prop( 'disabled', false );
+			} );
+		} );
+
+		// Start polling on load when the server rendered an unfinished state, so
+		// a reload mid-build shows progress instead of an empty label.
+		$( function () {
+			if ( $( '#sitestaffr-page-cards-status' ).data( 'building' ) ) {
+				pollPageCards();
+			}
+		} );
+
 })(jQuery);

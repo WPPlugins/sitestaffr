@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.41.1
+Stable tag: 1.53.15
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -89,8 +89,8 @@ No phone lines. No code. Install in minutes. Free for 30 days.
 This plugin relies on SiteStaffr cloud services and third-party infrastructure providers to deliver chat, voice, AI, and billing features.
 
 **SiteStaffr Cloud Service (Required)**
-* Purpose: Site registration, authenticated chat and voice session orchestration, post-conversation processing, and AI blog content generation (manual and scheduled Autopilot posts, including topic suggestions)
-* Data sent: Site URL, installation identifier, business context/settings, transcript text, and usage metadata required to deliver service features. For blog generation: the post topic/keyword, your business name and description, titles/URLs/short excerpts of your published pages and the internal link targets of your recent generated posts, drafts included (for internal linking and link variety), and your site's category/tag names. Generated posts are delivered directly back to your site and are not stored on SiteStaffr servers.
+* Purpose: Site registration, authenticated chat and voice session orchestration, post-conversation processing, automatic daily indexing of new and updated pages so the AI can answer from them, and AI blog content generation (manual and scheduled Autopilot posts, including topic suggestions)
+* Data sent: Site URL, installation identifier, business context/settings, transcript text, and usage metadata required to deliver service features. For blog generation: the post topic/keyword, your business name and description, titles/URLs/short excerpts of your published pages and the internal link targets of your recent generated posts, drafts included (for internal linking and link variety), and your site's category/tag names. Generated posts are delivered directly back to your site and are not stored on SiteStaffr servers. For knowledge indexing: the text of published pages selected for indexing, sent when you run an update from Settings, during setup, and automatically once a day for pages that are new or have changed since they were last read. The daily pass reads pages only; it does not rewrite your saved business text unless you turn that on in Settings. It can be disabled entirely with the `sitestaffr_auto_index_enabled` filter.
 * Privacy Policy: https://sitestaffr.com/privacy
 * Terms of Service: https://sitestaffr.com/terms
 
@@ -148,7 +148,7 @@ No. Visitors talk to your agent on your own website, so there is no call to plac
 
 = How does the AI know about my business? =
 
-You sync your website pages from the AI Knowledge page in wp-admin. SiteStaffr learns your content so the AI can answer questions about your services, pricing, hours, and more.
+Setup reads your website, and after that SiteStaffr keeps up on its own: new and updated pages are read once a day, so the AI can answer questions about your services, pricing, hours, and more. You can trigger a read yourself from Settings, and review everything it has learned on the AI Knowledge page.
 
 = What languages does it support? =
 
@@ -196,6 +196,252 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.53.15 - 2026-09-07 =
+* Fixed: If a reply fails to come back, the chat now says so and invites you to send the message again. Before, a turn that came back empty looked exactly like a finished one: the typing indicator simply disappeared and nothing arrived, with no way to tell that anything had gone wrong. On one conversation a visitor gave their phone number, saw no reply, and left, and the enquiry was never recorded as a lead.
+
+= 1.53.14 - 2026-09-07 =
+* Fixed: On voice calls the agent stays in the language the visitor is speaking, English included. A reminder attached to every knowledge lookup and every internal step was worded in a way that told the agent English was not its reply language, so an English speaking visitor could get answers in Spanish or French and had to keep asking for English.
+
+= 1.53.13 - 2026-09-06 =
+* Added: The voice widget now says "Connecting to AI Assistant..." while a call connects, so visitors are told they are speaking to an AI even on sites that have renamed or hidden the tooltip.
+
+= 1.53.12 - 2026-09-06 =
+* Added: The chat panel header now carries an "AI assistant" line beneath your business name, so visitors can see what they are talking to.
+
+= 1.53.11 - 2026-09-01 =
+* Fixed: "Check again" on the Updates screen now really does check for a new SiteStaffr version. It was only ever consulting a copy of the release details that is kept for twelve hours, so if your site happened to refresh that copy shortly before a release came out, the update stayed hidden until the next day and there was no way to ask for it sooner.
+
+= 1.53.10 - 2026-08-31 =
+* Fixed: Once the agent has taken a visitor's details, it stops asking for them. On a voice call it had taken a name, a phone number and an email, confirmed all three, and then asked for contact details three more times, at one point offering a choice of "phone or email" while already holding the phone. Details it has are now treated as settled and closed for the rest of the conversation, and when a visitor asks for a follow-up on something new the agent simply notes it rather than starting to collect all over again.
+
+= 1.53.9 - 2026-08-30 =
+* Fixed: On voice calls, any extra field your button collects beyond a name, phone and email now saves and appears on screen. A business name or a website address was being asked for, answered, and then quietly discarded. Text chat was never affected.
+
+= 1.53.8 - 2026-08-30 =
+* Fixed: A detail the agent has already heard is no longer lost if the visitor hangs up before confirming it. When a conversation ends with fields still empty, the transcript is checked once for anything the visitor actually said.
+* Changed: On voice calls the agent now only reads back a phone number or an email address. Names, business names and other details are taken down and acknowledged as you go, which makes the conversation shorter and removes the moment where an answer could be lost.
+
+= 1.53.7 - 2026-08-30 =
+* Maintenance: packaging release, with no functional change since 1.53.6.
+
+= 1.53.6 - 2026-08-30 =
+* Changed: A button that collects details now opens by asking its first question straight away, instead of saying it is about to ask. The question is built from the first field you declared.
+
+= 1.53.5 - 2026-08-30 =
+* Added: A button that starts by collecting details now has a sensible opening message of its own, so it no longer opens by asking how it can help when it is there to take a few details. Write your own under Widget & Button to name what the form is for.
+
+= 1.53.4 - 2026-08-30 =
+* Fixed: completes the 1.53.3 voice fix. The browser was not being told which stage the conversation started in, so a collecting button's voice call still behaved as though it were just greeting.
+
+= 1.53.3 - 2026-08-30 =
+* Fixed: A button set to start by collecting details now does that on voice calls too, not only in text chat, and it speaks its own opening message instead of your site's general greeting.
+
+= 1.53.2 - 2026-08-30 =
+* Fixed: A button placed with the older `persona="..."` spelling of the shortcode now uses that button's settings in the browser too. It was reaching the AI correctly but falling back to your default button on the page itself, so any extra fields it collects and its own opening message were ignored.
+
+= 1.53.1 - 2026-08-30 =
+* Added: A button can now start the conversation by collecting the details it asks for, instead of waiting for the visitor to ask a question first. Turn it on under Widget & Button, in "What this button collects".
+* Added: A button can have its own opening message, so a button built for one job no longer opens with your site's general greeting.
+* Fixed: A button that collects details beyond a name, phone and email now tells the AI about all of them on every turn. Extra fields such as a business name or a website address were being captured but left out of the list the AI works from.
+* Fixed: "Interested in" on the Conversation Details screen no longer runs a label and a value together, for example showing a visitor's name where a short summary belongs.
+
+= 1.53.0 - 2026-08-30 =
+* Fixed: On a phone, opening the keyboard to type no longer pushes the chat header and greeting off the top of the screen. The panel now fits the space the keyboard leaves, and the conversation scrolls under a header that stays where it is.
+* Fixed: Voice conversations stay in the visitor's language after the agent looks something up. Searching the website used to switch the agent to English mid-conversation, because the information it found is written in English.
+* Fixed: The same language slip could happen when the agent moved between answering questions, taking a visitor's details, and saying goodbye. All three now keep the visitor's language.
+
+= 1.52.17 - 2026-08-29 =
+* Maintenance: packaging release, with no functional change since 1.52.15.
+
+= 1.52.15 - 2026-08-29 =
+* Fixed: When a visitor tells the voice agent they would rather not give an email or a phone number, that answer is now remembered and the agent never asks for it again, including after it moves between answering questions and taking their details.
+* Fixed: The voice agent no longer asks a visitor for their availability or how they prefer to be contacted, neither of which it can save.
+
+= 1.52.14 - 2026-08-29 =
+* Maintenance: packaging release, with no functional change since 1.52.13.
+
+= 1.52.13 - 2026-08-29 =
+* Added: You can choose a different image style for a single post when you generate it, without changing your saved default.
+
+= 1.52.12 - 2026-08-29 =
+* Added: Hovering an image style now tells you what that style is best suited for, so you can pick by the kind of business you run rather than by the name of the art style.
+
+= 1.52.11 - 2026-08-29 =
+* Changed: The image style samples now show the SiteStaffr robot as it actually looks, and the Clean 3D Render sample is brighter so it is easy to tell apart from Cinematic.
+
+= 1.52.10 - 2026-08-29 =
+* Fixed: The large image-style preview now appears in the same place for every style, instead of shifting position and, on one of them, sitting partly outside the panel.
+
+= 1.52.9 - 2026-08-29 =
+* Fixed: The Cinematic style sample is brighter and framed like the others, so the samples now look like a consistent set.
+
+= 1.52.8 - 2026-08-29 =
+* Changed: The image styles now all describe the look of the image. "Warm Lifestyle" has been removed — it described who was in the picture rather than how it looks, so it was impossible to tell apart from Photographic. Use the Image direction box for that, e.g. "Always include a person".
+
+= 1.52.7 - 2026-08-28 =
+* Added: A sixth image style, Cinematic — moodier and more dramatic than the bright, clean Photographic look.
+* Fixed: The Abstract Minimal sample now shows what that style really produces, instead of looking almost the same as Editorial Illustration.
+
+= 1.52.6 - 2026-08-28 =
+* Changed: The image style samples now use one consistent colour scheme, so the only difference you see between them is the art style itself.
+
+= 1.52.5 - 2026-08-28 =
+* Fixed: The image style samples refresh properly after an update instead of showing cached older versions.
+
+= 1.52.4 - 2026-08-28 =
+* Changed: The image settings now appear only when "Generate featured images" is switched on.
+* Changed: Hover an image style to see a large preview — the small samples were hard to judge.
+* Changed: The style samples now show the same character drawn in each style, so you can see what each one actually does.
+
+= 1.52.3 - 2026-08-28 =
+* Fixed: Scheduled blog posts no longer fail when "Use my logo" is switched on. Generating a post from the Blog Agent screen always worked; only Autopilot's scheduled runs were affected.
+
+= 1.52.2 - 2026-08-28 =
+* Changed: Internal build update. No changes to how the plugin works.
+
+= 1.52.1 - 2026-08-28 =
+* Changed: Internal build update. No changes to how the plugin works.
+
+= 1.52.0 - 2026-08-28 =
+* Added: Choose how your blog post images look. Blog Agent → Settings now has an image style (Photographic, Warm Lifestyle, Editorial Illustration, Clean 3D Render or Abstract Minimal), with example thumbnails so you can see each one before you pick.
+* Added: Choose the shape of your featured images. Wide 16:9 is the new default, with landscape, square, tall and portrait also available.
+* Added: Use your logo in generated images. Your real logo is handed to the image generator as a reference, so it appears as it actually is rather than being redrawn from a description. It is found automatically from your site logo or site icon, and you can pick a different one.
+* Added: Use your brand colors in generated images. Add up to five swatches; the first is used as the dominant color and the rest as accents.
+* Added: An Image direction box for anything else you always want, or never want, in your images.
+* Changed: Featured images are no longer square. They were 1024x1024, which most themes then crop to a wide banner — cutting apart whatever had been composed. New posts default to 16:9.
+* Fixed: Generated images no longer contain invented, garbled brand names or made-up signage.
+
+= 1.51.0 - 2026-08-27 =
+* Fixed: The fields a button collects now reach the visitor's screen, the recap and your dashboard. They were asked for, answered, and then quietly dropped.
+* Fixed: The details card a visitor sees while answering follows the fields that button collects, instead of a fixed list.
+* Fixed: A captured lead counts as a lead whatever you named the button. Conversations from a button named "onboarding" were being left out of your dashboard.
+* Fixed: Leaving the website question unanswered no longer records a website of "https://".
+
+= 1.50.1 - 2026-08-27 =
+* Fixed: A button named "onboarding" opened its chat with SiteStaffr's own greeting instead of yours. It now uses your greeting, like every other button.
+
+= 1.50.0 - 2026-08-27 =
+* Added: A button can declare what it collects. Under "What this button tells the AI", list the fields you want — their business name, their website, whatever the button is for — and the AI can capture them. Leave it empty and the button collects the usual name, phone and email. Telling the AI to ask for something in the instructions is not enough on its own: it can only save an answer to a field named here.
+
+= 1.49.1 - 2026-08-27 =
+* Fixed: A button's shape is its own. Choosing a preset with a border radius (Pill, Rounded, Square) changed the shape of your other buttons instead of that one — the radius was never saved onto the button, so it fell back to your site-wide setting.
+* Fixed: Opening a button now refills the corner radius boxes with that button's values. They used to keep showing the last button you looked at.
+
+= 1.49.0 - 2026-08-27 =
+* Added: "Edit these", under a button's "From your business" list, opens your site-wide instructions in a dialog instead of sending you to My AI Agent and losing the button you were configuring. Same editor, either way. With no global instructions yet, the control is disabled and says so.
+* Fixed: A button's style preset no longer reverts to the Default button's look. The change saved, but the screen kept the pre-save copy, so reopening the button re-displayed the old style and wrote it back over the edit.
+* Fixed: An edit made a moment before switching buttons now lands on the button it was made on, not the one just opened.
+* Fixed: Collapsing a button's card can no longer repaint the Default button.
+
+= 1.48.0 - 2026-08-27 =
+* Added: A button can now differ from your business-wide instructions. Each button lists them under "From your business" with a switch on each — turn one off and it stops applying to that button only.
+* Added: Collect contact details and Ignore sensitive info can each be set per button, or left to follow your site setting.
+* Changed: One instruction can be up to 2,000 characters and is never split.
+* Fixed: A button's style preset is its own. Setting Neon on one button used to skin every button on the page.
+
+= 1.47.1 - 2026-08-26 =
+* Added: Buttons you can create, style and instruct. Widget &amp; Button → Button is now a list: it starts with your Default button, and "Add a Button" adds as many more as you need. Each keeps its own look and its own instructions to the AI. Drop one on a page with [sitestaffr_button preset="agency-inquiries"].
+* Added: Instructions are a list of directives, each with its own on/off switch, the same way Custom Instructions work on the My AI Agent screen. Buttons start collapsed; open the one you want to edit.
+* Fixed: The Neon preset made the button's label and icon near-black, because both took the background color — which under Neon is the dark tube itself. They now follow your Icon color, matching what Neon has always rendered on the live site.
+* Added: A button can collect its own contact fields, and can send its recaps to its own address.
+* Added: Duplicate a button, or copy just the appearance from another one and leave its instructions alone.
+* Added: Google Analytics now tells you which button produced a lead, via a new sitestaffr_button_key dataLayer variable on every event.
+* Changed: Every conversation event now carries the page URL and title. The two lead events previously carried neither.
+* Note: Nothing changes on upgrade. Existing shortcodes keep rendering exactly as before, and a shortcode naming a deleted button falls back to the Default button rather than breaking the page.
+
+= 1.45.1 - 2026-08-23 =
+* Added: Four new widget icons — a typing bubble, a speech bubble, an AI sparkle and a voice waveform. They take your Icon color like the others.
+* Changed: New installs now use the typing bubble by default, so the widget says "type to us" at a glance. If you have already picked an icon, yours is untouched.
+* Changed: The icon list now starts with the text ones and ends with the SiteStaffr logo.
+* Changed: The Neon preset now uses the Soft shape instead of a circle.
+* Removed: The Headset icon is no longer offered — it suggested a phone channel we do not have. If you are using it, it keeps working exactly as before.
+
+= 1.44.1 - 2026-08-22 =
+* Fixed: With the Neon preset, the icon showed as black and changing the Icon color had no effect. The Icon color now works, and the glow color is used only when you have not set one.
+* Fixed: The Brand color box no longer picks up Neon's dark background, which could turn your glow black the next time you applied the preset.
+
+= 1.44.0 - 2026-08-22 =
+* Added: A "Neon" style preset for your widget and your button, alongside Round, Soft, Rounded, Square and Outline — a glowing edge around a solid surface.
+* Added: Glow color and glow strength controls under Advanced customization, so you can tune the effect rather than take it as-is.
+* Added: Neon uses your own background color. It fills in a dark one to start with, and you can change it to anything — including a light color, which now gets dark text automatically so it stays readable.
+* Changed: The Phone icon is no longer offered. SiteStaffr has no phone channel and the icon suggested visitors could call you. If you are already using it, it keeps working and is labelled "Phone (retired)".
+* Fixed: The icon no longer disappears when you hover the widget. Choosing Outline and then another preset left a hover color behind that matched the new background exactly.
+* Fixed: Saving your Button settings no longer changes your Fixed Widget's style, or the other way around.
+
+
+= 1.42.17 - 2026-08-18 =
+* Changed: Your Detailed Business Profile moved to My AI Agent → Blog Agent → Profile, on its own tab. Only the Blog Agent and AI Visibility ever read it, so it now lives with them instead of on the Settings screen.
+* Changed: Settings keeps the Agent Summary — the short text your voice and chat agent reads in every conversation — and is a shorter screen for it.
+* Changed: The Agent Summary box now fills the space the Detailed Profile left behind, instead of sitting above a large empty area.
+* Changed: The Detailed Profile and everything around it use the full width of the screen.
+* Changed: Each box is updated from its own screen. Settings updates your Agent Summary; Blog Agent -> Profile updates your Detailed Profile, with its own button and automatic option. Neither one touches the other.
+* Changed: If you had automatic updates switched on, both boxes stay switched on after upgrading.
+* Changed: Every settings screen now saves as you change it — six Save buttons are gone. Your Detailed Profile, Blog Agent settings, tracked prompts, voice greeting and both Widget & Button sections all save on their own, the way Settings already did.
+* Changed: Adding manual knowledge, adding a custom instruction and the last step of setup still have a button, because those create something rather than change a setting.
+* Fixed: Saving Business Information can no longer wipe your Detailed Profile.
+
+= 1.42.13 - 2026-08-17 =
+* Fixed: Content edited inside a page builder no longer shows as up to date when it is not. Builders that store their content outside the page itself, such as Slider Revolution, never change the page's modified date, and that date was the only thing deciding whether your agent had read the latest version. Knowledge kept saying Synced while the live page drifted.
+* Fixed: Your agent now re-reads a few pages each update to confirm they still match what it indexed, so a change made inside a builder gets picked up. Pages already indexed are not re-read all at once when you update the plugin.
+
+= 1.42.12 - 2026-08-17 =
+* Added: Settings now has an Email Notifications section — one place for every email SiteStaffr sends, with an on/off switch per event, grouped by who reads them. Any event can be pointed at its own address with "Send elsewhere".
+* Added: The AI visibility report and the "your agent stopped answering" alert can now be configured at all. The report previously used the Blog Agent's recipients without saying so, and went nowhere if no blog email was set; the alert went to your WordPress admin address, which on an agency-built site is the developer.
+* Changed: Email addresses are edited in one place instead of three. The Voice & Text and Blog Agent screens now link to Settings.
+* Changed: Blog posts ready to review and blog posts published can go to different people.
+* Changed: Nothing changes destination when you upgrade. If you never set a blog email, those notifications start switched off — which is what they already did — and one click turns them on.
+
+= 1.42.11 - 2026-08-17 =
+* Changed: Settings saves as you change it. The "Update Business Information" button is gone — your name, phone, hours and profile text all save on their own, and the card tells you when it saved.
+* Changed: Business Profile now has one control instead of three. An "Update automatically" toggle and an "Update now" button sit side by side below your profile text, running the same thing. The separate rewrite link and checkbox are gone.
+* Changed: Updating asks before it replaces wording you have written. Empty boxes are written straight away.
+* Changed: Nothing reads your site on a schedule any more. With the toggle on, an update runs a few minutes after you publish or edit a page, and a burst of edits produces one update rather than one per save.
+* Fixed: A setting changed and then abandoned is no longer lost silently.
+* Fixed: The update button rendered without its styling.
+
+= 1.42.10 - 2026-08-17 =
+* Added: One action for keeping your agent current — "Update what my agent knows" reads your new and updated pages so the AI can answer from them. Previously the only button that did this in the right order was inside the setup wizard, which you cannot get back to once setup is done.
+* Added: Automatic daily indexing, so new and edited pages are read without anyone pressing anything. Note that content edited inside a page builder does not always update the page's modified date, and changes like that cannot be detected this way.
+* Added: An opt-in for automatic profile updates, off by default. Ticked, it also rewrites your Summary and Detailed Profile from your website content whenever it changes. Left alone, nothing ever rewrites what you wrote there.
+* Changed: The Business Profile notice now counts pages your agent has not read yet and points at the action that reads them. It previously counted pages published since the profile was written and told you to regenerate the profile — which rewrote your text and indexed nothing.
+* Changed: "Generate Profile" is now an advanced control, "Rewrite profile from current knowledge", with copy saying it does not read anything new.
+* Fixed: The knowledge figure on the dashboard counted a re-synced page as out of date, and counted page-directory entries as if the page had been read. It now matches what the plugin actually indexes.
+
+= 1.42.9 - 2026-08-15 =
+* Fixed: Your agent now learns from the pages visitors actually ask about. On a new site, the job that picks which pages the agent reads was sharing a page list with the job that writes your business description — and that list deliberately skips testimonials, reviews, success stories, case studies, before-and-after and results pages. That is right for a description, which should not read like marketing copy, and exactly backwards for the agent's knowledge, where those are the pages visitors ask about most. The two now use separate lists.
+* Fixed: Raised the page limit for knowledge from 20 to 100. Seeding stopped at 20 pages regardless of how big the site was, which left larger sites with a small fraction of their content indexed.
+
+= 1.42.8 - 2026-08-15 =
+* Fixed: The AI could name a page and then refuse to link to it, most visibly while it was taking a visitor's contact details. Sites that had not indexed any content yet were telling the AI they had no page links available, so it named pages in plain words even when a working link was available for that same answer.
+* Fixed: An empty page list is no longer remembered for an hour. A single empty result could silently disable every page link on the site until it expired, with nothing reporting it.
+
+= 1.42.7 - 2026-08-15 =
+* Changed: Build and packaging changes only. No functional change for sites installed from WordPress.org.
+
+= 1.42.6 - 2026-08-14 =
+* Fixed: Voice now checks an email address before saving it. A spoken email could be stored with no @ in it at all and reach your team inside a recap that read like a qualified lead. Visitors are also no longer asked for an email more than twice — being asked repeatedly is what produced the unusable values.
+* Fixed: Links in an AI chat message now open in a new tab, and following one no longer ends the conversation. Previously a visitor who had just agreed to be contacted could click a link and the conversation would end before their details were collected, so your team received a follow-up request with no way to follow up.
+
+= 1.42.5 - 2026-08-14 =
+* Fixed: Pages built with a page builder can now be described and linked properly. The agent had only the page title to work with, so it could name the page but not say anything useful about it — even when the page's real text had already been indexed.
+
+= 1.42.4 - 2026-08-13 =
+* Fixed: Pages built with a page builder now get a proper directory entry. Their text is stored outside the usual place, which made the agent much less likely to offer the page as a link. It now reads what a visitor actually sees on the page.
+
+= 1.42.3 - 2026-08-13 =
+* Fixed: The agent could offer a link to something that was not a real page. Testimonial sliders and similar building blocks are stored as their own hidden records and were being treated as pages a visitor could visit. Anything without a real web address is now left out, and any entries created under the old rule are cleaned up automatically when you update.
+
+= 1.42.2 - 2026-08-13 =
+* Fixed: The page directory's progress read "Building… 38 of 38 done" and stayed there while it was still working. It now counts what is left to do.
+
+= 1.42.1 - 2026-08-13 =
+* Fixed: The page directory now builds itself and tells you how it is going. An existing site got nothing until someone found the "Build page directory" button, and clicking it said "38 pages queued" and then went silent. The first build now starts on its own and the progress keeps counting.
+* Fixed: A page published without a title is now filed under its web address instead of being rejected, so the agent can still match it by meaning rather than only by an exact word.
+
+= 1.42.0 - 2026-08-13 =
+* Added: Page directory. Every published page gets a one-line entry your agent can use to send a visitor straight to that page with a working link — including pages the agent has never read in full, such as a photo gallery, which is exactly where it was failing before. Build it from Knowledge → Build page directory; after that it keeps itself current as you publish, edit and delete pages.
+* Fixed: A routine content re-sync no longer wipes a page's directory entry, which would leave the page indexed but unlinkable.
 
 = 1.41.1 - 2026-08-13 =
 * Fixed: The voice minute add-on now shows its current price of $20 for 60 minutes. wp-admin had kept advertising $10 for 50 minutes, so the buy window quoted less than you would actually be charged. The running total as you change the quantity was affected too, not just the first line.
@@ -372,6 +618,12 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 * Fixed: Text chat now aborts a hung or stalled request after 30 seconds with a clear "please try again" message, instead of leaving the visitor staring at a typing indicator. Re-armed on each streamed chunk, so slow-but-alive responses are never cut off.
 
 == Upgrade Notice ==
+
+= 1.42.11 =
+Business Profile now has one control: an "Update automatically" toggle and an "Update now" button, side by side, doing the same thing. The separate rewrite link, the checkbox and the Save button are gone — Settings saves as you change it. Updating asks before it replaces wording you have written, and with the toggle on it runs a few minutes after you publish or edit a page instead of on a fixed schedule. Recommended for all sites.
+
+= 1.42.10 =
+Adds one action — "Update what my agent knows" — that reads your new and updated pages, plus automatic daily indexing so the agent keeps up without anyone pressing anything. The Business Profile notice now points at the action that actually indexes, instead of the one that rewrote your profile and indexed nothing. Nothing rewrites your Summary or Detailed Profile unless you tick the new opt-in. Recommended for all sites.
 
 = 1.41.0 =
 Adds after-hours conversations and top pages to Usage & Billing, so you can see what share of conversations arrived while you were closed, how many were qualified leads, and which pages produce them. Both also appear in your shareable usage report. Also corrects the plan prices and voice minutes shown in wp-admin. Recommended for all sites.

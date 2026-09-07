@@ -78,7 +78,9 @@ if ( ! defined( 'WPINC' ) ) {
                                     $business_fields = $wp_settings_fields['sitestaffr-settings'][ $section_id ];
                                     $hours_field   = isset( $business_fields['business_hours'] ) ? $business_fields['business_hours'] : null;
                                     $context_field = isset( $business_fields['business_context'] ) ? $business_fields['business_context'] : null;
-                                    $profile_field = isset( $business_fields['business_profile'] ) ? $business_fields['business_profile'] : null;
+                                    // The Detailed Profile is NOT rendered here. It is read only by the Blog
+                                    // Agent and the AI-Visibility tracker, never by chat or voice, and since
+                                    // 1.42.17 it lives with its readers on My AI Agent → Blog Agent → Profile.
                                     ?>
                                     <div class="sitestaffr-business-grid">
                                         <div class="sitestaffr-business-main">
@@ -117,46 +119,34 @@ if ( ! defined( 'WPINC' ) ) {
                                             $remaining_gens = method_exists( $this, 'get_remaining_description_generations' )
                                                 ? max( 0, (int) $this->get_remaining_description_generations() )
                                                 : 0;
-                                            // Pages/CPT entries published since the profile was last written.
-                                            // 0 also means "never generated" — that is a different state, not a stale one.
-                                            $new_since_identity = method_exists( $this, 'count_content_published_since_identity' )
-                                                ? (int) $this->count_content_published_since_identity()
+                                            // Pages the agent has not read, or has read a stale copy of. This is
+                                            // what the action beside it actually fixes — the old count (pages
+                                            // published since the profile was written) pointed at a button that
+                                            // rewrote prose and indexed nothing.
+                                            $needs_index = method_exists( $this, 'count_content_needing_index' )
+                                                ? (int) $this->count_content_needing_index()
                                                 : 0;
                                             $staleness_cap = SiteStaffr_Admin::IDENTITY_STALENESS_COUNT_CAP;
                                             ?>
                                             <div class="sitestaffr-business-profile-col">
                                                 <div class="sitestaffr-profile-col-head">
-                                                    <span class="sitestaffr-profile-col-title"><?php esc_html_e( 'Business Profile', 'sitestaffr' ); ?></span>
-                                                    <div class="sitestaffr-generate-card" data-remaining-generations="<?php echo esc_attr( $remaining_gens ); ?>">
-                                                        <button
-                                                            type="button"
-                                                            id="btn-settings-generate-description"
-                                                            class="button button-secondary sitestaffr-generate-btn"
-                                                            aria-describedby="sitestaffr-gen-status"
-                                                            <?php echo $remaining_gens <= 0 ? 'disabled' : ''; ?>
-                                                        >
-                                                            <span class="sitestaffr-gen-button-ripple" aria-hidden="true"></span>
-                                                            <span class="dashicons dashicons-update"></span>
-                                                            <?php esc_html_e( 'Generate Profile', 'sitestaffr' ); ?>
-                                                        </button>
-                                                        <div class="sitestaffr-gen-progress" aria-hidden="true">
-                                                            <div class="sitestaffr-gen-progress-bar"></div>
-                                                        </div>
-                                                        <p id="sitestaffr-gen-status" class="sitestaffr-gen-status" aria-live="polite"></p>
-                                                    </div>
+                                                    <span class="sitestaffr-profile-col-title"><?php esc_html_e( 'Agent Summary', 'sitestaffr' ); ?></span>
                                                 </div>
-                                                <?php if ( $new_since_identity > 0 ) : ?>
+                                                <p class="sitestaffr-profile-region-help">
+                                                    <?php esc_html_e( 'Updating reads your new and changed pages, then rewrites the Summary below from what it read. Update when you want to, or have it happen for you.', 'sitestaffr' ); ?>
+                                                </p>
+                                                <?php if ( $needs_index > 0 ) : ?>
                                                     <div class="sitestaffr-integration-notice is-warning" role="status">
                                                         <?php
-                                                        $count_label = $new_since_identity >= $staleness_cap
+                                                        $count_label = $needs_index >= $staleness_cap
                                                             ? sprintf( '%d+', $staleness_cap )
-                                                            : number_format_i18n( $new_since_identity );
+                                                            : number_format_i18n( $needs_index );
                                                         printf(
                                                             /* translators: %s is a page count, e.g. "3" or "20+". */
                                                             esc_html( _n(
-                                                                '%s new page has been published since this profile was written. Regenerate it so your agents know what changed — or edit it yourself below.',
-                                                                '%s new pages have been published since this profile was written. Regenerate it so your agents know what changed — or edit it yourself below.',
-                                                                $new_since_identity,
+                                                                '%s page has changed since your agent last read it.',
+                                                                '%s pages have changed since your agent last read them.',
+                                                                $needs_index,
                                                                 'sitestaffr'
                                                             ) ),
                                                             esc_html( $count_label )
@@ -175,18 +165,78 @@ if ( ! defined( 'WPINC' ) ) {
                                                             </p>
                                                             <?php call_user_func( $context_field['callback'], $context_field['args'] ); ?>
                                                         </div>
-
-                                                        <?php if ( $profile_field ) : ?>
-                                                            <div class="sitestaffr-profile-region sitestaffr-profile-region--body">
-                                                                <div class="sitestaffr-profile-region-head">
-                                                                    <label class="sitestaffr-profile-region-title" for="business_profile"><?php esc_html_e( 'Detailed Profile (Blog Agent)', 'sitestaffr' ); ?></label>
+                                                    </div>
+                                                    <?php
+                                                    // The two ways to run one operation, side by side: the toggle
+                                                    // runs it for you, the button runs it now. Nothing in this row
+                                                    // does anything the other does not.
+                                                    //
+                                                    // Since 1.42.17 both are scoped to the Summary above — the box
+                                                    // on THIS screen. The Detailed Profile has the same pair on
+                                                    // Blog Agent → Profile, where it lives. A control that edits a
+                                                    // field the user cannot see from here is the thing being fixed.
+                                                    ?>
+                                                    <div class="sitestaffr-profile-update" data-remaining-generations="<?php echo esc_attr( $remaining_gens ); ?>">
+                                                        <div class="sitestaffr-profile-update-row">
+                                                            <div class="sitestaffr-profile-auto sitestaffr-toggle-row">
+                                                                <label class="sitestaffr-toggle-switch">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        id="auto_update_summary"
+                                                                        name="auto_update_summary"
+                                                                        value="1"
+                                                                        <?php checked( SiteStaffr_Identity_Job::auto_summary_updates_enabled() ); ?>
+                                                                    />
+                                                                    <span class="sitestaffr-toggle-slider"></span>
+                                                                </label>
+                                                                <div class="sitestaffr-toggle-label">
+                                                                    <span><?php esc_html_e( 'Update automatically', 'sitestaffr' ); ?></span>
                                                                 </div>
-                                                                <p class="sitestaffr-profile-region-help">
-                                                                    <?php esc_html_e( 'Used by the Blog Agent to plan and write posts. Your voice and chat agent does not read this — it answers from the Summary above and your knowledge base.', 'sitestaffr' ); ?>
-                                                                </p>
-                                                                <?php call_user_func( $profile_field['callback'], $profile_field['args'] ); ?>
                                                             </div>
-                                                        <?php endif; ?>
+                                                            <button
+                                                                type="button"
+                                                                id="btn-settings-refresh-knowledge"
+                                                                class="button button-primary sitestaffr-generate-btn"
+                                                                aria-describedby="sitestaffr-gen-status"
+                                                            >
+                                                                <span class="sitestaffr-gen-button-ripple" aria-hidden="true"></span>
+                                                                <span class="dashicons dashicons-update"></span>
+                                                                <?php esc_html_e( 'Update now', 'sitestaffr' ); ?>
+                                                            </button>
+                                                        </div>
+                                                        <p class="sitestaffr-profile-auto-note">
+                                                            <?php esc_html_e( 'Updating replaces the Summary above with text written from your pages. Nothing else changes — the Blog Agent\'s Detailed Profile is updated from its own screen. Automatic updates run a few minutes after you publish or edit a page; leave that off to keep your own wording.', 'sitestaffr' ); ?>
+                                                            <?php if ( $needs_index > 0 ) : ?>
+                                                                <span class="sitestaffr-profile-update-count">
+                                                                    <?php
+                                                                    $count_label = $needs_index >= $staleness_cap
+                                                                        ? sprintf( '%d+', $staleness_cap )
+                                                                        : number_format_i18n( $needs_index );
+                                                                    printf(
+                                                                        /* translators: %s is a page count, e.g. "3" or "20+". */
+                                                                        esc_html( _n(
+                                                                            '%s page has changed since the last update.',
+                                                                            '%s pages have changed since the last update.',
+                                                                            $needs_index,
+                                                                            'sitestaffr'
+                                                                        ) ),
+                                                                        esc_html( $count_label )
+                                                                    );
+                                                                    ?>
+                                                                </span>
+                                                            <?php endif; ?>
+                                                        </p>
+                                                        <div class="sitestaffr-profile-write-confirm" hidden>
+                                                            <p class="sitestaffr-profile-write-confirm-text">
+                                                                <?php esc_html_e( 'Updating replaces your Summary. Your current wording is not kept.', 'sitestaffr' ); ?>
+                                                            </p>
+                                                            <button type="button" class="button button-primary sitestaffr-profile-write-go"><?php esc_html_e( 'Update and replace', 'sitestaffr' ); ?></button>
+                                                            <button type="button" class="button-link sitestaffr-profile-write-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
+                                                        </div>
+                                                        <div class="sitestaffr-gen-progress" aria-hidden="true">
+                                                            <div class="sitestaffr-gen-progress-bar"></div>
+                                                        </div>
+                                                        <p id="sitestaffr-gen-status" class="sitestaffr-gen-status" aria-live="polite"></p>
                                                     </div>
                                                 </div>
                                         <?php endif; ?>
@@ -220,12 +270,14 @@ if ( ! defined( 'WPINC' ) ) {
                             <?php endif; ?>
 
                             <?php if ( 'sitestaffr_business_section' === $section_id ) : ?>
+                                <?php
+                                // No Save button. Everything on this card saves as
+                                // you change it — the button sat beside "Update now"
+                                // and both read as "Update…", which is the confusion
+                                // that control was rebuilt to remove, one level up.
+                                ?>
                                 <div class="sitestaffr-settings-save-wrap">
-                                    <button type="button" id="sitestaffr-save-business-settings" class="button button-primary sitestaffr-settings-save-button">
-                                        <span class="dashicons dashicons-saved" aria-hidden="true"></span>
-                                        <span class="sitestaffr-save-business-text"><?php esc_html_e( 'Update Business Information', 'sitestaffr' ); ?></span>
-                                    </button>
-                                    <span id="sitestaffr-business-save-status" class="sitestaffr-inline-status" style="margin-left: 10px;"></span>
+                                    <span id="sitestaffr-business-save-status" class="sitestaffr-inline-status" role="status"></span>
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -234,6 +286,216 @@ if ( ! defined( 'WPINC' ) ) {
                 endforeach;
             endif;
             ?>
+
+            <?php
+            // ── Email Notifications ────────────────────────────────────────────
+            // One home for every email the plugin sends. Two of these events were
+            // previously configurable NOWHERE: the AI-visibility report silently
+            // borrowed the Blog Agent's recipients, and health alerts fell back to
+            // the WordPress admin — the developer, on an agency-built site.
+            $sitestaffr_email_config = SiteStaffr_Email_Recipients::config();
+            $sitestaffr_email_events = SiteStaffr_Email_Recipients::events();
+            $sitestaffr_health_falls = SiteStaffr_Email_Recipients::health_is_falling_back();
+            $sitestaffr_wp_admin     = SiteStaffr_Email_Recipients::wp_admin_email();
+            ?>
+            <section class="sitestaffr-settings-card sitestaffr-settings-card-email" id="sitestaffr-email-notifications">
+                <header class="sitestaffr-settings-card-header">
+                    <h2>
+                        <span class="dashicons dashicons-email-alt" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Email Notifications', 'sitestaffr' ); ?>
+                    </h2>
+                </header>
+                <div class="sitestaffr-settings-card-body">
+                    <div class="sitestaffr-email-default">
+                        <label for="sitestaffr-email-default-address"><?php esc_html_e( 'Send notifications to', 'sitestaffr' ); ?></label>
+                        <input
+                            type="email"
+                            id="sitestaffr-email-default-address"
+                            class="regular-text"
+                            value="<?php echo esc_attr( $sitestaffr_email_config['default']['email'] ); ?>"
+                            placeholder="you@example.com"
+                        />
+                        <label for="sitestaffr-email-default-cc"><?php esc_html_e( 'Also copy in', 'sitestaffr' ); ?></label>
+                        <input
+                            type="text"
+                            id="sitestaffr-email-default-cc"
+                            class="regular-text sitestaffr-notification-cc-input"
+                            value="<?php echo esc_attr( $sitestaffr_email_config['default']['cc'] ); ?>"
+                            placeholder="manager@example.com, team@example.com"
+                        />
+                        <p class="description">
+                            <?php
+                            printf(
+                                /* translators: %d: maximum number of CC addresses. */
+                                esc_html__( 'Everything below goes here unless you give it its own address. Up to %d copied addresses.', 'sitestaffr' ),
+                                (int) SiteStaffr_Email_Recipients::MAX_CC
+                            );
+                            ?>
+                        </p>
+                    </div>
+
+                    <?php if ( '' !== $sitestaffr_wp_admin ) : ?>
+                        <div class="sitestaffr-integration-notice is-warning sitestaffr-email-health-warning" role="status" <?php echo $sitestaffr_health_falls ? '' : 'hidden'; ?>>
+                            <?php
+                            printf(
+                                /* translators: %s: WordPress admin email address. */
+                                esc_html__( 'With no address set, alerts about your agent going down go to %s — your WordPress admin, which on a site built by an agency is the developer rather than you.', 'sitestaffr' ),
+                                '<strong>' . esc_html( $sitestaffr_wp_admin ) . '</strong>'
+                            );
+                            ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <table class="sitestaffr-email-events">
+                        <?php
+                        // With table-layout:fixed the column widths come from the first
+                        // row — which here is a colspan group heading, so without this
+                        // the three columns split evenly and the switch floats a third
+                        // of the card away from the label it belongs to.
+                        ?>
+                        <colgroup>
+                            <col class="sitestaffr-email-col-toggle" />
+                            <col class="sitestaffr-email-col-what" />
+                            <col class="sitestaffr-email-col-to" />
+                        </colgroup>
+                        <tbody>
+                        <?php $sitestaffr_group_shown = ''; ?>
+                        <?php foreach ( $sitestaffr_email_events as $sitestaffr_event_key => $sitestaffr_event ) : ?>
+                            <?php
+                            $sitestaffr_row = $sitestaffr_email_config['events'][ $sitestaffr_event_key ];
+                            // An address of its own is the exception, so the fields for
+                            // one stay closed until they are wanted — ten permanently
+                            // empty inputs is what made five events look like a lot.
+                            $sitestaffr_has_override = '' !== trim( (string) $sitestaffr_row['email'] )
+                                || '' !== trim( (string) $sitestaffr_row['cc'] );
+                            ?>
+                            <?php if ( $sitestaffr_group_shown !== $sitestaffr_event['group'] ) : ?>
+                                <?php $sitestaffr_group_shown = $sitestaffr_event['group']; ?>
+                                <tr class="sitestaffr-email-group">
+                                    <th colspan="3" scope="colgroup">
+                                        <?php
+                                        $sitestaffr_groups = SiteStaffr_Email_Recipients::groups();
+                                        echo esc_html( isset( $sitestaffr_groups[ $sitestaffr_group_shown ] ) ? $sitestaffr_groups[ $sitestaffr_group_shown ] : '' );
+                                        ?>
+                                    </th>
+                                </tr>
+                            <?php endif; ?>
+                            <tr class="sitestaffr-email-event<?php echo $sitestaffr_has_override ? ' has-override' : ''; ?>" data-event="<?php echo esc_attr( $sitestaffr_event_key ); ?>">
+                                <td class="sitestaffr-email-event-toggle">
+                                    <label class="sitestaffr-toggle-switch">
+                                        <input
+                                            type="checkbox"
+                                            class="sitestaffr-email-event-enabled"
+                                            id="sitestaffr-email-<?php echo esc_attr( $sitestaffr_event_key ); ?>"
+                                            <?php checked( ! empty( $sitestaffr_row['enabled'] ) ); ?>
+                                        />
+                                        <span class="sitestaffr-toggle-slider"></span>
+                                    </label>
+                                </td>
+                                <td class="sitestaffr-email-event-what">
+                                    <label for="sitestaffr-email-<?php echo esc_attr( $sitestaffr_event_key ); ?>">
+                                        <strong><?php echo esc_html( $sitestaffr_event['label'] ); ?></strong>
+                                    </label>
+                                    <span class="description"><?php echo esc_html( $sitestaffr_event['description'] ); ?></span>
+                                    <?php if ( SiteStaffr_Email_Recipients::EVENT_CONVERSATION === $sitestaffr_event_key ) : ?>
+                                        <?php
+                                        // "Which conversations" moved here with the rest of the
+                                        // conversation email settings. It decides when this event
+                                        // fires, so leaving it on the agent screen would have made
+                                        // it the one email setting still living somewhere else.
+                                        $sitestaffr_scope = SiteStaffr_Notification_Scope::from_settings( $settings );
+                                        ?>
+                                        <span class="sitestaffr-email-event-scope">
+                                            <label for="sitestaffr_notification_scope"><?php esc_html_e( 'Email me about', 'sitestaffr' ); ?></label>
+                                            <select id="sitestaffr_notification_scope">
+                                                <option value="<?php echo esc_attr( SiteStaffr_Notification_Scope::SCOPE_ALL ); ?>" <?php selected( $sitestaffr_scope, SiteStaffr_Notification_Scope::SCOPE_ALL ); ?>>
+                                                    <?php esc_html_e( 'Every conversation', 'sitestaffr' ); ?>
+                                                </option>
+                                                <option value="<?php echo esc_attr( SiteStaffr_Notification_Scope::SCOPE_QUALIFIED ); ?>" <?php selected( $sitestaffr_scope, SiteStaffr_Notification_Scope::SCOPE_QUALIFIED ); ?>>
+                                                    <?php esc_html_e( 'Qualified leads only', 'sitestaffr' ); ?>
+                                                </option>
+                                            </select>
+                                            <span class="description">
+                                                <?php esc_html_e( 'Qualified means they left a phone number or email. Either way, every conversation still appears in your dashboard.', 'sitestaffr' ); ?>
+                                            </span>
+                                        </span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="sitestaffr-email-event-to-cell">
+                                    <?php
+                                    // The row says where it goes. That is the question the
+                                    // owner actually has, it belongs on the right where
+                                    // there was nothing but empty card, and it means the
+                                    // address fields only have to appear when changing it.
+                                    list( $sitestaffr_to, $sitestaffr_cc ) = SiteStaffr_Email_Recipients::resolve( $sitestaffr_event_key );
+                                    ?>
+                                    <span class="sitestaffr-email-event-current<?php echo $sitestaffr_has_override ? '' : ' is-inherited'; ?>">
+                                        <?php if ( '' !== $sitestaffr_to ) : ?>
+                                            <?php echo esc_html( $sitestaffr_to ); ?>
+                                            <?php if ( ! empty( $sitestaffr_cc ) ) : ?>
+                                                <?php
+                                                // Copied addresses are recipients too. Showing only
+                                                // the primary meant a CC was invisible everywhere
+                                                // except the field it was typed into.
+                                                ?>
+                                                <span class="sitestaffr-email-event-plus" title="<?php echo esc_attr( implode( ', ', $sitestaffr_cc ) ); ?>">
+                                                    <?php
+                                                    printf(
+                                                        /* translators: %d: number of additional copied recipients. */
+                                                        esc_html( _n( '+%d more', '+%d more', count( $sitestaffr_cc ), 'sitestaffr' ) ),
+                                                        (int) count( $sitestaffr_cc )
+                                                    );
+                                                    ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        <?php else : ?>
+                                            <em><?php esc_html_e( 'No address set', 'sitestaffr' ); ?></em>
+                                        <?php endif; ?>
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="button-link sitestaffr-email-event-elsewhere"
+                                        aria-expanded="<?php echo $sitestaffr_has_override ? 'true' : 'false'; ?>"
+                                    ><?php echo $sitestaffr_has_override ? esc_html__( 'Use the default', 'sitestaffr' ) : esc_html__( 'Change', 'sitestaffr' ); ?></button>
+                                    <span class="sitestaffr-email-event-to" <?php echo $sitestaffr_has_override ? '' : 'hidden'; ?>>
+                                        <input
+                                            type="email"
+                                            class="sitestaffr-email-event-address"
+                                            value="<?php echo esc_attr( $sitestaffr_row['email'] ); ?>"
+                                            placeholder="<?php esc_attr_e( 'Send this one to…', 'sitestaffr' ); ?>"
+                                            aria-label="<?php
+                                                /* translators: %s: the notification event name. */
+                                                echo esc_attr( sprintf( __( 'Send %s to a different address', 'sitestaffr' ), $sitestaffr_event['label'] ) );
+                                            ?>"
+                                        />
+                                        <input
+                                            type="text"
+                                            class="sitestaffr-email-event-cc sitestaffr-notification-cc-input"
+                                            value="<?php echo esc_attr( $sitestaffr_row['cc'] ); ?>"
+                                            placeholder="<?php esc_attr_e( 'Copy in (optional)', 'sitestaffr' ); ?>"
+                                            aria-label="<?php
+                                                /* translators: %s: the notification event name. */
+                                                echo esc_attr( sprintf( __( 'Copy others in on %s', 'sitestaffr' ), $sitestaffr_event['label'] ) );
+                                            ?>"
+                                        />
+                                    </span>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+
+                    <div class="sitestaffr-settings-save-wrap">
+                        <span id="sitestaffr-email-save-status" class="sitestaffr-inline-status" role="status"></span>
+                    </div>
+
+                    <p class="description sitestaffr-email-footnote">
+                        <?php esc_html_e( 'Your welcome email is sent once when you sign up and is not listed here.', 'sitestaffr' ); ?>
+                        <button type="button" id="sitestaffr-email-send-test" class="button button-secondary"><?php esc_html_e( 'Send a test email', 'sitestaffr' ); ?></button>
+                        <span id="sitestaffr-email-test-status" class="sitestaffr-inline-status" role="status"></span>
+                    </p>
+                </div>
+            </section>
 
             <?php
             // ── Account & Connection — the first production-visible service-

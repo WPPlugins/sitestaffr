@@ -125,6 +125,13 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         // Delete old chunks before re-syncing.
         SiteStaffr_Knowledge_Manager::delete_post_chunks( $post_id );
 
+        // A card is derived from the same published page this sync is walking,
+        // so it rides along rather than being a second thing to remember. Queue
+        // only — the cron worker builds it, and enqueue() is idempotent.
+        if ( class_exists( 'SiteStaffr_Page_Cards' ) ) {
+            SiteStaffr_Page_Cards::enqueue( $post_id );
+        }
+
         $post = get_post( $post_id );
 
         // Return chunk texts for JS to feed back one at a time.
@@ -531,5 +538,85 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         update_option( 'sitestaffr_settings', $settings );
 
         wp_send_json_success();
+    }
+
+    /**
+     * Queue a page card for every eligible published item.
+     *
+     * Queues only — the cron worker does the building, so a site with hundreds
+     * of pages cannot time out an admin request.
+     *
+     * @return void
+     */
+    public function ajax_page_cards_backfill() {
+        if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        SiteStaffr_Page_Cards::queue_backfill();
+
+        wp_send_json_success( self::page_cards_status_payload() );
+    }
+
+    /**
+     * Progress for the page directory, polled while the queue drains.
+     *
+     * The backfill only ever reported "38 pages queued" and then went silent —
+     * the queue drains on cron, so the screen that started the work showed
+     * nothing about whether any of it finished, and a reload showed less than
+     * that. This is the missing half.
+     *
+     * @return void
+     */
+    public function ajax_page_cards_status() {
+        if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        wp_send_json_success( self::page_cards_status_payload() );
+    }
+
+    /**
+     * Shared status shape, so the backfill response and the poll cannot drift.
+     *
+     * @return array
+     */
+    public static function page_cards_status_payload() {
+        $status = SiteStaffr_Page_Cards::get_status();
+
+        if ( $status['queued'] > 0 ) {
+            // Progress comes from the QUEUE, not the card count. On a rebuild
+            // every card already exists from the first second, so counting cards
+            // reported "Building… 38 of 38 done" and sat there — true on both
+            // numbers and useless as progress. What is left to do is the queue.
+            $done = max( 0, $status['total'] - $status['queued'] );
+            /* translators: 1: pages processed so far, 2: total pages. */
+            $message = sprintf( __( 'Building… %1$d of %2$d done', 'sitestaffr' ), $done, $status['total'] );
+        } elseif ( $status['total'] > 0 && $status['built'] >= $status['total'] ) {
+            /* translators: %d: number of pages in the directory. */
+            $message = sprintf( _n( '%d page', '%d pages', $status['built'], 'sitestaffr' ), $status['built'] );
+        } elseif ( $status['built'] > 0 ) {
+            /* translators: 1: pages built, 2: total pages. */
+            $message = sprintf( __( '%1$d of %2$d pages', 'sitestaffr' ), $status['built'], $status['total'] );
+        } else {
+            $message = __( 'Not built yet', 'sitestaffr' );
+        }
+
+        $status['message'] = $message;
+        $status['done']    = ( 0 === $status['queued'] );
+
+        return $status;
     }
 }

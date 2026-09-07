@@ -110,7 +110,7 @@ class SiteStaffr_Leads {
 	/**
 	 * Flag a completed conversation as a qualified lead when it meets the bar.
 	 *
-	 * Hooked to `sitestaffr_call_completed`. Excludes onboarding-persona and test
+	 * Hooked to `sitestaffr_call_completed`. Excludes test
 	 * conversations. Stores the authoritative function-call contact fields so the
 	 * leads list and CSV never re-parse the AI narrative.
 	 *
@@ -138,7 +138,7 @@ class SiteStaffr_Leads {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 
-		// Exclude onboarding (SiteStaffr's own signup flow) and test calls.
+		// Exclude test calls.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				'SELECT persona, is_test_call, ai_summary FROM %i WHERE id = %d',
@@ -146,7 +146,7 @@ class SiteStaffr_Leads {
 				$call_id
 			)
 		);
-		if ( ! $row || 'onboarding' === $row->persona || (int) $row->is_test_call === 1 ) {
+		if ( ! $row || (int) $row->is_test_call === 1 ) {
 			return;
 		}
 
@@ -268,7 +268,6 @@ class SiteStaffr_Leads {
 				 WHERE is_qualified_lead = 1
 				   AND is_test_call = 0
 				   AND deleted_at IS NULL
-				   AND persona != 'onboarding'
 				 ORDER BY created_at DESC",
 				$calls_table
 			)
@@ -353,7 +352,6 @@ class SiteStaffr_Leads {
 				 WHERE is_qualified_lead = 1
 				   AND is_test_call = 0
 				   AND deleted_at IS NULL
-				   AND persona != 'onboarding'
 				   AND created_at >= %s
 				   AND created_at < %s
 				 ORDER BY created_at DESC",
@@ -366,15 +364,20 @@ class SiteStaffr_Leads {
 
 	/**
 	 * Whether a call row counts as a captured lead (the single PHP-side
-	 * definition — onboarding-persona conversations are excluded because
-	 * their contact capture is SiteStaffr's own signup flow, not a visitor).
+	 * definition).
 	 *
-	 * @param object $call Call row (needs is_qualified_lead + persona).
+	 * ⚠️ `onboarding` used to be excluded here and in every lead query, from the days when it was
+	 * OUR hardcoded persona on OUR marketing site. It is an ordinary button key now, which any
+	 * site owner can choose — and excluding it meant their signup conversations were captured,
+	 * stored, and then missing from the dashboard that exists to show them (Mario, 2026-08-27).
+	 * If we ever want our own signups kept out of our own numbers, that is a per-button flag,
+	 * not a magic key.
+	 *
+	 * @param object $call Call row (needs is_qualified_lead).
 	 * @return bool
 	 */
 	public static function is_captured( $call ) {
-		return ! empty( $call->is_qualified_lead )
-			&& ( ! isset( $call->persona ) || 'onboarding' !== sanitize_key( $call->persona ) );
+		return ! empty( $call->is_qualified_lead );
 	}
 
 	/**
@@ -411,7 +414,6 @@ class SiteStaffr_Leads {
 				 WHERE is_qualified_lead = 1
 				   AND is_test_call = 0
 				   AND deleted_at IS NULL
-				   AND persona != 'onboarding'
 				   AND created_at >= %s
 				   AND created_at < %s",
 				$calls_table,
@@ -436,8 +438,7 @@ class SiteStaffr_Leads {
 				"SELECT MIN(created_at) FROM %i
 				 WHERE is_qualified_lead = 1
 				   AND is_test_call = 0
-				   AND deleted_at IS NULL
-				   AND persona != 'onboarding'",
+				   AND deleted_at IS NULL",
 				$calls_table
 			)
 		);
@@ -490,8 +491,7 @@ class SiteStaffr_Leads {
 		$scope = "id = %d
 			AND is_qualified_lead = 1
 			AND is_test_call = 0
-			AND deleted_at IS NULL
-			AND persona != 'onboarding'";
+			AND deleted_at IS NULL";
 
 		if ( $handled ) {
 			$result = $wpdb->query(
@@ -578,12 +578,27 @@ class SiteStaffr_Leads {
 		}
 
 		$text = stripslashes( (string) $ai_summary );
+		// ⚠️ Cell boundaries must become a separator BEFORE tags are stripped. The recap is a
+		// table now, and `</td>` was not in this list, so a row's two cells were concatenated
+		// with nothing between them: a recap whose first row is Name / Priya Raman produced the
+		// line "NamePriya Raman", which no colon-anchored label test could recognise, so it was
+		// returned as the visitor's interest and rendered under "Interested in" (staging,
+		// 2026-08-30 — and the same string was reported from production earlier).
+		$text = preg_replace( '/<\s*\/\s*(td|th)\s*>/i', "\t", $text );
 		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
 		$text = wp_strip_all_tags( $text );
 
 		foreach ( preg_split( '/\n/', $text ) as $line ) {
-			$line = trim( preg_replace( '/\s+/', ' ', $line ) );
+			$line = trim( preg_replace( '/[ \t]*\t[ \t]*/', "\t", $line ) );
+			$line = trim( preg_replace( '/[^\S\t]+/', ' ', $line ) );
 			if ( '' === $line ) {
+				continue;
+			}
+			// A label/value row carries no narrative intent, whatever the label is called. Testing
+			// the SHAPE rather than a list of known labels is deliberate: the old list had to be
+			// kept in step with the recap's wording, and a button declaring its own fields emits
+			// labels ("Business website address") that no such list would ever contain.
+			if ( false !== strpos( $line, "\t" ) ) {
 				continue;
 			}
 			// Skip pure label lines — we want the narrative intent line.
@@ -931,7 +946,6 @@ class SiteStaffr_Leads {
 				"SELECT ai_summary, is_qualified_lead FROM %i
 				 WHERE is_test_call = 0
 				   AND deleted_at IS NULL
-				   AND persona != 'onboarding'
 				   AND ai_summary IS NOT NULL AND ai_summary != ''",
 				$calls_table
 			)
@@ -992,7 +1006,6 @@ class SiteStaffr_Leads {
 				 WHERE is_qualified_lead = 0
 				   AND is_test_call = 0
 				   AND deleted_at IS NULL
-				   AND persona != 'onboarding'
 				   AND ai_summary IS NOT NULL AND ai_summary != ''",
 				$calls_table
 			)

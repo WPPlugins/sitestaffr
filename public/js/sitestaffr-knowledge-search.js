@@ -13,6 +13,29 @@ var SiteStaffrKnowledgeSearch = (function() {
     var TIMEOUT_MS = 8000;
 
     /**
+     * Rides along on every search result so the model's next turn keeps the
+     * visitor's language.
+     *
+     * A function_call_output is the last thing in context before response.create,
+     * which makes it the strongest lever available on the very next turn. Staging
+     * 2026-08-23: a fully Spanish voice conversation flipped to English the instant
+     * search_knowledge returned — English chunk text re-anchored the reply language
+     * even though the prompt's CORE RULES already said to match the visitor. The
+     * realtime mini model weights a short, adjacent reminder far more reliably than
+     * a bullet buried in a long section.
+     *
+     * Present on every branch: an empty or failed search still produces a
+     * visitor-facing turn, and that turn must stay in the visitor's language too.
+     *
+     * ⚠️ State it SYMMETRICALLY. The first version leaned on "these results are
+     * English, so your reply is not", which holds only while the visitor speaks
+     * something else. Loria Medical, prod, 2026-09-06: an English caller got two
+     * post-search replies in Spanish and one in French. Never name a language
+     * this reminder forbids.
+     */
+    var LANGUAGE_REMINDER = 'These results are website copy, usually in English. The source language never decides yours: reply in the SAME language the visitor has been speaking, exactly as before this search — if the visitor has been speaking English, reply in English. A search result is never a reason to change language in either direction.';
+
+    /**
      * Get the knowledge search nonce from whichever widget data is available.
      */
     function getNonce() {
@@ -100,10 +123,13 @@ var SiteStaffrKnowledgeSearch = (function() {
      */
     function formatForFunctionOutput(result) {
         if (!result.success) {
-            return JSON.stringify({ error: result.error || 'Search unavailable' });
+            return JSON.stringify({
+                error: result.error || 'Search unavailable',
+                language_reminder: LANGUAGE_REMINDER,
+            });
         }
         if (!result.chunks || result.chunks.length === 0) {
-            return JSON.stringify({ results: [] });
+            return JSON.stringify({ results: [], language_reminder: LANGUAGE_REMINDER });
         }
         var formatted = result.chunks.map(function(chunk) {
             return {
@@ -114,6 +140,7 @@ var SiteStaffrKnowledgeSearch = (function() {
         return JSON.stringify({
             results: formatted,
             reminder: 'Verify the chunk\'s listed items AND quantities exactly match the visitor\'s request before quoting any price. A chunk for a different quantity has a different price — do not use it. Never add individual prices together.',
+            language_reminder: LANGUAGE_REMINDER,
         });
     }
 

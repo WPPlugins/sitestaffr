@@ -26,9 +26,33 @@
 	'use strict';
 
 	// GTM dataLayer helpers — shared across widget, button, core, and text-chat JS.
+	//
+	// Every dataLayer.push in the plugin composes this, so a key added here appears on every
+	// existing and future event. That is deliberate: attributing conversations to buttons with
+	// a GTM tag per button would mean twenty buttons across five event types = a hundred tags.
+	// One dataLayer variable, added once to the tags the owner already has, covers every button
+	// they will ever create.
+	//
+	// `buttonKey` mirrors the `persona` the conversation is sent with — same identifier, so GA4
+	// and the conversations table's `persona` column can be read against each other. It falls
+	// back to 'default' rather than '' for the same reason the request does: a blank dimension
+	// on the majority of traffic is worse than a named one.
 	window._sitestaffrGTM = window._sitestaffrGTM || {
+		buttonKey: '',
+
+		// Called when a conversation is opened, before the first event fires. A conversation
+		// starts from exactly one button or the floating widget, never both, so a single
+		// module-level value is sufficient even on a page carrying several buttons.
+		setButtonKey: function (key) {
+			window._sitestaffrGTM.buttonKey = key || '';
+		},
+
 		pageContext: function () {
-			return { sitestaffr_page_url: window.location.href, sitestaffr_page_title: document.title || '' };
+			return {
+				sitestaffr_page_url: window.location.href,
+				sitestaffr_page_title: document.title || '',
+				sitestaffr_button_key: window._sitestaffrGTM.buttonKey || 'default'
+			};
 		}
 	};
 
@@ -74,6 +98,28 @@
 		};
 	})();
 
+	/**
+	 * Rides along on every function_call_output the widget sends.
+	 *
+	 * A function_call_output is the last thing in context before response.create,
+	 * so whatever language it is written in competes directly with the visitor's.
+	 * Staging 2026-08-23: an English search result flipped a fully Spanish call to
+	 * English on the very next turn.
+	 *
+	 * The lifecycle outputs are the same hazard. Several are synthesized HERE and
+	 * never touch the middleware, so no server-side prompt fix can reach them —
+	 * and the worst offender hands the model a quoted English line to say outright
+	 * ('...ask "Anything else?"'). Attaching this at the single send point covers
+	 * every branch, including ones added later.
+	 *
+	 * ⚠️ State it SYMMETRICALLY. The first version read "the system speaks English
+	 * — that is NOT the language of your reply", which holds only while the
+	 * visitor speaks something else. Loria Medical, prod, 2026-09-06: an English
+	 * caller got four replies in Spanish and French, each right after a
+	 * function_call_output. Never name a language this reminder forbids.
+	 */
+	var LANGUAGE_REMINDER = 'System instructions are always written in English — that tells you nothing about your reply language. Continue in the visitor\'s language, exactly as before this tool call; if the visitor has been speaking English, continue in English.';
+
 	// Skip retrieval for questions answerable from the system prompt.
 	var PAGE_SCOPED_SKIP_PATTERNS = [
 		/\b(office hours|business hours|when .*(open|close))\b/i,
@@ -107,6 +153,20 @@
 				pluginUrl: config.pluginUrl || '',
 				channelSource: config.channelSource || 'widget',
 				persona: config.persona || '',
+				// ⚠️ WITHOUT THIS LINE THE VOICE AGENT SILENTLY DROPS EVERY CUSTOM FIELD.
+				//
+				// This object is a whitelist, and `contactFields` was not on it. So
+				// createEmptyContactMemory() — whose own comment says it is "built from the
+				// fields the BUTTON declared" — could never see them, and always fell back to
+				// the standard name/phone/email/reason. handleFunctionCall() then only writes a
+				// key contactMemory already holds, so an update_contact_field call for
+				// business_name or website_url was discarded without a word: no card row, no
+				// stored value, and no error the visitor or the model could see.
+				//
+				// It presented as "only those two fields never display" on voice while text
+				// worked perfectly, because SiteStaffrTextChat keeps the whole config object
+				// instead of re-listing its keys (Mario, live voice call, 2026-08-30).
+				contactFields: Array.isArray(config.contactFields) ? config.contactFields : [],
 			};
 
 			// Auth token (fetched dynamically when needed)
@@ -147,6 +207,13 @@
 			this.customGreetingText = '';
 			this.sessionTools = []; // Function calling tools from middleware
 			this.contactMemory = this.createEmptyContactMemory();
+			// Fields the visitor REFUSED. Kept beside contactMemory, not inside it:
+			// handleFunctionCall only writes a key contactMemory already holds, and a
+			// refusal is not a value. Rendered into VISITOR CONTEXT so it is restated
+			// on every capture and every mode transition — a decline that lived only in
+			// the conversation history did not survive either (Loria voice 2026-08-29,
+			// where the visitor was asked for an email four times).
+			this.declinedFields = [];
 			this.searchItemIds = []; // Track search_knowledge item IDs for chunk cleanup
 			this.conversationItemIds = []; // Track message item IDs for context trimming
 			this.searchingCount = 0;
@@ -663,6 +730,7 @@
 				this.currentAiText = '';
 				this.realtimeUsageTotals = this.createEmptyRealtimeUsageTotals();
 				this.contactMemory = this.createEmptyContactMemory();
+				this.declinedFields = [];
 				this._qualifiedLeadFired = false;
 				this._reconnectAttempts = 0;
 				this._rateLimitRetries = 0;
@@ -1189,7 +1257,15 @@
 				this.sessionModes = sessionData.data.modes || null;
 				this.toolsByMode = sessionData.data.tools_by_mode || null;
 				this.lifecycleResponses = sessionData.data.lifecycle_responses || null;
-				this.conversationMode = 'greeting';
+				// ⚠️ Adopt the mode the SERVER opened the session in. This was hardcoded to
+				// 'greeting', so a collection button — whose session starts in 'collecting' —
+				// got the right instructions with the wrong client-side state, and the first
+				// real transition would have re-sent instructions for a mode it was already in.
+				this.conversationMode = ( sessionData.data.start_mode
+					&& this.sessionModes
+					&& this.sessionModes[ sessionData.data.start_mode ] )
+					? sessionData.data.start_mode
+					: 'greeting';
 				// Strip VISITOR_CONTEXT placeholder from the initial instructions (empty at session start)
 				if (this.sessionInstructions) {
 					this.sessionInstructions = this.sessionInstructions.replace('{{VISITOR_CONTEXT}}', '');
@@ -1314,10 +1390,115 @@
 			if (value(fields.email))    lines.push('Email: ' + value(fields.email));
 			if (value(fields.reason))   lines.push('Reason: ' + value(fields.reason));
 			if (value(fields.location)) lines.push('Location: ' + value(fields.location));
-			if (lines.length === 0) {
-				return '## VISITOR CONTEXT\nNothing captured yet — no name, phone, email, reason, or location on file.\n\n';
+			var body = lines.length === 0
+				? 'Nothing captured yet — no name, phone, email, reason, or location on file.'
+				: 'These are ON FILE and settled. NEVER ask for any of them again, in any wording, '
+					+ 'and never ask the visitor to repeat or confirm one.\n' + lines.join('\n');
+			return '## VISITOR CONTEXT\n' + body + '\n\n'
+				+ this.formatDeclinedContext() + this.formatClosedContext();
+		}
+
+		/**
+		 * Is this field settled — captured or refused?
+		 *
+		 * The same definition begin_contact_collection uses, so the prompt and the
+		 * tool result can never disagree about whether collecting is finished.
+		 */
+		isFieldSettled(field) {
+			var value = (this.contactMemory || {})[field];
+			if (typeof value === 'string' && value.trim()) return true;
+			return (this.declinedFields || []).indexOf(field) !== -1;
+		}
+
+		/**
+		 * Has every contact field been settled?
+		 *
+		 * `reason` is excluded: it is captured silently from what the visitor already
+		 * said and is never asked for, so a missing reason must not hold collection
+		 * open. Every OTHER key in contactMemory counts — a button that declares
+		 * business_name is not finished when name/phone/email are on file.
+		 *
+		 * name/phone/email are required even when contactMemory does not list them,
+		 * matching the shipped begin_contact_collection gate. The effect is
+		 * conservative in one direction only: a button declaring a subset never
+		 * reports closed, which loses the extra hardening but never closes early.
+		 */
+		isCollectionClosed() {
+			var required = { name: true, phone: true, email: true };
+			var memory = this.contactMemory || {};
+			for (var key in memory) {
+				if (memory.hasOwnProperty(key)) required[key] = true;
 			}
-			return '## VISITOR CONTEXT\n' + lines.join('\n') + '\n\n';
+			delete required.reason;
+
+			var fields = Object.keys(required);
+			if (fields.length === 0) return false;
+			for (var i = 0; i < fields.length; i++) {
+				if (!this.isFieldSettled(fields[i])) return false;
+			}
+			return true;
+		}
+
+		/**
+		 * State the end of collection, once it has actually ended.
+		 *
+		 * Loria Medical voice 2026-08-31: name, phone and email were all on file and
+		 * confirmed, and the agent asked for contact details three more times —
+		 * twice offering a "phone or email" choice that included the number it was
+		 * already holding. Nothing anywhere said collecting was OVER; the prompt
+		 * only said each individual field was captured, and a mini model reads that
+		 * as a fact about a field rather than as a boundary on its own behavior.
+		 *
+		 * The trigger to guard is specific: the visitor accepts a follow-up offer,
+		 * and the model reaches for the collection script because that is what an
+		 * acceptance usually means. So this block does not only forbid the ask — it
+		 * says what to do with the acceptance instead. Keep the wording in sync with
+		 * buildVisitorContext in the middleware
+		 * (services/prompt-sections/visitor-context.js).
+		 */
+		formatClosedContext() {
+			if (!this.isCollectionClosed()) return '';
+
+			return '## COLLECTION IS CLOSED\n'
+				+ 'You have everything you need from this visitor. Collecting is FINISHED for the rest of '
+				+ 'this conversation — you may never ask for a name, phone, email, or any other contact '
+				+ 'detail again, in any wording, for any reason, no matter what the visitor asks for next.\n'
+				+ '- **When the visitor accepts a follow-up on a new topic**, do NOT restart collection and '
+				+ 'do NOT ask how to reach them. Add the topic to the reason with update_contact_field, tell '
+				+ 'them the team will follow up on it, and ask if there is anything else you can help with.\n'
+				+ '- Never offer a "phone or email" choice, never ask them to repeat or confirm a value, and '
+				+ 'never read their details back.\n\n';
+		}
+
+		/**
+		 * Render the fields the visitor refused, as a do-not-ask list.
+		 *
+		 * A decline used to exist only as conversation history the model had to
+		 * re-read and re-honor every turn, and it survived neither a mode
+		 * transition nor a small model's attention — Loria Medical voice
+		 * 2026-08-29 declined email twice and was asked twice more. Rendering it
+		 * here makes it state: this block rides along with VISITOR CONTEXT, which
+		 * is re-injected on every capture and every mode transition, so the
+		 * refusal is restated in whatever mode the model happens to be in.
+		 *
+		 * A decline suppresses ASKING, not ACCEPTING: if the visitor volunteers
+		 * the value later, capture wins and the field drops off this list. Keep
+		 * the wording in sync with buildVisitorContext in the middleware
+		 * (services/prompt-sections/visitor-context.js).
+		 */
+		formatDeclinedContext() {
+			var fields = this.contactMemory || {};
+			var declined = (this.declinedFields || []).filter(function (key) {
+				if (typeof key !== 'string' || !key.trim()) return false;
+				var captured = fields[key.trim()];
+				return !(typeof captured === 'string' && captured.trim());
+			}).map(function (key) { return key.trim(); });
+
+			if (declined.length === 0) return '';
+
+			var unique = declined.filter(function (key, i) { return declined.indexOf(key) === i; });
+			return '## DECLINED — NEVER ASK AGAIN\nThe visitor refused these: ' + unique.join(', ')
+				+ '. Do NOT ask for them again, do NOT rephrase the ask, do NOT raise them later "just in case", and do NOT mention them. If a declined field is the only one left, collecting is finished.\n\n';
 		}
 
 		/**
@@ -1409,9 +1590,27 @@
 				item: {
 					type: 'function_call_output',
 					call_id: callId,
-					output: JSON.stringify(output)
+					output: JSON.stringify(this.withLanguageReminder(output))
 				}
 			});
+		}
+
+		/**
+		 * Attach the language reminder to a function_call_output payload.
+		 *
+		 * Non-objects are passed through untouched, and an explicit reminder
+		 * already on the payload wins — the knowledge-search formatter sets its
+		 * own and must not be double-written.
+		 */
+		withLanguageReminder(payload) {
+			if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+				return payload;
+			}
+			if (payload.language_reminder) {
+				return payload;
+			}
+			payload.language_reminder = LANGUAGE_REMINDER;
+			return payload;
 		}
 
 		/**
@@ -1886,23 +2085,12 @@
 				return text;
 			}
 			// Optional trailing call parens cover "end_session()" style emissions.
-			const toolTokens = /\b(?:end_session|update_contact_field|search_knowledge|begin_contact_collection|begin_answering|begin_farewell)\b\s*(?:\([^)]*\))?/gi;
+			const toolTokens = /\b(?:end_session|update_contact_field|decline_contact_field|search_knowledge|begin_contact_collection|begin_answering|begin_farewell)\b\s*(?:\([^)]*\))?/gi;
 			return text
 				.replace(toolTokens, '')
 				.replace(/\s+([.,!?;:])/g, '$1')
 				.replace(/\s{2,}/g, ' ')
 				.trim();
-		}
-
-		sendFunctionCallOutput(callId, payload) {
-			this.sendMessage({
-				type: 'conversation.item.create',
-				item: {
-					type: 'function_call_output',
-					call_id: callId,
-					output: JSON.stringify(payload)
-				}
-			});
 		}
 
 		/**
@@ -1939,6 +2127,40 @@
 							}
 						}
 
+						// Email validation, for the same reason the phone guard above
+						// exists. The realtime model is a mini model and treats the
+						// prompt's "must have user@domain.tld" as advice — the very
+						// next prompt line says "if visitor insists, accept". On
+						// 2026-08-14 it saved a spoken-form string carrying no @ at
+						// all, and that string reached the team as the visitor's
+						// email address. A rule the model may decline to follow is
+						// not a guard; this is.
+						if (field === 'email') {
+							stringValue = stringValue.trim();
+							if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(stringValue)) {
+								this._emailRejections = (this._emailRejections || 0) + 1;
+
+								// Bounded deliberately. Badgering is what produced the
+								// junk value: the visitor had already given a phone and
+								// twice said he preferred a call, and was asked for an
+								// email three times anyway. An unbounded retry turns a
+								// rejection into exactly that loop.
+								if (this._emailRejections >= 2) {
+									this.sendFunctionCallOutput(callId, {
+										success: false,
+										message: 'Still not a valid email address. Stop asking for an email and do not raise it again — continue with the details you already have.'
+									});
+									break;
+								}
+
+								this.sendFunctionCallOutput(callId, {
+									success: false,
+									message: 'Not a valid email address: "' + stringValue + '" has no @ and domain. Ask the visitor once more, then save the address itself (name@domain.com) — never the words as you heard them spoken.'
+								});
+								break;
+							}
+						}
+
 						var changed = this.contactMemory[field] !== stringValue;
 						this.contactMemory[field] = stringValue;
 						if (changed) {
@@ -1962,25 +2184,25 @@
 							}
 						}
 						// GTM dataLayer: lead field captured
-						(window.dataLayer = window.dataLayer || []).push({
+						(window.dataLayer = window.dataLayer || []).push(Object.assign({
 							event: 'sitestaffr_lead_captured',
 							sitestaffr_field: field,
 							sitestaffr_mode: 'voice',
 							sitestaffr_session_id: this.sessionId,
-						});
+						}, window._sitestaffrGTM.pageContext()));
 
 						// GTM dataLayer: qualified lead (name + phone or name + email)
 						if (!this._qualifiedLeadFired && this.contactMemory.name) {
 							if (this.contactMemory.phone || this.contactMemory.email) {
 								this._qualifiedLeadFired = true;
 								var qualifiedFields = Object.keys(this.contactMemory).filter(function(k) { return !!this.contactMemory[k]; }.bind(this));
-								(window.dataLayer = window.dataLayer || []).push({
+								(window.dataLayer = window.dataLayer || []).push(Object.assign({
 									event: 'sitestaffr_qualified_lead',
 									sitestaffr_mode: 'voice',
 									sitestaffr_session_id: this.sessionId,
 									sitestaffr_fields_captured: qualifiedFields,
 									sitestaffr_service_interest: this.contactMemory.reason || '',
-								});
+								}, window._sitestaffrGTM.pageContext()));
 							}
 						}
 
@@ -2096,11 +2318,38 @@
 				}
 
 
+				case 'decline_contact_field': {
+					// The refusal has to become state. Storing it here is what puts it in
+					// VISITOR CONTEXT on the next refresh, which is the only thing that
+					// survives a mode transition — the model's own memory of the refusal
+					// does not (Loria voice 2026-08-29).
+					var declinedField = (args && typeof args.field === 'string') ? args.field.trim() : '';
+					if (declinedField) {
+						if (!this.declinedFields) this.declinedFields = [];
+						if (this.declinedFields.indexOf(declinedField) === -1) {
+							this.declinedFields.push(declinedField);
+						}
+						this.refreshVisitorContext();
+						this.sendFunctionCallOutput(callId, {
+							success: true,
+							message: 'Recorded — the visitor declined ' + declinedField
+								+ '. NEVER ask for it again, do not rephrase the ask, and do not raise it later. '
+								+ 'If it was the last field missing, collecting is finished: acknowledge warmly and ask if there is anything else you can help with.'
+						});
+					} else {
+						this.sendFunctionCallOutput(callId, {
+							success: false,
+							message: 'No field named — nothing recorded. Do not ask the visitor which field they declined.'
+						});
+					}
+					// response.create deferred to response.done handler
+					break;
+				}
+
 				case 'begin_contact_collection': {
 					var bccResponse = (this.lifecycleResponses && this.lifecycleResponses.begin_contact_collection)
 						|| 'Collection mode active.';
 					var mem = this.contactMemory || {};
-					var hasName = !!mem.name;
 					// "Nothing left to collect" means every contact field is already on
 					// file — NOT merely a name plus one method. Treating name+phone as
 					// complete locked the widget out of collecting mode for the rest of
@@ -2108,16 +2357,34 @@
 					// instructions, which carry update_contact_field but none of the
 					// spelling / spell-back / single-confirmation rules. That is how
 					// "S-I-N-G-H-S" was stored as "sings" (Loria Medical 2026-08-08).
-					var nothingLeftToCollect = hasName && !!mem.phone && !!mem.email;
+					// A declined field counts as settled, not missing. Without this a visitor
+					// who refuses email keeps the widget "incomplete" forever, so every
+					// begin_contact_collection drops back into collecting mode — the one mode
+					// whose whole job is to ask for the missing field (Loria voice 2026-08-29).
+					var declined = this.declinedFields || [];
+					var nothingLeftToCollect = this.isCollectionClosed();
+					var declinedNote = declined.length
+						? ' The visitor declined: ' + declined.join(', ') + ' — NEVER ask for those again.'
+						: '';
 					if (nothingLeftToCollect) {
 						var allFields = [];
 						if (mem.name) allFields.push('name: ' + mem.name);
 						if (mem.phone) allFields.push('phone: ' + mem.phone);
 						if (mem.email) allFields.push('email: ' + mem.email);
 						if (mem.reason) allFields.push('reason: ' + mem.reason);
+						// ⚠️ No form of the word "confirm" here. This string is the last thing
+						// in context before the model speaks, and "Confirm the follow-up
+						// inline" came straight back out as "Let's confirm: could you provide
+						// the best phone number or email for us to reach you?" — after which
+						// the visitor read out a number the widget had held for three minutes
+						// (Loria Medical voice, 2026-08-31). Say the behavior, not a word the
+						// model can re-aim at the visitor.
 						this.sendFunctionCallOutput(callId, {
 							success: true,
-							message: 'All contact fields already captured (' + allFields.join(', ') + '). Do NOT transition to collection. Stay in current mode. Confirm the follow-up inline and ask "Anything else?"'
+							message: 'Nothing left to collect (' + (allFields.join(', ') || 'nothing captured') + ').' + declinedNote
+								+ ' Do NOT transition to collection. Stay in current mode. Do NOT ask the visitor for a name,'
+								+ ' phone, email, or any other detail — you already have everything, and asking again is an error.'
+								+ ' Say the team will follow up, then ask if there is anything else you can help with.'
 						});
 					} else if (this.conversationMode === 'collecting') {
 						this.sendFunctionCallOutput(callId, { success: true, message: 'Already in collection mode.' });
@@ -2132,6 +2399,10 @@
 						if (captured.length > 0) {
 							bccOutput.already_captured = captured.join(', ');
 							bccOutput.message += ' Already captured: ' + captured.join(', ') + '. Do NOT re-ask for these fields.';
+						}
+						if (declined.length) {
+							bccOutput.declined = declined.join(', ');
+							bccOutput.message += declinedNote;
 						}
 						this.sendFunctionCallOutput(callId, bccOutput);
 					}
@@ -2234,15 +2505,25 @@
 		 * Build empty contact memory tracked during the active session.
 		 */
 		createEmptyContactMemory() {
-			if (this.config.persona === 'onboarding') {
-				return {
-					name: '',
-					business_name: '',
-					website_url: '',
-					email: '',
-					phone: ''
-				};
+			// ⚠️ Built from the fields the BUTTON declared, not from a hardcoded `onboarding`
+			// list. handleFunctionCall() only accepts a field this object already holds, so a
+			// key missing here is captured by the model, reported as saved, and silently
+			// dropped by the browser — which is exactly what happened to business_name and
+			// website_url before the declared fields reached the client (2026-08-27).
+			//
+			// `reason` rides along because the middleware keeps it in the enum either way.
+			var declared = this.config && this.config.contactFields;
+			if (Array.isArray(declared) && declared.length) {
+				var memory = {};
+				declared.forEach(function(field) {
+					if (field && field.key) {
+						memory[String(field.key)] = '';
+					}
+				});
+				memory.reason = memory.reason || '';
+				return memory;
 			}
+
 			return {
 				name: '',
 				phone: '',
@@ -2271,6 +2552,10 @@
 
 			// Snapshot state we need to preserve BEFORE teardown
 			var preservedContact = Object.assign({}, this.contactMemory);
+			// A refusal has to survive a reconnect for the same reason a capture does:
+			// the fresh session gets fresh middleware instructions and none of the old
+			// conversation, so anything not carried across is asked for again.
+			var preservedDeclined = (this.declinedFields || []).slice();
 			var preservedMode = this.conversationMode;
 			var preservedTranscript = this.conversationTranscript.slice();
 
@@ -2306,6 +2591,7 @@
 
 				// Restore preserved state
 				this.contactMemory = preservedContact;
+				this.declinedFields = preservedDeclined;
 				this.conversationMode = preservedMode;
 
 				// Mark greeting as complete so session.updated doesn't trigger a new greeting
@@ -2430,8 +2716,24 @@
 			}
 
 			if (this.sessionTools && this.sessionTools.length > 0) {
+				// ⚠️ Withdraw the collection affordance once collection is finished.
+				//
+				// This is the part of the 2026-08-31 fix that is not prose. Every rule
+				// telling the model not to re-ask already existed — CORE RULES, the
+				// capture discipline, the tool result — and it asked three more times
+				// anyway, because a visitor accepting a follow-up offer is exactly the
+				// cue the collection script is trained on. A tool that is absent from
+				// the session cannot be called, so the cue has nowhere to go.
+				//
+				// update_contact_field deliberately stays: a visitor correcting their
+				// own number afterwards must still be savable.
+				var closed = this.isCollectionClosed();
+				var activeTools = closed
+					? this.sessionTools.filter(function (tool) { return tool.name !== 'begin_contact_collection'; })
+					: this.sessionTools;
+
 				// Fix PHP json_encode converting empty {} to [] during passthrough
-				payload.tools = this.sessionTools.map(tool => {
+				payload.tools = activeTools.map(tool => {
 					if (!tool.parameters || Array.isArray(tool.parameters)) {
 						tool.parameters = { type: 'object', properties: {} };
 					} else if (Array.isArray(tool.parameters.properties)) {
@@ -2644,7 +2946,7 @@
 
 			// GTM dataLayer: voice conversation ended
 			var contactFields = Object.keys(this.contactMemory).filter(function(k) { return !!this.contactMemory[k]; }.bind(this));
-			(window.dataLayer = window.dataLayer || []).push({
+			(window.dataLayer = window.dataLayer || []).push(Object.assign({
 				event: 'sitestaffr_conversation_end',
 				sitestaffr_mode: 'voice',
 				sitestaffr_session_id: sessionIdSnapshot,
@@ -2652,7 +2954,7 @@
 				sitestaffr_has_contact_info: contactFields.length > 0,
 				sitestaffr_fields_captured: contactFields,
 				sitestaffr_message_count: this.conversationTranscript.length,
-			});
+			}, window._sitestaffrGTM.pageContext()));
 
 			// Step 6: Save transcript/finalize usage (fire-and-forget, async)
 			// This happens AFTER disconnect/sound so the call feels "over" before persistence.

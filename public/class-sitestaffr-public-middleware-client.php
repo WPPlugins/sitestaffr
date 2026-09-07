@@ -2210,6 +2210,13 @@ class SiteStaffr_Public_Middleware_Client {
 			'modes'               => isset( $data['modes'] ) ? $data['modes'] : null,
 			'tools_by_mode'       => isset( $data['tools_by_mode'] ) ? $data['tools_by_mode'] : null,
 			'lifecycle_responses' => isset( $data['lifecycle_responses'] ) ? $data['lifecycle_responses'] : null,
+			// ⚠️ Which lifecycle mode the middleware opened this session in. Leaving it out of
+			// this list is not a no-op: the client falls back to assuming 'greeting', so a
+			// session opened in 'collecting' runs with collecting instructions and greeting
+			// state, and the first transition re-sends instructions for the mode it is already
+			// in. Caught by probing a real session — the tests and the payload were both right
+			// and the value was dropped here, one layer below them.
+			'start_mode'          => isset( $data['start_mode'] ) ? $data['start_mode'] : '',
 		);
 	}
 

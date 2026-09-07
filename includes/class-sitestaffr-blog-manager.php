@@ -889,8 +889,82 @@ class SiteStaffr_Blog_Manager {
             'recently_linked'  => self::get_recently_linked_urls(),
             'categories'       => $existing_categories,
             'tags'             => $existing_tags,
-            'preferences'      => $preferences,
+            'preferences'      => self::add_image_preferences( $preferences ),
         );
+    }
+
+    /**
+     * Merge the site-level featured-image settings into a generation request.
+     *
+     * Done HERE rather than at each caller so manual generation, generate-from-
+     * topic and the autopilot tick cannot drift apart: image style is a
+     * site-level brand decision with no per-post override, exactly like language
+     * and word count. Only `image_generation` (whether to make one at all) is
+     * the caller's to decide.
+     *
+     * A caller MAY override `image_style` for a single run — the New Post form
+     * does, the same way it already overrides tone, word count and language. Any
+     * other image setting stays site-level: a style is a per-post creative
+     * choice, while ratio and branding are brand decisions that should not drift
+     * between posts.
+     *
+     * The override is read BEFORE the saved value and validated the same way, so
+     * an unknown style from the form falls back to the site default rather than
+     * reaching the model.
+     *
+     * @since 1.43.0
+     * @param array $preferences Caller preferences (tone / word count / language / image_generation / optional image_style).
+     * @return array Preferences with the image settings merged in.
+     */
+    private static function add_image_preferences( $preferences ) {
+        $blog_settings = self::get_settings();
+
+        $styles = self::get_image_style_options();
+        $style  = isset( $blog_settings['image_style'] ) ? (string) $blog_settings['image_style'] : '';
+        // Per-run override wins when the caller supplied a valid one.
+        if ( isset( $preferences['image_style'] ) && isset( $styles[ (string) $preferences['image_style'] ] ) ) {
+            $style = (string) $preferences['image_style'];
+        }
+        if ( ! isset( $styles[ $style ] ) ) {
+            $style = 'photographic';
+        }
+
+        $ratios = self::get_image_aspect_ratio_options();
+        $ratio  = isset( $blog_settings['image_aspect_ratio'] ) ? (string) $blog_settings['image_aspect_ratio'] : '';
+        if ( ! isset( $ratios[ $ratio ] ) ) {
+            $ratio = '1536x864';
+        }
+
+        $use_colors = ! empty( $blog_settings['image_use_brand_colors'] );
+        $colors     = array();
+        if ( $use_colors && ! empty( $blog_settings['image_brand_colors'] ) && is_array( $blog_settings['image_brand_colors'] ) ) {
+            foreach ( $blog_settings['image_brand_colors'] as $color ) {
+                $valid = sanitize_hex_color( strtolower( (string) $color ) );
+                if ( $valid ) {
+                    $colors[] = $valid;
+                }
+            }
+            $colors = array_slice( $colors, 0, self::MAX_BRAND_COLORS );
+        }
+
+        // The logo is resolved and encoded only when the toggle is on — a site
+        // with the toggle off never pays the resize, and never ships its logo.
+        $use_logo = ! empty( $blog_settings['image_use_logo'] );
+        $logo     = $use_logo
+            ? self::get_logo_data_url( isset( $blog_settings['image_logo_id'] ) ? (int) $blog_settings['image_logo_id'] : 0 )
+            : '';
+
+        $preferences['image_style']            = $style;
+        $preferences['image_aspect_ratio']     = $ratio;
+        $preferences['image_direction']        = isset( $blog_settings['image_direction'] ) ? (string) $blog_settings['image_direction'] : '';
+        $preferences['image_use_brand_colors'] = $use_colors;
+        $preferences['image_brand_colors']     = $colors;
+        // A toggle with no logo behind it degrades to the unbranded path with the
+        // hard text exclusions — never to an edit call with nothing attached.
+        $preferences['image_use_logo']         = $use_logo && '' !== $logo;
+        $preferences['image_logo']             = $logo;
+
+        return $preferences;
     }
 
     /**
@@ -2438,6 +2512,224 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Longest edge, in pixels, the logo is downscaled to before it is base64'd
+     * into the generation request. The model only needs enough detail to
+     * reproduce the mark; a full-size logo would bloat every request body.
+     *
+     * @since 1.43.0
+     * @var int
+     */
+    const LOGO_MAX_EDGE = 512;
+
+    /**
+     * Brand-color swatch cap.
+     *
+     * Functional, not cosmetic: past roughly five colors the image model stops
+     * honoring a palette instruction and picks favorites, so more swatches make
+     * the output LESS predictable. The middleware caps at five as well.
+     *
+     * @since 1.43.0
+     * @var int
+     */
+    const MAX_BRAND_COLORS = 5;
+
+    /**
+     * Featured-image style presets.
+     *
+     * ONE AXIS: every preset varies the rendering MEDIUM. A 'Warm Lifestyle'
+     * preset was removed 2026-08-29 because it varied the SUBJECT instead
+     * (whether people appear) — which made it look identical to Photographic,
+     * since they share a medium, and made the picker mix two axes. Whether
+     * people appear is content direction; the Image direction box carries it.
+     *
+     * Only the KEY is stored and sent. The style text each key expands to lives
+     * in the middleware (services/blog-image-generator.js) and is injected into
+     * the image prompt verbatim — never paraphrased by a model, which is what
+     * makes a preset reproducible across two posts on the same site.
+     *
+     * @since 1.43.0
+     * @return array key => translated label.
+     */
+    public static function get_image_style_options() {
+        return array(
+            'photographic' => __( 'Photographic', 'sitestaffr' ),
+            'cinematic'    => __( 'Cinematic', 'sitestaffr' ),
+            'illustration' => __( 'Editorial Illustration', 'sitestaffr' ),
+            'render3d'     => __( 'Clean 3D Render', 'sitestaffr' ),
+            'abstract'     => __( 'Abstract Minimal', 'sitestaffr' ),
+        );
+    }
+
+    /**
+     * One-line "best for" hint per style preset, shown in the hover preview.
+     *
+     * The presets are named after their MEDIUM, which is the right way to keep
+     * the set coherent but the wrong way to help someone choose — a dentist does
+     * not know whether they want a 3D render. These map each medium to the kind
+     * of business it suits, so the picker answers "which one is for me" without
+     * adding overlapping options to do it.
+     *
+     * Keys must match get_image_style_options() exactly.
+     *
+     * @since 1.52.12
+     * @return array key => translated hint.
+     */
+    public static function get_image_style_hints() {
+        return array(
+            'photographic' => __( 'Local services, medical, legal — trust-focused', 'sitestaffr' ),
+            'cinematic'    => __( 'Mood and atmosphere; premium brands', 'sitestaffr' ),
+            'illustration' => __( 'Best all-rounder — professional and flexible', 'sitestaffr' ),
+            'render3d'     => __( 'SaaS, AI, tech and modern brands', 'sitestaffr' ),
+            'abstract'     => __( 'Brand-forward; when there is no obvious subject', 'sitestaffr' ),
+        );
+    }
+
+    /**
+     * Featured-image aspect ratios, stored as the literal size string.
+     *
+     * All five satisfy gpt-image-2's constraints: both edges a multiple of 16,
+     * aspect ratio under 3:1, total pixels between 655,360 and 8,294,400.
+     *
+     * @since 1.43.0
+     * @return array size => translated label.
+     */
+    public static function get_image_aspect_ratio_options() {
+        return array(
+            // Default: the crop most WordPress themes apply to a featured image.
+            '1536x864'  => __( 'Wide 16:9 — 1536 x 864', 'sitestaffr' ),
+            '1536x1024' => __( 'Landscape 3:2 — 1536 x 1024', 'sitestaffr' ),
+            '1024x1024' => __( 'Square 1:1 — 1024 x 1024', 'sitestaffr' ),
+            '1024x1280' => __( 'Tall 4:5 — 1024 x 1280', 'sitestaffr' ),
+            '1024x1536' => __( 'Portrait 2:3 — 1024 x 1536', 'sitestaffr' ),
+        );
+    }
+
+    /**
+     * Initial brand-color swatches for a site that has never saved the setting.
+     *
+     * Seeded from the widget's configured color so nobody starts from an empty
+     * list. Independent thereafter: this never migrates or modifies the widget
+     * color field, and once the setting has been saved — even as an empty list —
+     * the stored value wins and this is not consulted again.
+     *
+     * @since 1.43.0
+     * @return array
+     */
+    public static function get_seed_brand_colors() {
+        $widget_settings = get_option( 'sitestaffr_widget_settings', array() );
+        if ( ! is_array( $widget_settings ) || empty( $widget_settings['fixed_background_color'] ) ) {
+            return array();
+        }
+        $color = sanitize_hex_color( $widget_settings['fixed_background_color'] );
+        return $color ? array( $color ) : array();
+    }
+
+    /**
+     * Resolve the attachment ID of the logo to send with image generation.
+     *
+     * An explicit override wins: it is set by the Replace button in Blog Agent
+     * settings, and a control the resolver ignored would silently do nothing.
+     * Otherwise fall back to what the site already declares about itself —
+     * the Customizer logo, then the site icon.
+     *
+     * @since 1.43.0
+     * @param int $override_id Manually chosen attachment ID, 0 for none.
+     * @return int Attachment ID, or 0 when the site has no usable logo.
+     */
+    public static function resolve_logo_attachment_id( $override_id = 0 ) {
+        $candidates = array(
+            (int) $override_id,
+            (int) get_theme_mod( 'custom_logo' ),
+            (int) get_option( 'site_icon' ),
+        );
+
+        foreach ( $candidates as $candidate ) {
+            if ( $candidate > 0 && self::is_usable_logo_attachment( $candidate ) ) {
+                return $candidate;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * Whether an attachment is a raster image the image editor can resize.
+     *
+     * SVG is deliberately excluded: WP_Image_Editor cannot rasterize it and the
+     * image API will not accept it, so an SVG logo is treated as no logo rather
+     * than as a broken one.
+     *
+     * @since 1.43.0
+     * @param int $attachment_id Attachment ID.
+     * @return bool
+     */
+    private static function is_usable_logo_attachment( $attachment_id ) {
+        if ( 'attachment' !== get_post_type( $attachment_id ) ) {
+            return false;
+        }
+        $mime = get_post_mime_type( $attachment_id );
+        return in_array( $mime, array( 'image/png', 'image/jpeg', 'image/gif', 'image/webp' ), true );
+    }
+
+    /**
+     * The site's logo, downscaled and base64-encoded for the generation request.
+     *
+     * Sent under `preferences`, NOT in signed business_info: that is the trusted
+     * channel for identity-bearing fields, and pushing a base64 blob through it
+     * would bloat the signature payload for no security benefit. The logo is
+     * per-request creative input, not trusted business data.
+     *
+     * A logo_url the middleware fetches is deliberately not offered — it would
+     * mean the middleware reaching arbitrary customer sites, an SSRF surface for
+     * no gain.
+     *
+     * @since 1.43.0
+     * @param int $override_id Manually chosen attachment ID, 0 for none.
+     * @return string data:image/<type>;base64,<data>, or '' when unavailable.
+     */
+    public static function get_logo_data_url( $override_id = 0 ) {
+        $attachment_id = self::resolve_logo_attachment_id( $override_id );
+        if ( ! $attachment_id ) {
+            return '';
+        }
+
+        $path = get_attached_file( $attachment_id );
+        if ( ! $path || ! file_exists( $path ) ) {
+            return '';
+        }
+
+        // wp_tempnam() lives in wp-admin/includes/file.php, which is NOT loaded on
+        // the front end or during WP-Cron — and the autopilot tick runs in exactly
+        // that context. Without this the logo toggle fatals on every scheduled post
+        // while working fine in wp-admin, which is why no admin-side test caught it.
+        self::load_media_dependencies();
+
+        $editor = wp_get_image_editor( $path );
+        if ( is_wp_error( $editor ) ) {
+            return '';
+        }
+
+        // Longest edge only — false means "do not crop", so a wide wordmark keeps
+        // its proportions instead of being squared off.
+        $editor->resize( self::LOGO_MAX_EDGE, self::LOGO_MAX_EDGE, false );
+
+        $saved = $editor->save( wp_tempnam( 'sitestaffr-logo' ) . '.png', 'image/png' );
+        if ( is_wp_error( $saved ) || empty( $saved['path'] ) ) {
+            return '';
+        }
+
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_get_contents -- reading back bytes this method just wrote to a WP temp file.
+        $bytes = file_get_contents( $saved['path'] );
+        wp_delete_file( $saved['path'] );
+
+        if ( false === $bytes || '' === $bytes ) {
+            return '';
+        }
+
+        return 'data:image/png;base64,' . base64_encode( $bytes );
+    }
+
+    /**
      * Get Blog Agent settings.
      *
      * Budgets are derived from the cached plan on every read, so plan changes
@@ -2458,6 +2750,19 @@ class SiteStaffr_Blog_Manager {
             'auto_publish'       => true,
             'review_by_email'    => false,
             'image_generation'   => false,
+            // Featured-image settings. Every default is today's behavior or
+            // better: a site that never opens this section gets a 16:9
+            // photographic hero with branding off, which is a strict improvement
+            // on the old untargeted square, with no configuration.
+            'image_style'            => 'photographic',
+            'image_aspect_ratio'     => '1536x864',
+            'image_direction'        => '',
+            'image_use_brand_colors' => false,
+            // wp_parse_args lets a stored value win, including a stored empty
+            // array — so this seeds only a site that has never saved the field.
+            'image_brand_colors'     => self::get_seed_brand_colors(),
+            'image_use_logo'         => false,
+            'image_logo_id'          => 0,
             'schedule_days'      => array( 'tuesday', 'thursday' ),
             'schedule_time'      => '09:00',
             'schedule_timezone'  => 'America/New_York',

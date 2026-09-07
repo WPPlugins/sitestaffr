@@ -369,6 +369,19 @@ class SiteStaffr_Admin_View_Query_Service {
 	/**
 	 * Count synced knowledge sources whose post changed after their last sync.
 	 *
+	 * Two things this has to get right, both learned the hard way:
+	 *
+	 * - **Group by post before comparing.** A post is stale only when its NEWEST
+	 *   chunk predates the edit. Comparing chunk by chunk counted a re-synced
+	 *   post as stale because its first chunk row was older.
+	 * - **Ignore page cards.** They are directory entries written for every
+	 *   published page, not a read of the page, so counting them made a site
+	 *   with a built directory look permanently fresh.
+	 *
+	 * The same definition backs `SiteStaffr_Knowledge_Manager::filter_post_ids_needing_index()`,
+	 * which decides what actually gets indexed. Two definitions of "stale" would
+	 * let the dashboard and the Settings notice disagree about the same site.
+	 *
 	 * @return int
 	 */
 	public function get_stale_knowledge_count() {
@@ -376,14 +389,19 @@ class SiteStaffr_Admin_View_Query_Service {
 
 		return (int) $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				'SELECT COUNT(DISTINCT k.post_id)
-				 FROM %i k
-				 INNER JOIN %i p ON p.ID = k.post_id
-				 WHERE p.post_status = %s
-				 AND p.post_modified > k.synced_at',
+				'SELECT COUNT(*) FROM (
+				     SELECT k.post_id
+				     FROM %i k
+				     INNER JOIN %i p ON p.ID = k.post_id
+				     WHERE p.post_status = %s
+				     AND k.source != %s
+				     GROUP BY k.post_id, p.post_modified
+				     HAVING p.post_modified > MAX(k.synced_at)
+				 ) AS stale',
 				$knowledge_table,
 				$this->wpdb->posts,
-				'publish'
+				'publish',
+				SiteStaffr_Knowledge_Manager::SOURCE_PAGE_CARD
 			)
 		);
 	}

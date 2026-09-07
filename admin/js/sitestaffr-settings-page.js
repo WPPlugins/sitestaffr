@@ -93,11 +93,26 @@
 			}
 		} );
 
-		// Prevent accidental Enter-key form submission — trigger AJAX save instead.
+		// Prevent accidental Enter-key form submission — save immediately instead
+		// of waiting out the debounce.
 		$( '.sitestaffr-settings-form' ).on( 'submit', function( e ) {
 			e.preventDefault();
-			$( '#sitestaffr-save-business-settings' ).trigger( 'click' );
+			saveBusinessSettings();
 		} );
+
+		// ── Unsaved-changes guard ────────────────────────────────────────────
+		// Kept as the backstop for autosave rather than as the primary mechanism:
+		// a change is dirty for the debounce interval, and for however long a
+		// save takes or a failed one stays failed. Marked clean on every
+		// successful save. My AI Agent and Widget & Button have used this shared
+		// helper since 1.33.8; Settings loaded it as a dependency and never
+		// called it, so a flipped toggle was lost on reload in silence.
+
+		var dirtyBusiness = window.SiteStaffrSaveUX
+			? window.SiteStaffrSaveUX.trackDirty(
+				$( '#sitestaffr-business-save-status' ).closest( '.sitestaffr-settings-card' )
+			)
+			: null;
 
 		// ── Inline Business Name Validation ─────────────────────────────────
 
@@ -146,30 +161,64 @@
 			}
 		} );
 
-		// ── Save Business Settings (AJAX) ────────────────────────────────────
+		// ── Autosave Business Settings ───────────────────────────────────────
+		//
+		// There is no Save button on this card. It sat beside "Update now" and
+		// both read as "Update…", which is the same confusion one level up from
+		// the one that control exists to fix. Instant-save is already how My AI
+		// Agent's toggles and voice select behave, so Settings was the odd one
+		// out rather than this being a new idea.
 
-		$( '#sitestaffr-save-business-settings' ).on( 'click', function() {
-			var $button     = $( this );
-			var $buttonText = $button.find( '.sitestaffr-save-business-text' );
-			var $icon       = $button.find( '.dashicons' );
+		var SAVE_DEBOUNCE_MS = 900;
+		var saveTimer    = null;
+		var saveInFlight = false;
+		var savePending  = false;
+		var saveStatus   = window.SiteStaffrSaveUX
+			? window.SiteStaffrSaveUX.status( '#sitestaffr-business-save-status' )
+			: null;
+
+		function saveBusinessSettings() {
 			var $status     = $( '#sitestaffr-business-save-status' );
-			var originalText = $buttonText.text();
 
 			var businessName        = $( 'input[name="sitestaffr_settings\\[business_name\\]"]' ).val();
 			var businessPhone       = $( 'input[name="sitestaffr_settings\\[business_phone\\]"]' ).val();
 			var businessContext     = $( 'textarea[name="sitestaffr_settings\\[business_context\\]"]' ).val();
-			var businessProfile     = $( 'textarea[name="sitestaffr_settings\\[business_profile\\]"]' ).val() || '';
+			// business_profile is deliberately NOT collected or sent. It is edited on
+			// My AI Agent → Blog Agent → Profile, and this is a debounced autosave — sending
+			// an empty string for a field this screen no longer renders would wipe the stored
+			// profile on the next keystroke anywhere in Business Information. Omitting the key
+			// is what makes the server's "absent means leave it alone" branch fire.
 			var customGreeting      = $( 'input[name="sitestaffr_settings\\[custom_greeting\\]"]' ).val() || '';
 			var customGreetingTone  = $( 'select[name="sitestaffr_settings\\[custom_greeting_tone\\]"]' ).val() || 'warm_neutral';
 			var businessHours       = $( 'input[name="sitestaffr_settings\\[business_hours\\]"]' ).val();
 			var aiVoice             = $( 'select[name="sitestaffr_settings\\[ai_voice\\]"]' ).val();
+			// Since 1.42.17 this screen owns the Agent Summary's opt-in only. The
+			// Detailed Profile's toggle lives on Blog Agent → Profile and is NOT sent
+			// from here — sending it absent would read as unticked and switch the
+			// other screen's toggle off on every autosave.
+			var autoUpdateSummary   = $( '#auto_update_summary' ).is( ':checked' ) ? 1 : 0;
 
 			businessName = ( businessName || '' ).trim();
+			// The business name is required, and autosaving an empty one would
+			// bounce off the server on every keystroke while somebody retypes it.
+			// The inline error already says what is wrong, so the change is simply
+			// held — and the dirty guard keeps warning until it can be saved.
+			// Focus is NOT stolen here as the old click handler did: the cursor
+			// may be in another field entirely when a debounced save fires.
 			if ( ! validateBusinessNameInline( true ) ) {
-				$status.html( '<span style="color: #dc3232;">' + d.i18n.businessNameRequired + '</span>' );
-				$( 'input[name="sitestaffr_settings\\[business_name\\]"]' ).trigger( 'focus' );
+				if ( saveStatus ) {
+					saveStatus.error( d.i18n.businessNameRequired );
+				}
 				return;
 			}
+
+			// One request at a time. A change made mid-flight is not dropped; it
+			// re-runs once the current save answers.
+			if ( saveInFlight ) {
+				savePending = true;
+				return;
+			}
+			saveInFlight = true;
 
 			customGreeting = customGreeting.replace( /[\r\n\t]+/g, ' ' );
 			customGreeting = customGreeting.replace( /\s+/g, ' ' ).trim();
@@ -179,11 +228,11 @@
 			}
 			$( 'input[name="sitestaffr_settings\\[custom_greeting\\]"]' ).val( customGreeting );
 
-			// Show loading state.
-			$button.prop( 'disabled', true );
-			$icon.removeClass( 'dashicons-saved' ).addClass( 'dashicons-update spin' );
-			$buttonText.text( d.i18n.saving );
-			$status.html( '' );
+			if ( saveStatus ) {
+				saveStatus.saving();
+			} else {
+				$status.html( '' );
+			}
 
 			$.ajax( {
 				url:  ajaxurl,
@@ -194,7 +243,7 @@
 					business_name:        businessName,
 					business_phone:       businessPhone,
 					business_context:     businessContext,
-					business_profile:     businessProfile,
+					auto_update_summary:  autoUpdateSummary,
 					custom_greeting:      customGreeting,
 					custom_greeting_tone: customGreetingTone,
 					business_hours:       businessHours,
@@ -202,37 +251,60 @@
 				},
 				success: function( response ) {
 					if ( response.success ) {
-						$icon.removeClass( 'dashicons-update spin' ).addClass( 'dashicons-yes-alt' );
-						$buttonText.text( d.i18n.saved );
-						$status.html( '<span style="color: #46b450;"><span class="dashicons dashicons-yes" style="vertical-align: middle;"></span> ' + d.i18n.settingsSaved + '</span>' );
-						setTimeout( function() {
-							$icon.removeClass( 'dashicons-yes-alt' ).addClass( 'dashicons-saved' );
-							$buttonText.text( originalText );
-							$button.prop( 'disabled', false );
-							$status.html( '' );
-						}, 2500 );
-					} else {
-						$icon.removeClass( 'dashicons-update spin' ).addClass( 'dashicons-warning' );
-						$buttonText.text( d.i18n.error );
-						$status.html( '<span style="color: #dc3232;">' + ( response.data && response.data.message ? response.data.message : d.i18n.saveFailed ) + '</span>' );
-						setTimeout( function() {
-							$icon.removeClass( 'dashicons-warning' ).addClass( 'dashicons-saved' );
-							$buttonText.text( originalText );
-							$button.prop( 'disabled', false );
-						}, 3000 );
+						if ( dirtyBusiness ) {
+							dirtyBusiness.markClean();
+						}
+						if ( saveStatus ) {
+							saveStatus.saved( d.i18n.settingsSaved );
+						}
+					} else if ( saveStatus ) {
+						saveStatus.error(
+							response.data && response.data.message ? response.data.message : d.i18n.saveFailed
+						);
 					}
 				},
 				error: function() {
-					$icon.removeClass( 'dashicons-update spin' ).addClass( 'dashicons-warning' );
-					$buttonText.text( d.i18n.error );
-					$status.html( '<span style="color: #dc3232;">' + d.i18n.networkError + '</span>' );
-					setTimeout( function() {
-						$icon.removeClass( 'dashicons-warning' ).addClass( 'dashicons-saved' );
-						$buttonText.text( originalText );
-						$button.prop( 'disabled', false );
-					}, 3000 );
+					if ( saveStatus ) {
+						saveStatus.error( d.i18n.networkError );
+					}
+				},
+				complete: function() {
+					saveInFlight = false;
+					if ( savePending ) {
+						savePending = false;
+						saveBusinessSettings();
+					}
 				}
 			} );
+		}
+
+		// Typing is debounced; a toggle, select or radio is a finished decision
+		// and saves at once.
+		var $businessCard = $( '#sitestaffr-business-save-status' ).closest( '.sitestaffr-settings-card' );
+
+		function queueBusinessSave() {
+			if ( saveTimer ) {
+				window.clearTimeout( saveTimer );
+			}
+			saveTimer = window.setTimeout( saveBusinessSettings, SAVE_DEBOUNCE_MS );
+		}
+
+		$businessCard.on( 'input', 'input[type="text"], input[type="tel"], input[type="email"], textarea', queueBusinessSave );
+		$businessCard.on( 'change', 'select, input[type="checkbox"], input[type="radio"]', function() {
+			if ( saveTimer ) {
+				window.clearTimeout( saveTimer );
+			}
+			saveBusinessSettings();
+		} );
+
+		// A debounced save that has not fired yet would be lost on navigation.
+		// The dirty guard still warns, but flushing first means there is usually
+		// nothing left to warn about.
+		$( window ).on( 'pagehide', function() {
+			if ( saveTimer && dirtyBusiness && dirtyBusiness.isDirty() ) {
+				window.clearTimeout( saveTimer );
+				saveBusinessSettings();
+			}
 		} );
 
 		// ── Business Description Character Counter ───────────────────────────
@@ -264,32 +336,8 @@
 			updateBusinessDescriptionCounter();
 		} )();
 
-		// Detailed Profile body counter (same behavior, separate cap).
-		( function() {
-			var $textarea = $( '#business_profile' );
-			var $counter  = $( '#sitestaffr-business-profile-counter' );
-
-			if ( ! $textarea.length || ! $counter.length ) {
-				return;
-			}
-
-			var maxLength = parseInt( $counter.data( 'maxlength' ), 10 ) || 15000;
-
-			function updateBusinessProfileCounter() {
-				var value = $textarea.val() || '';
-
-				if ( value.length > maxLength ) {
-					value = value.substring( 0, maxLength );
-					$textarea.val( value );
-				}
-
-				$counter.find( '.sitestaffr-char-current' ).text( value.length );
-				$counter.toggleClass( 'warning', value.length > Math.floor( maxLength * 0.9 ) );
-			}
-
-			$textarea.on( 'input', updateBusinessProfileCounter );
-			updateBusinessProfileCounter();
-		} )();
+		// The Detailed Profile counter moved with its field to admin-blog-agent.js
+		// (Blog Agent → Profile). Nothing on this screen renders #business_profile.
 
 		// ── Custom Greeting Character Counter ───────────────────────────────
 
@@ -432,6 +480,8 @@
 		( function() {
 			var hiddenInput       = document.getElementById( 'business_hours' );
 			var scheduleBuilder   = document.getElementById( 'settings-schedule-builder' );
+			// Hydration writes the hidden field too; only edits after it should save.
+			var hoursReady        = false;
 			var hourChoiceInputs  = document.querySelectorAll( 'input[name="hours_choice"]' );
 
 			if ( ! hiddenInput || ! scheduleBuilder || ! hourChoiceInputs.length ) {
@@ -599,7 +649,18 @@
 					newValue = collectScheduleData();
 				}
 
+				if ( hiddenInput.value === newValue ) {
+					return;
+				}
 				hiddenInput.value = newValue;
+
+				// A hidden input written with .value fires nothing, so autosave
+				// would never see the hours change — the one field on this card
+				// that is computed rather than typed. This is also why the
+				// initial hydration below must not look like an edit.
+				if ( hoursReady ) {
+					$( hiddenInput ).trigger( 'change' );
+				}
 			}
 
 			function updateHoursUIForSelection( selectedValue ) {
@@ -624,6 +685,9 @@
 			}
 			updateHoursUIForSelection( selectedRadio );
 			updateBusinessHoursHiddenField();
+			// Everything above is hydration from what is already stored. Only
+			// changes made after this point are the owner editing their hours.
+			hoursReady = true;
 
 			hourChoiceInputs.forEach( function( radio ) {
 				radio.addEventListener( 'change', function() {
@@ -646,217 +710,422 @@
 			} );
 		} )();
 
-		// ── Generate Description from Website ───────────────────────────────
+		// ── Update now: read new and changed pages, then rewrite the profile ──
+		// One operation. The toggle above this button runs the same thing without
+		// anyone pressing it; there is no second action anywhere on this screen.
 
 		( function() {
-			var $btn = $( '#btn-settings-generate-description' );
+			var $btn = $( '#btn-settings-refresh-knowledge' );
 			if ( ! $btn.length ) {
 				return;
 			}
 
-			var $card             = $btn.closest( '.sitestaffr-generate-card' );
-			var $status           = $( '#sitestaffr-gen-status' );
-			var $progress         = $card.find( '.sitestaffr-gen-progress' );
-			var $textarea         = $( '#business_context' );
-			var $profileTextarea  = $( '#business_profile' );
-			var initialRemaining  = parseInt( $card.data( 'remaining-generations' ), 10 );
+			var POLL_BUDGET_MS = 15 * 60 * 1000;
 
-			// Populate the Detailed Profile body. The server returns it already body-only
-			// (summary stripped), so the summary shows once — in its own panel.
-			function applyProfile( data ) {
-				if ( data && data.business_profile && $profileTextarea.length ) {
-					$profileTextarea.val( data.business_profile ).trigger( 'input' );
-				}
-			}
-			var limitReached      = ! isNaN( initialRemaining ) && initialRemaining <= 0;
-			var statusTimer       = null;
+			var $card     = $btn.closest( '.sitestaffr-profile-update' );
+			var $status   = $( '#sitestaffr-gen-status' );
+			var $progress = $card.find( '.sitestaffr-gen-progress' );
+			var $confirm  = $card.find( '.sitestaffr-profile-write-confirm' );
+			var $summary  = $( '#business_context' );
+			var pollTimer = null;
+			var pollDelay = 2500;
+			var startedAt = 0;
 
-			function clearStatus() {
-				if ( statusTimer ) {
-					window.clearTimeout( statusTimer );
-					statusTimer = null;
-				}
-				$status
-					.removeClass( 'sitestaffr-gen-success sitestaffr-gen-error sitestaffr-gen-loading' )
-					.hide()
-					.text( '' );
-			}
-
-			function showStatus( type, message, timeoutMs ) {
-				clearStatus();
+			function setStatus( type, message ) {
 				$status
 					.removeClass( 'sitestaffr-gen-success sitestaffr-gen-error sitestaffr-gen-loading' )
 					.addClass( 'sitestaffr-gen-' + type )
 					.show()
 					.text( message );
-
-				if ( timeoutMs ) {
-					statusTimer = window.setTimeout( function() {
-						clearStatus();
-					}, timeoutMs );
-				}
 			}
 
-			function enableButton() {
-				$btn.find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
-				$btn.prop( 'disabled', limitReached );
+			function finish() {
+				$btn.prop( 'disabled', false ).find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
 				$progress.removeClass( 'is-active' );
 			}
 
-			if ( limitReached ) {
-				showStatus( 'error', d.i18n.dailyLimitReached, 0 );
+			function jobAjax( action, extra ) {
+				return $.ajax( {
+					url:  ajaxurl,
+					type: 'POST',
+					data: $.extend( { action: action, nonce: d.nonces.identityJob }, extra || {} )
+				} );
 			}
 
-			$btn.on( 'click', function() {
-				if ( $btn.prop( 'disabled' ) ) {
+			function apply( job ) {
+				if ( ! job || ! job.status ) {
+					finish();
+					setStatus( 'error', d.i18n.generationFailed );
 					return;
 				}
 
+				if ( job.status === 'up_to_date' ) {
+					finish();
+					setStatus( 'success', d.i18n.knowledgeUpToDate );
+					return;
+				}
+
+				if ( job.status === 'failed' ) {
+					finish();
+					setStatus( 'error', job.error || d.i18n.generationFailed );
+					return;
+				}
+
+				if ( job.status === 'done' ) {
+					finish();
+					// A run rewrites the Summary here AND the Blog Agent's Detailed
+					// Profile. Only the Summary is reflected back, because this screen
+					// no longer renders the profile — the server has already stored
+					// both, so the Profile tab shows the new text when it is opened.
+					if ( job.description ) {
+						$summary.val( job.description ).trigger( 'input' );
+					}
+					if ( window.SiteStaffrSaveUX && dirtyBusiness ) {
+						dirtyBusiness.markClean();
+					}
+					setStatus( 'success', d.i18n.knowledgeUpdated );
+					return;
+				}
+
+				// queued | syncing | generating.
+				if ( job.status === 'generating' ) {
+					setStatus( 'loading', d.i18n.knowledgeWritingProfile );
+				} else if ( job.total ) {
+					setStatus( 'loading', d.i18n.knowledgeReading
+						.replace( '%1', job.done + 1 > job.total ? job.total : job.done + 1 )
+						.replace( '%2', job.total ) );
+				} else {
+					setStatus( 'loading', d.i18n.knowledgeStarting );
+				}
+
+				// The job advances one page per cron tick, so a fixed 2.5s poll asks
+				// far more often than the answer can change. Back off toward 15s,
+				// and stop asking after POLL_BUDGET_MS: a host with broken cron
+				// would otherwise poll forever behind an open tab.
+				if ( pollTimer ) {
+					clearTimeout( pollTimer );
+				}
+				if ( Date.now() - startedAt > POLL_BUDGET_MS ) {
+					finish();
+					setStatus( 'loading', d.i18n.knowledgeStillRunning );
+					return;
+				}
+				pollDelay = Math.min( Math.round( pollDelay * 1.4 ), 15000 );
+				pollTimer = setTimeout( function() {
+					jobAjax( 'sitestaffr_identity_job_status' )
+						.then( function( resp ) {
+							apply( resp && resp.success ? resp.data : null );
+						} )
+						.fail( function() {
+							// A dropped poll is not a failed job — it runs on cron.
+							apply( { status: 'queued', total: 0, done: 0 } );
+						} );
+				}, pollDelay );
+			}
+
+			function hasOwnText() {
+				return $.trim( $summary.val() || '' ) !== '' ||
+					$.trim( $profile.val() || '' ) !== '';
+			}
+
+			function run() {
+				$confirm.prop( 'hidden', true );
+				// The ripple markup and its keyframes were already in the card; only
+				// the class that triggers them was left behind on the old button.
 				$btn.addClass( 'is-pressing' );
 				window.setTimeout( function() {
 					$btn.removeClass( 'is-pressing' );
 				}, 260 );
-
 				$btn.prop( 'disabled', true ).find( '.dashicons' ).addClass( 'sitestaffr-spin' );
-				showStatus( 'loading', d.i18n.scanningWebsite, 0 );
 				$progress.addClass( 'is-active' );
+				setStatus( 'loading', d.i18n.knowledgeStarting );
+				pollDelay = 2500;
+				startedAt = Date.now();
 
-				// Progress messages while waiting for AI generation.
-				var progressMsgs = [
-					{ at: 5000,  text: 'Searching your website...' },
-					{ at: 15000, text: 'Reading pages and extracting details...' },
-					{ at: 40000, text: 'Analyzing pricing, services, and features...' },
-					{ at: 90000, text: 'Writing your business description...' },
-					{ at: 150000, text: 'Almost done — finalizing description...' }
-				];
-				var progressTimers = [];
-				progressMsgs.forEach( function( msg ) {
-					progressTimers.push( setTimeout( function() {
-						showStatus( 'loading', msg.text, 0 );
-					}, msg.at ) );
+				jobAjax( 'sitestaffr_start_identity_job', { scope: 'changed', target: 'summary' } )
+					.then( function( resp ) {
+						apply( resp && resp.success ? resp.data : null );
+					} )
+					.fail( function() {
+						finish();
+						setStatus( 'error', d.i18n.networkError );
+					} );
+			}
+
+			// Updating rewrites the two boxes, so it asks first when there is
+			// wording to lose. Empty boxes have nothing to confirm away.
+			$btn.on( 'click', function() {
+				if ( $btn.prop( 'disabled' ) ) {
+					return;
+				}
+				if ( hasOwnText() ) {
+					$status.hide().text( '' );
+					$confirm.prop( 'hidden', false );
+					$confirm.find( '.sitestaffr-profile-write-go' ).trigger( 'focus' );
+					return;
+				}
+				run();
+			} );
+
+			$confirm.on( 'click', '.sitestaffr-profile-write-cancel', function() {
+				$confirm.prop( 'hidden', true );
+				$btn.trigger( 'focus' );
+			} );
+
+			$confirm.on( 'click', '.sitestaffr-profile-write-go', run );
+		} )();
+
+
+		// ── Email Notifications ──────────────────────────────────────────────
+		// Same autosave contract as Business Information: no Save button, toggles
+		// commit at once, typing debounces. The payload is the WHOLE table every
+		// time — a delta would silently switch off any event not included.
+
+		( function() {
+			var $card = $( '#sitestaffr-email-notifications' );
+			if ( ! $card.length ) {
+				return;
+			}
+
+			var emailTimer    = null;
+			var emailInFlight = false;
+			var emailPending  = false;
+			var emailStatus   = window.SiteStaffrSaveUX
+				? window.SiteStaffrSaveUX.status( '#sitestaffr-email-save-status' )
+				: null;
+			var emailDirty = window.SiteStaffrSaveUX
+				? window.SiteStaffrSaveUX.trackDirty( $card )
+				: null;
+
+			var changeText     = d.i18n.emailChange;
+			var useDefaultText = d.i18n.emailUseDefault;
+			var noAddressText  = d.i18n.emailNoAddress;
+			var plusMoreText   = d.i18n.emailPlusMore;
+
+			function collect() {
+				var data = {
+					action:             'sitestaffr_save_email_notifications',
+					nonce:              d.nonces.admin,
+					default_email:      $( '#sitestaffr-email-default-address' ).val() || '',
+					default_cc:         $( '#sitestaffr-email-default-cc' ).val() || '',
+					notification_scope: $( '#sitestaffr_notification_scope' ).val() || ''
+				};
+
+				$card.find( '.sitestaffr-email-event' ).each( function() {
+					var $row = $( this );
+					var key  = $row.data( 'event' );
+					data[ 'events[' + key + '][enabled]' ] = $row.find( '.sitestaffr-email-event-enabled' ).is( ':checked' ) ? 1 : 0;
+					data[ 'events[' + key + '][email]' ]   = $row.find( '.sitestaffr-email-event-address' ).val() || '';
+					data[ 'events[' + key + '][cc]' ]      = $row.find( '.sitestaffr-email-event-cc' ).val() || '';
 				} );
 
-				function clearProgressTimers() {
-					progressTimers.forEach( function( t ) { clearTimeout( t ); } );
-					progressTimers = [];
+				return data;
+			}
+
+			function save() {
+				if ( emailInFlight ) {
+					emailPending = true;
+					return;
 				}
+				emailInFlight = true;
 
-				function hideProgress() {
-					$progress.removeClass( 'is-active' );
-				}
-
-				function showSuccessCheckmark( statusMsg ) {
-					hideProgress();
-					$status
-						.removeClass( 'sitestaffr-gen-success sitestaffr-gen-error sitestaffr-gen-loading' )
-						.addClass( 'sitestaffr-gen-success' )
-						.show()
-						.html(
-							'<span class="sitestaffr-gen-checkmark">' +
-							'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' +
-							'</span> ' + statusMsg
-						);
-
-					if ( statusTimer ) { clearTimeout( statusTimer ); }
-					statusTimer = setTimeout( function() {
-						clearStatus();
-					}, 3000 );
-				}
-
-				var genStartedAt = Math.floor( Date.now() / 1000 );
-
-				// Recovery: poll for a saved description after a connection timeout.
-				// The server may complete and save despite the browser losing the connection.
-				function pollForRecovery( attemptsLeft ) {
-					if ( attemptsLeft <= 0 ) {
-						hideProgress();
-						$btn.find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
-						showStatus( 'error', d.i18n.networkError, 5000 );
-						$btn.prop( 'disabled', limitReached );
-						return;
-					}
-					$.ajax( {
-						url: ajaxurl,
-						type: 'POST',
-						timeout: 10000,
-						data: {
-							action: 'sitestaffr_check_fresh_description',
-							nonce:  d.nonces.generateDescription,
-							since:  genStartedAt
-						},
-						success: function( resp ) {
-							if ( resp.success && resp.data && resp.data.description ) {
-								$btn.find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
-								$textarea.val( resp.data.description );
-								$textarea.trigger( 'input' );
-								applyProfile( resp.data );
-								showSuccessCheckmark( d.i18n.descriptionGenerated );
-								if ( resp.data.remaining !== undefined && resp.data.remaining <= 0 ) {
-									limitReached = true;
-								}
-								$btn.prop( 'disabled', limitReached );
-							} else {
-								setTimeout( function() { pollForRecovery( attemptsLeft - 1 ); }, 5000 );
-							}
-						},
-						error: function() {
-							setTimeout( function() { pollForRecovery( attemptsLeft - 1 ); }, 5000 );
-						}
-					} );
+				if ( emailStatus ) {
+					emailStatus.saving();
 				}
 
 				$.ajax( {
 					url:  ajaxurl,
 					type: 'POST',
-					timeout: 300000,
+					data: collect(),
+					success: function( response ) {
+						if ( response.success ) {
+							if ( emailDirty ) {
+								emailDirty.markClean();
+							}
+							// The fallback warning is rendered server-side, so without
+							// this it keeps warning about the WordPress admin after the
+							// address that fixes it has already been saved.
+							if ( response.data ) {
+								$card.find( '.sitestaffr-email-health-warning' )
+									.prop( 'hidden', ! response.data.health_falls_back );
+								// Rows inherit the default, so editing the default two
+								// fields away changes what five rows say.
+								reflectRecipients( response.data.config );
+							}
+							if ( emailStatus ) {
+								emailStatus.saved( d.i18n.settingsSaved );
+							}
+						} else if ( emailStatus ) {
+							emailStatus.error(
+								response.data && response.data.message ? response.data.message : d.i18n.saveFailed
+							);
+						}
+					},
+					error: function() {
+						if ( emailStatus ) {
+							emailStatus.error( d.i18n.networkError );
+						}
+					},
+					complete: function() {
+						emailInFlight = false;
+						if ( emailPending ) {
+							emailPending = false;
+							save();
+						}
+					}
+				} );
+			}
+
+			$card.on( 'input', 'input[type="email"], input[type="text"]', function() {
+				if ( emailTimer ) {
+					window.clearTimeout( emailTimer );
+				}
+				emailTimer = window.setTimeout( save, 900 );
+			} );
+
+			// Each row shows where it currently goes. Kept in sync here because the
+			// default address it inherits can change two fields away, and a row
+			// still showing the old address is worse than showing none.
+			// Mirrors SiteStaffr_Email_Recipients::resolve(): an override replaces the
+			// default outright, a CC equal to the primary is dropped, duplicates
+			// collapse, and the list is capped.
+			function ccList( raw, primary ) {
+				var seen = {};
+				var out  = [];
+				$.each( String( raw || '' ).split( /[,\r\n]+/ ), function( _, candidate ) {
+					var email = $.trim( candidate ).toLowerCase();
+					if ( email === '' || email === String( primary || '' ).toLowerCase() || seen[ email ] ) {
+						return;
+					}
+					seen[ email ] = true;
+					out.push( $.trim( candidate ) );
+				} );
+				return out.slice( 0, 5 );
+			}
+
+			function reflectRecipients( config ) {
+				if ( ! config || ! config.events ) {
+					return;
+				}
+				$card.find( '.sitestaffr-email-event' ).each( function() {
+					var $row = $( this );
+					var row  = config.events[ $row.data( 'event' ) ];
+					if ( ! row ) {
+						return;
+					}
+					var own       = $.trim( row.email || '' );
+					var effective = own !== '' ? own : $.trim( config.default.email || '' );
+					var cc        = ccList( own !== '' ? row.cc : config.default.cc, effective );
+					var $current  = $row.find( '.sitestaffr-email-event-current' );
+
+					if ( effective === '' ) {
+						$current.html( '<em></em>' ).find( 'em' ).text( noAddressText );
+					} else {
+						$current.text( effective );
+						if ( cc.length ) {
+							$current.append(
+								$( '<span class="sitestaffr-email-event-plus"></span>' )
+									.attr( 'title', cc.join( ', ' ) )
+									.text( ' ' + plusMoreText.replace( '%d', cc.length ) )
+							);
+						}
+					}
+					$current.toggleClass( 'is-inherited', own === '' );
+					$row.toggleClass( 'has-override', own !== '' );
+					$row.find( '.sitestaffr-email-event-elsewhere' )
+						.text( own !== '' ? useDefaultText : changeText );
+				} );
+			}
+
+			// "Change" opens the per-event address fields. Going back to the default
+			// clears them, because a hidden address that is still in effect is
+			// exactly the silent misrouting this screen was built to end.
+			$card.on( 'click', '.sitestaffr-email-event-elsewhere', function() {
+				var $btn  = $( this );
+				var $row  = $btn.closest( '.sitestaffr-email-event' );
+				var $to   = $row.find( '.sitestaffr-email-event-to' );
+				var open  = ! $to.prop( 'hidden' );
+
+				if ( open ) {
+					var hadValue = $.trim( $row.find( '.sitestaffr-email-event-address' ).val() || '' ) !== '' ||
+						$.trim( $row.find( '.sitestaffr-email-event-cc' ).val() || '' ) !== '';
+					$row.find( '.sitestaffr-email-event-address, .sitestaffr-email-event-cc' ).val( '' );
+					$to.prop( 'hidden', true );
+					$row.removeClass( 'has-override' );
+					$btn.attr( 'aria-expanded', 'false' ).text( changeText );
+					if ( hadValue ) {
+						save();
+					}
+					return;
+				}
+
+				$to.prop( 'hidden', false );
+				$row.addClass( 'has-override' );
+				$btn.attr( 'aria-expanded', 'true' ).text( useDefaultText );
+				$row.find( '.sitestaffr-email-event-address' ).trigger( 'focus' );
+			} );
+
+			function reflectOffState() {
+				$card.find( '.sitestaffr-email-event' ).each( function() {
+					var $row = $( this );
+					$row.toggleClass( 'is-off', ! $row.find( '.sitestaffr-email-event-enabled' ).is( ':checked' ) );
+				} );
+			}
+			reflectOffState();
+
+			$card.on( 'change', 'input[type="checkbox"], select', function() {
+				reflectOffState();
+				if ( emailTimer ) {
+					window.clearTimeout( emailTimer );
+				}
+				save();
+			} );
+
+			$( window ).on( 'pagehide', function() {
+				if ( emailTimer && emailDirty && emailDirty.isDirty() ) {
+					window.clearTimeout( emailTimer );
+					save();
+				}
+			} );
+
+			// Test email goes to whatever the default address currently resolves to,
+			// so it answers "did I type this right" rather than "does SendGrid work".
+			$( '#sitestaffr-email-send-test' ).on( 'click', function() {
+				var $btn   = $( this );
+				var status = window.SiteStaffrSaveUX
+					? window.SiteStaffrSaveUX.status( '#sitestaffr-email-test-status' )
+					: null;
+
+				$btn.prop( 'disabled', true );
+				if ( status ) {
+					status.saving( d.i18n.sendingTest );
+				}
+
+				$.ajax( {
+					url:  ajaxurl,
+					type: 'POST',
 					data: {
-						action:      'sitestaffr_generate_business_description',
-						nonce:       d.nonces.generateDescription
+						action: 'sitestaffr_send_test_email',
+						nonce:  d.nonces.admin,
+						email:  $( '#sitestaffr-email-default-address' ).val() || ''
 					},
 					success: function( response ) {
-						clearProgressTimers();
-						$btn.find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
-
-						if ( response.success && response.data && response.data.description ) {
-							$textarea.val( response.data.description );
-							$textarea.trigger( 'input' );
-							applyProfile( response.data );
-							var statusMsg = d.i18n.descriptionGenerated;
-							if ( response.data.extraction_chars ) {
-								statusMsg += ' (' + response.data.extraction_chars.toLocaleString() + ' chars extracted)';
-							}
-							showSuccessCheckmark( statusMsg );
-
-							if ( response.data.remaining !== undefined && response.data.remaining <= 0 ) {
-								limitReached = true;
-							}
-							$btn.prop( 'disabled', limitReached );
-						} else {
-							hideProgress();
-							var msg = ( response.data && response.data.message ) ? response.data.message : d.i18n.generationFailed;
-							showStatus( 'error', msg, 5000 );
-							$btn.prop( 'disabled', limitReached );
-						}
-					},
-					error: function( xhr, textStatus, errorThrown ) {
-						clearProgressTimers();
-
-						console.error( 'SiteStaffr desc gen error:', textStatus, xhr ? xhr.status : 'no xhr', errorThrown );
-
-						if ( xhr && xhr.status === 429 ) {
-							hideProgress();
-							$btn.find( '.dashicons' ).removeClass( 'sitestaffr-spin' );
-							limitReached = true;
-							var responseData = xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data : null;
-							showStatus( 'error', ( responseData && responseData.message ) ? responseData.message : d.i18n.dailyLimitReached, 0 );
-							$btn.prop( 'disabled', true );
+						if ( ! status ) {
 							return;
 						}
-
-						// Connection likely dropped while server is still processing.
-						// Keep spinner going and poll for the saved result.
-						showStatus( 'loading', 'Finalizing — checking for saved description...', 0 );
-						pollForRecovery( 24 );
+						if ( response.success ) {
+							status.saved( ( response.data && response.data.message ) || d.i18n.testEmailSent );
+						} else {
+							status.error( ( response.data && response.data.message ) || d.i18n.saveFailed );
+						}
+					},
+					error: function() {
+						if ( status ) {
+							status.error( d.i18n.networkError );
+						}
+					},
+					complete: function() {
+						$btn.prop( 'disabled', false );
 					}
 				} );
 			} );

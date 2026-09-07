@@ -706,9 +706,35 @@ class SiteStaffr_REST_API {
 		}
 		unset( $chunk );
 
+		// Page cards ride along on the same round trip, in their own key. They
+		// are a navigation lane, never merged into chunks — the middleware
+		// renders them separately so a link can never cost the answer its depth.
+		// Skipped when the search is scoped to one post: the visitor is already
+		// on that page, so pointing them at it is noise.
+		$card_limit = isset( $params['card_results'] ) ? absint( $params['card_results'] ) : 3;
+		$cards      = ( $card_limit > 0 && ! $post_id )
+			? SiteStaffr_Knowledge_Manager::search_cards( $query_embedding, (string) $query_text, $card_limit )
+			: array();
+
+		// Cards are page prose too — model-written or excerpted from it — so they
+		// go through the same redactor the chunks lane uses. The Contact page is
+		// among the likeliest pages to be carded, and this lane is injected on
+		// every unscoped turn, so skipping it reopens exactly the channel the
+		// redactor exists to close.
+		foreach ( $cards as &$card ) {
+			if ( isset( $card['summary'] ) ) {
+				$card['summary'] = sitestaffr_redact_contact_info( $card['summary'] );
+			}
+			if ( isset( $card['title'] ) ) {
+				$card['title'] = sitestaffr_redact_contact_info( $card['title'] );
+			}
+		}
+		unset( $card );
+
 		$response_body = array(
 			'success' => true,
 			'chunks'  => $chunks,
+			'cards'   => $cards,
 		);
 		if ( $debug_passes ) {
 			$response_body['debug_passes'] = $debug_passes;
@@ -1743,6 +1769,9 @@ class SiteStaffr_REST_API {
 		// Update sync timestamp and cleanup transient on last chunk.
 		if ( $is_last ) {
 			update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
+			// Records what was actually indexed, so an edit made inside a page builder
+			// (which never moves post_modified) is still detectable next pass.
+			SiteStaffr_Knowledge_Manager::record_content_hash( $post_id );
 			delete_transient( 'sitestaffr_sync_' . $post_id );
 		}
 
@@ -1943,6 +1972,9 @@ class SiteStaffr_REST_API {
 
 		if ( $is_last ) {
 			update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
+			// See the single-chunk path: this is the record that makes a page-builder edit
+			// detectable, and it is written only once a sync has actually completed.
+			SiteStaffr_Knowledge_Manager::record_content_hash( $post_id );
 			delete_transient( 'sitestaffr_sync_' . $post_id );
 		}
 
@@ -1956,7 +1988,28 @@ class SiteStaffr_REST_API {
 	 * @param array $payload Request body.
 	 * @return array|WP_Error Response data or error.
 	 */
-	private function call_middleware_embed( $payload ) {
+	/**
+	 * Ask the middleware for a page card's summary and embedding.
+	 *
+	 * @param string $title Page title.
+	 * @param string $text  Extracted page prose.
+	 * @return array|WP_Error { summary: string|null, vector: array|null }
+	 */
+	public function request_page_card( $title, $text ) {
+		$response = $this->call_middleware_embed(
+			array( 'title' => $title, 'text' => $text ),
+			'/api/knowledge/page-card'
+		);
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+		return array(
+			'summary' => isset( $response['summary'] ) ? $response['summary'] : null,
+			'vector'  => isset( $response['vector'] ) ? $response['vector'] : null,
+		);
+	}
+
+	private function call_middleware_embed( $payload, $path = '/api/knowledge/embed' ) {
 		if ( ! defined( 'SITESTAFFR_MIDDLEWARE_URL' ) || empty( SITESTAFFR_MIDDLEWARE_URL ) ) {
 			return new \WP_Error( 'no_middleware', 'Middleware not configured.' );
 		}
@@ -1974,7 +2027,7 @@ class SiteStaffr_REST_API {
 		$signature = base64_encode( hash_hmac( 'sha256', $timestamp . '.' . $body, $api_secret, true ) );
 
 		$response = wp_remote_post(
-			rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/knowledge/embed',
+			rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . $path,
 			array(
 				'timeout' => 60,
 				'headers' => array(
@@ -2022,10 +2075,10 @@ function sitestaffr_redact_contact_info( $text ) {
 	// Email addresses.
 	$text = preg_replace( '/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/u', 'our team', $text );
 
-	// Phone: whole number in outer parens, e.g. (877-375-6742).
+	// Phone: whole number in outer parens, e.g. (555-555-0142).
 	$text = preg_replace( '/\(\d{3}[-.\s]\d{3}[-.\s]\d{4}\)/', 'our team', $text );
 
-	// Phone: area code in parens, e.g. (877) 375-6742.
+	// Phone: area code in parens, e.g. (555) 555-0142.
 	$text = preg_replace( '/\(\d{3}\)\s*[-.]?\s*\d{3}[-.\s]\d{4}/', 'our team', $text );
 
 	// Phone: plain NXX-NXX-XXXX — lookbehind ensures 4-digit year prefixes (dates) are skipped.

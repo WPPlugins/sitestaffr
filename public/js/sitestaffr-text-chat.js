@@ -58,7 +58,22 @@
 		this.sessionId = this._generateSessionId();
 		this.previousResponseId = null;
 		this.transcript = [];
-		this.contactMemory = { name: '', phone: '', email: '', reason: '' };
+		// The fields this button declared, or the standard four. ⚠️ update_contact_field is only
+		// accepted for a key already held here, so a hardcoded list silently drops everything a
+		// button was configured to collect — the same trap as the voice core's contactMemory.
+		this.contactMemory = (function (declared) {
+			if (!Array.isArray(declared) || !declared.length) {
+				return { name: '', phone: '', email: '', reason: '' };
+			}
+			var memory = {};
+			declared.forEach(function (field) {
+				if (field && field.key) {
+					memory[String(field.key)] = '';
+				}
+			});
+			memory.reason = memory.reason || '';
+			return memory;
+		})(config && config.contactFields);
 		this.submissionSource = '';
 		this.usageTotals = {
 			input_tokens: 0,
@@ -87,6 +102,33 @@
 	}
 
 	SiteStaffrTextChat.prototype.MAX_MESSAGE_LENGTH = MAX_MESSAGE_LENGTH;
+
+	/**
+	 * The field keys this conversation is actually trying to collect.
+	 *
+	 * ⚠️ This used to be a hardcoded ['name','phone','email','reason'] fallback, which made it
+	 * one more list standing between a declared field and the server: a button collecting
+	 * business_name and website_url still announced the standard four on every request, and the
+	 * middleware sized "what is still outstanding" from that. Derive it from the same declared
+	 * list contactMemory is built from, so the two can never disagree.
+	 *
+	 * @return {string[]}
+	 */
+	SiteStaffrTextChat.prototype.fieldsToCollect = function () {
+		var declared = this.config && this.config.contactFields;
+		if (Array.isArray(declared) && declared.length) {
+			var keys = [];
+			declared.forEach(function (field) {
+				if (field && field.key) {
+					keys.push(String(field.key));
+				}
+			});
+			if (keys.length) {
+				return keys;
+			}
+		}
+		return ['name', 'phone', 'email', 'reason'];
+	};
 
 	/**
 	 * Start a new chat session. Greeting is displayed client-side;
@@ -158,7 +200,7 @@
 		formData.append('session_id', this.sessionId);
 		formData.append('persona', this.config.persona || 'default');
 		formData.append('contact_fields', JSON.stringify(this.contactMemory));
-		formData.append('fields_to_collect', JSON.stringify(this.config.fieldsToCollect || ['name','phone','email','reason']));
+		formData.append('fields_to_collect', JSON.stringify(this.fieldsToCollect()));
 		if (window.sitestaffr_widget_data && window.sitestaffr_widget_data.current_post_id) {
 			formData.append('current_post_id', window.sitestaffr_widget_data.current_post_id);
 		}
@@ -167,6 +209,10 @@
 		var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
 		this._abortController = controller;
 		this._failureHandled = false;
+		// Whether this turn put ANYTHING in front of the visitor. A stream can
+		// complete having emitted nothing at all, and that is a failed turn even
+		// though the transport succeeded — see _onStreamComplete.
+		this._turnMessagedVisitor = false;
 		this._armResponseWatchdog();
 
 		fetch(this.config.ajaxUrl, {
@@ -314,6 +360,7 @@
 				this.usageTotals.response_count++;
 			}
 		} else if (chunk.type === 'error') {
+			this._turnMessagedVisitor = true;
 			if (chunk.code === 'SESSION_EXPIRED') {
 				this.previousResponseId = null;
 				this.callbacks.onError(chunk.message || 'Session expired. Starting fresh.');
@@ -324,9 +371,11 @@
 				this.callbacks.onError(chunk.message || 'An error occurred.');
 			}
 		} else if (chunk.type === 'session_cap') {
+			this._turnMessagedVisitor = true;
 			this.callbacks.onError(chunk.message || 'Thanks for chatting! If you need more help, feel free to start a new conversation or try our voice assistant.');
 			if (this.callbacks.onDisableInput) { this.callbacks.onDisableInput(); }
 		} else if (chunk.type === 'daily_cap') {
+			this._turnMessagedVisitor = true;
 			try { sessionStorage.setItem('sitestaffr_daily_cap', new Date().toISOString().slice(0, 10)); } catch (e) { /* private browsing */ }
 			if (this.callbacks.onShowContactForm) { this.callbacks.onShowContactForm(); }
 		}
@@ -352,6 +401,24 @@
 			});
 			this._pendingSourceChunks = null;
 			this._playSound(this._receiveSound);
+		} else if (!this._turnMessagedVisitor && !this._failureHandled) {
+			// The stream completed and put NOTHING in front of the visitor.
+			//
+			// The transport succeeded, so nothing else here treats this as a
+			// failure: `result.done` on the first read CLEARS the watchdog rather
+			// than firing it, and the `if (fullText)` branch above simply does
+			// not run. The visitor is left with a vanished typing indicator, no
+			// reply, and no reason to think anything went wrong.
+			//
+			// Loria Medical 2026-09-07: a middleware fast-path failure ended the
+			// stream with zero NDJSON events on the turn carrying the visitor's
+			// phone number. He waited, then left; the number was never captured
+			// and the lead was never qualified. The middleware no longer bails
+			// out that way, but the widget must not depend on that — any future
+			// path that closes an empty stream produces the same silence.
+			this._failureHandled = true;
+			this.callbacks.onError("Sorry, that didn't go through. Please send it again.");
+			console.error('SiteStaffrTextChat: stream completed with no content');
 		}
 
 		this._resetInactivityTimer();
@@ -380,12 +447,12 @@
 				this.callbacks.onFieldUpdate(field, value);
 
 				// GTM dataLayer: lead field captured
-				(window.dataLayer = window.dataLayer || []).push({
+				(window.dataLayer = window.dataLayer || []).push(Object.assign({
 					event: 'sitestaffr_lead_captured',
 					sitestaffr_field: field,
 					sitestaffr_mode: 'text',
 					sitestaffr_session_id: this.sessionId,
-				});
+				}, window._sitestaffrGTM.pageContext()));
 
 				// GTM dataLayer: qualified lead (name + phone or name + email)
 				if (!this._qualifiedLeadFired && this.contactMemory.name) {
@@ -393,18 +460,22 @@
 						this._qualifiedLeadFired = true;
 						var cm = this.contactMemory;
 						var qualifiedFields = Object.keys(cm).filter(function(k) { return !!cm[k]; });
-						(window.dataLayer = window.dataLayer || []).push({
+						(window.dataLayer = window.dataLayer || []).push(Object.assign({
 							event: 'sitestaffr_qualified_lead',
 							sitestaffr_mode: 'text',
 							sitestaffr_session_id: this.sessionId,
 							sitestaffr_fields_captured: qualifiedFields,
 							sitestaffr_service_interest: this.contactMemory.reason || '',
-						});
+						}, window._sitestaffrGTM.pageContext()));
 					}
 				}
 			}
-		} else if (name === 'begin_contact_collection' || name === 'begin_answering' || name === 'begin_farewell') {
-			// Lifecycle transitions handled server-side — no client action needed.
+		} else if (name === 'begin_contact_collection' || name === 'begin_answering' || name === 'begin_farewell'
+			|| name === 'decline_contact_field') {
+			// Lifecycle transitions and declines are handled server-side (routes/chat.js
+			// keeps declinedFields on the session record) — no client action needed. Voice
+			// is the channel that has to track a decline client-side, because its turns run
+			// browser-to-OpenAI with no per-turn server hook.
 		}
 		// end_session is voice-only. Text chat stays open until the visitor closes
 		// the widget, reloads the page, or the inactivity timer fires.
@@ -433,25 +504,37 @@
 	/**
 	 * The visitor followed a link in an AI message.
 	 *
-	 * Chat links navigate in the same tab, so this IS the end of the
-	 * conversation — the page is about to unload. Flush with sendBeacon, which
-	 * survives unload where the regular fetch() save would be cancelled.
+	 * Chat links now open in a new tab, so this is NOT the end of the
+	 * conversation: this page stays put and the visitor can keep talking.
 	 *
-	 * Forces a re-save even when one already fired: tab-switch beacon saves are
-	 * routine mid-conversation, and without this the click would be dropped and
-	 * the record left saying "visitor left". The server updates on re-save
-	 * (keyed by session_id) and never re-fires the completed hook, so ended_by
-	 * is corrected without a second notification email.
+	 * It used to be. The click stamped ended_by=link_clicked and flushed with
+	 * sendBeacon, which closed a live conversation and sent the team a recap.
+	 * On 2026-08-14 a visitor answered "Yes" to being contacted, clicked the
+	 * link, and the beacon fired: the recap said they wanted a follow-up and
+	 * carried no contact details, because collection had not started yet. A
+	 * half-lead that reads like a lead is worse than a dropped one.
+	 *
+	 * So this records the click and nothing else. No end reason, no beacon, and
+	 * the inactivity timer keeps running — the visitor reading a page in the
+	 * other tab is idle by every measure we have, and timing out is the correct
+	 * end for that, reached the normal way.
+	 *
+	 * `link_clicked` stays in the ended_by enum: historical rows use it, and
+	 * nothing new writes it.
+	 *
+	 * @param {string} href The URL followed, for analytics only.
 	 */
-	SiteStaffrTextChat.prototype.endConversationViaLinkClick = function () {
-		if (this._endedBy === 'link_clicked') {
-			return;
-		}
-		this._endedBy = 'link_clicked';
-		this._clearInactivityTimer();
-		this.saved = false;
-		this.ended = false;
-		this.saveViaBeacon();
+	SiteStaffrTextChat.prototype.recordLinkClick = function (href) {
+		this._linkClicks = (this._linkClicks || 0) + 1;
+
+		(window.dataLayer = window.dataLayer || []).push(Object.assign({
+			event: 'sitestaffr_link_click',
+			sitestaffr_mode: 'text',
+			sitestaffr_session_id: this.sessionId,
+			sitestaffr_link_href: href || '',
+			sitestaffr_link_click_count: this._linkClicks,
+			sitestaffr_message_count: this.transcript.length,
+		}, window._sitestaffrGTM.pageContext()));
 	};
 
 	/**
@@ -468,7 +551,7 @@
 		// GTM dataLayer: text conversation ended
 		var self = this;
 		var contactFields = Object.keys(this.contactMemory).filter(function(k) { return !!self.contactMemory[k]; });
-		(window.dataLayer = window.dataLayer || []).push({
+		(window.dataLayer = window.dataLayer || []).push(Object.assign({
 			event: 'sitestaffr_conversation_end',
 			sitestaffr_mode: 'text',
 			sitestaffr_session_id: this.sessionId,
@@ -476,7 +559,7 @@
 			sitestaffr_has_contact_info: contactFields.length > 0,
 			sitestaffr_fields_captured: contactFields,
 			sitestaffr_message_count: this.transcript.length,
-		});
+		}, window._sitestaffrGTM.pageContext()));
 		var saveAction = this.config.channelSource === 'button'
 			? 'sitestaffr_button_save_conversation'
 			: 'sitestaffr_save_conversation';

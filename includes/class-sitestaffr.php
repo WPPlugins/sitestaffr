@@ -160,6 +160,12 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ai-client.php';
 
         /**
+         * Who gets which notification email — one answer, read by the sender, the
+         * settings screen and the manual "Email this" pickers alike.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-recipients.php';
+
+        /**
          * Email Notifications Handler
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
@@ -245,6 +251,13 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
 
         /**
+         * Page Cards - a one-line, linkable directory entry per published page, so
+         * the agent can point a visitor at the right page even when that page has
+         * no indexed content of its own.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-page-cards.php';
+
+        /**
          * AI-Visibility Tracker — state store + prompt seeding from the business profile.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-visibility.php';
@@ -258,6 +271,13 @@ class SiteStaffr {
         // A brand-new site may have no visitors to drive WP-Cron, and some hosts drop
         // cron events. Every admin page load re-arms an unfinished job.
         add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'ensure_scheduled' ) );
+        // Updating means: read new and edited pages, then rewrite the profile from
+        // them. One operation, run either by the owner pressing Update now or,
+        // for owners who opted in, a few minutes after their content changes.
+        // There is no recurring pass — 1.42.10's daily one is retired on upgrade.
+        add_action( 'sitestaffr_knowledge_auto_index', array( 'SiteStaffr_Identity_Job', 'auto_index' ) );
+        add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'retire_daily_auto_index' ) );
+        add_action( 'save_post', array( 'SiteStaffr_Identity_Job', 'on_content_changed' ), 10, 2 );
 
         /**
          * Blog Manager - Blog post job CRUD and WordPress draft creation.
@@ -349,6 +369,24 @@ class SiteStaffr {
 
         // Clear site pages cache when any post is saved (for Page Expert Mode navigation).
         add_action( 'save_post', array( 'SiteStaffr_Knowledge_Manager', 'clear_site_pages_cache' ) );
+        // Publishing or editing a page changes how much the agent has left to
+        // read, which the Settings notice reports from a cached count.
+        add_action( 'save_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
+        add_action( 'deleted_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
+
+        // Page cards: keep the agent's page directory current without anyone
+        // remembering to sync. Publishing queues a card, editing requeues it,
+        // trashing removes it. The work happens on cron so no admin page load
+        // waits on it.
+        add_action( 'save_post', array( 'SiteStaffr_Page_Cards', 'on_post_saved' ), 10, 2 );
+        add_action( 'wp_trash_post', array( 'SiteStaffr_Page_Cards', 'on_post_trashed' ) );
+        add_action( 'before_delete_post', array( 'SiteStaffr_Page_Cards', 'on_post_trashed' ) );
+        add_action( 'sitestaffr_page_card_build', array( 'SiteStaffr_Page_Cards', 'process_queue' ) );
+
+        // Queue the first backfill by itself, once. A site that already had
+        // pages when the plugin updated would otherwise never get a directory,
+        // because only newly saved pages are carded by the hooks above.
+        add_action( 'admin_init', array( 'SiteStaffr_Page_Cards', 'maybe_bootstrap' ) );
 
         /**
          * Shared public AJAX route registry for widget handlers.
@@ -676,6 +714,11 @@ class SiteStaffr {
 
         // Run minute-based billing migration if needed
         SiteStaffr_Database::run_minute_based_migration();
+
+        // Seed the button records an upgraded site needs. Idempotent, and never overwrites a
+        // record the owner has edited, so it is safe to run on every load like the checks above.
+        // Default is computed rather than stored, so this only ever writes Onboarding.
+        SiteStaffr_Buttons::seed();
 
         // ALWAYS update stored version to match current version
         // This fixes version mismatch issues where stored version > current version

@@ -49,9 +49,10 @@ class SiteStaffr_Chat_Message_Handler {
 			return;
 		}
 
-		if ( ! in_array( $persona, array( 'default', 'onboarding', 'informational' ), true ) ) {
-			$persona = 'default';
-		}
+		// The permitted set is the buttons this owner created, not three names frozen in code.
+		// Anything else — including a tampered key — becomes 'default'.
+		$button_payload = SiteStaffr_Buttons::request_payload( $persona );
+		$persona        = $button_payload['persona'];
 
 		// Include page-specific knowledge context if available.
 		$current_post_id = isset( $_POST['current_post_id'] ) ? absint( wp_unslash( $_POST['current_post_id'] ) ) : 0;
@@ -82,6 +83,10 @@ class SiteStaffr_Chat_Message_Handler {
 			'disregard_personal_info'  => isset( $settings['ai_disregard_personal_info'] ) ? (bool) $settings['ai_disregard_personal_info'] : false,
 		);
 
+		// Button instructions, resolved server-side from the key. Merged after the array literal
+		// so the resolved persona wins over the raw one.
+		$business_info = array_merge( $business_info, $button_payload );
+
 		$business_info  = SiteStaffr_Business_Enrichment::attach_hot_chunks( $business_info, 'text' );
 		$knowledge_mode = isset( $settings['knowledge_mode'] ) ? sanitize_key( $settings['knowledge_mode'] ) : 'search';
 		$chunks         = ( $current_post_id > 0 ) ? SiteStaffr_Knowledge_Manager::get_chunks_for_post( $current_post_id ) : array();
@@ -103,20 +108,24 @@ class SiteStaffr_Chat_Message_Handler {
 			);
 		}
 
-		// Site pages directory for navigation links. All modes — search mode
-		// needs it so the AI can answer "where can I find X?" with a real link
-		// (was page_scoped-only until 1.38.0).
+		// Site pages directory for navigation links. Sent in EVERY mode, and whether
+		// or not this site has indexed knowledge, because the middleware reads its
+		// presence as "can this site link at all?" and falls back to a prompt telling
+		// the AI it has no URLs and must name pages in plain words.
+		//
+		// This used to attach the directory only when a knowledge context already
+		// existed, or when the mode was page_scoped. A search-mode site with nothing
+		// indexed therefore sent no directory and could never link - even though page
+		// cards, which come from the page directory rather than from indexed content,
+		// could still supply perfectly good URLs for that same turn. The two lanes
+		// disagreed, and the AI followed the one that said no.
 		if ( empty( $business_info['knowledge_context'] ) ) {
-			if ( 'page_scoped' === $knowledge_mode ) {
-				$business_info['knowledge_context'] = array(
-					'mode'      => $knowledge_mode,
-					'chunks'    => array(),
-					'sitePages' => SiteStaffr_Knowledge_Manager::get_site_pages(),
-				);
-			}
-		} else {
-			$business_info['knowledge_context']['sitePages'] = SiteStaffr_Knowledge_Manager::get_site_pages();
+			$business_info['knowledge_context'] = array(
+				'mode'   => $knowledge_mode,
+				'chunks' => array(),
+			);
 		}
+		$business_info['knowledge_context']['sitePages'] = SiteStaffr_Knowledge_Manager::get_site_pages();
 
 		// Parse contact_fields from client (JSON-encoded visitor contact state).
 		$contact_fields_raw = SiteStaffr_Public_Request_Guards::get_post_raw_field( 'contact_fields' );
@@ -125,7 +134,19 @@ class SiteStaffr_Chat_Message_Handler {
 		// Parse fields_to_collect from client (JSON-encoded array of field names).
 		$fields_to_collect_raw = SiteStaffr_Public_Request_Guards::get_post_raw_field( 'fields_to_collect' );
 		$fields_to_collect     = ! empty( $fields_to_collect_raw ) ? json_decode( $fields_to_collect_raw, true ) : null;
-		$allowed_fields        = array( 'name', 'phone', 'email', 'reason' );
+		// ⚠️ The allowed set has to include whatever THIS button declares, or it is one more
+		// whitelist a declared field cannot cross. `business_info` has already been merged with
+		// the button's signed payload above, so its field list is the authority here — reading
+		// the request's own field list instead would let an unsigned request widen the set.
+		$allowed_fields = array( 'name', 'phone', 'email', 'reason' );
+		if ( ! empty( $business_info['button_contact_fields'] ) && is_array( $business_info['button_contact_fields'] ) ) {
+			foreach ( $business_info['button_contact_fields'] as $declared_field ) {
+				if ( is_array( $declared_field ) && ! empty( $declared_field['key'] ) ) {
+					$allowed_fields[] = sanitize_key( $declared_field['key'] );
+				}
+			}
+			$allowed_fields = array_values( array_unique( $allowed_fields ) );
+		}
 		if ( is_array( $fields_to_collect ) ) {
 			$fields_to_collect = array_values( array_intersect( $fields_to_collect, $allowed_fields ) );
 			if ( empty( $fields_to_collect ) ) {

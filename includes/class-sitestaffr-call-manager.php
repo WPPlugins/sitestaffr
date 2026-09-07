@@ -259,7 +259,7 @@ class SiteStaffr_Call_Manager {
 
         // "Has lead" filter (captured-contact conversations only).
         if ( ! empty( $args['has_lead'] ) ) {
-            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
+            $where[] = "is_qualified_lead = 1";
         }
 
         // Soft-delete and purge filtering
@@ -303,7 +303,7 @@ class SiteStaffr_Call_Manager {
 
         // Filter to qualified leads only (Qualified Leads tab).
         if ( ! empty( $args['qualified_lead'] ) ) {
-            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
+            $where[] = "is_qualified_lead = 1";
         }
 
         // Search in AI summary (primary) and session_id (secondary)
@@ -493,7 +493,7 @@ class SiteStaffr_Call_Manager {
         }
 
         if ( ! empty( $args['has_lead'] ) ) {
-            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
+            $where[] = "is_qualified_lead = 1";
         }
 
         // Soft-delete and purge filtering
@@ -537,7 +537,7 @@ class SiteStaffr_Call_Manager {
 
         // Filter to qualified leads only (Qualified Leads tab).
         if ( ! empty( $args['qualified_lead'] ) ) {
-            $where[] = "is_qualified_lead = 1 AND persona != 'onboarding'";
+            $where[] = "is_qualified_lead = 1";
         }
 
         // Search in AI summary (primary) and session_id (secondary)
@@ -1046,7 +1046,7 @@ class SiteStaffr_Call_Manager {
         // Remove all non-numeric characters
         $clean = preg_replace( '/[^0-9]/', '', $number );
 
-        // Format US numbers: +17863337300 → (786) 333-7300
+        // Format US numbers: +15555550142 → (555) 555-0142
         if ( strlen( $clean ) === 11 && substr( $clean, 0, 1 ) === '1' ) {
             $area_code = substr( $clean, 1, 3 );
             $prefix = substr( $clean, 4, 3 );

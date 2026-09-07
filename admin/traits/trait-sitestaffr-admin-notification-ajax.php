@@ -49,7 +49,7 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		if ( 'blog' === $source ) {
 			$agent_label = __( 'Blog Agent', 'sitestaffr' );
 		} elseif ( 'voice' === $source ) {
-			$agent_label = __( 'Voice & Text Agent', 'sitestaffr' );
+			$agent_label = __( 'Text & Voice Agent', 'sitestaffr' );
 		} else {
 			$agent_label = '';
 		}
@@ -149,103 +149,6 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 	}
 
-	/**
-	 * AJAX handler to save both notification enabled state and email address.
-	 *
-	 * @since 0.14.206
-	 * @return void
-	 */
-	public function ajax_save_notification_settings() {
-		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
-			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
-			return;
-		}
-
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
-			return;
-		}
-
-		$enabled = isset( $_POST['enabled'] ) ? (bool) absint( wp_unslash( $_POST['enabled'] ) ) : true;
-		$email   = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
-		// An absent or empty value means "not supplied" — keep what is stored rather
-		// than resetting the owner's choice to the default.
-		$scope_raw = isset( $_POST['notification_scope'] ) ? sanitize_text_field( wp_unslash( $_POST['notification_scope'] ) ) : '';
-		$cc_raw  = isset( $_POST['cc_emails'] )
-			? sanitize_textarea_field( wp_unslash( $_POST['cc_emails'] ) )
-			: '';
-		$max_cc_recipients = 5;
-		$invalid_cc_emails = array();
-		$cc_emails = $this->parse_notification_email_list( $cc_raw, $invalid_cc_emails );
-
-		$email_input = isset( $_POST['email'] ) ? sanitize_text_field( wp_unslash( $_POST['email'] ) ) : '';
-		if ( ! empty( $email_input ) && empty( $email ) ) {
-			wp_send_json_error( array( 'message' => __( 'Please enter a valid email address.', 'sitestaffr' ) ) );
-			return;
-		}
-
-		if ( ! empty( $invalid_cc_emails ) ) {
-			$invalid_list = implode( ', ', array_slice( $invalid_cc_emails, 0, 3 ) );
-			wp_send_json_error(
-				array(
-					/* translators: %s: Comma-separated invalid email values */
-					'message' => sprintf( __( 'Please enter valid CC email address(es): %s', 'sitestaffr' ), $invalid_list ),
-				)
-			);
-			return;
-		}
-		if ( count( $cc_emails ) > $max_cc_recipients ) {
-			wp_send_json_error(
-				array(
-					/* translators: %d: Maximum CC recipients */
-					'message' => sprintf( __( 'You can add up to %d CC email addresses.', 'sitestaffr' ), $max_cc_recipients ),
-				)
-			);
-			return;
-		}
-
-		$settings = get_option( 'sitestaffr_settings', array() );
-		if ( ! is_array( $settings ) ) {
-			$settings = array();
-		}
-
-		$settings['email_notifications_enabled'] = $enabled;
-		if ( '' !== $scope_raw ) {
-			$settings[ SiteStaffr_Notification_Scope::SETTING_KEY ] = SiteStaffr_Notification_Scope::sanitize( $scope_raw );
-		}
-		$scope = SiteStaffr_Notification_Scope::from_settings( $settings );
-		if ( ! empty( $email ) ) {
-			$settings['notification_email'] = $email;
-		}
-		$effective_primary = ! empty( $email )
-			? $email
-			: ( isset( $settings['notification_email'] ) ? sanitize_email( $settings['notification_email'] ) : '' );
-
-		if ( ! empty( $effective_primary ) ) {
-			$primary_normalized = strtolower( $effective_primary );
-			$cc_emails = array_values(
-				array_filter(
-					$cc_emails,
-					function ( $cc_email ) use ( $primary_normalized ) {
-						return strtolower( $cc_email ) !== $primary_normalized;
-					}
-				)
-			);
-		}
-		$settings['notification_cc_emails'] = ! empty( $cc_emails ) ? implode( ', ', $cc_emails ) : '';
-
-		update_option( 'sitestaffr_settings', $settings );
-
-		wp_send_json_success(
-			array(
-				'message'   => __( 'Notification settings saved.', 'sitestaffr' ),
-				'enabled'   => $enabled,
-				'scope'     => $scope,
-				'email'     => ! empty( $email ) ? $email : ( isset( $settings['notification_email'] ) ? $settings['notification_email'] : '' ),
-				'cc_emails' => $settings['notification_cc_emails'],
-			)
-		);
-	}
 
 	/**
 	 * AJAX handler to update business phone number.
@@ -397,22 +300,9 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 	 * @return array<int,string>
 	 */
 	public function get_configured_recipients() {
-		$settings = get_option( 'sitestaffr_settings', array() );
-		$primary  = ! empty( $settings['notification_email'] )
-			? sanitize_email( $settings['notification_email'] )
-			: sanitize_email( get_option( 'admin_email' ) );
-
-		$list = array();
-		if ( $primary && is_email( $primary ) ) {
-			$list[] = $primary;
-		}
-		$cc = $this->parse_notification_email_list(
-			isset( $settings['notification_cc_emails'] ) ? $settings['notification_cc_emails'] : ''
+		return $this->merge_unique_email_recipients(
+			SiteStaffr_Email_Recipients::all_for( SiteStaffr_Email_Recipients::EVENT_CONVERSATION )
 		);
-		foreach ( $cc as $cc_email ) {
-			$list[] = $cc_email;
-		}
-		return $this->merge_unique_email_recipients( $list );
 	}
 
 	/**
@@ -424,18 +314,9 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 	 * @return array<int,string>
 	 */
 	public function get_blog_recipients() {
-		$blog    = get_option( 'sitestaffr_blog_notifications', array() );
-		$primary = ! empty( $blog['email'] ) ? sanitize_email( $blog['email'] ) : '';
-
-		$list = array();
-		if ( $primary && is_email( $primary ) ) {
-			$list[] = $primary;
-		}
-		$cc = $this->parse_notification_email_list( isset( $blog['cc'] ) ? $blog['cc'] : '' );
-		foreach ( $cc as $cc_email ) {
-			$list[] = $cc_email;
-		}
-		return $this->merge_unique_email_recipients( $list );
+		return $this->merge_unique_email_recipients(
+			SiteStaffr_Email_Recipients::all_for( SiteStaffr_Email_Recipients::EVENT_BLOG_READY )
+		);
 	}
 
 	/**
@@ -461,14 +342,18 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		return $this->merge_unique_email_recipients( $out );
 	}
 
+
 	/**
-	 * AJAX: save the Blog agent's own notification recipients (separate from the
-	 * conversation recipients).
+	 * AJAX: save the whole Email Notifications table (default address + per event).
 	 *
-	 * @since 1.28.0
+	 * Autosaves from Settings, so it takes the full table every time rather than a
+	 * delta — a partial write here would silently switch off any event that was not
+	 * in the payload.
+	 *
+	 * @since 1.42.12
 	 * @return void
 	 */
-	public function ajax_save_blog_notification_settings() {
+	public function ajax_save_email_notifications() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
 			return;
@@ -478,52 +363,65 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			return;
 		}
 
-		$enabled = isset( $_POST['enabled'] ) ? (bool) absint( wp_unslash( $_POST['enabled'] ) ) : true;
-		$email   = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
-		$cc_raw  = isset( $_POST['cc_emails'] ) ? sanitize_textarea_field( wp_unslash( $_POST['cc_emails'] ) ) : '';
-
-		$email_input = isset( $_POST['email'] ) ? sanitize_text_field( wp_unslash( $_POST['email'] ) ) : '';
-		if ( ! empty( $email_input ) && empty( $email ) ) {
+		$default_email_raw = isset( $_POST['default_email'] ) ? sanitize_text_field( wp_unslash( $_POST['default_email'] ) ) : '';
+		if ( '' !== trim( $default_email_raw ) && ! is_email( sanitize_email( $default_email_raw ) ) ) {
 			wp_send_json_error( array( 'message' => __( 'Please enter a valid email address.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		$invalid_cc = array();
-		$cc_emails  = $this->parse_notification_email_list( $cc_raw, $invalid_cc );
-		if ( ! empty( $invalid_cc ) ) {
-			wp_send_json_error( array(
-				/* translators: %s: invalid email values */
-				'message' => sprintf( __( 'Please enter valid CC email address(es): %s', 'sitestaffr' ), implode( ', ', array_slice( $invalid_cc, 0, 3 ) ) ),
-			) );
-			return;
-		}
-		if ( count( $cc_emails ) > 5 ) {
-			wp_send_json_error( array( 'message' => __( 'You can add up to 5 CC email addresses.', 'sitestaffr' ) ) );
-			return;
+		$input = array(
+			'default' => array(
+				'email' => $default_email_raw,
+				'cc'    => isset( $_POST['default_cc'] ) ? sanitize_textarea_field( wp_unslash( $_POST['default_cc'] ) ) : '',
+			),
+			'events'  => array(),
+		);
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each field is sanitized below.
+		$posted = isset( $_POST['events'] ) && is_array( $_POST['events'] ) ? wp_unslash( $_POST['events'] ) : array();
+
+		foreach ( array_keys( SiteStaffr_Email_Recipients::events() ) as $event_key ) {
+			$row       = isset( $posted[ $event_key ] ) && is_array( $posted[ $event_key ] ) ? $posted[ $event_key ] : array();
+			$row_email = isset( $row['email'] ) ? sanitize_text_field( $row['email'] ) : '';
+
+			// An address that is present but unusable is a typo, not a request to
+			// fall back to the default — say so rather than silently redirecting
+			// the event to somewhere the owner did not choose.
+			if ( '' !== trim( $row_email ) && ! is_email( sanitize_email( $row_email ) ) ) {
+				wp_send_json_error( array(
+					/* translators: %s: the notification event name. */
+					'message' => sprintf( __( 'Please enter a valid email address for "%s".', 'sitestaffr' ), $event_key ),
+				) );
+				return;
+			}
+
+			$input['events'][ $event_key ] = array(
+				'enabled' => ! empty( $row['enabled'] ) && 'false' !== $row['enabled'] && '0' !== (string) $row['enabled'],
+				'email'   => $row_email,
+				'cc'      => isset( $row['cc'] ) ? sanitize_textarea_field( $row['cc'] ) : '',
+			);
 		}
 
-		// Drop a CC that duplicates the primary.
-		$primary_norm = strtolower( $email );
-		if ( '' !== $primary_norm ) {
-			$cc_emails = array_values( array_filter( $cc_emails, function ( $e ) use ( $primary_norm ) {
-				return strtolower( $e ) !== $primary_norm;
-			} ) );
-		}
-		$cc_string = ! empty( $cc_emails ) ? implode( ', ', $cc_emails ) : '';
+		$saved = SiteStaffr_Email_Recipients::save( $input );
 
-		// Stored in a DEDICATED option (not the shared sitestaffr_settings array) so
-		// the blog recipients can never be clobbered by another settings writer.
-		update_option( 'sitestaffr_blog_notifications', array(
-			'enabled' => $enabled,
-			'email'   => $email,
-			'cc'      => $cc_string,
-		), false );
+		// "Which conversations email at all" still lives in sitestaffr_settings,
+		// where the sender reads it. Merged into the stored array rather than run
+		// through sanitize_settings(), which is registered on admin_init and does
+		// not fire for admin-ajax.php — the same reason the blog handler writes its
+		// own option directly.
+		if ( isset( $_POST['notification_scope'] ) ) {
+			$scope    = SiteStaffr_Notification_Scope::sanitize( sanitize_text_field( wp_unslash( $_POST['notification_scope'] ) ) );
+			$settings = get_option( 'sitestaffr_settings', array() );
+			$settings = is_array( $settings ) ? $settings : array();
+
+			$settings[ SiteStaffr_Notification_Scope::SETTING_KEY ] = $scope;
+			update_option( 'sitestaffr_settings', $settings );
+		}
 
 		wp_send_json_success( array(
-			'message'   => __( 'Notification settings saved.', 'sitestaffr' ),
-			'enabled'   => $enabled,
-			'email'     => $email,
-			'cc_emails' => $cc_string,
+			'message' => __( 'Notification settings saved.', 'sitestaffr' ),
+			'config'  => $saved,
+			'health_falls_back' => SiteStaffr_Email_Recipients::health_is_falling_back(),
 		) );
 	}
 

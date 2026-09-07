@@ -1,0 +1,100 @@
+/**
+ * SiteStaffr — Custom Instructions editor styles.
+ *
+ * Ships with admin/js/sitestaffr-custom-instructions.js and the partial it drives, so the list
+ * looks the same wherever it is mounted — inline on My AI Agent, in a dialog on Widget & Button.
+ * These rules lived in admin-my-agent.css until the editor gained a second home and the two
+ * screens started to disagree about badge sizes.
+ *
+ * Host screens style only their own chrome around it (the card, the dialog), never these classes.
+ */
+
+.sitestaffr-ci-count-badge {
+    font-size: 13px;
+    font-weight: 400;
+    color: #666;
+    margin-left: 8px;
+}
+.sitestaffr-ci-form {
+    margin-bottom: 16px;
+    padding: 12px;
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+.sitestaffr-ci-textarea {
+    width: 100%;
+    resize: vertical;
+    font-size: 14px;
+}
+.sitestaffr-ci-form-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+}
+.sitestaffr-ci-form-actions {
+    display: flex;
+    gap: 8px;
+}
+.sitestaffr-ci-char-count {
+    font-size: 12px;
+    color: #666;
+}
+.sitestaffr-ci-char-count.is-over {
+    color: #991b1b;
+}
+.sitestaffr-ci-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    margin-bottom: 8px;
+    background: #fff;
+}
+.sitestaffr-ci-card.is-disabled {
+    opacity: 0.6;
+}
+.sitestaffr-ci-text {
+    flex: 1;
+    font-size: 14px;
+    line-height: 1.4;
+}
+.sitestaffr-ci-char-badge {
+    font-size: 11px;
+    color: #999;
+    white-space: nowrap;
+}
+.sitestaffr-ci-status {
+    font-size: 12px;
+    white-space: nowrap;
+}
+.sitestaffr-ci-actions {
+    display: flex;
+    gap: 4px;
+}
+.sitestaffr-ci-actions button {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 2px;
+    color: #999;
+}
+.sitestaffr-ci-actions button:hover {
+    color: #004D40;
+}
+.sitestaffr-ci-actions .sitestaffr-ci-delete:hover {
+    color: #991b1b;
+}
+/* Small screens (WP admin breakpoint) */
+@media screen and (max-width: 782px) {
+    /* Instruction cards: toggle + full-width text line, badges/actions wrap
+       to a second row instead of squeezing the instruction text.
+       Basis = toggle width (44px) + card gap (12px). */
+    .sitestaffr-ci-text {
+        flex: 1 1 calc(100% - 44px - 12px);
+    }
+}

@@ -207,13 +207,39 @@
 	flex-shrink: 0;
 }
 
+/*
+ * min-width: 0 is load-bearing. A flex child floors at its intrinsic width by default, which
+ * would stop the title's ellipsis from ever engaging and push the close button off a narrow
+ * panel.
+ */
+.sitestaffr-chat-header-identity {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
 .sitestaffr-chat-header-title {
 	font-size: 15px;
 	font-weight: 600;
+	line-height: 1.25;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	margin: 0;
+}
+
+/*
+ * Required disclosure, not decoration: the visitor has to be able to tell they are talking to an
+ * AI. Never hide this, and never make it owner-configurable.
+ */
+.sitestaffr-chat-header-subtitle {
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.3;
+	opacity: 0.75;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .sitestaffr-chat-header-actions {
@@ -562,14 +588,27 @@
 }
 
 @media (max-width: 480px) {
+	/*
+	 * Sized against the VISUAL viewport, not the layout viewport.
+	 *
+	 * Pinning top and bottom (or using 100vh) measures the layout viewport, which
+	 * a soft keyboard does not shrink — so the panel kept its full height, the
+	 * keyboard covered the bottom of it, and mobile Safari scrolled the whole
+	 * fixed panel up to reveal the input, taking the header and greeting off
+	 * screen and leaving blank space behind them.
+	 *
+	 * --ss-vv-height / --ss-vv-top are published by VisualViewportSync in
+	 * sitestaffr-widget.js. The fallbacks reproduce the old full-height behavior
+	 * exactly, so a browser without visualViewport is no worse off than before.
+	 */
 	.sitestaffr-chat-panel,
 	.sitestaffr-landing-card {
-		top: 0 !important;
+		top: var(--ss-vv-top, 0px) !important;
 		left: 0 !important;
 		right: 0 !important;
-		bottom: 0 !important;
+		bottom: auto !important;
 		width: auto !important;
-		height: auto !important;
+		height: var(--ss-vv-height, 100%) !important;
 		max-height: none !important;
 		border-radius: 0;
 	}

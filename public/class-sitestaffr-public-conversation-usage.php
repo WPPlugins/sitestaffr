@@ -410,12 +410,14 @@ class SiteStaffr_Public_Conversation_Usage {
 	/**
 	 * Parse and sanitize contact fields payload from browser.
 	 *
-	 * Expects JSON with keys: name, phone, email, reason (default persona)
-	 * plus business_name, website_url (onboarding persona).
+	 * The four standard keys plus business_name and website_url are always present, so callers
+	 * can read them without testing. ⚠️ **Anything else a BUTTON declared is carried through
+	 * too** — a fixed whitelist here silently discarded every custom field a button collected,
+	 * which is a value the visitor actually gave and the AI actually captured.
 	 *
 	 * @since 1.3.3
 	 * @param string $json Raw JSON payload from AJAX body.
-	 * @return array Sanitized contact fields (empty strings for missing keys).
+	 * @return array Sanitized contact fields (empty strings for the standard keys when missing).
 	 */
 	public static function parse_contact_fields_payload( $json ) {
 		$defaults = array(
@@ -436,13 +438,29 @@ class SiteStaffr_Public_Conversation_Usage {
 			return $defaults;
 		}
 
-		return array(
-			'name'          => isset( $decoded['name'] ) ? sanitize_text_field( $decoded['name'] ) : '',
-			'phone'         => isset( $decoded['phone'] ) ? sanitize_text_field( $decoded['phone'] ) : '',
-			'email'         => isset( $decoded['email'] ) ? sanitize_text_field( $decoded['email'] ) : '',
-			'reason'        => isset( $decoded['reason'] ) ? sanitize_text_field( $decoded['reason'] ) : '',
-			'business_name' => isset( $decoded['business_name'] ) ? sanitize_text_field( $decoded['business_name'] ) : '',
-			'website_url'   => isset( $decoded['website_url'] ) ? esc_url_raw( preg_match( '/^https?:\/\//i', $decoded['website_url'] ) ? $decoded['website_url'] : 'https://' . $decoded['website_url'] ) : '',
-		);
+		$clean = $defaults;
+
+		foreach ( $decoded as $key => $value ) {
+			$key = sanitize_key( $key );
+
+			if ( '' === $key || is_array( $value ) ) {
+				continue;
+			}
+
+			$clean[ $key ] = sanitize_text_field( (string) $value );
+		}
+
+		// A website is stored with a scheme so it can be linked. ⚠️ Only when there is something
+		// to give a scheme TO: `'https://' . ''` is the string "https://", which is not empty, so
+		// it rendered in the recap as a captured website that nobody ever gave.
+		if ( '' !== $clean['website_url'] ) {
+			$clean['website_url'] = esc_url_raw(
+				preg_match( '/^https?:\/\//i', $clean['website_url'] )
+					? $clean['website_url']
+					: 'https://' . $clean['website_url']
+			);
+		}
+
+		return $clean;
 	}
 }

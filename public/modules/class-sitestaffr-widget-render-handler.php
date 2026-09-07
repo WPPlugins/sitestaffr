@@ -121,7 +121,10 @@ class SiteStaffr_Widget_Render_Handler {
 		// This ensures guests on cached pages get fresh, valid tokens
 
 		// Get fixed icon settings
-		$fixed_icon      = isset( $widget_settings['fixed_icon'] ) ? sanitize_key( $widget_settings['fixed_icon'] ) : 'sitestaffr';
+		// Text-forward by default. The icon's job is to tell a stranger what happens
+		// when they click; a vendor mark they have never seen says nothing, and the
+		// voice glyphs describe the smaller half of the product.
+		$fixed_icon      = isset( $widget_settings['fixed_icon'] ) ? sanitize_key( $widget_settings['fixed_icon'] ) : 'typing';
 		$fixed_icon_size = isset( $widget_settings['fixed_icon_size'] ) ? sanitize_text_field( $widget_settings['fixed_icon_size'] ) : '24px';
 
 		// Tooltip settings
@@ -141,6 +144,14 @@ class SiteStaffr_Widget_Render_Handler {
 			$tooltip_behavior = 'auto';
 		}
 
+		// Neon skin — selected as a style preset. Everything it used to hardcode
+		// (surface, ink, glow color, glow strength) is resolved from the owner's own
+		// settings and emitted here, so the stylesheet holds the design and the
+		// settings hold the palette.
+		$neon_enabled = SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $widget_settings, 'fixed' );
+		$neon_class   = $neon_enabled ? ' sitestaffr-theme-neon' : '';
+		$neon_vars    = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $widget_settings, 'fixed', $background_color );
+
 		$tooltip_behavior_class = '';
 		if ( 'off' === $tooltip_behavior ) {
 			$tooltip_behavior_class = ' sitestaffr-tooltip--off';
@@ -154,7 +165,7 @@ class SiteStaffr_Widget_Render_Handler {
 		ob_start();
 		?>
 		<div id="sitestaffr-widget"
-		     class="sitestaffr-widget <?php echo esc_attr( 'position-' . $position ); ?><?php echo esc_attr( $tooltip_behavior_class ); ?><?php echo 'bottom' === $tooltip_position ? ' sitestaffr-tooltip--bottom' : ''; ?>"
+		     class="sitestaffr-widget <?php echo esc_attr( 'position-' . $position ); ?><?php echo esc_attr( $tooltip_behavior_class ); ?><?php echo 'bottom' === $tooltip_position ? ' sitestaffr-tooltip--bottom' : ''; ?><?php echo esc_attr( $neon_class ); ?>"
 		     data-position="<?php echo esc_attr( $position ); ?>"
 		     data-background-color="<?php echo esc_attr( $background_color ); ?>"
 		     data-icon-color="<?php echo esc_attr( $icon_color ); ?>"
@@ -163,7 +174,7 @@ class SiteStaffr_Widget_Render_Handler {
 		     data-idle-text="<?php echo esc_attr( $tooltip_text ); ?>"
 		     data-persona="<?php echo esc_attr( $persona ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
-		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>; --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?>">
+		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?>">
 
 			<!-- Widget Button -->
 			<button type="button" class="sitestaffr-widget-button" aria-label="<?php esc_attr_e( 'Talk to AI Assistant', 'sitestaffr' ); ?>">

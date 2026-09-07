@@ -853,6 +853,19 @@
         function applyJobState(job) {
             if (!job || !job.status) return;
 
+            // Settings runs the same job at 'changed' scope and can leave a
+            // terminal status behind in the shared option that the wizard has no
+            // way to produce. Treat anything outside the in-flight set as
+            // finished: polling forever on an unrecognized status is the one
+            // outcome that strands the owner, and it is what happened before
+            // 'up_to_date' was added on the other side of this option.
+            if (['queued', 'syncing', 'generating', 'done', 'failed'].indexOf(job.status) === -1) {
+                scanState = 'done';
+                if (scanPollTimer) { clearTimeout(scanPollTimer); scanPollTimer = null; }
+                if (scanBtn) scanBtn.disabled = false;
+                return;
+            }
+
             if (job.status === 'done') {
                 scanState = 'done';
                 syncedPageCount = job.synced || 0;
@@ -923,7 +936,7 @@
                 .then(function(resp) {
                     if (!resp || !resp.success || !resp.data) return;
                     var job = resp.data;
-                    if (job.status === 'idle') return;
+                    if (job.status === 'idle' || job.status === 'up_to_date') return;
                     if (job.status === 'done' && !job.description) return;
                     applyJobState(job);
                 })

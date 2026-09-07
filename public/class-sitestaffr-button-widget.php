@@ -100,55 +100,99 @@ class SiteStaffr_Button_Widget {
 		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
 		$default_button_border_radius = $this->get_button_border_radius_default( $widget_settings );
 
-		// Parse attributes with defaults (use saved settings if available)
+		// Resolve the named preset BEFORE shortcode_atts, so its styling becomes the defaults
+		// array and any inline attribute still overrides it — inline attributes are the second
+		// argument to shortcode_atts and keep winning exactly as they always have. That is what
+		// keeps the marketing site's fifteen-attribute call sites working untouched.
+		//
+		// A preset-less shortcode resolves to Default, whose style is computed live from the
+		// same widget settings with the same fallbacks this array used to inline, so its output
+		// is unchanged. An unknown or disabled key also resolves to Default rather than erroring.
+		// ⚠️ `persona` is the older spelling of `preset` and still has to name the same record.
+		// sitestaffr.com's own homepage calls this shortcode with persona="onboarding" and no
+		// preset, which resolved the preset to DEFAULT while still emitting
+		// data-persona="onboarding". The split is invisible and it half-works, which is why it
+		// survived: the middleware resolves the button from the posted persona, so the model got
+		// the right instructions and field list, while the browser got Default — no declared
+		// fields to accept an update_contact_field for, and no per-button greeting. That is the
+		// production symptom the whole thread started from, and no amount of configuring the
+		// button on the site could have fixed it.
+		$preset_key = isset( $atts['preset'] ) ? sanitize_key( $atts['preset'] ) : '';
+		if ( '' === $preset_key && isset( $atts['persona'] ) ) {
+			$preset_key = sanitize_key( $atts['persona'] );
+		}
+		$preset        = SiteStaffr_Buttons::resolve( $preset_key );
+		$preset_style  = isset( $preset['style'] ) && is_array( $preset['style'] ) ? $preset['style'] : array();
+
+		/**
+		 * A preset's value for one presentation attribute, or the shortcode's own fallback.
+		 *
+		 * @param string $att      Attribute name.
+		 * @param string $fallback Value to use when the preset does not carry one.
+		 * @return string
+		 */
+		$from_preset = function ( $att, $fallback ) use ( $preset_style ) {
+			return isset( $preset_style[ $att ] ) && '' !== $preset_style[ $att ]
+				? $preset_style[ $att ]
+				: $fallback;
+		};
+
+		// Parse attributes with defaults (preset styling, else saved settings)
 		$atts = shortcode_atts(
 			array(
+				// Preset
+				'preset'           => '',
+
 				// Text
-				'text'             => isset( $widget_settings['button_text'] ) ? $widget_settings['button_text'] : 'Contact Us',
-				'font_size'        => isset( $widget_settings['button_font_size'] ) ? $widget_settings['button_font_size'] : '16px',
-				'font_weight'      => isset( $widget_settings['button_font_weight'] ) ? $widget_settings['button_font_weight'] : '600',
-				'text_color'       => isset( $widget_settings['button_text_color'] ) ? $widget_settings['button_text_color'] : '#ffffff',
-				'text_transform'   => isset( $widget_settings['button_text_transform'] ) ? $widget_settings['button_text_transform'] : 'none',
+				'text'             => $from_preset( 'text', 'Contact Us' ),
+				'font_size'        => $from_preset( 'font_size', '16px' ),
+				'font_weight'      => $from_preset( 'font_weight', '600' ),
+				'text_color'       => $from_preset( 'text_color', '#ffffff' ),
+				'text_transform'   => $from_preset( 'text_transform', 'none' ),
 
 				// Background
-				'background_color' => isset( $widget_settings['button_background_color'] ) ? $widget_settings['button_background_color'] : '#1FB6CC',
-				'hover_background' => isset( $widget_settings['button_hover_background'] ) ? $widget_settings['button_hover_background'] : '#17A2B8',
-				'gradient'         => isset( $widget_settings['button_gradient'] ) ? ( $widget_settings['button_gradient'] ? 'on' : 'off' ) : 'on',
-				'gradient_end'     => isset( $widget_settings['button_gradient_end'] ) ? $widget_settings['button_gradient_end'] : '#10b981',
+				'background_color' => $from_preset( 'background_color', '#1FB6CC' ),
+				'hover_background' => $from_preset( 'hover_background', '#17A2B8' ),
+				'gradient'         => $from_preset( 'gradient', 'on' ),
+				'gradient_end'     => $from_preset( 'gradient_end', '#10b981' ),
 
 				// Border
-				'border_radius'    => $default_button_border_radius,
-				'border_width'     => isset( $widget_settings['button_border_width'] ) ? $widget_settings['button_border_width'] : '0',
-				'border_color'     => isset( $widget_settings['button_border_color'] ) ? $widget_settings['button_border_color'] : '#1FB6CC',
-				'border_style'     => isset( $widget_settings['button_border_style'] ) ? $widget_settings['button_border_style'] : 'solid',
+				'border_radius'    => $from_preset( 'border_radius', $default_button_border_radius ),
+				'border_width'     => $from_preset( 'border_width', '0' ),
+				'border_color'     => $from_preset( 'border_color', '#1FB6CC' ),
+				'border_style'     => $from_preset( 'border_style', 'solid' ),
 
 				// Shadow
-				'box_shadow'       => isset( $widget_settings['button_box_shadow'] ) ? ( $widget_settings['button_box_shadow'] ? 'on' : 'off' ) : 'on',
-				'shadow_color'     => isset( $widget_settings['button_shadow_color'] ) ? $widget_settings['button_shadow_color'] : 'rgba(0,0,0,0.2)',
-				'shadow_blur'      => isset( $widget_settings['button_shadow_blur'] ) ? $widget_settings['button_shadow_blur'] : '10px',
-				'shadow_offset'    => isset( $widget_settings['button_shadow_offset'] ) ? $widget_settings['button_shadow_offset'] : '4px',
+				'box_shadow'       => $from_preset( 'box_shadow', 'on' ),
+				'shadow_color'     => $from_preset( 'shadow_color', 'rgba(0,0,0,0.2)' ),
+				'shadow_blur'      => $from_preset( 'shadow_blur', '10px' ),
+				'shadow_offset'    => $from_preset( 'shadow_offset', '4px' ),
 
 				// Size
-				'padding_x'        => isset( $widget_settings['button_padding_x'] ) ? $widget_settings['button_padding_x'] : '24px',
-				'padding_y'        => isset( $widget_settings['button_padding_y'] ) ? $widget_settings['button_padding_y'] : '12px',
-				'full_width'       => isset( $widget_settings['button_full_width'] ) && $widget_settings['button_full_width'] ? 'on' : 'off',
+				'padding_x'        => $from_preset( 'padding_x', '24px' ),
+				'padding_y'        => $from_preset( 'padding_y', '12px' ),
+				'full_width'       => $from_preset( 'full_width', 'off' ),
 
 				// Icon
-				'icon'             => isset( $widget_settings['button_icon'] ) ? $widget_settings['button_icon'] : 'sitestaffr',
-				'icon_position'    => isset( $widget_settings['button_icon_position'] ) ? $widget_settings['button_icon_position'] : 'left',
-				'icon_size'        => isset( $widget_settings['button_icon_size'] ) ? $widget_settings['button_icon_size'] : '18px',
-				'icon_color'       => isset( $widget_settings['button_icon_color'] ) ? $widget_settings['button_icon_color'] : '#ffffff',
-				'hover_icon_color' => isset( $widget_settings['button_hover_icon_color'] ) ? $widget_settings['button_hover_icon_color'] : '',
+				'icon'             => $from_preset( 'icon', 'sitestaffr' ),
+				'icon_position'    => $from_preset( 'icon_position', 'left' ),
+				'icon_size'        => $from_preset( 'icon_size', '18px' ),
+				'icon_color'       => $from_preset( 'icon_color', '#ffffff' ),
+				'hover_icon_color' => $from_preset( 'hover_icon_color', '' ),
 
 				// Animation
-				'hover_animation'  => isset( $widget_settings['button_hover_animation'] ) ? $widget_settings['button_hover_animation'] : 'none',
+				'hover_animation'  => $from_preset( 'hover_animation', 'none' ),
 
 				// States
-				'listening_text'   => isset( $widget_settings['button_listening_text'] ) ? $widget_settings['button_listening_text'] : 'Listening...',
-				'listening_color'  => isset( $widget_settings['button_listening_color'] ) ? $widget_settings['button_listening_color'] : '#e74c3c',
+				'listening_text'   => $from_preset( 'listening_text', 'Listening...' ),
+				'listening_color'  => $from_preset( 'listening_color', '#e74c3c' ),
 
 				// Persona
-				'persona'          => '',
+				//
+				// Defaults to the preset's own key, which is what makes per-button analytics and
+				// per-button instructions work without the author naming the persona twice. An
+				// explicit persona= still wins, so persona="onboarding" keeps working unchanged.
+				'persona'          => '' !== $preset_key ? $preset['key'] : '',
 
 				// Variant
 				'variant'          => '',
@@ -172,7 +216,7 @@ class SiteStaffr_Button_Widget {
 		$gradient         = sanitize_text_field( $atts['gradient'] );
 		$gradient_end     = sanitize_hex_color( $atts['gradient_end'] );
 		$border_radius    = $this->normalize_border_radius_shorthand( sanitize_text_field( $atts['border_radius'] ), $default_button_border_radius );
-		$border_width     = sanitize_text_field( $atts['border_width'] );
+		$border_width     = $this->normalize_css_length( sanitize_text_field( $atts['border_width'] ) );
 		$border_color     = sanitize_hex_color( $atts['border_color'] );
 		$border_style = sanitize_key( $atts['border_style'] );
 		$valid_border_styles = array( 'none', 'solid', 'dashed', 'dotted', 'double' );
@@ -197,8 +241,9 @@ class SiteStaffr_Button_Widget {
 		$persona          = sanitize_text_field( $atts['persona'] );
 		$variant          = sanitize_key( $atts['variant'] );
 
-		// Resolve button mode (voice, text, or both)
-		$mode_default = isset( $widget_settings['button_mode'] ) ? sanitize_key( $widget_settings['button_mode'] ) : 'both';
+		// Resolve button mode (voice, text, or both). The preset supplies the default; Default's
+		// own mode reads through to button_mode, so a preset-less shortcode is unchanged.
+		$mode_default = sanitize_key( $preset['mode'] );
 		$mode = ! empty( $atts['mode'] ) ? sanitize_key( $atts['mode'] ) : $mode_default;
 		if ( ! in_array( $mode, array( 'voice', 'text', 'both' ), true ) ) {
 			$mode = 'voice';
@@ -298,6 +343,16 @@ class SiteStaffr_Button_Widget {
 			$style_vars[] = '--btn-box-shadow: 0 ' . esc_attr( $shadow_offset ) . ' ' . esc_attr( $shadow_blur ) . ' ' . esc_attr( $shadow_color );
 		}
 
+		// Neon skin — selected as a style preset; surface, ink and glow all come
+		// from the owner's own settings rather than from constants in the stylesheet.
+		// The skin is decided by THIS BUTTON's own preset, not by the site's. Reading the global
+		// widget settings here meant one button set to Neon skinned every button on the page,
+		// and a named button set to Neon rendered without its skin at all.
+		$neon_settings = SiteStaffr_Buttons::widget_settings_shape( $preset );
+		$neon_enabled  = SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $neon_settings, 'button' );
+		$neon_class    = $neon_enabled ? ' sitestaffr-theme-neon' : '';
+		$neon_vars     = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $neon_settings, 'button', $background_color );
+
 		// Build CSS class list
 		$classes = array( 'sitestaffr-button-widget' );
 		$classes[] = 'icon-position-' . $icon_position;
@@ -309,17 +364,35 @@ class SiteStaffr_Button_Widget {
 			$classes[] = 'sitestaffr-button--hero';
 		}
 
+		$preset_contact_fields = isset( $preset['contact_fields'] ) && is_array( $preset['contact_fields'] )
+			? $preset['contact_fields']
+			: array();
+
 		// Build button HTML
 		ob_start();
 		?>
-		<div class="sitestaffr-button-container"
+		<div class="sitestaffr-button-container<?php echo esc_attr( $neon_class ); ?>"
 		     data-sitestaffr-widget="button"
 		     data-site-id="<?php echo esc_attr( $site_id ); ?>"
 		     data-listening-text="<?php echo esc_attr( $listening_text ); ?>"
 		     data-idle-text="<?php echo esc_attr( $text ); ?>"
 		     data-persona="<?php echo esc_attr( $persona ); ?>"
+		     <?php
+		     // The fields THIS button declared. The client needs them for two things the AI
+		     // cannot do for it: accept an update_contact_field call for a key outside the
+		     // standard four, and show the captured value on screen. Without them a declared
+		     // field is asked for, answered, and dropped by the browser.
+		     ?>
+		     data-contact-fields="<?php echo esc_attr( wp_json_encode( array_values( $preset_contact_fields ) ) ); ?>"
+		     <?php
+		     // Per-button greeting. `sitestaffr_button_data` is localized once per PAGE, so the
+		     // site-wide greeting there cannot differ between two buttons on the same page —
+		     // which is why a button built to start a specific flow still opened with the site's
+		     // "How can I help you today?" (staging, 2026-08-30). Empty means inherit.
+		     ?>
+		     data-greeting="<?php echo esc_attr( SiteStaffr_Buttons::resolved_greeting( $preset ) ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
-		     style="--widget-bg-color: <?php echo esc_attr( $background_color ); ?>; --widget-hover-bg-color: <?php echo esc_attr( $hover_background ); ?>; --widget-icon-color: <?php echo esc_attr( $text_color ); ?>">
+		     style="--widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background ); ?>; --widget-icon-color: <?php echo esc_attr( $text_color ); ?>">
 
 			<button type="button"
 			        class="<?php echo esc_attr( implode( ' ', $classes ) ); ?>"
@@ -376,29 +449,31 @@ class SiteStaffr_Button_Widget {
 			<audio class="sitestaffr-button-audio" style="display: none;"></audio>
 		</div>
 
-		<?php if ( 'onboarding' === $persona ) : ?>
+		<?php
+		// ⚠️ The card is driven by what the button DECLARED, not by the key `onboarding`. It used
+		// to render five fixed rows for that one key, so a button collecting anything else showed
+		// the visitor nothing, and the onboarding rows were right only by coincidence.
+		if ( ! empty( $preset_contact_fields ) ) :
+			?>
 		<div class="sitestaffr-onboarding-card" hidden>
 			<h3><?php echo esc_html__( 'Your Details', 'sitestaffr' ); ?></h3>
-			<div class="sitestaffr-onboarding-field" data-field="name">
-				<span class="sitestaffr-onboarding-label"><?php echo esc_html__( 'Name', 'sitestaffr' ); ?></span>
-				<span class="sitestaffr-onboarding-value"></span>
-			</div>
-			<div class="sitestaffr-onboarding-field" data-field="business_name">
-				<span class="sitestaffr-onboarding-label"><?php echo esc_html__( 'Business Name', 'sitestaffr' ); ?></span>
-				<span class="sitestaffr-onboarding-value"></span>
-			</div>
-			<div class="sitestaffr-onboarding-field" data-field="website_url">
-				<span class="sitestaffr-onboarding-label"><?php echo esc_html__( 'Website', 'sitestaffr' ); ?></span>
-				<span class="sitestaffr-onboarding-value"></span>
-			</div>
-			<div class="sitestaffr-onboarding-field" data-field="email">
-				<span class="sitestaffr-onboarding-label"><?php echo esc_html__( 'Email', 'sitestaffr' ); ?></span>
-				<span class="sitestaffr-onboarding-value"></span>
-			</div>
-			<div class="sitestaffr-onboarding-field" data-field="phone">
-				<span class="sitestaffr-onboarding-label"><?php echo esc_html__( 'Phone', 'sitestaffr' ); ?></span>
-				<span class="sitestaffr-onboarding-value"></span>
-			</div>
+			<?php foreach ( $preset_contact_fields as $preset_field ) : ?>
+				<?php
+				$field_key = isset( $preset_field['key'] ) ? sanitize_key( $preset_field['key'] ) : '';
+				if ( '' === $field_key ) {
+					continue;
+				}
+				// The owner's own wording is written for the AI to SAY ("their business name"),
+				// which reads oddly as a label, so strip the leading possessive.
+				$field_label = isset( $preset_field['label'] ) && '' !== $preset_field['label']
+					? preg_replace( '/^(their|your)\s+/i', '', $preset_field['label'] )
+					: str_replace( '_', ' ', $field_key );
+				?>
+				<div class="sitestaffr-onboarding-field" data-field="<?php echo esc_attr( $field_key ); ?>">
+					<span class="sitestaffr-onboarding-label"><?php echo esc_html( ucfirst( $field_label ) ); ?></span>
+					<span class="sitestaffr-onboarding-value"></span>
+				</div>
+			<?php endforeach; ?>
 			<div class="sitestaffr-onboarding-success" hidden>
 				<div class="sitestaffr-onboarding-success__icon">
 					<svg width="48" height="48" viewBox="0 0 48 48" fill="none">
@@ -425,6 +500,34 @@ class SiteStaffr_Button_Widget {
 	 * @param array $widget_settings Saved widget settings.
 	 * @return string
 	 */
+	/**
+	 * Give a bare number a unit, so it cannot invalidate the declaration it lands in.
+	 *
+	 * `border_width="1"` emitted `--btn-bdw: 1`, and because that custom property is composed
+	 * into the `border:` shorthand, the WHOLE shorthand became invalid and the browser dropped
+	 * it — the button rendered with no border at all and errored nowhere. It looked like a
+	 * perfectly normal button, which is why it survived a review (2026-08-25 retro).
+	 *
+	 * `0` is left alone: it is valid unitless in CSS, and appending px to it would be noise.
+	 *
+	 * @since 1.48.0
+	 * @param string $value Raw length.
+	 * @return string
+	 */
+	private function normalize_css_length( $value ) {
+		$value = trim( (string) $value );
+
+		if ( '' === $value || ! is_numeric( $value ) ) {
+			return $value;
+		}
+
+		if ( 0.0 === (float) $value ) {
+			return $value;
+		}
+
+		return $value . 'px';
+	}
+
 	private function get_button_border_radius_default( $widget_settings ) {
 		$legacy_value = isset( $widget_settings['button_border_radius'] ) ? sanitize_text_field( $widget_settings['button_border_radius'] ) : '';
 
@@ -574,6 +677,10 @@ class SiteStaffr_Button_Widget {
 		}
 
 		$svgs = array(
+			'typing'     => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-9.1 8.5 8.9 8.9 0 0 1-3.5-.8L3 21l1.8-5.4a8.5 8.5 0 0 1-.8-3.6 8.5 8.5 0 0 1 8.5-8.5 8.5 8.5 0 0 1 8.5 8.5z"></path><circle cx="8.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"></circle><circle cx="12" cy="11.5" r="0.9" fill="currentColor" stroke="none"></circle><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"></circle></svg>',
+			'bubble'     => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-9.1 8.5 8.9 8.9 0 0 1-3.5-.8L3 21l1.8-5.4a8.5 8.5 0 0 1-.8-3.6 8.5 8.5 0 0 1 8.5-8.5 8.5 8.5 0 0 1 8.5 8.5z"></path></svg>',
+			'sparkle'    => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.1 5.3 5.3 2.1-5.3 2.1L12 17.4l-2.1-5.3-5.3-2.1 5.3-2.1z"></path><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"></path><path d="M5 3l.6 1.5L7.1 5l-1.5.6L5 7.1l-.6-1.5L2.9 5l1.5-.6z"></path></svg>',
+			'waveform'   => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.5" y1="10" x2="2.5" y2="14"></line><line x1="6.5" y1="6.5" x2="6.5" y2="17.5"></line><line x1="10.5" y1="3" x2="10.5" y2="21"></line><line x1="14.5" y1="8.5" x2="14.5" y2="15.5"></line><line x1="18" y1="5.5" x2="18" y2="18.5"></line><line x1="21.5" y1="10" x2="21.5" y2="14"></line></svg>',
 			'microphone' => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>',
 			'phone'      => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>',
 			'chat'       => '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>',
@@ -665,6 +772,18 @@ class SiteStaffr_Button_Widget {
 		if ( $needs_chat_assets ) {
 			wp_enqueue_style( 'sitestaffr-chat-panel', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css', array(), SITESTAFFR_VERSION );
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array(), SITESTAFFR_VERSION, true );
+		}
+
+		// Neon skin last — it overrides tokens declared in both stylesheets above,
+		// so it has to load after whichever of them are present.
+		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
+		// Any neon button on the site needs the stylesheet, not just a neon GLOBAL setting.
+		if ( SiteStaffr_Buttons::any_neon() ) {
+			$neon_deps = array( 'sitestaffr-button-widget' );
+			if ( $needs_chat_assets ) {
+				$neon_deps[] = 'sitestaffr-chat-panel';
+			}
+			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', $neon_deps, SITESTAFFR_VERSION );
 		}
 	}
 
@@ -891,6 +1010,14 @@ class SiteStaffr_Button_Widget {
 			'ai_voice'             => isset( $widget_settings['ai_voice'] ) ? $widget_settings['ai_voice'] : 'marin',
 			'notification_email'   => ! empty( $saved_settings['notification_email'] ) ? $saved_settings['notification_email'] : get_option( 'admin_email' ),
 		);
+		// Button instructions, resolved server-side from the key the browser sent. Without this
+		// the button's own voice path would drop per-button instructions entirely — it is the
+		// one route that never read `persona` at all.
+		$business_info = array_merge(
+			$business_info,
+			SiteStaffr_Buttons::request_payload( SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' ) )
+		);
+
 		$business_info = SiteStaffr_Business_Enrichment::enrich_business_info( $business_info );
 		$business_info = SiteStaffr_Business_Enrichment::attach_hot_chunks( $business_info, 'voice' );
 
@@ -1040,6 +1167,14 @@ class SiteStaffr_Button_Widget {
 			'ai_voice'             => isset( $widget_settings['ai_voice'] ) ? $widget_settings['ai_voice'] : 'marin',
 			'notification_email'   => ! empty( $saved_settings['notification_email'] ) ? $saved_settings['notification_email'] : get_option( 'admin_email' ),
 		);
+		// Button instructions, resolved server-side from the key the browser sent. Without this
+		// the button's own voice path would drop per-button instructions entirely — it is the
+		// one route that never read `persona` at all.
+		$business_info = array_merge(
+			$business_info,
+			SiteStaffr_Buttons::request_payload( SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' ) )
+		);
+
 		$business_info = SiteStaffr_Business_Enrichment::enrich_business_info( $business_info );
 		$business_info = SiteStaffr_Business_Enrichment::attach_hot_chunks( $business_info, 'voice' );
 

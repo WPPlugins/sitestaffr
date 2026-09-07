@@ -125,6 +125,18 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             'image_generation'  => $image_generation,
         );
 
+        // Per-run style override from the New Post form, like tone/word count
+        // above. Validated here AND again in add_image_preferences(), which
+        // falls back to the saved default for anything it does not recognise.
+        // Generate-from-topic has no form, so it keeps the saved style.
+        if ( ! $from_queue && isset( $_POST['image_style'] ) ) {
+            $run_style     = sanitize_key( wp_unslash( $_POST['image_style'] ) );
+            $style_options = SiteStaffr_Blog_Manager::get_image_style_options();
+            if ( isset( $style_options[ $run_style ] ) ) {
+                $preferences['image_style'] = $run_style;
+            }
+        }
+
         // Shared payload builder — identical context for manual and autopilot posts.
         $payload = SiteStaffr_Blog_Manager::build_generation_payload( $topic, $keyword, $preferences );
 
@@ -569,6 +581,45 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             $blog_settings['auto_publish']    = true;
         }
         $blog_settings['image_generation']   = ! empty( $_POST['image_generation'] );
+
+        // Featured-image settings. Site-level only — brand consistency is the
+        // point of a style preset, and a per-post override works against it.
+        $style_options = SiteStaffr_Blog_Manager::get_image_style_options();
+        $style         = isset( $_POST['image_style'] ) ? sanitize_key( wp_unslash( $_POST['image_style'] ) ) : '';
+        $blog_settings['image_style'] = isset( $style_options[ $style ] ) ? $style : 'photographic';
+
+        $ratio_options = SiteStaffr_Blog_Manager::get_image_aspect_ratio_options();
+        $ratio         = isset( $_POST['image_aspect_ratio'] ) ? sanitize_text_field( wp_unslash( $_POST['image_aspect_ratio'] ) ) : '';
+        $blog_settings['image_aspect_ratio'] = isset( $ratio_options[ $ratio ] ) ? $ratio : '1536x864';
+
+        $blog_settings['image_use_logo'] = ! empty( $_POST['image_use_logo'] );
+        $blog_settings['image_logo_id']  = isset( $_POST['image_logo_id'] ) ? absint( wp_unslash( $_POST['image_logo_id'] ) ) : 0;
+
+        $blog_settings['image_use_brand_colors'] = ! empty( $_POST['image_use_brand_colors'] );
+
+        // Swatches are positional: the first is described to the model as
+        // dominant, the rest as accents. Anything that isn't a hex color is
+        // dropped rather than stored — a malformed swatch is prompt noise.
+        $brand_colors = array();
+        if ( isset( $_POST['image_brand_colors'] ) && is_array( $_POST['image_brand_colors'] ) ) {
+            foreach ( wp_unslash( $_POST['image_brand_colors'] ) as $raw_color ) {
+                // Lowercased before the dedupe below, or #ABC and #abc survive as
+                // two swatches and burn two of the five slots on one color.
+                $color = sanitize_hex_color( strtolower( sanitize_text_field( $raw_color ) ) );
+                if ( $color ) {
+                    $brand_colors[] = $color;
+                }
+            }
+        }
+        $blog_settings['image_brand_colors'] = array_slice(
+            array_values( array_unique( $brand_colors ) ),
+            0,
+            SiteStaffr_Blog_Manager::MAX_BRAND_COLORS
+        );
+
+        $blog_settings['image_direction'] = isset( $_POST['image_direction'] )
+            ? sanitize_textarea_field( wp_unslash( $_POST['image_direction'] ) )
+            : '';
 
         // Schedule.
         if ( isset( $_POST['schedule_days'] ) && is_array( $_POST['schedule_days'] ) ) {

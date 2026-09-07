@@ -2,8 +2,8 @@
 /**
  * Plugin Name: SiteStaffr
  * Plugin URI: https://sitestaffr.com
- * Description: AI-powered voice agent widget for WordPress. Provides browser-based live conversations, transcript history, and follow-up management through an intuitive admin interface.
- * Version: 1.41.1
+ * Description: AI chat and voice agent for WordPress. Visitors can type or talk, your agent answers from your own website content, and every conversation is saved with a transcript, a summary, and suggested follow-up.
+ * Version: 1.53.15
  * Author: SiteStaffr
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,7 +25,7 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * Current plugin version.
  */
-define( 'SITESTAFFR_VERSION', '1.41.1' );
+define( 'SITESTAFFR_VERSION', '1.53.15' );
 define( 'SITESTAFFR_DAILY_GEN_LIMIT', 10 );
 
 /**
@@ -115,10 +115,44 @@ if ( is_admin() ) {
 require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-logger.php';
 
 /**
+ * Named button records — styling, instructions and recap routing per button.
+ *
+ * Loaded in every context, not just admin: the shortcode resolves presets on the front end.
+ */
+require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-buttons.php';
+
+/**
  * The core plugin class that is used to define internationalization,
  * admin-specific hooks, and public-facing site hooks.
  */
 require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr.php';
+
+/**
+ * Self-hosted updates — direct-download builds only.
+ *
+ * SITESTAFFR_SELF_UPDATE is injected at build time by scripts/build-dist.sh --direct and is
+ * never present in the WordPress.org zip, because guideline 8 forbids self-updating outside
+ * the directory.
+ *
+ * Registered in every context on purpose. WP-Cron is what usually refreshes the update
+ * transient, and cron is not is_admin(), so gating this on the admin screen would mean the
+ * offer was never written and never shown. The HTTP call is still bounded: only the write
+ * path may fetch, and it is behind a 12 hour transient.
+ *
+ * @since 1.42.7
+ */
+if ( defined( 'SITESTAFFR_SELF_UPDATE' ) && SITESTAFFR_SELF_UPDATE ) {
+    // file_exists rather than a bare require: the constant and the file are injected by the
+    // build as a pair, and a fatal here would white-screen every site running the build. It
+    // also means another plugin loading earlier cannot take the site down by defining the
+    // constant on a build that has no updater in it.
+    $_sitestaffr_updater = SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-updater.php';
+    if ( file_exists( $_sitestaffr_updater ) ) {
+        require_once $_sitestaffr_updater;
+        SiteStaffr_Updater::init();
+    }
+    unset( $_sitestaffr_updater );
+}
 
 /**
  * Begins execution of the plugin.

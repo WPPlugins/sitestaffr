@@ -611,7 +611,7 @@ class SiteStaffr_Ban_Manager {
 	 * Format phone number for display.
 	 *
 	 * Converts E.164 format to human-readable format.
-	 * Example: +17863337300 => (786) 333-7300
+	 * Example: +15555550142 => (555) 555-0142
 	 *
 	 * @since    0.11.75
 	 * @param    string    $phone_number    Phone number in E.164 format.
