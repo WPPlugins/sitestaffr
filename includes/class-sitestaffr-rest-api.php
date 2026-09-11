@@ -460,7 +460,7 @@ class SiteStaffr_REST_API {
 		}
 
 		// Generate fresh JWT token (10-minute expiry for security)
-		$site_id = get_site_url();
+		$site_id = sitestaffr_canonical_site_url();
 		$user_id = get_current_user_id(); // 0 for guests
 		$token = SiteStaffr_Auth_Token::generate_token( $site_id, $user_id, 600 ); // 10 minutes
 
@@ -816,7 +816,7 @@ class SiteStaffr_REST_API {
 		}
 
 		// Validate site_id matches this site
-		$expected_site_id = get_site_url();
+		$expected_site_id = sitestaffr_canonical_site_url();
 		if ( $site_id !== $expected_site_id ) {
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr REST API: Site ID mismatch. Expected: %s, Provided: %s',
@@ -2034,7 +2034,7 @@ class SiteStaffr_REST_API {
 					'Content-Type'           => 'application/json',
 					'X-SiteStaffr-Signature' => $signature,
 					'X-SiteStaffr-Timestamp' => $timestamp,
-					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+					'X-SiteStaffr-Site-URL'  => esc_url_raw( sitestaffr_canonical_site_url() ),
 				),
 				'body'    => $body,
 			)

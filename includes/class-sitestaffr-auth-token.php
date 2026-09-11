@@ -52,7 +52,7 @@ class SiteStaffr_Auth_Token {
 		// Build token payload
 		$now     = time();
 		$payload = array(
-			'iss'     => get_site_url(),           // Issuer (WordPress site URL)
+			'iss'     => sitestaffr_canonical_site_url(),           // Issuer (WordPress site URL)
 			'site_id' => $site_id,                 // Site identifier
 			'user_id' => $user_id,                 // WordPress user ID (0 = anonymous/guest)
 			'iat'     => $now,                     // Issued at
@@ -63,7 +63,7 @@ class SiteStaffr_Auth_Token {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr Auth Token: Generated token for site=%s, user_id=%d (guest=%s), expires_in=%d seconds',
-				get_site_url(),
+				sitestaffr_canonical_site_url(),
 				$user_id,
 				$user_id === 0 ? 'YES' : 'NO',
 				$expiry
@@ -147,7 +147,7 @@ class SiteStaffr_Auth_Token {
 		}
 
 		// Require issuer claim and verify it matches current site
-		if ( ! isset( $payload['iss'] ) || $payload['iss'] !== get_site_url() ) {
+		if ( ! isset( $payload['iss'] ) || $payload['iss'] !== sitestaffr_canonical_site_url() ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Auth: Token issuer missing or mismatched' );
 			return false;
 		}

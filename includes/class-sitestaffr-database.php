@@ -368,6 +368,11 @@ class SiteStaffr_Database {
         // Remove options
         delete_option( 'sitestaffr_db_version' );
         delete_option( 'sitestaffr_settings' );
+        // The flag asserts the minute-based schema was verified present, and the tables
+        // were just dropped. Harmless if it lingered — db_version goes with it, so the
+        // gate is not reached — but leaving a stale assertion about schema that no longer
+        // exists is how the defect above started.
+        delete_option( 'sitestaffr_minute_migration_verified' );
     }
 
     /**
@@ -860,9 +865,13 @@ class SiteStaffr_Database {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully converted started_at from DATETIME to BIGINT UNSIGNED' );
                 $upgrades_performed = true;
 
-                // Update database version to prevent re-running this migration
-                update_option( 'sitestaffr_db_version', '1.1.0' );
-                SiteStaffr_Logger::legacy( 'SiteStaffr: Updated database version to 1.1.0' );
+                // Deliberately does NOT stamp sitestaffr_db_version. It used to write '1.1.0'
+                // here, described as preventing a re-run — but the re-run is already prevented
+                // by the SHOW COLUMNS type check above, which is authoritative and cannot go
+                // stale. The stamp's only real effect was to satisfy the two gates that read
+                // this option (needs_upgrade() and run_minute_based_migration(), both
+                // `< 1.0.0`), so converting one column silently marked the minute-based
+                // billing migration as done and it never ran again on that site.
             }
         }
 
@@ -1717,6 +1726,27 @@ class SiteStaffr_Database {
     }
 
     /**
+     * Whether the minute-based migration's schema is actually present.
+     *
+     * Asks the database rather than the version option, because the option was
+     * provably writable by code that had not run this migration.
+     *
+     * @since    1.53.16
+     * @return   bool    True if the migration's tables exist.
+     */
+    private static function minute_based_artifacts_present() {
+        global $wpdb;
+
+        $billing_table = $wpdb->prefix . 'phoneease_billing_transactions';
+
+        $exists = $wpdb->get_var(
+            $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $billing_table ) )
+        );
+
+        return $exists === $billing_table;
+    }
+
+    /**
      * Run minute-based billing migration.
      *
      * Checks current database version and runs migration if needed.
@@ -1730,7 +1760,28 @@ class SiteStaffr_Database {
 
         // Only run migration if database version is less than 1.0.0
         if ( version_compare( $current_db_version, '1.0.0', '>=' ) ) {
-            return true;
+            // A version >= 1.0.0 was treated as proof this migration had run. It was not:
+            // upgrade_database() stamped '1.1.0' after an unrelated column conversion, which
+            // satisfied this gate on sites where the migration had never run — so they lost
+            // the billing tables silently and permanently. The stamp is gone, but sites
+            // already carrying it cannot be recovered by removing it, so verify the claim
+            // against the schema once per site. The check costs one query, then never again.
+            if ( get_option( 'sitestaffr_minute_migration_verified' ) ) {
+                return true;
+            }
+
+            // Recorded before the repair, not after: one attempt per site. A repair that
+            // fails is visible in the log, and retrying it on every page load would be a
+            // worse failure than the one being fixed.
+            update_option( 'sitestaffr_minute_migration_verified', 1 );
+
+            if ( self::minute_based_artifacts_present() ) {
+                return true;
+            }
+
+            SiteStaffr_Logger::legacy(
+                'SiteStaffr: db_version is ' . $current_db_version . ' but the minute-based tables are missing — running the skipped migration'
+            );
         }
 
         // Load migration class

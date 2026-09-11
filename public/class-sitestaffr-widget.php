@@ -248,7 +248,9 @@ class SiteStaffr_Widget {
 			|| ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() );
 		if ( $needs_chat_assets ) {
 			wp_enqueue_style( 'sitestaffr-chat-panel', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css', array(), SITESTAFFR_VERSION );
-			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array(), SITESTAFFR_VERSION, true );
+			// Depends on core: the chat module reads `window._sitestaffrGTM` on every
+			// dataLayer push, and core is what defines it.
+			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
 		// Neon skin last — it overrides tokens declared in both stylesheets above,

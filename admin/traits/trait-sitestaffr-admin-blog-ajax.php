@@ -597,9 +597,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         $blog_settings['image_use_brand_colors'] = ! empty( $_POST['image_use_brand_colors'] );
 
-        // Swatches are positional: the first is described to the model as
-        // dominant, the rest as accents. Anything that isn't a hex color is
-        // dropped rather than stored — a malformed swatch is prompt noise.
+        // Anything that isn't a hex color is dropped rather than stored — a
+        // malformed swatch is prompt noise, not a color.
         $brand_colors = array();
         if ( isset( $_POST['image_brand_colors'] ) && is_array( $_POST['image_brand_colors'] ) ) {
             foreach ( wp_unslash( $_POST['image_brand_colors'] ) as $raw_color ) {
@@ -615,6 +614,30 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             array_values( array_unique( $brand_colors ) ),
             0,
             SiteStaffr_Blog_Manager::MAX_BRAND_COLORS
+        );
+
+        // Which swatch leads. Stored as the HEX, never an index, so adding or
+        // removing a color cannot silently reassign dominance.
+        //
+        // The literal 'balanced' is why this posts a sentinel rather than an
+        // empty string: a stale cached copy of admin-blog-agent.js posts no
+        // field at all, and silence must not read as the owner deliberately
+        // choosing a balanced palette. Nothing posted leaves the stored value
+        // exactly as it was — which keeps an existing Balanced choice AND lets
+        // a site that has never saved this fall through to its first swatch.
+        //
+        // Only the sentinel is decoded here. Whether a hex is still a member of
+        // the palette — and what happens when it is not — is one rule, and it
+        // lives in resolve_brand_color_primary() so the save and read paths
+        // cannot drift apart.
+        if ( isset( $_POST['image_brand_color_primary'] ) ) {
+            $primary_raw = strtolower( sanitize_text_field( wp_unslash( $_POST['image_brand_color_primary'] ) ) );
+            $blog_settings['image_brand_color_primary'] = ( 'balanced' === $primary_raw ) ? '' : $primary_raw;
+        }
+
+        $blog_settings['image_brand_color_primary'] = SiteStaffr_Blog_Manager::resolve_brand_color_primary(
+            $blog_settings,
+            $blog_settings['image_brand_colors']
         );
 
         $blog_settings['image_direction'] = isset( $_POST['image_direction'] )

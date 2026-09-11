@@ -299,7 +299,7 @@ class SiteStaffr_Button_Widget {
 		}
 
 		// Get site ID (WordPress site URL)
-		$site_id = get_site_url();
+		$site_id = sitestaffr_canonical_site_url();
 
 		// NOTE: Auth token is NOT embedded in HTML to prevent caching issues
 		// Token will be fetched dynamically via AJAX when button is clicked
@@ -771,7 +771,9 @@ class SiteStaffr_Button_Widget {
 			|| ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() );
 		if ( $needs_chat_assets ) {
 			wp_enqueue_style( 'sitestaffr-chat-panel', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css', array(), SITESTAFFR_VERSION );
-			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array(), SITESTAFFR_VERSION, true );
+			// Depends on core: the chat module reads `window._sitestaffrGTM` on every
+			// dataLayer push, and core is what defines it.
+			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
 		// Neon skin last — it overrides tokens declared in both stylesheets above,
@@ -817,7 +819,7 @@ class SiteStaffr_Button_Widget {
 			if ( ! class_exists( 'SiteStaffr_Auth_Token' ) ) {
 				require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-auth-token.php';
 			}
-			$site_id = get_site_url();
+			$site_id = sitestaffr_canonical_site_url();
 			$user_id = get_current_user_id();
 			$token = SiteStaffr_Auth_Token::generate_token( $site_id, $user_id, 600 );
 
@@ -926,7 +928,7 @@ class SiteStaffr_Button_Widget {
 		}
 
 		// Generate fresh JWT token (10-minute expiry for security)
-		$site_id = get_site_url();
+		$site_id = sitestaffr_canonical_site_url();
 		$user_id = get_current_user_id(); // 0 for guests
 		$token = SiteStaffr_Auth_Token::generate_token( $site_id, $user_id, 600 ); // 10 minutes
 
@@ -1024,7 +1026,7 @@ class SiteStaffr_Button_Widget {
 		// Build request body with business info included
 		$request_body = SiteStaffr_Public_Middleware_Client::build_realtime_session_request_body(
 			$site_token,
-			get_site_url(),
+			sitestaffr_canonical_site_url(),
 			$business_info,
 			sanitize_text_field( $account_id ),
 			sanitize_text_field( $installation_id )
@@ -1191,7 +1193,7 @@ class SiteStaffr_Button_Widget {
 		$webrtc_operation = SiteStaffr_Public_Middleware_Client::webrtc_session_request(
 			$middleware_url,
 			$site_token,
-			get_site_url(),
+			sitestaffr_canonical_site_url(),
 			$sdp_offer,
 			$api_secret,
 			$business_info,
@@ -1342,7 +1344,7 @@ class SiteStaffr_Button_Widget {
 			$installation_id,
 			$session_id,
 			$duration,
-			get_site_url()
+			sitestaffr_canonical_site_url()
 		);
 
 		$payload_json = wp_json_encode( $payload_array );
@@ -1374,7 +1376,7 @@ class SiteStaffr_Button_Widget {
 			$account_id,
 			$installation_id,
 			$session_id,
-			get_site_url(),
+			sitestaffr_canonical_site_url(),
 			$contact_email,
 			$contact_phone
 		);

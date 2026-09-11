@@ -260,7 +260,7 @@ class SiteStaffr_Salesforce {
 		}
 
 		$body['site_token'] = get_option( 'sitestaffr_site_token', '' );
-		$body['site_url']   = esc_url_raw( get_site_url() );
+		$body['site_url']   = esc_url_raw( sitestaffr_canonical_site_url() );
 
 		$endpoint = SiteStaffr_Public_Middleware_Client::build_middleware_endpoint( $preflight['middleware_url'], $path );
 		$response = SiteStaffr_Public_Middleware_Client::post_signed_json_with_json_response(

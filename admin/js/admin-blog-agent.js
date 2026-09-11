@@ -597,9 +597,21 @@
                 });
 
                 var brandColors = [];
-                $('#sitestaffr-blog-swatches .sitestaffr-blog-swatch-field').each(function() {
-                    var value = ($(this).val() || '').trim();
-                    if (value) { brandColors.push(value); }
+                // 'balanced' is a sentinel, not a color: posting an empty string
+                // would be indistinguishable from this field never being sent.
+                var brandPrimary = 'balanced';
+                $('#sitestaffr-blog-swatches .sitestaffr-blog-swatch').each(function() {
+                    var $swatch = $(this);
+                    var value = ($swatch.find('.sitestaffr-blog-swatch-field').val() || '').trim();
+                    if (!value) { return; }
+                    brandColors.push(value);
+                    // Read the swatch's CURRENT value rather than the radio's, so
+                    // recoloring the swatch that is marked Dominant needs no
+                    // syncing and cannot leave the stored hex pointing at a color
+                    // the list no longer contains.
+                    if ($swatch.find('.sitestaffr-blog-swatch-primary input').is(':checked')) {
+                        brandPrimary = value;
+                    }
                 });
 
                 $.post(ajaxurl, {
@@ -617,6 +629,7 @@
                     image_logo_id: $('#sitestaffr-blog-logo-id').val() || 0,
                     image_use_brand_colors: $('#sitestaffr-blog-image-use-colors').is(':checked') ? 1 : 0,
                     'image_brand_colors[]': brandColors,
+                    image_brand_color_primary: brandPrimary,
                     image_direction: $('#sitestaffr-blog-image-direction').val(),
                     'schedule_days[]': scheduleDays,
                     schedule_time: $('#sitestaffr-blog-schedule-time').val()
@@ -748,26 +761,51 @@
         });
         syncAddButton();
 
+        // The radio group must never end up with nothing selected — that state
+        // has no meaning to the save handler. Removing the swatch that was
+        // marked Dominant promotes the first one left, which is the same
+        // fallback the server applies.
+        function syncPrimarySelection() {
+            var $group = $('#sitestaffr-blog-color-options input[name="sitestaffr_blog_brand_primary"]');
+            if ($group.filter(':checked').length) return;
+            var $first = $swatches.find('.sitestaffr-blog-swatch-primary input').first();
+            if ($first.length) {
+                $first.prop('checked', true);
+            } else {
+                $('#sitestaffr-blog-brand-balanced').prop('checked', true);
+            }
+        }
+
         $('#sitestaffr-blog-swatch-add').on('click', function() {
             if ($swatches.children('.sitestaffr-blog-swatch').length >= maxColors) return;
             var $swatch = $(
                 '<span class="sitestaffr-blog-swatch">' +
+                '<span class="sitestaffr-blog-swatch-row">' +
                 '<input type="text" class="sitestaffr-blog-swatch-field" value="#000000" />' +
                 '<button type="button" class="sitestaffr-blog-swatch-remove" aria-label="' +
                 (sitestaffrBlogData.i18n.removeColor || 'Remove color') + '">&times;</button>' +
+                '</span>' +
+                '<label class="sitestaffr-blog-swatch-primary">' +
+                '<input type="radio" name="sitestaffr_blog_brand_primary" /> ' +
+                (sitestaffrBlogData.i18n.dominantColor || 'Dominant') +
+                '</label>' +
                 '</span>'
             );
             $swatches.append($swatch);
             initPicker($swatch.find('.sitestaffr-blog-swatch-field'));
             syncAddButton();
+            syncPrimarySelection();
             queueSave();
         });
 
         $swatches.on('click', '.sitestaffr-blog-swatch-remove', function() {
             $(this).closest('.sitestaffr-blog-swatch').remove();
             syncAddButton();
+            syncPrimarySelection();
             queueSave();
         });
+
+        $('#sitestaffr-blog-color-options').on('change', 'input[name="sitestaffr_blog_brand_primary"]', queueSave);
 
         // --- logo ----------------------------------------------------------
         var logoFrame = null;

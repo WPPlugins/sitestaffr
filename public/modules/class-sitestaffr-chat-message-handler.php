@@ -166,7 +166,7 @@ class SiteStaffr_Chat_Message_Handler {
 			'session_id'           => $session_id,
 			'persona'              => $persona,
 			'business_info'        => $business_info,
-			'site_url'             => site_url(),
+			'site_url'             => sitestaffr_canonical_site_url(),
 			'account_id'           => $account_id,
 			'installation_id'      => $installation_id,
 			'contact_fields'       => is_array( $contact_fields ) ? $contact_fields : null,

@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.53.15
+Stable tag: 1.53.18
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -196,6 +196,17 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.53.18 - 2026-09-11 =
+* Fixed: Your site now reports one steady web address to SiteStaffr, so a connection that worked on one page load cannot quietly fail on the next. Some hosting setups hand WordPress a plain http:// address on some requests and a secure https:// one on others. SiteStaffr treated those as two different sites, which caused intermittent authorization failures: 500 of them in a single week across two sites. The address is now taken from the one saved in your WordPress settings, so it stays the same on every request. Multisite, subdirectory installs and a fixed site address in wp-config all continue to work as before.
+* Fixed: Two related problems inside the plugin itself. A security token could be issued under one form of your address and then rejected when checked against the other, and a page served from cache could keep handing out the old form of the address long after the fact.
+
+= 1.53.17 - 2026-09-10 =
+* Added: A recap now tells you when a contact detail is in doubt. If the last email address a visitor gave is not the one that ended up on the record, the recap opens with "Please check the email address before replying" and points you to the conversation. It only flags the disagreement: nothing changes the contact detail itself, and your leads list, CSV export and Salesforce records are left exactly as they were.
+* Changed: The safety net that picks up a contact detail the agent heard but never saved now runs on every conversation, not only on conversations started from a button with its own fields. An ordinary chat or call can now have a dropped name, phone number or email recovered from what the visitor actually said. It still only ever fills in a blank, so a detail that was captured is never overwritten.
+
+= 1.53.16 - 2026-09-10 =
+* Changed: You now choose which of your brand colors leads a blog featured image, instead of it being whichever swatch you typed first. Each color swatch has a "Dominant" option, and a "Balanced" option leaves no single color leading. Before, the first swatch in the list was the dominant one and the rest were accents, which was only mentioned on the "Use my brand colors" switch and could not be changed without deleting every swatch and entering them again in a different order. Your choice is saved as the color itself rather than its position, so adding or removing a swatch never moves it, and recoloring the swatch you marked keeps it marked. If you have not set this, nothing changes: your first swatch stays dominant, and the screen now shows you that.
 
 = 1.53.15 - 2026-09-07 =
 * Fixed: If a reply fails to come back, the chat now says so and invites you to send the message again. Before, a turn that came back empty looked exactly like a finished one: the typing indicator simply disappeared and nothing arrived, with no way to tell that anything had gone wrong. On one conversation a visitor gave their phone number, saw no reply, and left, and the enquiry was never recorded as a lead.

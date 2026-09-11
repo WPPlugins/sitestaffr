@@ -247,7 +247,7 @@ class SiteStaffr_Visibility {
         }
         $business_profile = '' !== $body ? $body : $summary;
 
-        $site_url = get_site_url();
+        $site_url = sitestaffr_canonical_site_url();
 
         $request_body = array(
             'site_token'       => $site_token,
@@ -404,7 +404,7 @@ class SiteStaffr_Visibility {
 
         $request_body = array(
             'site_token'       => $site_token,
-            'site_url'         => get_site_url(),
+            'site_url'         => sitestaffr_canonical_site_url(),
             'business_name'    => $business_name,
             'business_profile' => $business_profile,
             'existing_prompts' => array_values( array_map( 'strval', (array) $existing_prompts ) ),
@@ -504,7 +504,7 @@ class SiteStaffr_Visibility {
         }
         $business_name = isset( $settings['business_name'] ) ? stripslashes( (string) $settings['business_name'] ) : '';
 
-        $site_url = get_site_url();
+        $site_url = sitestaffr_canonical_site_url();
         $host     = wp_parse_url( $site_url, PHP_URL_HOST );
         $domains  = ( is_string( $host ) && '' !== $host ) ? array( $host ) : array();
 

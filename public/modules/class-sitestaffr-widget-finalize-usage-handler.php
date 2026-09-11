@@ -70,7 +70,7 @@ class SiteStaffr_Widget_Finalize_Usage_Handler {
 			$installation_id,
 			$session_id,
 			$duration,
-			get_site_url()
+			sitestaffr_canonical_site_url()
 		);
 
 		$payload_json = wp_json_encode( $payload_array );
@@ -102,7 +102,7 @@ class SiteStaffr_Widget_Finalize_Usage_Handler {
 			$account_id,
 			$installation_id,
 			$session_id,
-			get_site_url(),
+			sitestaffr_canonical_site_url(),
 			$contact_email,
 			$contact_phone
 		);

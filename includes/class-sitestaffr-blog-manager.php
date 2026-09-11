@@ -957,8 +957,9 @@ class SiteStaffr_Blog_Manager {
         $preferences['image_style']            = $style;
         $preferences['image_aspect_ratio']     = $ratio;
         $preferences['image_direction']        = isset( $blog_settings['image_direction'] ) ? (string) $blog_settings['image_direction'] : '';
-        $preferences['image_use_brand_colors'] = $use_colors;
-        $preferences['image_brand_colors']     = $colors;
+        $preferences['image_use_brand_colors']     = $use_colors;
+        $preferences['image_brand_colors']         = $colors;
+        $preferences['image_brand_color_primary']  = self::resolve_brand_color_primary( $blog_settings, $colors );
         // A toggle with no logo behind it degrades to the unbranded path with the
         // hard text exclusions — never to an edit call with nothing attached.
         $preferences['image_use_logo']         = $use_logo && '' !== $logo;
@@ -2602,6 +2603,53 @@ class SiteStaffr_Blog_Manager {
             '1024x1280' => __( 'Tall 4:5 — 1024 x 1280', 'sitestaffr' ),
             '1024x1536' => __( 'Portrait 2:3 — 1024 x 1536', 'sitestaffr' ),
         );
+    }
+
+    /**
+     * Which swatch the middleware is told to build the image on.
+     *
+     * Dominance used to be array position — the first swatch led and the rest
+     * were accents. That rule was real but invisible: it was documented on a
+     * different control, and the swatch list has no reordering, so the only way
+     * to change it was to delete every swatch and retype them in order. It is
+     * now an explicit choice, which means three states have to stay distinct:
+     *
+     *   key absent  -> a site that has not saved since this shipped. Keep the
+     *                  positional behavior it already had.
+     *   ''          -> the owner chose Balanced.
+     *   a hex       -> the owner chose that color.
+     *
+     * The key is deliberately NOT in get_settings()'s defaults. wp_parse_args
+     * fills a missing key from the defaults, so a default of '' would read as
+     * "the owner chose Balanced" and silently flip every existing site to a
+     * balanced palette. Leaving it out lets array_key_exists() tell "never
+     * saved" from "explicitly balanced", so no data migration is needed.
+     *
+     * A hex that is no longer among the swatches means it was deleted after
+     * being marked; fall back to positional rather than naming a color the site
+     * no longer claims.
+     *
+     * @since 1.53.0
+     * @param array $blog_settings Blog Agent settings.
+     * @param array $colors        Sanitized swatches, in stored order.
+     * @return string Hex to lead with, or '' for a balanced palette.
+     */
+    public static function resolve_brand_color_primary( $blog_settings, $colors ) {
+        if ( empty( $colors ) ) {
+            return '';
+        }
+        if ( ! array_key_exists( 'image_brand_color_primary', $blog_settings ) ) {
+            return $colors[0];
+        }
+
+        $raw = trim( (string) $blog_settings['image_brand_color_primary'] );
+        if ( '' === $raw ) {
+            return '';
+        }
+
+        $primary = sanitize_hex_color( strtolower( $raw ) );
+
+        return ( $primary && in_array( $primary, $colors, true ) ) ? $primary : $colors[0];
     }
 
     /**

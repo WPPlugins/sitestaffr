@@ -54,7 +54,7 @@ class SiteStaffr_Site_Registration {
 	 */
 	public static function register_site() {
 		// Get site URL and secret
-		$site_url    = get_site_url();
+		$site_url    = sitestaffr_canonical_site_url();
 		$site_secret = self::get_or_create_secret();
 		$secret_hash = hash( 'sha256', $site_secret );
 
@@ -214,7 +214,7 @@ class SiteStaffr_Site_Registration {
 	public static function get_registration_info() {
 		return array(
 			'registered'        => self::is_registered(),
-			'site_url'          => get_site_url(),
+			'site_url'          => sitestaffr_canonical_site_url(),
 			'registration_date' => get_option( 'sitestaffr_registration_date', 'Not registered' ),
 			'has_secret'        => ! empty( get_option( 'sitestaffr_site_secret' ) ),
 		);

@@ -523,7 +523,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         $timestamp    = (string) time();
         $request_body = array(
             'site_token'       => $site_token,
-            'site_url'         => get_site_url(),
+            'site_url'         => sitestaffr_canonical_site_url(),
             'business_info'    => $business_info,
             'timestamp'        => $timestamp,
             'knowledge_chunks' => $knowledge_text,
@@ -620,7 +620,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
                     'Content-Type'          => 'application/json',
                     'X-SiteStaffr-Signature' => $signature,
                     'X-SiteStaffr-Timestamp' => $timestamp,
-                    'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+                    'X-SiteStaffr-Site-URL'  => esc_url_raw( sitestaffr_canonical_site_url() ),
                 ),
                 'body'    => $payload_json,
             )

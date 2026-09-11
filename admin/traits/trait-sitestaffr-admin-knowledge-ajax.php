@@ -392,7 +392,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
                     'Content-Type'           => 'application/json',
                     'X-SiteStaffr-Signature' => $signature,
                     'X-SiteStaffr-Timestamp' => $timestamp,
-                    'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+                    'X-SiteStaffr-Site-URL'  => esc_url_raw( sitestaffr_canonical_site_url() ),
                 ),
                 'body'    => $body,
             )

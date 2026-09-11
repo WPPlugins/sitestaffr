@@ -39,7 +39,7 @@ class SiteStaffr_Widget_Token_Handler {
 			if ( ! class_exists( 'SiteStaffr_Auth_Token' ) ) {
 				require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-auth-token.php';
 			}
-			$site_id = get_site_url();
+			$site_id = sitestaffr_canonical_site_url();
 			$user_id = get_current_user_id();
 			$token = SiteStaffr_Auth_Token::generate_token( $site_id, $user_id, 600 );
 
@@ -148,7 +148,7 @@ class SiteStaffr_Widget_Token_Handler {
 		}
 
 		// Generate fresh JWT token (10-minute expiry for security)
-		$site_id = get_site_url();
+		$site_id = sitestaffr_canonical_site_url();
 		$user_id = get_current_user_id(); // 0 for guests
 		$token = SiteStaffr_Auth_Token::generate_token( $site_id, $user_id, 600 ); // 10 minutes
 

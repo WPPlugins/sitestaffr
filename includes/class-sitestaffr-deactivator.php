@@ -207,7 +207,7 @@ class SiteStaffr_Deactivator {
 		$middleware_payload = array(
 			'account_id'      => sanitize_text_field( get_option( 'sitestaffr_account_id', '' ) ),
 			'installation_id' => sanitize_text_field( get_option( 'sitestaffr_installation_id', '' ) ),
-			'site_url'        => esc_url_raw( get_site_url() ),
+			'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
 			'admin_email'     => sanitize_email( get_option( 'admin_email', '' ) ),
 			'wp_user_id'      => (int) get_current_user_id(),
 			'wp_user_email'   => $user_email,
@@ -310,7 +310,7 @@ class SiteStaffr_Deactivator {
 					'Content-Type'          => 'application/json',
 					'X-SiteStaffr-Signature' => $signature_b64,
 					'X-SiteStaffr-Timestamp' => $timestamp,
-					'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+					'X-SiteStaffr-Site-URL'  => esc_url_raw( sitestaffr_canonical_site_url() ),
 				),
 				'body'    => $payload_json,
 			)

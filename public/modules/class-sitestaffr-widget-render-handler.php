@@ -114,7 +114,7 @@ class SiteStaffr_Widget_Render_Handler {
 		$enqueue_assets( $mode, $sounds_enabled );
 
 		// Get site ID (WordPress site URL)
-		$site_id = get_site_url();
+		$site_id = sitestaffr_canonical_site_url();
 
 		// NOTE: Auth token is NOT embedded in HTML to prevent caching issues
 		// Token will be fetched dynamically via AJAX when widget is clicked

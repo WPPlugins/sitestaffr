@@ -75,7 +75,7 @@ class SiteStaffr_Widget_Realtime_Session_Handler {
 		// Build request body with business info included
 		$request_body = SiteStaffr_Public_Middleware_Client::build_realtime_session_request_body(
 			$site_token,
-			get_site_url(),
+			sitestaffr_canonical_site_url(),
 			$business_info,
 			sanitize_text_field( $account_id ),
 			sanitize_text_field( $installation_id )

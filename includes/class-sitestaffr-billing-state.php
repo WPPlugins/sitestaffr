@@ -107,7 +107,7 @@ class SiteStaffr_Billing_State {
 
 		$account_id      = get_option( 'sitestaffr_account_id', '' );
 		$installation_id = get_option( 'sitestaffr_installation_id', '' );
-		$site_url        = get_site_url();
+		$site_url        = sitestaffr_canonical_site_url();
 		$api_secret      = self::get_api_secret();
 
 		if ( empty( $api_secret ) || ( empty( $account_id ) && empty( $installation_id ) ) ) {

@@ -1540,7 +1540,7 @@ class SiteStaffr_Admin {
             wp_localize_script( $this->plugin_name . '-settings-page', 'sitestaffrSettingsPageData', array(
                 'pluginUrl'      => SITESTAFFR_PLUGIN_URL,
                 'pluginVersion'  => SITESTAFFR_VERSION,
-                'siteUrl'        => get_site_url(),
+                'siteUrl'        => sitestaffr_canonical_site_url(),
                 'nonces'         => array(
                     'admin'               => wp_create_nonce( 'sitestaffr_admin_nonce' ),
                     'generateDescription' => wp_create_nonce( 'sitestaffr_generate_business_description' ),
@@ -1880,6 +1880,7 @@ class SiteStaffr_Admin {
                         'upcomingTooltip'  => __( 'AI-suggested topics waiting to be written. Generate one now, skip it for a fresh replacement, or let Autopilot work through the list on schedule.', 'sitestaffr' ),
                         'imageGenFailed'   => __( 'Post saved. Featured image generation failed — add one manually in the editor.', 'sitestaffr' ),
                         'removeColor'      => __( 'Remove color', 'sitestaffr' ),
+                        'dominantColor'    => __( 'Dominant', 'sitestaffr' ),
                         'replace'          => __( 'Replace', 'sitestaffr' ),
                         'chooseLogo'       => __( 'Choose a logo', 'sitestaffr' ),
                         'useThisLogo'      => __( 'Use this logo', 'sitestaffr' ),

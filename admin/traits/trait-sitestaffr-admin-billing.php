@@ -89,7 +89,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload   = array(
             'account_id'  => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( get_option( 'sitestaffr_installation_id', '' ) ),
-            'site_url'    => esc_url_raw( get_site_url() ),
+            'site_url'    => esc_url_raw( sitestaffr_canonical_site_url() ),
             'type'        => $checkout_type,
             'success_url' => wp_nonce_url( add_query_arg( 'billing_message', 'checkout_success', $usage_url ), 'sitestaffr_usage_nav' ),
             'cancel_url'  => wp_nonce_url( add_query_arg( 'billing_message', 'checkout_canceled', $usage_url ), 'sitestaffr_usage_nav' ),
@@ -166,7 +166,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload = array(
             'account_id'      => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( get_option( 'sitestaffr_installation_id', '' ) ),
-            'site_url'        => esc_url_raw( get_site_url() ),
+            'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
             'return_url'      => wp_nonce_url( add_query_arg( 'billing_message', 'portal_return', admin_url( 'admin.php?page=sitestaffr-usage' ) ), 'sitestaffr_usage_nav' ),
         );
 
@@ -220,7 +220,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload = array(
             'account_id'      => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( $installation_id ),
-            'site_url'        => esc_url_raw( get_site_url() ),
+            'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
         );
 
         $result = $this->post_billing_middleware_endpoint( '/api/billing/cancel-downgrade', $payload );
@@ -289,7 +289,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload = array(
             'account_id'      => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( $installation_id ),
-            'site_url'        => esc_url_raw( get_site_url() ),
+            'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
             'type'            => 'subscription',
             'plan_name'       => $plan_name,
             'success_url'     => add_query_arg( 'checkout_complete', '1', $wizard_url ),
@@ -358,7 +358,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload = array(
             'account_id'      => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( $installation_id ),
-            'site_url'        => esc_url_raw( get_site_url() ),
+            'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
             'target_plan'     => $plan_name,
         );
 
@@ -417,7 +417,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload   = array(
             'account_id'      => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( $installation_id ),
-            'site_url'        => esc_url_raw( get_site_url() ),
+            'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
             'type'            => 'subscription',
             'plan_name'       => $plan_name,
             'success_url'     => wp_nonce_url( add_query_arg( 'billing_message', 'checkout_success', $usage_url ), 'sitestaffr_usage_nav' ),
@@ -482,7 +482,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         $payload = array(
             'account_id'      => sanitize_text_field( $account_id ),
             'installation_id' => sanitize_text_field( $installation_id ),
-            'site_url'        => esc_url_raw( get_site_url() ),
+            'site_url'        => esc_url_raw( sitestaffr_canonical_site_url() ),
             'target_plan'     => $plan_name,
         );
 
@@ -529,7 +529,7 @@ trait SiteStaffr_Admin_Billing_Trait {
         if ( ! empty( $payload['site_url'] ) ) {
             $site_url_header = esc_url_raw( $payload['site_url'] );
         } else {
-            $site_url_header = esc_url_raw( get_site_url() );
+            $site_url_header = esc_url_raw( sitestaffr_canonical_site_url() );
         }
 
         $response = wp_remote_post(

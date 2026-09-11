@@ -677,7 +677,7 @@ class SiteStaffr_Email_Notifications {
 
         $payload = array(
             'site_token' => $site_token,
-            'site_url'   => site_url(),
+            'site_url'   => sitestaffr_canonical_site_url(),
             'to'         => $to,
             'email_data' => $email_data,
         );

@@ -32,6 +32,22 @@ class SiteStaffr_AI_Summary_Generator {
     const MODEL_FALLBACK = 'middleware-default';
 
     /**
+     * Fence around the disputed-contact notice inside a stored recap.
+     *
+     * ⚠️ `ai_summary` is parsed as well as read. `SiteStaffr_Leads` takes the lead's interest and
+     * name out of the recap's opening lines, so prose added to the top rewrites lead columns that
+     * reach the leads viewer, the CSV export and Salesforce. Everything that reads the recap as DATA
+     * strips this block first — see `strip_disputed_contact_notice`.
+     *
+     * HTML comments: invisible in the notification email, and preserved through storage because the
+     * recap is written raw and interpolated into the email body unfiltered.
+     *
+     * @var string
+     */
+    const DISPUTE_OPEN  = '<!--ss-dispute-->';
+    const DISPUTE_CLOSE = '<!--/ss-dispute-->';
+
+    /**
      * DEPRECATED: API Secret constant removed for security (v0.10.101)
      *
      * SECURITY: API secret is now stored in WordPress options table (sitestaffr_api_secret)
@@ -104,20 +120,33 @@ class SiteStaffr_AI_Summary_Generator {
             ? $declared_fields['contact_fields']
             : array();
 
-        if ( ! empty( $declared_fields ) && ! empty( $contact_fields ) && is_array( $contact_fields ) && array_filter( $contact_fields, 'strlen' ) ) {
-            // ⚠️ Last chance to catch a value the agent heard and never wrote down.
-            //
-            // The collection prompt has said "save it before you confirm" for months, and on
-            // 2026-08-30 a real voice call did the opposite: it asked for a business name,
-            // heard it, read it back correctly, and the caller hung up during that one turn.
-            // Both parties said the value out loud and nothing stored it. This is the state
-            // that stops depending on the model getting the order right.
-            $contact_fields = $this->recover_missing_declared_fields(
-                $call_id,
-                $contact_fields,
-                $declared_fields
-            );
+        // ⚠️ Last chance to catch a value the agent heard and never wrote down. Fills blanks only;
+        // it never changes a value that was captured.
+        //
+        // The collection prompt has said "save it before you confirm" for months, and on
+        // 2026-08-30 a real voice call did the opposite: it asked for a business name, heard it,
+        // read it back correctly, and the caller hung up during that one turn. Both parties said
+        // the value out loud and nothing stored it.
+        //
+        // ⚠️ This used to sit INSIDE the button-declared branch below, behind
+        // `! empty( $declared_fields ) && array_filter( $contact_fields, 'strlen' )`. Two of those
+        // conditions excluded a case that needed it: an ordinary floating-widget conversation,
+        // which is most of them, and a conversation where the model captured nothing at all —
+        // exactly when a backstop is wanted. It belongs here, on the path every conversation takes.
+        //
+        // ⚠️ Note what this CANNOT do, because it is a trap worth naming: PHP passes arrays by
+        // value, so this only updates the local copy used to build the recap below.
+        // `SiteStaffr_Leads::maybe_flag_qualified_lead` is a sibling callback on the same
+        // `sitestaffr_call_completed` hook and writes `lead_email` from the array the hook
+        // dispatched, which this cannot reach. Anything that must appear on the LEAD has to be
+        // written through that path, not returned from here.
+        $contact_fields = $this->recover_missing_declared_fields(
+            $call_id,
+            $contact_fields,
+            $declared_fields
+        );
 
+        if ( ! empty( $declared_fields ) && ! empty( $contact_fields ) && is_array( $contact_fields ) && array_filter( $contact_fields, 'strlen' ) ) {
             $recap_html = $this->build_onboarding_recap_html( $contact_fields, $declared_fields );
             $result = SiteStaffr_Database::update_call_ai_summary( $call_id, $recap_html, '' );
             if ( false !== $result ) {
@@ -311,7 +340,7 @@ class SiteStaffr_AI_Summary_Generator {
         $timestamp = time(); // Unix timestamp for replay attack prevention
         $summary_request_body = array(
             'site_token'    => $site_token,
-            'site_url'      => get_site_url(),
+            'site_url'      => sitestaffr_canonical_site_url(),
             'message'       => $summary_prompt,
             'business_info' => $business_info,
             'timestamp'     => $timestamp, // SECURITY: Timestamp for signature validation
@@ -394,6 +423,12 @@ class SiteStaffr_AI_Summary_Generator {
             $summary_text = $this->normalize_summary_name_inference( $summary_text, $transcript );
             $summary_text = $this->normalize_emails_to_lowercase( $summary_text );
             $summary_text = $this->sanitize_recap_html( $summary_text );
+            // Last, so the notice cannot be stripped or rewritten by the passes above, and so it
+            // sits at the top of what the team actually reads.
+            $summary_text = self::prepend_disputed_contact_notice(
+                $summary_text,
+                isset( $data['disputed_fields'] ) ? $data['disputed_fields'] : array()
+            );
         } else {
             $error_msg = 'Summary API response missing success/ai_response fields';
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary ERROR: $error_msg (call $call_id)" );
@@ -441,24 +476,53 @@ class SiteStaffr_AI_Summary_Generator {
      * Failure is silent by design. This is a safety net; a conversation must still save and
      * still produce a recap when it cannot run.
      *
+     * ## 2026-09-10 — it also reconciles now, and it runs on every conversation
+     *
+     * Two limits were removed, because together they excluded the case that matters most.
+     *
+     * It used to run only for BUTTON-declared fields, gated at the caller on
+     * `! empty( $declared_fields )` plus `array_filter( $contact_fields, 'strlen' )` — so an
+     * ordinary floating-widget conversation never reached it, and neither did one where the model
+     * captured nothing at all, which is precisely when a safety net is wanted.
+     *
+     * It still only ever fills an EMPTY field. A second change tried to let it CORRECT a captured
+     * value too — a voice visitor's email was stored a letter short and confirmed anyway — but the
+     * middleware's test for "this value is wrong" proved unsound: it marked correct addresses
+     * suspect and let truncated ones through, on any domain spoken as more than one word. Filling a
+     * blank and overwriting a detail a human has already been shown are not the same act, and only
+     * the first is safe to decide from a string comparison.
+     *
      * @since 1.53.8
      * @param int   $call_id         Call being recapped.
      * @param array $contact_fields  Fields captured through function calling.
-     * @param array $declared_fields The button's declared field list.
+     * @param array $declared_fields The button's declared field list, or empty for a standard call.
      * @return array Contact fields, with anything recoverable filled in.
      */
     private function recover_missing_declared_fields( $call_id, $contact_fields, $declared_fields ) {
-        $missing = array();
+        $contact_fields = is_array( $contact_fields ) ? $contact_fields : array();
+        $declared_fields = is_array( $declared_fields ) ? $declared_fields : array();
+
+        // A button's own list when it has one, the standard contact set otherwise. This list bounds
+        // which keys a response off the wire may touch at all.
+        $allowed = array();
         foreach ( $declared_fields as $field ) {
-            if ( ! is_array( $field ) || empty( $field['key'] ) ) {
-                continue;
+            if ( is_array( $field ) && ! empty( $field['key'] ) ) {
+                $allowed[] = $field['key'];
             }
-            $key = $field['key'];
+        }
+        if ( empty( $allowed ) ) {
+            $allowed = array( 'name', 'phone', 'email' );
+        }
+
+        $missing = array();
+        foreach ( $allowed as $key ) {
             if ( ! isset( $contact_fields[ $key ] ) || '' === trim( (string) $contact_fields[ $key ] ) ) {
                 $missing[] = $key;
             }
         }
 
+        // Nothing missing means nothing this can do — it only ever fills blanks. Returning here
+        // also saves the middleware round trip and the extraction call behind it.
         if ( empty( $missing ) ) {
             return $contact_fields;
         }
@@ -480,7 +544,25 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
-        if ( empty( $entries ) ) {
+        // ⚠️ At least one VISITOR turn, not just at least one turn. Recovery reads the visitor's own
+        // words and nothing else, so a transcript the visitor never spoke in has no possible answer
+        // in it — the middleware reaches the same conclusion and returns `no visitor speech in
+        // transcript`, but only after a signed round trip.
+        //
+        // This matters now that recovery runs on every conversation rather than only on buttons: an
+        // instant hangup, where the agent greets and the visitor leaves, is the single most common
+        // conversation there is, and it is exactly the class the instant-hangup fallback further up
+        // exists to keep off the AI. Without this it would POST its transcript and wait. Checking
+        // here keeps that conversation local — it never leaves the site at all, which is also the
+        // behavior it had before this change.
+        $has_visitor_turn = false;
+        foreach ( $entries as $entry ) {
+            if ( 'visitor' === $entry['role'] ) {
+                $has_visitor_turn = true;
+                break;
+            }
+        }
+        if ( ! $has_visitor_turn ) {
             return $contact_fields;
         }
 
@@ -492,7 +574,7 @@ class SiteStaffr_AI_Summary_Generator {
         $timestamp = time();
         $body      = array(
             'site_token'      => $site_token,
-            'site_url'        => get_site_url(),
+            'site_url'        => sitestaffr_canonical_site_url(),
             'timestamp'       => $timestamp,
             'transcript'      => $entries,
             'declared_fields' => array_values( $declared_fields ),
@@ -508,7 +590,13 @@ class SiteStaffr_AI_Summary_Generator {
                     'X-SiteStaffr-Signature' => $this->generate_request_signature( $body, $timestamp ),
                     'X-SiteStaffr-Timestamp' => $timestamp,
                 ),
-                'timeout' => 20,
+                // ⚠️ 10s, down from 20. This hook is dispatched synchronously inside the visitor-facing
+                // AJAX save, ahead of the summary call's own 30s, and it now runs on every
+                // conversation instead of only on buttons. On a host with max_execution_time=30 the
+                // old pair could exhaust the budget and kill the request before the recap was stored
+                // AND before the notification email went out — losing the lead entirely to protect a
+                // field that was empty anyway. A safety net must never cost more than what it saves.
+                'timeout' => 10,
             )
         );
 
@@ -517,20 +605,212 @@ class SiteStaffr_AI_Summary_Generator {
             return $contact_fields;
         }
 
-        $decoded = json_decode( wp_remote_retrieve_body( $response ), true );
-        if ( ! is_array( $decoded ) || empty( $decoded['recovered'] ) || ! is_array( $decoded['recovered'] ) ) {
+        // A non-200 body is not a result. Nothing we serve returns field values alongside an
+        // error status, but this function's contract is to not depend on that.
+        if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr recovery: non-200 for call ' . $call_id . ' — ignored' );
             return $contact_fields;
         }
 
-        $filled = array();
-        foreach ( $decoded['recovered'] as $key => $value ) {
-            // Only ever fill a field that is BOTH declared by this button and still empty —
-            // the response is remote input, and a recovered value must not be able to
-            // introduce a key the button never declared or overwrite a captured one.
-            if ( ! in_array( $key, $missing, true ) ) {
+        $applied = self::apply_recovery_response(
+            $contact_fields,
+            json_decode( wp_remote_retrieve_body( $response ), true ),
+            $missing,
+            $allowed
+        );
+
+        if ( ! empty( $applied['filled'] ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr recovery: filled ' . implode( ', ', $applied['filled'] ) . ' for call ' . $call_id );
+        }
+
+        return $applied['contact_fields'];
+    }
+
+    /**
+     * Put a dispute notice at the top of the recap.
+     *
+     * ## Why this is the fix, and why it writes no value
+     *
+     * Loria Medical, 2026-09-10. A visitor spelled his email, the realtime model stored it a
+     * letter short, read that back, was told "that was not correct", re-asked, heard acoustically
+     * identical audio, and replied "Thank you for confirming". The team received a recap that read
+     * as a clean qualified lead. Mario read it and reasonably concluded capture was fine.
+     *
+     * **The harm was never the missing letter — it was handing over a disputed value with nothing
+     * saying it was disputed.** So this is a notice, not a correction. An earlier attempt replaced
+     * the value automatically, and the test behind "this value is wrong" turned out to mark
+     * CORRECT addresses suspect and let truncated ones pass on any domain spoken as more than one
+     * word. Detecting a dispute and resolving one are different problems; a human resolves the
+     * second, and nothing here can corrupt a record because nothing here writes a contact value.
+     *
+     * ## Why the recap, of all places
+     *
+     * Because it is the one surface that reaches the reader without a schema change. On
+     * `sitestaffr_call_completed`: this runs at priority 5 and writes `ai_summary` to the calls
+     * table; `SiteStaffr_Email_Notifications::send_call_notification` runs at priority 10 and reads
+     * `$call->ai_summary` back out of the database for its `summary_html`. So a notice placed here
+     * arrives in the team's email with no new column and no hook reordering.
+     *
+     * ## ⚠️ Why the notice is wrapped in markers
+     *
+     * `ai_summary` is not only read by humans. `SiteStaffr_Leads` parses it: `derive_interest` takes
+     * the recap's first narrative sentence as the lead's "What they wanted", and
+     * `parse_contact_from_summary` takes the lead's NAME from the first non-empty line. Prepending
+     * prose to the recap therefore rewrites two lead columns. Confirmed, before the markers existed:
+     *
+     *     lead_interest: "Please check the email address before replying."
+     *     lead_name:     "Please"
+     *
+     * and `lead_interest` is what the leads viewer shows, what the CSV exports, and what gets pushed
+     * to Salesforce. A feature whose entire purpose is to stop a business acting on a bad contact
+     * record was about to corrupt that record itself, one column over.
+     *
+     * So the notice is fenced in `SS_DISPUTE_OPEN` / `SS_DISPUTE_CLOSE` and both parsers strip the
+     * fenced block before they read anything — see `strip_disputed_contact_notice`. The markers are
+     * HTML comments, so they are invisible in the email and survive storage; the recap is written to
+     * the database raw (`update_call_ai_summary` uses `%s`) and the middleware interpolates it into
+     * the email body without filtering.
+     *
+     * The general lesson, which is the third time this has bitten: before adding to a field, find
+     * everything that READS it. "It is just the recap" was true of the surface and false of the data.
+     *
+     * It still does not try to reach `lead_email`. `SiteStaffr_Leads::maybe_flag_qualified_lead`
+     * is a sibling callback at the same priority and PHP passes arrays by value, so that VALUE cannot
+     * be influenced from here — see the note in `generate_and_store_summary`. That is about the
+     * array; it was never a statement about the row, which is exactly the gap above.
+     *
+     * Static and WordPress-free apart from `esc_html`, so it can be tested under plain `php`.
+     *
+     * @param string   $summary_html    The finished recap.
+     * @param string[] $disputed_fields Field NAMES from the middleware. Never values.
+     * @return string
+     */
+    public static function prepend_disputed_contact_notice( $summary_html, $disputed_fields ) {
+        if ( ! is_array( $disputed_fields ) || empty( $disputed_fields ) ) {
+            return (string) $summary_html;
+        }
+
+        $labels = array(
+            'email' => 'email address',
+            'phone' => 'phone number',
+            'name'  => 'name',
+        );
+
+        $named = array();
+        foreach ( $disputed_fields as $field ) {
+            // Whitelisted: this arrives over the wire and is rendered into an email.
+            if ( is_string( $field ) && isset( $labels[ $field ] ) ) {
+                $named[ $field ] = $labels[ $field ];
+            }
+        }
+        if ( empty( $named ) ) {
+            return (string) $summary_html;
+        }
+
+        // "a, b and c" rather than "a and b and c".
+        $values = array_values( $named );
+        $last   = array_pop( $values );
+        $list   = $values ? implode( ', ', $values ) . ' and ' . $last : $last;
+        $noun   = count( $named ) > 1 ? 'these details' : 'this detail';
+
+        // ⚠️ The wording must not claim the recorded value IS wrong. All we know is that the last
+        // one the visitor gave is not the one we stored, and deciding which is correct from a string
+        // comparison is the unsound step this whole design exists to avoid. It asks for a check and
+        // says what was compared. It also does not promise a transcript: the notification email
+        // carries the recap and a link, not the conversation.
+        $notice = '<p><strong>Please check the ' . esc_html( $list ) . ' before replying.</strong> '
+            . 'The last ' . esc_html( $noun ) . ' the visitor gave in the conversation is not what we '
+            . 'recorded, so one of the two is wrong. Open the conversation to see what they said.</p>';
+
+        return self::DISPUTE_OPEN . $notice . self::DISPUTE_CLOSE . (string) $summary_html;
+    }
+
+    /**
+     * Remove a dispute notice from a stored recap.
+     *
+     * For every consumer that READS `ai_summary` as data rather than showing it to a person. See
+     * `prepend_disputed_contact_notice` for what went wrong without it.
+     *
+     * Tolerant on purpose: an unterminated opening marker takes the rest of the string with it. A
+     * recap that somehow lost its closing marker must not leak the notice into a lead column, and
+     * losing the tail of a recap is the cheaper failure.
+     *
+     * @param string $summary_html Stored recap HTML.
+     * @return string
+     */
+    public static function strip_disputed_contact_notice( $summary_html ) {
+        $html = (string) $summary_html;
+        if ( false === strpos( $html, self::DISPUTE_OPEN ) ) {
+            return $html;
+        }
+
+        $stripped = preg_replace(
+            '/' . preg_quote( self::DISPUTE_OPEN, '/' ) . '.*?' . preg_quote( self::DISPUTE_CLOSE, '/' ) . '/s',
+            '',
+            $html
+        );
+        $stripped = null === $stripped ? $html : $stripped;
+
+        $open = strpos( $stripped, self::DISPUTE_OPEN );
+        if ( false !== $open ) {
+            $stripped = substr( $stripped, 0, $open );
+        }
+
+        return trim( $stripped );
+    }
+
+    /**
+     * Apply a recovery response to the captured fields.
+     *
+     * Extracted and static so the whitelists can be tested directly. This is the one place in the
+     * flow that writes REMOTE input into a lead record, and the failure mode it guards is the one
+     * the 2026-08-27 incident produced four times over: a whitelist that silently drops what it
+     * does not recognize, or — worse here — admits what it should not.
+     *
+     * Two whitelists, and BOTH are enforced. `$allowed` bounds which keys this conversation may
+     * touch at all; `$missing` narrows that to the ones currently empty. A recovered value must
+     * satisfy both, so a response can neither introduce a key nobody declared nor change a detail a
+     * human has already been shown.
+     *
+     * ⚠️ `$allowed` was briefly accepted and then `unset()` — a parameter that documented a guard
+     * without being one. It happened to be harmless, because the only production call site derives
+     * `$missing` by filtering `$allowed`, so the narrower test implied the wider one. That is an
+     * argument about today's caller, not about this function, and the reverted overwrite branch
+     * widened exactly this set. Checking both costs one `in_array` and removes the need to re-derive
+     * that argument every time somebody edits the caller.
+     *
+     * @param array      $contact_fields Captured fields.
+     * @param array|null $decoded        Decoded response body — untrusted.
+     * @param string[]   $missing        Allowed fields that are currently empty.
+     * @param string[]   $allowed        Every field this conversation may touch.
+     * @return array{contact_fields: array, filled: string[]}
+     */
+    public static function apply_recovery_response( $contact_fields, $decoded, $missing, $allowed ) {
+        $contact_fields = is_array( $contact_fields ) ? $contact_fields : array();
+        $filled         = array();
+
+        if ( ! is_array( $decoded ) ) {
+            return compact( 'contact_fields', 'filled' );
+        }
+
+        $recovered = isset( $decoded['recovered'] ) && is_array( $decoded['recovered'] ) ? $decoded['recovered'] : array();
+
+        foreach ( $recovered as $key => $value ) {
+            // Both whitelists. Declared for this conversation, AND currently empty.
+            if ( ! in_array( $key, (array) $allowed, true ) ) {
                 continue;
             }
-            $value = sanitize_text_field( (string) $value );
+            if ( ! in_array( $key, (array) $missing, true ) ) {
+                continue;
+            }
+            // ⚠️ Type-check before casting. `(string) array()` is the literal "Array" in PHP —
+            // non-empty, so it sails past the emptiness check below and gets stored as the
+            // visitor's contact detail. The middleware would never send that; this function
+            // exists precisely so the record does not depend on it.
+            if ( ! is_string( $value ) ) {
+                continue;
+            }
+            $value = sanitize_text_field( $value );
             if ( '' === $value ) {
                 continue;
             }
@@ -538,11 +818,13 @@ class SiteStaffr_AI_Summary_Generator {
             $filled[]               = $key;
         }
 
-        if ( ! empty( $filled ) ) {
-            SiteStaffr_Logger::legacy( 'SiteStaffr recovery: filled ' . implode( ', ', $filled ) . ' for call ' . $call_id );
-        }
+        // ⚠️ There is deliberately NO branch that overwrites a field which already holds a value.
+        // One existed briefly — the middleware returned `reconciled` for a value it judged
+        // mis-heard — and it was removed because the judgement was unsound: the test behind it
+        // marked a CORRECT address suspect and let a truncated one pass, on any domain spoken as
+        // more than one word. A disputed value is surfaced for a human; it is never replaced here.
 
-        return $contact_fields;
+        return compact( 'contact_fields', 'filled' );
     }
 
     private function validate_transcript_completeness( $call_id, $transcript ) {

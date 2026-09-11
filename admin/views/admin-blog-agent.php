@@ -78,6 +78,10 @@ $blog_logo_url          = $blog_logo_id ? wp_get_attachment_image_url( $blog_log
 $blog_brand_colors      = isset( $blog_settings['image_brand_colors'] ) && is_array( $blog_settings['image_brand_colors'] )
     ? $blog_settings['image_brand_colors']
     : array();
+// Resolved rather than read raw, so a site that has never saved this setting
+// shows the first swatch marked Dominant — which is what it has always been
+// doing — instead of rendering as Balanced and changing behavior on next save.
+$blog_primary_color     = SiteStaffr_Blog_Manager::resolve_brand_color_primary( $blog_settings, $blog_brand_colors );
 // Version-stamped like the CSS/JS. Without this the sample images are cached by
 // URL and never refresh: staging kept serving the previous 400x225 samples after
 // a correct deploy of the 800x450 ones, because only the FILE changed and the URL
@@ -740,7 +744,7 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                             <div class="sitestaffr-toggle-label">
                                 <span>
                                     <?php esc_html_e( 'Use my brand colors', 'sitestaffr' ); ?>
-                                    <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'The first swatch is used as the dominant color and the rest as accents. Five is the cap — past that the model stops honoring a palette.', 'sitestaffr' ); ?>">
+                                    <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'The color marked Dominant leads the composition and the rest become accents. Five is the cap — past that the model stops honoring a palette.', 'sitestaffr' ); ?>">
                                         <span class="dashicons dashicons-info" aria-hidden="true"></span>
                                     </span>
                                 </span>
@@ -753,12 +757,23 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                                 data-max="<?php echo esc_attr( SiteStaffr_Blog_Manager::MAX_BRAND_COLORS ); ?>">
                                 <?php foreach ( $blog_brand_colors as $brand_color ) : ?>
                                     <span class="sitestaffr-blog-swatch">
-                                        <input type="text" class="sitestaffr-blog-swatch-field" value="<?php echo esc_attr( $brand_color ); ?>" />
-                                        <button type="button" class="sitestaffr-blog-swatch-remove" aria-label="<?php esc_attr_e( 'Remove color', 'sitestaffr' ); ?>">&times;</button>
+                                        <span class="sitestaffr-blog-swatch-row">
+                                            <input type="text" class="sitestaffr-blog-swatch-field" value="<?php echo esc_attr( $brand_color ); ?>" />
+                                            <button type="button" class="sitestaffr-blog-swatch-remove" aria-label="<?php esc_attr_e( 'Remove color', 'sitestaffr' ); ?>">&times;</button>
+                                        </span>
+                                        <?php // No value attribute: the save reads the hex out of the swatch's own field, so recoloring a swatch cannot leave a stale value behind. ?>
+                                        <label class="sitestaffr-blog-swatch-primary">
+                                            <input type="radio" name="sitestaffr_blog_brand_primary" <?php checked( $blog_primary_color, $brand_color ); ?> />
+                                            <?php esc_html_e( 'Dominant', 'sitestaffr' ); ?>
+                                        </label>
                                     </span>
                                 <?php endforeach; ?>
                             </div>
                             <button type="button" class="button" id="sitestaffr-blog-swatch-add"><?php esc_html_e( 'Add color', 'sitestaffr' ); ?></button>
+                            <label class="sitestaffr-blog-swatch-balanced">
+                                <input type="radio" name="sitestaffr_blog_brand_primary" id="sitestaffr-blog-brand-balanced" value="balanced" <?php checked( '', $blog_primary_color ); ?> />
+                                <?php esc_html_e( 'Balanced — no dominant color', 'sitestaffr' ); ?>
+                            </label>
                         </div>
 
                         <div class="sitestaffr-blog-form-field">

@@ -150,7 +150,7 @@ class SiteStaffr_Widget_WebRTC_Session_Handler {
 		$webrtc_operation = SiteStaffr_Public_Middleware_Client::webrtc_session_request(
 			$middleware_url,
 			$site_token,
-			get_site_url(),
+			sitestaffr_canonical_site_url(),
 			$sdp_offer,
 			$api_secret,
 			$business_info,

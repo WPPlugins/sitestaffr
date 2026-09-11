@@ -183,12 +183,12 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 		<fieldset>
 			<label class="sitestaffr-knowledge-mode-option">
 				<input type="radio" name="sitestaffr_knowledge_mode" value="search" <?php checked( $knowledge_mode, 'search' ); ?>>
-				<span><strong><?php esc_html_e( 'Search Mode', 'sitestaffr' ); ?></strong><span class="sitestaffr-mode-reco" id="knowledge-reco-search" hidden><?php esc_html_e( 'Recommended for your site', 'sitestaffr' ); ?></span>
+				<span><strong><?php esc_html_e( 'Search Mode', 'sitestaffr' ); ?></strong>
 				&mdash; <?php esc_html_e( 'Your AI can search across all synced pages to answer visitor questions. Best for sites with a few content pages.', 'sitestaffr' ); ?></span>
 			</label>
 			<label class="sitestaffr-knowledge-mode-option">
 				<input type="radio" name="sitestaffr_knowledge_mode" value="page_scoped" <?php checked( $knowledge_mode, 'page_scoped' ); ?>>
-				<span><strong><?php esc_html_e( 'Page Expert Mode', 'sitestaffr' ); ?></strong><span class="sitestaffr-mode-reco" id="knowledge-reco-page" hidden><?php esc_html_e( 'Recommended for your site', 'sitestaffr' ); ?></span>
+				<span><strong><?php esc_html_e( 'Page Expert Mode', 'sitestaffr' ); ?></strong>
 				&mdash; <?php esc_html_e( 'Your AI becomes a specialist on each page the visitor is on. Best for sites with many detailed pages (procedures, products, services).', 'sitestaffr' ); ?></span>
 			</label>
 		</fieldset>

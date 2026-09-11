@@ -99,7 +99,7 @@ trait SiteStaffr_Admin_Report_Issue_Ajax_Trait {
 						'Content-Type'           => 'application/json',
 						'X-SiteStaffr-Signature' => $signature_b64,
 						'X-SiteStaffr-Timestamp' => $timestamp,
-						'X-SiteStaffr-Site-URL'  => esc_url_raw( get_site_url() ),
+						'X-SiteStaffr-Site-URL'  => esc_url_raw( sitestaffr_canonical_site_url() ),
 					),
 					'body'     => $payload_json,
 				)
@@ -136,7 +136,7 @@ trait SiteStaffr_Admin_Report_Issue_Ajax_Trait {
 			'issue_type'         => $issue_type,
 			'note'               => $note,
 			'plugin_version'     => defined( 'SITESTAFFR_VERSION' ) ? SITESTAFFR_VERSION : '',
-			'site_url'           => esc_url_raw( get_site_url() ),
+			'site_url'           => esc_url_raw( sitestaffr_canonical_site_url() ),
 			'business_name'      => sanitize_text_field( ! empty( $settings['business_name'] ) ? $settings['business_name'] : '' ),
 			'notification_email' => sanitize_email( ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : get_option( 'admin_email', '' ) ),
 		);

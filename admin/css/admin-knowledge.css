@@ -97,22 +97,6 @@
 	color: var(--sitestaffr-teal-dark, #00838F);
 }
 
-/* "Recommended for your site" chip on the suggested mode */
-.sitestaffr-mode-reco[hidden] {
-	display: none;
-}
-
-.sitestaffr-mode-reco {
-	display: inline-block;
-	margin: 0 6px;
-	padding: 1px 8px;
-	border-radius: var(--sitestaffr-radius-pill);
-	background: #e7f7ef;
-	color: #0b7a4b;
-	font-size: 11px;
-	font-weight: 600;
-	vertical-align: middle;
-}
 
 /* Stats + most-used knowledge side by side */
 .sitestaffr-knowledge-overview {

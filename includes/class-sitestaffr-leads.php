@@ -577,7 +577,12 @@ class SiteStaffr_Leads {
 			return '';
 		}
 
-		$text = stripslashes( (string) $ai_summary );
+		// ⚠️ A disputed-contact notice is prose the middleware asked us to show a HUMAN, prepended
+		// to the recap. Read as data it is a narrative opening line, so it becomes the lead's
+		// interest — "Please check the email address before replying." — and that value is what the
+		// leads viewer shows, the CSV exports and Salesforce receives. Strip it before parsing.
+		$text = self::without_dispute_notice( $ai_summary );
+		$text = stripslashes( $text );
 		// ⚠️ Cell boundaries must become a separator BEFORE tags are stripped. The recap is a
 		// table now, and `</td>` was not in this list, so a row's two cells were concatenated
 		// with nothing between them: a recap whose first row is Name / Priya Raman produced the
@@ -612,6 +617,23 @@ class SiteStaffr_Leads {
 			return $line;
 		}
 		return '';
+	}
+
+	/**
+	 * A recap with any disputed-contact notice removed.
+	 *
+	 * Wrapped rather than called directly so this file keeps working when the summary generator is
+	 * not loaded — the lead backfill runs from contexts that do not pull in the whole plugin, and a
+	 * missing class must not be the reason a backfill fatals.
+	 *
+	 * @param string $summary_html Stored recap HTML.
+	 * @return string
+	 */
+	private static function without_dispute_notice( $summary_html ) {
+		if ( method_exists( 'SiteStaffr_AI_Summary_Generator', 'strip_disputed_contact_notice' ) ) {
+			return SiteStaffr_AI_Summary_Generator::strip_disputed_contact_notice( $summary_html );
+		}
+		return (string) $summary_html;
 	}
 
 	/**
@@ -879,7 +901,10 @@ class SiteStaffr_Leads {
 		// block separators to newlines FIRST (so adjacent <li> items don't run
 		// together), then strip tags, so "<li><strong>Name:</strong> Jane</li>"
 		// becomes the plain line "Name: Jane" the regexes below can read.
-		$text = stripslashes( (string) $summary_html );
+		// See derive_interest: the same notice makes the first non-empty line "Please check the …",
+		// and the name fallback below reads a proper noun off that line — producing lead_name "Please".
+		$text = self::without_dispute_notice( $summary_html );
+		$text = stripslashes( $text );
 		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
 		$text = wp_strip_all_tags( $text );
 

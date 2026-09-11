@@ -289,7 +289,6 @@
 				renderContentList(response.data.items);
 				updateStats(response.data.stats);
 				updateFirstSyncHero(response.data.stats);
-				updateModeRecommendation(response.data.items);
 				renderTopChunks(response.data.top_chunks || []);
 				$('#knowledge-filters').show();
 			} else {
@@ -317,15 +316,6 @@
 			$list.show();
 			$first.find('.toggle-arrow').css('transform', 'rotate(90deg)');
 		}
-	}
-
-	// Recommend a Knowledge Mode from how much content the site has.
-	// Many detailed pages -> Page Expert; a handful -> Search. Radio stays
-	// the override — this is a hint, never an auto-switch.
-	function updateModeRecommendation(items) {
-		var pageExpert = (items || []).length >= 15;
-		$('#knowledge-reco-page').prop('hidden', !pageExpert);
-		$('#knowledge-reco-search').prop('hidden', pageExpert);
 	}
 
 	// "Most-used knowledge" mini-panel: top sections by retrieval hits.
