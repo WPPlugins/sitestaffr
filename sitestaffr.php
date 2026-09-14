@@ -3,7 +3,7 @@
  * Plugin Name: SiteStaffr
  * Plugin URI: https://sitestaffr.com
  * Description: AI chat and voice agent for WordPress. Visitors can type or talk, your agent answers from your own website content, and every conversation is saved with a transcript, a summary, and suggested follow-up.
- * Version: 1.53.18
+ * Version: 1.53.19
  * Author: SiteStaffr
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,13 +25,170 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * Current plugin version.
  */
-define( 'SITESTAFFR_VERSION', '1.53.18' );
+define( 'SITESTAFFR_VERSION', '1.53.19' );
 define( 'SITESTAFFR_DAILY_GEN_LIMIT', 10 );
 
 /**
  * Plugin directory path.
  */
 define( 'SITESTAFFR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+
+/**
+ * The files this file cannot boot without, mapped to the class each must define.
+ *
+ * WordPress replaces a plugin by deleting the destination and copying the new files in, and
+ * it restores the previous version the same non-atomic way when that fails. Neither step is
+ * a transaction: a host that runs out of quota or execution time mid-copy leaves a directory
+ * that is part one version and part another. On 2026-09-14 that took a production site down
+ * with "Class SiteStaffr_Updater not found" — the package was intact and signature-verified,
+ * the INSTALL was what did not finish.
+ *
+ * A bare `require` of a missing file is an E_COMPILE_ERROR, which no `try` can catch, so the
+ * only defense is to look before requiring. That is what this list is for.
+ *
+ * This is the INNER of two checks, and it is the one that cannot be skipped: it covers the
+ * handful of files this file requires directly, it needs no manifest, and it therefore still
+ * works in a source checkout. The whole-tree check below covers everything deeper, but only
+ * on a built zip. Neither subsumes the other.
+ *
+ * @since 1.53.19
+ */
+$_sitestaffr_boot_files = array(
+	'includes/class-sitestaffr-logger.php'      => 'SiteStaffr_Logger',
+	'includes/class-sitestaffr-buttons.php'     => 'SiteStaffr_Buttons',
+	'includes/class-sitestaffr.php'             => 'SiteStaffr',
+	// Empty class name = check the file is there, but never assert it loaded. The
+	// deactivator is required inside the is_admin() branch below and legitimately does not
+	// load on a front-end request; asserting it would take the site inert on every page view.
+	'includes/class-sitestaffr-deactivator.php' => '',
+);
+
+/**
+ * Report a half-written installation to whoever can fix it, and load nothing.
+ *
+ * Deliberately does NOT deactivate the plugin. Auto-deactivating on a check that could ever
+ * misfire would silently switch the product off for a paying customer, and a plugin that is
+ * merely inert can be repaired by reinstalling over it. Staying active and visible is the
+ * recoverable failure; turning itself off is not.
+ *
+ * @since 1.53.19
+ *
+ * @param string[] $broken Plugin-relative paths that are missing or unloadable.
+ * @return void
+ */
+function sitestaffr_report_broken_install( $broken ) {
+	add_action(
+		'admin_notices',
+		function () use ( $broken ) {
+			if ( ! current_user_can( 'activate_plugins' ) ) {
+				return;
+			}
+
+			// A wholesale failure can name every file in the plugin, so show enough to
+			// diagnose and count the rest. A notice that fills the screen gets dismissed.
+			$shown     = array_slice( $broken, 0, 10 );
+			$remaining = count( $broken ) - count( $shown );
+
+			echo '<div class="notice notice-error"><p><strong>'
+				. esc_html__( 'SiteStaffr could not start.', 'sitestaffr' )
+				. '</strong> '
+				. esc_html__( 'Some of its files are missing or incomplete, which usually means an update or restore did not finish. Reinstalling the plugin over the top will repair it — your settings and conversations are stored in the database and are not affected.', 'sitestaffr' )
+				// Escape each path, THEN join with the markup. Escaping the joined string
+				// would have escaped the separators too and printed the tags as text.
+				. '</p><p><code>' . implode( '</code>, <code>', array_map( 'esc_html', $shown ) ) . '</code>';
+
+			if ( $remaining > 0 ) {
+				printf(
+					/* translators: %d: number of additional missing files not listed. */
+					' ' . esc_html( _n( 'and %d more file.', 'and %d more files.', $remaining, 'sitestaffr' ) ),
+					(int) $remaining
+				);
+			}
+
+			echo '</p></div>';
+		}
+	);
+}
+
+// Presence check first, because `require` on an absent file cannot be recovered from.
+// Zero-length counts as absent: an interrupted write leaves the inode with nothing in it,
+// and that is precisely the state `file_exists()` used to wave through.
+$_sitestaffr_broken = array();
+foreach ( $_sitestaffr_boot_files as $_sitestaffr_rel => $_sitestaffr_class ) {
+	$_sitestaffr_path = SITESTAFFR_PLUGIN_DIR . $_sitestaffr_rel;
+	if ( ! is_readable( $_sitestaffr_path ) || ! filesize( $_sitestaffr_path ) ) {
+		$_sitestaffr_broken[] = $_sitestaffr_rel;
+	}
+}
+unset( $_sitestaffr_rel, $_sitestaffr_class, $_sitestaffr_path );
+
+if ( $_sitestaffr_broken ) {
+	sitestaffr_report_broken_install( $_sitestaffr_broken );
+	return;
+}
+
+/**
+ * Whole-tree integrity check, against the manifest the build writes.
+ *
+ * The list above only covers what THIS file requires. It cannot cover the rest:
+ * `class-sitestaffr.php` pulls in around forty more, and there are ~89 further `require`
+ * sites spread across twenty-odd files, many of them lazy calls inside methods. Guarding
+ * each one individually would be a sweep across the whole codebase that the next new
+ * `require` would immediately fall out of. Asking "is the directory complete?" once is both
+ * cheaper and harder to forget.
+ *
+ * Absent manifest = skip, deliberately. A git checkout has no manifest, and a developer
+ * working from source must never be told their install is broken.
+ *
+ * Cost: the sweep is ~200 stat calls, so it runs only when the fingerprint below says the
+ * files may have changed, not on every request. The fingerprint pairs the version with this
+ * file's mtime because a FAILED update rolls back to the version it started from — keying on
+ * the version alone would return to an already-verified value and skip the check at exactly
+ * the moment it is needed. WordPress rewrites files on restore, so the mtime moves even when
+ * the version does not.
+ *
+ * @since 1.53.19
+ */
+$_sitestaffr_manifest = SITESTAFFR_PLUGIN_DIR . 'includes/file-manifest.php';
+
+if ( is_readable( $_sitestaffr_manifest ) ) {
+	$_sitestaffr_fingerprint = SITESTAFFR_VERSION . ':' . (int) filemtime( __FILE__ );
+
+	if ( get_site_transient( 'sitestaffr_integrity' ) !== $_sitestaffr_fingerprint ) {
+		$_sitestaffr_broken = array();
+
+		foreach ( (array) require $_sitestaffr_manifest as $_sitestaffr_rel ) {
+			$_sitestaffr_path = SITESTAFFR_PLUGIN_DIR . $_sitestaffr_rel;
+			if ( ! is_readable( $_sitestaffr_path ) || ! filesize( $_sitestaffr_path ) ) {
+				$_sitestaffr_broken[] = $_sitestaffr_rel;
+			}
+		}
+		unset( $_sitestaffr_rel, $_sitestaffr_path );
+
+		if ( $_sitestaffr_broken ) {
+			sitestaffr_report_broken_install( $_sitestaffr_broken );
+			return;
+		}
+
+		// Verified. Record the fingerprint so the next request pays one option read instead
+		// of another ~200 stats. No expiry: the fingerprint itself is the invalidation, and
+		// a timed one would only decide how long a broken install stays invisible.
+		set_site_transient( 'sitestaffr_integrity', $_sitestaffr_fingerprint );
+	}
+
+	unset( $_sitestaffr_fingerprint );
+
+	// Belt and braces for the one case the mtime cannot see: a restore that preserves
+	// timestamps. An update is the only moment this tree changes, so re-check after one.
+	add_action(
+		'upgrader_process_complete',
+		function () {
+			delete_site_transient( 'sitestaffr_integrity' );
+		}
+	);
+}
+
+unset( $_sitestaffr_manifest, $_sitestaffr_broken );
 
 /**
  * Dev-mode: auto-enabled on local environments (localhost, 127.0.0.1, .local).
@@ -186,6 +343,29 @@ require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-buttons.php';
 require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr.php';
 
 /**
+ * Everything above is present and non-empty, but that is not the same as loaded.
+ *
+ * A file can survive the presence check and still define nothing — the production failure was
+ * exactly this shape, an updater file that `file_exists()` approved and that then had no class
+ * in it. Asking the class loader is the only check that actually means "usable".
+ *
+ * @since 1.53.19
+ */
+$_sitestaffr_broken = array();
+foreach ( $_sitestaffr_boot_files as $_sitestaffr_rel => $_sitestaffr_class ) {
+	if ( '' !== $_sitestaffr_class && ! class_exists( $_sitestaffr_class ) ) {
+		$_sitestaffr_broken[] = $_sitestaffr_rel;
+	}
+}
+unset( $_sitestaffr_rel, $_sitestaffr_class, $_sitestaffr_boot_files );
+
+if ( $_sitestaffr_broken ) {
+	sitestaffr_report_broken_install( $_sitestaffr_broken );
+	return;
+}
+unset( $_sitestaffr_broken );
+
+/**
  * Self-hosted updates — direct-download builds only.
  *
  * SITESTAFFR_SELF_UPDATE is injected at build time by scripts/build-dist.sh --direct and is
@@ -200,14 +380,24 @@ require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr.php';
  * @since 1.42.7
  */
 if ( defined( 'SITESTAFFR_SELF_UPDATE' ) && SITESTAFFR_SELF_UPDATE ) {
-    // file_exists rather than a bare require: the constant and the file are injected by the
-    // build as a pair, and a fatal here would white-screen every site running the build. It
-    // also means another plugin loading earlier cannot take the site down by defining the
-    // constant on a build that has no updater in it.
+    // Guarded rather than bare-required: the constant and the file are injected by the build
+    // as a pair, and a fatal here would white-screen every site running the build. It also
+    // means another plugin loading earlier cannot take the site down by defining the constant
+    // on a build that has no updater in it.
+    //
+    // The presence check and the class check are BOTH load-bearing, and the second one is the
+    // lesson from 2026-09-14. `file_exists()` alone shipped here from 1.42.7 and answered the
+    // wrong question: it confirms a file is on disk, not that requiring it produced anything.
+    // A partial install left this file present and classless, the guard waved it through, and
+    // `SiteStaffr_Updater::init()` took down a production site. Updates are not load-bearing —
+    // skipping them costs a customer nothing until the next release, so failing silently here
+    // is strictly better than failing loudly.
     $_sitestaffr_updater = SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-updater.php';
-    if ( file_exists( $_sitestaffr_updater ) ) {
+    if ( is_readable( $_sitestaffr_updater ) && filesize( $_sitestaffr_updater ) ) {
         require_once $_sitestaffr_updater;
-        SiteStaffr_Updater::init();
+        if ( class_exists( 'SiteStaffr_Updater' ) ) {
+            SiteStaffr_Updater::init();
+        }
     }
     unset( $_sitestaffr_updater );
 }

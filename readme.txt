@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.53.18
+Stable tag: 1.53.19
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -196,6 +196,22 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.53.19 - 2026-09-14 =
+
+* Fixed: an update that does not finish copying can no longer take your whole site down.
+  WordPress installs a plugin by deleting the old files and copying the new ones in, and puts
+  the previous version back the same way if that fails. Neither step is all-or-nothing, so a
+  server that runs out of disk space or time partway through could leave SiteStaffr
+  half-replaced — and the site then showed "There has been a critical error on this website"
+  instead of loading. Not just the SiteStaffr features: the whole site, including pages with
+  nothing to do with the plugin.
+* SiteStaffr now checks its own files are present before it starts. If any are missing it stays
+  switched off and shows a notice in your dashboard naming them, while the rest of your site
+  carries on working normally. Reinstalling the plugin over the top repairs it. Your settings,
+  conversations and leads live in the database and are never touched by this.
+* The check runs once after each update rather than on every page load, so it costs your
+  visitors nothing.
 
 = 1.53.18 - 2026-09-11 =
 * Fixed: Your site now reports one steady web address to SiteStaffr, so a connection that worked on one page load cannot quietly fail on the next. Some hosting setups hand WordPress a plain http:// address on some requests and a secure https:// one on others. SiteStaffr treated those as two different sites, which caused intermittent authorization failures: 500 of them in a single week across two sites. The address is now taken from the one saved in your WordPress settings, so it stays the same on every request. Multisite, subdirectory installs and a fixed site address in wp-config all continue to work as before.
