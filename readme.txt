@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.53.19
+Stable tag: 1.54.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -196,6 +196,18 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.54.0 - 2026-09-15 =
+
+* Added: when you connect your site to SiteStaffr, it can now prove the site is really yours.
+  SiteStaffr shows your site a one-time code and then checks that your site displays it back.
+  There is nothing for you to copy, paste or set up, and it happens during setup in about a
+  second.
+* Fixed: until now, whoever registered a web address with SiteStaffr first kept it, even if they
+  did not own the site, and the real owner had no way to claim it back without contacting us.
+  This release is the part of that fix that lives in the plugin.
+* You will not notice any change yet. The check stays switched off on our side until enough
+  sites are running this version, because a site on an older version cannot answer the request.
 
 = 1.53.19 - 2026-09-14 =
 

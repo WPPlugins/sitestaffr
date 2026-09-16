@@ -62,6 +62,7 @@ return array(
 	'includes/class-sitestaffr-dashboard-triage.php',
 	'includes/class-sitestaffr-database.php',
 	'includes/class-sitestaffr-deactivator.php',
+	'includes/class-sitestaffr-domain-verification.php',
 	'includes/class-sitestaffr-email-notifications.php',
 	'includes/class-sitestaffr-email-recipients.php',
 	'includes/class-sitestaffr-identity-job.php',

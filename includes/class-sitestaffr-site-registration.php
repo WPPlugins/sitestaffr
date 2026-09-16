@@ -38,6 +38,11 @@ class SiteStaffr_Site_Registration {
 	const REGISTRATION_ENDPOINT = '/api/sites/register';
 
 	/**
+	 * Middleware domain-verification endpoint path (#222, step 3 of the two-step flow).
+	 */
+	const VERIFY_ENDPOINT = '/api/sites/register/verify';
+
+	/**
 	 * Middleware billing registration endpoint path.
 	 */
 	const BILLING_REGISTRATION_ENDPOINT = '/api/billing/site-registration';
@@ -87,6 +92,101 @@ class SiteStaffr_Site_Registration {
 
 		// Check response code
 		$code = wp_remote_retrieve_response_code( $response );
+
+		// Middleware wants proof we control this domain before it will mint a secret
+		// (#222). It has minted nothing and stored nothing yet — that only happens
+		// once the token below is fetched back from this site's own root.
+		if ( 202 === $code ) {
+			// Defensive load guard: this branch calls SiteStaffr_Domain_Verification
+			// statically several times below. If that class file was missed in
+			// deployment or failed to load, calling it unguarded would fatal on
+			// activation - the same failure mode class-sitestaffr.php already guards
+			// against for SiteStaffr_Domain_Verification and SiteStaffr_REST_API. Check
+			// once, here, before any of those calls, rather than attempting a partial
+			// verification flow without it.
+			// Defensive load guard: this branch calls SiteStaffr_Domain_Verification
+			// statically several times below. If that class file was missed in
+			// deployment or failed to load, calling it unguarded would fatal on
+			// activation - the same failure mode class-sitestaffr.php already guards
+			// against for SiteStaffr_Domain_Verification and SiteStaffr_REST_API. Check
+			// once, here, before any of those calls, rather than attempting a partial
+			// verification flow without it.
+			if ( ! class_exists( 'SiteStaffr_Domain_Verification' ) ) {
+				$domain_verification_path = SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-domain-verification.php';
+				if ( file_exists( $domain_verification_path ) ) {
+					require_once $domain_verification_path;
+				}
+			}
+
+			if ( ! class_exists( 'SiteStaffr_Domain_Verification' ) ) {
+				SiteStaffr_Logger::legacy( 'SiteStaffr: Domain verification class unavailable; cannot complete two-step registration.' );
+				return false;
+			}
+
+			$data     = json_decode( wp_remote_retrieve_body( $response ), true );
+			$token    = isset( $data['verification']['token'] ) ? $data['verification']['token'] : '';
+			$claim_id = isset( $data['verification']['claim_id'] ) ? $data['verification']['claim_id'] : '';
+
+			// `token` and `claim_id` are both 64 hex characters; validate the shape before
+			// either one is used for anything, so a middleware bug or a truncated response
+			// fails closed instead of being stored or sent onward.
+			if ( ! self::is_valid_verification_credential( $token ) || ! self::is_valid_verification_credential( $claim_id ) ) {
+				SiteStaffr_Logger::legacy( 'SiteStaffr: Verification required but token/claim_id missing or malformed' );
+				SiteStaffr_Domain_Verification::clear_token();
+				return false;
+			}
+
+			// SECURITY (#222): `token` is published on purpose - serving it at
+			// `?sitestaffr_verify=1` is what PROVES domain control, so anyone who requests
+			// this site's root during the verification window can read it. `claim_id` must
+			// NEVER be stored or served anywhere; it is returned only in this 202 response
+			// and is the one thing that proves THIS site - not a bystander who can read the
+			// same published token - is the party that asked to register. If claim_id were
+			// also published, an attacker could read both, complete this site's registration
+			// themselves, and be handed this site's API secret. Keep it in this local
+			// variable only, and send it - never the token - to the verify endpoint below.
+			SiteStaffr_Domain_Verification::store_token( $token );
+
+			$verify = wp_remote_post(
+				$middleware_url . self::VERIFY_ENDPOINT,
+				array(
+					// Keep timeout short to avoid blocking WordPress execution on connectivity
+					// issues - same reasoning as step 1's registration call above. This call
+					// runs AFTER that one during activation, on top of PHP's default 30s
+					// max_execution_time; 15 here plus step 1's 8 left only 7s of margin, so
+					// match step 1's 8 instead of compounding toward the ceiling.
+					'timeout' => 8,
+					'headers' => array( 'Content-Type' => 'application/json' ),
+					'body'    => wp_json_encode(
+						array(
+							'site_url'       => $site_url,
+							'claim_id'       => $claim_id,
+							'plugin_version' => SITESTAFFR_VERSION,
+						)
+					),
+				)
+			);
+
+			// Clear the stored token regardless of outcome - the verification window is
+			// over the moment the middleware answers, one way or the other.
+			SiteStaffr_Domain_Verification::clear_token();
+
+			if ( is_wp_error( $verify ) ) {
+				SiteStaffr_Logger::legacy( 'SiteStaffr: Domain verification call failed - ' . $verify->get_error_message() );
+				return false;
+			}
+
+			$vcode = wp_remote_retrieve_response_code( $verify );
+			if ( 200 !== $vcode && 201 !== $vcode ) {
+				SiteStaffr_Logger::legacy( "SiteStaffr: Domain verification refused (HTTP {$vcode})" );
+				return false;
+			}
+
+			// Flow into the existing success path below exactly as a direct 200/201 would.
+			$response = $verify;
+			$code     = $vcode;
+		}
+
 		if ( $code === 200 || $code === 201 ) {
 			// Parse response body
 			$body = wp_remote_retrieve_body( $response );
@@ -354,6 +454,23 @@ class SiteStaffr_Site_Registration {
 	 */
 	private static function is_valid_uuid_v4( $uuid ) {
 		return is_string( $uuid ) && preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $uuid );
+	}
+
+	/**
+	 * Validate the shape of a domain-verification credential (#222).
+	 *
+	 * Both `token` and `claim_id` are 32-byte values rendered as 64 lowercase hex
+	 * characters. Used to fail closed on a 202 response before either value is
+	 * stored or sent anywhere.
+	 *
+	 * @since 1.54.0
+	 * @param mixed $value Candidate token or claim_id.
+	 * @return bool True if the value has the expected shape.
+	 */
+	private static function is_valid_verification_credential( $value ) {
+		// `\z` (not `$`), because `$` also matches immediately before a trailing
+		// newline - "<64 hex>\n" would otherwise pass.
+		return is_string( $value ) && (bool) preg_match( '/^[a-f0-9]{64}\z/', $value );
 	}
 
 	/**

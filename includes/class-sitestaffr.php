@@ -74,6 +74,7 @@ class SiteStaffr {
         $this->define_admin_hooks();
         $this->define_webhook_hooks();
         $this->define_rest_api_hooks();
+        $this->define_domain_verification_hooks();
         $this->define_ai_summary_hooks();
         $this->define_email_hooks();
         $this->define_widget_hooks();
@@ -516,6 +517,30 @@ class SiteStaffr {
         $plugin_rest_api = new SiteStaffr_REST_API();
 
         $this->loader->add_action( 'rest_api_init', $plugin_rest_api, 'register_routes' );
+    }
+
+    /**
+     * Register the hook that serves the domain-ownership verification challenge (#222).
+     *
+     * @since    1.54.0
+     * @access   private
+     */
+    private function define_domain_verification_hooks() {
+        // Defensive load guard: prevent full-site fatal if this class file
+        // was missed in deployment or failed to load for any reason.
+        if ( ! class_exists( 'SiteStaffr_Domain_Verification' ) ) {
+            $domain_verification_path = SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-domain-verification.php';
+            if ( file_exists( $domain_verification_path ) ) {
+                require_once $domain_verification_path;
+            }
+        }
+
+        if ( ! class_exists( 'SiteStaffr_Domain_Verification' ) ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr: Domain verification class unavailable; skipping challenge hook to avoid fatal.' );
+            return;
+        }
+
+        $this->loader->add_action( 'init', 'SiteStaffr_Domain_Verification', 'maybe_serve_token', 1 );
     }
 
     /**
