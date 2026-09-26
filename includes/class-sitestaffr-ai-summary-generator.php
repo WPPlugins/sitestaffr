@@ -114,11 +114,15 @@ class SiteStaffr_AI_Summary_Generator {
         // say. ⚠️ Keyed on the button DECLARING fields, not on the key `onboarding`: any button
         // can collect a custom set now, and the old check meant only one magic key got a readable
         // recap while everything else fell through to a prose summary of a form-filling exchange.
+        //
+        // ⚠️ Resolved through SiteStaffr_Buttons::collected_fields(), NOT read off the record.
+        // Reading `contact_fields` directly worked only while that was the only place a button's
+        // fields lived: once a button points at a Guided Form its own list is superseded, and a
+        // migrated button would have produced an EMPTY recap — the exact shape of the twelve
+        // boundary bugs this feature keeps setting, one layer further out than the last one.
         $persona         = isset( $call_data->persona ) ? sanitize_key( $call_data->persona ) : 'default';
-        $declared_fields = class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::resolve( $persona ) : null;
-        $declared_fields = ( is_array( $declared_fields ) && ! empty( $declared_fields['contact_fields'] ) )
-            ? $declared_fields['contact_fields']
-            : array();
+        $button          = class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::resolve( $persona ) : null;
+        $declared_fields = is_array( $button ) ? SiteStaffr_Buttons::collected_fields( $button ) : array();
 
         // ⚠️ Last chance to catch a value the agent heard and never wrote down. Fills blanks only;
         // it never changes a value that was captured.
@@ -577,7 +581,12 @@ class SiteStaffr_AI_Summary_Generator {
             'site_url'        => sitestaffr_canonical_site_url(),
             'timestamp'       => $timestamp,
             'transcript'      => $entries,
-            'declared_fields' => array_values( $declared_fields ),
+            // ⚠️ The SAME wire shape the live capture path sends, not the internal descriptor.
+            // The middleware reads `validate` and `options` off the flat wire object; the
+            // descriptor nests options under `settings`, so posting it raw would have left a
+            // Choice field unguarded in recovery while it was guarded during the call. One shape
+            // crosses every boundary, or the two paths validate differently.
+            'declared_fields' => SiteStaffr_Form_Fields::wire( $declared_fields ),
             'contact_fields'  => $contact_fields,
         );
 
@@ -1406,6 +1415,15 @@ class SiteStaffr_AI_Summary_Generator {
         foreach ( (array) $declared_fields as $declared ) {
             $key = isset( $declared['key'] ) ? sanitize_key( $declared['key'] ) : '';
             if ( '' === $key ) {
+                continue;
+            }
+
+            // The TYPE says what the recap calls this field. Falling back to the label only
+            // matters for a descriptor built somewhere that predates the type library — the
+            // resolver always supplies one, and one place deciding a field's wording is what
+            // stops the card and the recap drifting apart.
+            if ( isset( $declared['recap_label'] ) && '' !== $declared['recap_label'] ) {
+                $field_labels[ $key ] = (string) $declared['recap_label'];
                 continue;
             }
 

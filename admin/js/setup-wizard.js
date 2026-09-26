@@ -458,6 +458,13 @@
                     '<h2>' + d.i18n.allSet + '</h2>' +
                     '<p class="sitestaffr-step-description">' + d.i18n.allSetDesc + '</p>' +
                     meetAgentHtml +
+                    // The wizard seeds a starter set of pages, so point at where the rest
+                    // can be added instead of leaving "your AI knows your site" implied (#240).
+                    (d.knowledgeUrl && d.i18n.reviewKnowledge
+                        ? '<a href="' + d.knowledgeUrl + '" class="sitestaffr-btn-dashboard-secondary">' +
+                          '<span class="sitestaffr-dashboard-link-text">' + d.i18n.reviewKnowledge + '</span> <span class="dashicons dashicons-arrow-right-alt2"></span>' +
+                          '</a>'
+                        : '') +
                     '<a href="' + d.dashboardUrl + '" class="sitestaffr-btn-dashboard-secondary">' +
                     '<span class="sitestaffr-dashboard-link-text">' + d.i18n.skipToDashboard + '</span> <span class="dashicons dashicons-arrow-right-alt2"></span>' +
                     '</a>' +

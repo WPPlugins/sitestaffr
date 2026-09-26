@@ -917,6 +917,11 @@ class SiteStaffr_AI_Client {
 			'preferences'      => isset( $args['preferences'] ) ? $args['preferences'] : array(),
 			'timestamp'        => $timestamp,
 		);
+		// Sent only when there is something to send, so a site without Site Kit makes the
+		// same request as before (#307).
+		if ( ! empty( $args['search_demand'] ) && is_array( $args['search_demand'] ) ) {
+			$body['search_demand'] = array_values( $args['search_demand'] );
+		}
 		if ( $batch ) {
 			$body['batch']           = true;
 			$body['reservoir_low']   = ! empty( $args['reservoir_low'] );

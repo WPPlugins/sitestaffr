@@ -250,6 +250,7 @@ class SiteStaffr {
          * Knowledge Manager - DB operations for RAG chunk storage and vector search.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-coverage.php';
 
         /**
          * Page Cards - a one-line, linkable directory entry per published page, so
@@ -284,6 +285,13 @@ class SiteStaffr {
          * Blog Manager - Blog post job CRUD and WordPress draft creation.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-manager.php';
+
+        /**
+         * Google Searches - the site's Search Console searches via Google's Site Kit, for
+         * Blog Agent topic planning. SiteStaffr never holds the customer's Google access.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-google-searches.php';
+        SiteStaffr_Google_Searches::init();
 
         // Cron handler for retrying featured-image attachment after a failed inline sideload.
         add_action( 'sitestaffr_attach_blog_image', array( 'SiteStaffr_Blog_Manager', 'process_pending_blog_image' ) );
@@ -522,7 +530,7 @@ class SiteStaffr {
     /**
      * Register the hook that serves the domain-ownership verification challenge (#222).
      *
-     * @since    1.54.0
+     * @since    1.54.2
      * @access   private
      */
     private function define_domain_verification_hooks() {
@@ -744,6 +752,12 @@ class SiteStaffr {
         // record the owner has edited, so it is safe to run on every load like the checks above.
         // Default is computed rather than stored, so this only ever writes Onboarding.
         SiteStaffr_Buttons::seed();
+
+        // Turn every button's pre-Forms `contact_fields` into a Guided Form, once. Idempotent
+        // and guarded by its own option, so an owner who deletes a migrated form does not have
+        // it silently recreated on the next admin page load. Buttons are left working either
+        // way: the migration adds a `form` pointer and does not remove the list it copied.
+        SiteStaffr_Forms::migrate_from_buttons();
 
         // ALWAYS update stored version to match current version
         // This fixes version mismatch issues where stored version > current version

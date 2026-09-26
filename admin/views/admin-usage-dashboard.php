@@ -103,14 +103,12 @@ $plan_upgrade_cards = array(
 	),
 );
 
-// Voice minutes per plan. Must match PLAN_CONFIG.included_seconds in the middleware
-// (config/billing.js) — the middleware is authoritative; this is display only.
-$plan_quotas = array(
-	'trial'    => 30,
-	'starter'  => 100,
-	'business' => 300,
-	'pro'      => 600,
-);
+// Voice minutes per plan. Sourced from the single table on SiteStaffr_Usage_Manager,
+// which mirrors PLAN_CONFIG.included_seconds in the middleware (config/billing.js) —
+// the middleware is authoritative; this is display only. This file used to carry its
+// own copy; it was the only one of five that had been updated for the 2026-08-10
+// repricing, which is why this screen and the header banner disagreed.
+$plan_quotas = SiteStaffr_Usage_Manager::plan_quota_table();
 
 $status_labels = array(
 	'trial_active'  => __( 'Trial Active', 'sitestaffr' ),
@@ -571,6 +569,20 @@ if ( $is_historical_cycle ) {
 
 $cycle_end_chip_label = ( 0 === $selected_cycle_offset ) ? __( 'Next Reset:', 'sitestaffr' ) : __( 'Cycle Ended:', 'sitestaffr' );
 $cycle_end_chip_value = wp_date( 'M j, Y', $cycle_end_ts, $usage_display_tz );
+
+/*
+ * ⚠️ On a comped account that date is a promise nothing keeps. The window it comes from is
+ * synthesized here — `SiteStaffr_Usage_Cycle::get_base_window()` rolls the subscription or
+ * trial anchor forward to the cycle containing today — while the middleware's refill
+ * (`refillIfPeriodRolled`) requires `subscription_status === 'active'` AND a
+ * `stripe_subscription_id`, neither of which an exempt trial has. Nothing will restore the
+ * balance on that day, this month or any month. Say what is actually true instead: the
+ * account is not metered, which is why the balance below never moves.
+ */
+if ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_exempt() ) {
+	$cycle_end_chip_label = __( 'Minutes:', 'sitestaffr' );
+	$cycle_end_chip_value = __( 'Unlimited', 'sitestaffr' );
+}
 $plan_chip_label = trim( (string) preg_replace( '/\s*\(.+\)$/', '', wp_strip_all_tags( $plan_label ) ) );
 if ( '' === $plan_chip_label ) {
 	$plan_chip_label = $plan_label;

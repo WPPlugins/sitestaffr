@@ -866,8 +866,14 @@ class SiteStaffr_Admin {
         // Register AJAX handler for saving business description
         add_action( 'wp_ajax_sitestaffr_save_business_description', array( $this, 'ajax_save_business_description' ) );
 
-        // Register AJAX handler for website-driven business description generation.
-        add_action( 'wp_ajax_sitestaffr_generate_business_description', array( $this, 'ajax_generate_business_description_from_website' ) );
+        // No `sitestaffr_generate_business_description` handler on purpose. It regenerated the
+        // identity straight from whatever was already indexed, without an index pass and without
+        // consulting the staleness count — the exact "confidently wrong profile from a stale
+        // knowledge base" this plugin is not allowed to produce. Since 1.42.10 every live control
+        // (Settings → Update now, Blog Agent → Profile → Update from my website, and the wizard)
+        // starts SiteStaffr_Identity_Job, which indexes FIRST and only then generates. Nothing had
+        // called this endpoint since; it was reachable, nonce-gated, and wrote all three identity
+        // fields. Removed in 1.54.1. Do not reintroduce a generate-only path.
 
         // Lightweight check: did a description generation complete recently?
         add_action( 'wp_ajax_sitestaffr_check_fresh_description', array( $this, 'ajax_check_fresh_description' ) );
@@ -905,6 +911,7 @@ class SiteStaffr_Admin {
         // Widget Settings per-section AJAX save.
         add_action( 'wp_ajax_sitestaffr_save_widget_section', array( $this, 'ajax_save_widget_section' ) );
         add_action( 'wp_ajax_sitestaffr_manage_button', array( $this, 'ajax_manage_button' ) );
+        add_action( 'wp_ajax_sitestaffr_manage_form', array( $this, 'ajax_manage_form' ) );
 
         // Stripe hosted Checkout session creation (Setup Wizard).
         add_action( 'wp_ajax_sitestaffr_create_wizard_checkout', array( $this, 'ajax_create_wizard_checkout' ) );
@@ -946,6 +953,7 @@ class SiteStaffr_Admin {
 
         // Knowledge sync AJAX handlers (AI Knowledge page).
         add_action( 'wp_ajax_sitestaffr_knowledge_get_content_list', array( $this, 'ajax_knowledge_get_content_list' ) );
+        add_action( 'wp_ajax_sitestaffr_dismiss_coverage_nudge', array( $this, 'ajax_dismiss_coverage_nudge' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_prepare_sync', array( $this, 'ajax_knowledge_prepare_sync' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_embed_chunk', array( $this, 'ajax_knowledge_embed_chunk' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_remove_post', array( $this, 'ajax_knowledge_remove_post' ) );
@@ -971,6 +979,7 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_nopriv_sitestaffr_blog_receive_post', array( $this, 'ajax_blog_receive_post' ) );
         add_action( 'wp_ajax_sitestaffr_blog_get_topics', array( $this, 'ajax_blog_get_topics' ) );
         add_action( 'wp_ajax_sitestaffr_blog_skip_topic', array( $this, 'ajax_blog_skip_topic' ) );
+        add_action( 'wp_ajax_sitestaffr_blog_write_next', array( $this, 'ajax_blog_write_next' ) );
         add_action( 'wp_ajax_sitestaffr_blog_update_topic', array( $this, 'ajax_blog_update_topic' ) );
         add_action( 'wp_ajax_sitestaffr_blog_suggest_topic', array( $this, 'ajax_blog_suggest_topic' ) );
 
@@ -1305,6 +1314,8 @@ class SiteStaffr_Admin {
                 'ajaxUrl'                  => admin_url( 'admin-ajax.php' ),
                 'dashboardUrl'             => admin_url( 'admin.php?page=sitestaffr' ),
                 'widgetSettingsUrl'         => admin_url( 'admin.php?page=sitestaffr-widget-settings' ),
+                // Knowledge is the first tab of My AI Agent, so the bare page lands on it (#240).
+                'knowledgeUrl'             => admin_url( 'admin.php?page=sitestaffr-my-agent' ),
                 'testWidgetUrl'            => class_exists( 'SiteStaffr_Test_Mode' ) ? SiteStaffr_Test_Mode::get_test_url() : '',
                 'generateDescriptionNonce' => wp_create_nonce( 'sitestaffr_generate_business_description' ),
                 'identityJobNonce'         => wp_create_nonce( 'sitestaffr_identity_job' ),
@@ -1326,6 +1337,7 @@ class SiteStaffr_Admin {
                     'meetYourAgent'           => __( 'Meet your agent', 'sitestaffr' ),
                     'meetYourAgentNote'       => __( 'Have a quick practice conversation — it won\'t appear in your stats or leads.', 'sitestaffr' ),
                     'skipToDashboard'         => __( 'Skip to Dashboard', 'sitestaffr' ),
+                    'reviewKnowledge'         => __( 'See what your AI learned', 'sitestaffr' ),
                     'readFullDescription'     => __( 'Read full description', 'sitestaffr' ),
                     'showLessDescription'     => __( 'Show less', 'sitestaffr' ),
                     'scanPreparing'           => __( 'Finding your best pages...', 'sitestaffr' ),
@@ -1462,10 +1474,17 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-widget-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-widget-settings.js',
-                array( 'jquery', 'wp-color-picker', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
+                array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
                 SITESTAFFR_VERSION,
                 true
             );
+
+            $sitestaffr_forms_used_by = array();
+            if ( class_exists( 'SiteStaffr_Forms' ) ) {
+                foreach ( array_keys( SiteStaffr_Forms::all() ) as $sitestaffr_form_key ) {
+                    $sitestaffr_forms_used_by[ $sitestaffr_form_key ] = SiteStaffr_Forms::used_by( $sitestaffr_form_key );
+                }
+            }
 
             // Localize script with plugin data
             wp_localize_script(
@@ -1481,6 +1500,22 @@ class SiteStaffr_Admin {
                     // same section edits them, but they are owner-authored and admin-only.
                     'buttons'             => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::all() : array(),
                     'button_default_key'  => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::DEFAULT_KEY : 'default',
+                    // Guided Forms: every stored form, plus the type library the picker is built
+                    // from. ⚠️ The library is sent as DATA rather than written out as <option>
+                    // tags, because the same list has to drive the picker, the placeholder text
+                    // and the preview of what the agent will actually say. Three copies of a list
+                    // of field types is how the twelfth boundary bug happened.
+                    'forms'               => class_exists( 'SiteStaffr_Forms' ) ? SiteStaffr_Forms::all() : array(),
+                    // Which buttons point at each form, keyed by form. Derived server-side so
+                    // the Form tab can show "Used by 2 buttons" without the screen recomputing
+                    // it from a button list it may have refreshed at a different moment.
+                    'forms_used_by'       => $sitestaffr_forms_used_by,
+                    'form_field_types'    => class_exists( 'SiteStaffr_Form_Fields' ) ? SiteStaffr_Form_Fields::types() : array(),
+                    'form_off_topic'      => array(
+                        'brief' => __( 'Answer briefly, then carry on with the form', 'sitestaffr' ),
+                        'free'  => __( 'Answer properly, then carry on with the form', 'sitestaffr' ),
+                        'stay'  => __( 'Say the team will cover it, and carry on', 'sitestaffr' ),
+                    ),
                     // What the corner inputs should show for a button carrying no radius of its
                     // own — it renders the site's, so the editor must too.
                     'button_radius_default' => array(
@@ -1507,11 +1542,31 @@ class SiteStaffr_Admin {
                         'failed'         => __( 'That did not work.', 'sitestaffr' ),
                         'off_everywhere' => __( 'off everywhere', 'sitestaffr' ),
                         'ci_delete_confirm' => __( 'Delete this instruction? It is removed from every button that inherits it.', 'sitestaffr' ),
-                        'cf_default'      => __( 'The usual name, phone and email.', 'sitestaffr' ),
-                        'cf_saved_as'     => __( 'Saved as', 'sitestaffr' ),
-                        'cf_format_email' => __( 'email', 'sitestaffr' ),
-                        'cf_format_us_phone' => __( 'phone', 'sitestaffr' ),
-                        'cf_format_url'   => __( 'website', 'sitestaffr' ),
+                        // Guided Forms.
+                        'form_new'         => __( 'Build a new form…', 'sitestaffr' ),
+                        'form_no_fields'   => __( 'No questions yet. Add one and the agent will start asking for it — no instructions needed.', 'sitestaffr' ),
+                        'form_required'    => __( 'Required', 'sitestaffr' ),
+                        'form_optional'    => __( 'Optional', 'sitestaffr' ),
+                        'form_delete_field' => __( 'Remove this question from the form?', 'sitestaffr' ),
+                        'form_used_by_one'   => __( 'Used by 1 button', 'sitestaffr' ),
+                        /* translators: %d: number of buttons. */
+                        'form_used_by_many'  => __( 'Used by %d buttons', 'sitestaffr' ),
+                        'form_unused'        => __( 'Not used by any button', 'sitestaffr' ),
+                        'form_questions_one' => __( '1 question', 'sitestaffr' ),
+                        /* translators: %d: number of questions. */
+                        'form_questions'     => __( '%d questions', 'sitestaffr' ),
+                        'form_new_title'     => __( 'Create a form', 'sitestaffr' ),
+                        'form_shared_one'    => __( 'Also used by 1 other button', 'sitestaffr' ),
+                        /* translators: %d: number of other buttons using this form. */
+                        'form_shared_many'   => __( 'Also used by %d other buttons', 'sitestaffr' ),
+                        /* translators: %s: comma-separated list of button names. */
+                        'form_delete_used'   => __( 'Delete this form? These buttons use it and will stop collecting: %s', 'sitestaffr' ),
+                        'form_delete_plain'  => __( 'Delete this form?', 'sitestaffr' ),
+                        'form_empty_title'   => __( 'No forms yet', 'sitestaffr' ),
+                        'form_empty_body'    => __( 'A form is a set of questions your agent asks. Pick the questions and it handles how to ask them.', 'sitestaffr' ),
+                        'form_will_ask'    => __( 'The agent opens with:', 'sitestaffr' ),
+                        'form_busy'        => __( 'Still working on the previous action — try again in a moment.', 'sitestaffr' ),
+                        'form_reorder'     => __( 'Drag to reorder, or use the arrow keys', 'sitestaffr' ),
                     ),
                     // The business instructions are edited in a dialog on this screen, through the
                     // My AI Agent endpoints — hence that screen's nonce and plan allowance.
@@ -1806,9 +1861,16 @@ class SiteStaffr_Admin {
             wp_enqueue_media();
             wp_enqueue_style( 'wp-color-picker' );
             wp_enqueue_script(
+                'sitestaffr-blog-topic-filter',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/blog-topic-filter.js',
+                array(),
+                self::asset_version( 'admin/js/blog-topic-filter.js' ),
+                true
+            );
+            wp_enqueue_script(
                 $this->plugin_name . '-admin-blog-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-blog-agent.js',
-                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-tabs', 'sitestaffr-save-ux', 'wp-color-picker' ),
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-tabs', 'sitestaffr-save-ux', 'wp-color-picker', 'sitestaffr-blog-topic-filter' ),
                 self::asset_version( 'admin/js/admin-blog-agent.js' ),
                 true
             );
@@ -1884,6 +1946,16 @@ class SiteStaffr_Admin {
                         'replace'          => __( 'Replace', 'sitestaffr' ),
                         'chooseLogo'       => __( 'Choose a logo', 'sitestaffr' ),
                         'useThisLogo'      => __( 'Use this logo', 'sitestaffr' ),
+                        'forLabel'         => __( 'For:', 'sitestaffr' ),
+                        'fromGoogle'       => __( 'From Google searches', 'sitestaffr' ),
+                        'googleSearchTitle' => __( 'Built on the Google search:', 'sitestaffr' ),
+                        'allTopics'        => __( 'All topics', 'sitestaffr' ),
+                        'general'          => __( 'General', 'sitestaffr' ),
+                        /* translators: %d: number of planned topics */
+                        'showAllIdeas'     => __( 'Show all ideas (%d)', 'sitestaffr' ),
+                        'showFewer'        => __( 'Show fewer', 'sitestaffr' ),
+                        'writeNext'        => __( 'Write next', 'sitestaffr' ),
+                        'writeNextFailed'  => __( 'Could not move that topic. Please try again.', 'sitestaffr' ),
                     ),
                     'settings' => array(
                         'image_generation'  => ! empty( $blog_settings['image_generation'] ),

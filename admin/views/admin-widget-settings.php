@@ -85,6 +85,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 	<div class="sitestaffr-agent-tabs" role="tablist" data-tab-storage="sitestaffr_ws_page_tab" aria-label="<?php esc_attr_e( 'Widget settings sections', 'sitestaffr' ); ?>">
 		<button type="button" role="tab" class="sitestaffr-agent-tab is-active" aria-selected="true" aria-controls="ws-tab-fixed" id="ws-tab-btn-fixed"><?php esc_html_e( 'Fixed Widget', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-button" id="ws-tab-btn-button" tabindex="-1"><?php esc_html_e( 'Button', 'sitestaffr' ); ?></button>
+		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-form" id="ws-tab-btn-form" tabindex="-1"><?php esc_html_e( 'Form', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-analytics" id="ws-tab-btn-analytics" tabindex="-1"><?php esc_html_e( 'Analytics', 'sitestaffr' ); ?></button>
 	</div>
 
@@ -472,6 +473,79 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 				</div>
 
 				<?php
+				// What this button DOES, as opposed to what it tells the AI. Always visible
+				// because a normal setup does choose which form a button opens — that is what
+				// earns a control its place on screen. The editor itself lives on the Form
+				// tab; Edit borrows the single editor node into a dialog so the owner never
+				// loses the button they were configuring.
+				?>
+				<div class="sitestaffr-ws-button-job">
+					<?php
+					// ⚠️ THIS IS A TOGGLE, NOT A DROPDOWN OPTION. It used to be an entry in the
+					// form picker reading "This button does not collect anything" (Mario,
+					// 2026-09-02): "someone might think that the button is not working when in
+					// reality this is only in reference to the form option". A sentence about
+					// the button doing nothing has no business sitting in a list of forms.
+					// Off is now the resting state of a switch, and the picker below contains
+					// forms and nothing else.
+					?>
+					<div class="sitestaffr-ws-field sitestaffr-ws-field--check sitestaffr-ws-collect-toggle">
+						<label for="sitestaffr_button_collect_enabled">
+							<input type="checkbox" id="sitestaffr_button_collect_enabled" />
+							<?php esc_html_e( 'Collect details with a form', 'sitestaffr' ); ?>
+						</label>
+						<p class="description">
+							<?php esc_html_e( 'The agent works through a set of questions and sends you the answers. Leave this off and the button just opens a conversation.', 'sitestaffr' ); ?>
+						</p>
+					</div>
+
+					<div id="sitestaffr-btn-form-fields" hidden>
+					<div class="sitestaffr-ws-field">
+						<label for="sitestaffr-btn-form"><?php esc_html_e( 'Form', 'sitestaffr' ); ?></label>
+						<div class="sitestaffr-ws-button-job-row">
+							<select id="sitestaffr-btn-form"></select>
+							<span class="sitestaffr-ws-button-job-count" id="sitestaffr-btn-form-count"></span>
+							<?php
+							// Success criterion 1: an owner attaching an existing form must know
+							// which OTHER buttons use it without opening a disclosure. Rendered
+							// only when the number is not zero — see updateButtonFormRow().
+							?>
+							<span class="sitestaffr-ws-button-job-shared" id="sitestaffr-btn-form-shared" hidden></span>
+							<button type="button" class="button button-secondary" id="sitestaffr-btn-form-edit" hidden>
+								<?php esc_html_e( 'Edit', 'sitestaffr' ); ?>
+							</button>
+							<?php
+							// Creating a form was only reachable as the last entry of the picker
+							// ("Build a new form…"), which is a verb hiding in a list of nouns.
+							// It is an action, so it is a button.
+							?>
+							<button type="button" class="button button-secondary" id="sitestaffr-btn-form-new">
+								<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+								<?php esc_html_e( 'New form', 'sitestaffr' ); ?>
+							</button>
+						</div>
+					</div>
+
+					<?php
+					// ⚠️ This is the difference between asking the AI to start collecting and
+					// the conversation actually starting in collection. Text chat has no
+					// greeting turn, so without it the first message is handled in answering
+					// mode. It is a BUTTON property — two buttons on one form can differ —
+					// which is why it is here and not in the form editor.
+					?>
+					<div class="sitestaffr-ws-field sitestaffr-ws-field--check" id="sitestaffr-btn-start-row" hidden>
+						<label for="sitestaffr_button_start_collecting">
+							<input type="checkbox" id="sitestaffr_button_start_collecting" />
+							<?php esc_html_e( 'Start the conversation with this form', 'sitestaffr' ); ?>
+						</label>
+						<p class="description">
+							<?php esc_html_e( 'The button opens by asking the first question instead of waiting for one.', 'sitestaffr' ); ?>
+						</p>
+					</div>
+					</div><!-- /#sitestaffr-btn-form-fields -->
+				</div>
+
+				<?php
 				// Behavior, collapsed and below the styling. Instructions are a LIST of discrete
 				// directives rather than one blob — the same shape the business profile's Custom
 				// Instructions use, so a single directive can be switched off without deleting it
@@ -564,88 +638,6 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							</div>
 
 							<div id="sitestaffr-btn-ci-list"></div>
-						</div>
-
-						<?php
-						// What this button collects.
-						//
-						// ⚠️ This is the half that makes a button able to replace a hardcoded
-						// persona. Instruction text can describe what to ask for, but it cannot
-						// widen the `update_contact_field` enum the model is given — so without
-						// this the model has nowhere to PUT an answer, and anything beyond name,
-						// phone and email is asked for and then dropped on the floor.
-						?>
-						<div class="sitestaffr-ws-ci sitestaffr-ws-ci-fields">
-							<div class="sitestaffr-ws-ci-head">
-								<h4>
-									<?php esc_html_e( 'What this button collects', 'sitestaffr' ); ?>
-									<span class="sitestaffr-ci-count-badge" id="sitestaffr-btn-cf-count">0</span>
-								</h4>
-								<button type="button" class="button button-secondary" id="sitestaffr-btn-cf-add">
-									<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
-									<?php esc_html_e( 'Add Field', 'sitestaffr' ); ?>
-								</button>
-							</div>
-							<p class="description">
-								<?php esc_html_e( 'Leave this empty and the button collects the usual name, phone and email. Add fields to change what it asks for — asking in the instructions is not enough on its own, because the AI can only save an answer to a field named here.', 'sitestaffr' ); ?>
-							</p>
-
-							<div id="sitestaffr-btn-cf-form" class="sitestaffr-ci-form" style="display:none;">
-								<div class="sitestaffr-ws-cf-inputs">
-									<div class="sitestaffr-ws-field">
-										<label for="sitestaffr-btn-cf-label"><?php esc_html_e( 'Ask for', 'sitestaffr' ); ?></label>
-										<input type="text" id="sitestaffr-btn-cf-label" maxlength="60"
-											placeholder="<?php esc_attr_e( 'e.g. their business name', 'sitestaffr' ); ?>" />
-									</div>
-									<?php
-									// Editable, not derived-and-hidden. The key is what a captured answer
-									// is stored under and what any report column is named, so "their
-									// business name" needs to be able to save as `business_name` rather
-									// than `their_business_name`.
-									?>
-									<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
-										<label for="sitestaffr-btn-cf-key"><?php esc_html_e( 'Saved as', 'sitestaffr' ); ?></label>
-										<input type="text" id="sitestaffr-btn-cf-key" maxlength="32"
-											placeholder="<?php esc_attr_e( 'business_name', 'sitestaffr' ); ?>" />
-									</div>
-									<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
-										<label for="sitestaffr-btn-cf-format"><?php esc_html_e( 'Kind', 'sitestaffr' ); ?></label>
-										<select id="sitestaffr-btn-cf-format">
-											<option value=""><?php esc_html_e( 'Text', 'sitestaffr' ); ?></option>
-											<option value="email"><?php esc_html_e( 'Email address', 'sitestaffr' ); ?></option>
-											<option value="us_phone"><?php esc_html_e( 'Phone number', 'sitestaffr' ); ?></option>
-											<option value="url"><?php esc_html_e( 'Website address', 'sitestaffr' ); ?></option>
-										</select>
-									</div>
-								</div>
-								<div class="sitestaffr-ci-form-footer">
-									<span class="sitestaffr-ci-char-count sitestaffr-ws-cf-key-hint"></span>
-									<div class="sitestaffr-ci-form-actions">
-										<button type="button" class="button" id="sitestaffr-btn-cf-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
-										<button type="button" class="button button-primary" id="sitestaffr-btn-cf-save" disabled><?php esc_html_e( 'Save', 'sitestaffr' ); ?></button>
-									</div>
-								</div>
-								<input type="hidden" id="sitestaffr-btn-cf-edit-key" value="" />
-							</div>
-
-							<div id="sitestaffr-btn-cf-list"></div>
-
-							<?php
-							// ⚠️ This is the difference between asking the AI to start collecting
-							// and the conversation actually starting in collection. Text chat has
-							// no greeting turn, so without this the first message is handled in
-							// answering mode, where "how do I get started" was answered with a link
-							// to the Get Started page instead of a first question.
-							?>
-							<div class="sitestaffr-ws-field sitestaffr-ws-field--check">
-								<label for="sitestaffr_button_start_collecting">
-									<input type="checkbox" id="sitestaffr_button_start_collecting" />
-									<?php esc_html_e( 'Start the conversation by collecting these details', 'sitestaffr' ); ?>
-								</label>
-								<p class="description">
-									<?php esc_html_e( 'The button opens by asking for the first field instead of waiting for a question. Use this for a get started or apply here button. Needs at least one field above.', 'sitestaffr' ); ?>
-								</p>
-							</div>
 						</div>
 
 						<?php
@@ -1029,6 +1021,41 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 
 	</div><!-- /ws-tab-button -->
 
+	<div id="ws-tab-form" role="tabpanel" class="sitestaffr-agent-tabpanel" aria-labelledby="ws-tab-btn-form" hidden>
+
+	<!-- ================================================================
+	     Forms — a form is its own object. Any number of buttons point at
+	     one, which is why it is a peer of the Button tab and not a panel
+	     inside a button.
+	     ================================================================ -->
+	<div class="sitestaffr-ws-section" data-section="form">
+		<div class="sitestaffr-ws-section-header">
+			<div class="sitestaffr-ws-section-title">
+				<h3><?php esc_html_e( 'Forms', 'sitestaffr' ); ?></h3>
+				<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'A form is a set of questions your agent asks. Pick the questions and it handles how to ask them, on both chat and voice. Point any button at a form to use it.', 'sitestaffr' ); ?>"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>
+			</div>
+			<button type="button" class="button button-secondary" id="sitestaffr-form-add">
+				<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+				<?php esc_html_e( 'Create a form', 'sitestaffr' ); ?>
+			</button>
+		</div>
+
+		<p class="sitestaffr-ws-button-list-hint description">
+			<?php esc_html_e( 'Each form is a set of questions your agent asks. Any button can point at one.', 'sitestaffr' ); ?>
+		</p>
+
+		<div id="sitestaffr-form-list" class="sitestaffr-ws-button-list"></div>
+
+		<?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/form-editor.php'; ?>
+
+		<div class="sitestaffr-ws-section-footer">
+			<?php // Autosaves — no Save button. ?>
+			<span class="sitestaffr-ws-save-status"></span>
+		</div>
+	</div>
+
+	</div><!-- /ws-tab-form -->
+
 	<div id="ws-tab-analytics" role="tabpanel" class="sitestaffr-agent-tabpanel" aria-labelledby="ws-tab-btn-analytics" hidden>
 
 	<!-- Analytics Integration (Google Tag Manager) -->
@@ -1223,6 +1250,45 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 	</div>
 
 	</div><!-- /ws-tab-analytics -->
+</div>
+
+<?php
+// The form editor, in a dialog. It is BOTH the create surface (named, not a browser prompt) and
+// the way a button edits its form without the owner leaving the button they were configuring.
+//
+// ⚠️ The editor is NOT rendered in here. It is a single node that lives on the Form tab and is
+// moved in on open and back out on close — two copies would put a duplicate id on every control
+// it contains.
+?>
+<div class="sitestaffr-modal-overlay" id="sitestaffr-form-modal" style="display:none;" aria-hidden="true" hidden>
+	<div class="sitestaffr-modal sitestaffr-modal--ci" role="dialog" aria-modal="true" aria-labelledby="sitestaffr-form-modal-title">
+		<div class="sitestaffr-modal-header">
+			<h2 id="sitestaffr-form-modal-title"></h2>
+			<button type="button" class="sitestaffr-modal-close" aria-label="<?php esc_attr_e( 'Close', 'sitestaffr' ); ?>">
+				<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>
+			</button>
+		</div>
+		<div class="sitestaffr-modal-body">
+			<div id="sitestaffr-form-new" hidden>
+				<div class="sitestaffr-ws-field">
+					<label for="sitestaffr-form-new-name"><?php esc_html_e( 'What is this form for?', 'sitestaffr' ); ?></label>
+					<input type="text" id="sitestaffr-form-new-name" maxlength="80"
+						placeholder="<?php esc_attr_e( 'Book a consultation', 'sitestaffr' ); ?>" />
+					<p class="description">
+						<?php esc_html_e( 'The agent is told this is the job. You do not need to describe it anywhere else.', 'sitestaffr' ); ?>
+					</p>
+				</div>
+			</div>
+			<p class="description" id="sitestaffr-form-modal-shared" hidden>
+				<?php esc_html_e( 'This form is shared. Changing it changes every button that points at it.', 'sitestaffr' ); ?>
+			</p>
+			<div id="sitestaffr-form-modal-host"></div>
+		</div>
+		<div class="sitestaffr-modal-footer">
+			<button type="button" class="button button-primary" id="sitestaffr-form-create-save" hidden disabled><?php esc_html_e( 'Create', 'sitestaffr' ); ?></button>
+			<button type="button" class="button button-primary" id="sitestaffr-form-modal-done" hidden data-sitestaffr-dismiss><?php esc_html_e( 'Done', 'sitestaffr' ); ?></button>
+		</div>
+	</div>
 </div>
 
 <?php

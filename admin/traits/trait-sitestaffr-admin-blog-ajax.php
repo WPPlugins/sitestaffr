@@ -797,10 +797,16 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $blog_settings = SiteStaffr_Blog_Manager::get_settings();
         SiteStaffr_Blog_Manager::replenish_topics();
 
-        $topics = array();
+        $topics  = array();
+        $reserve = array();
         foreach ( SiteStaffr_Blog_Manager::get_topic_queue() as $topic ) {
-            if ( isset( $topic['status'] ) && in_array( $topic['status'], array( 'queued', 'approved' ), true ) ) {
-                $topics[] = $topic;
+            $status = isset( $topic['status'] ) ? $topic['status'] : '';
+            if ( in_array( $status, array( 'queued', 'approved' ), true ) ) {
+                $topic['reserve'] = false;
+                $topics[]         = $topic;
+            } elseif ( 'reserve' === $status ) {
+                $topic['reserve'] = true;
+                $reserve[]        = $topic;
             }
         }
 
@@ -823,7 +829,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             unset( $topic_row );
         }
 
-        wp_send_json_success( array( 'topics' => $topics ) );
+        wp_send_json_success( array( 'topics' => $topics, 'reserve' => $reserve ) );
     }
 
     /**
@@ -898,6 +904,31 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         // reservoir (no API call); a background batch replan is scheduled when
         // the reservoir runs low.
         SiteStaffr_Blog_Manager::replace_consumed_topic();
+
+        wp_send_json_success();
+    }
+
+    /**
+     * Move a topic (visible or reserve) to the front of the queue.
+     *
+     * @since 1.55.0
+     */
+    public function ajax_blog_write_next() {
+        if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $topic_id = isset( $_POST['topic_id'] ) ? sanitize_text_field( wp_unslash( $_POST['topic_id'] ) ) : '';
+        if ( '' === $topic_id || ! SiteStaffr_Blog_Manager::write_topic_next( $topic_id ) ) {
+            wp_send_json_error( array( 'message' => __( 'Topic not found.', 'sitestaffr' ) ) );
+            return;
+        }
 
         wp_send_json_success();
     }

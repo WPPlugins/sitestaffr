@@ -510,6 +510,39 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                 <p class="sitestaffr-profile-region-help">
                     <?php esc_html_e( 'What the Blog Agent reads before it plans or writes a post, and what AI Visibility uses to work out which questions your business should show up for. Your voice and chat agent never sees this — it answers from the Agent Summary in Settings and your knowledge base.', 'sitestaffr' ); ?>
                 </p>
+                <?php
+                // The profile below was written from what the agent had read AT THE TIME. Say so
+                // when that is now behind, because nothing else on this screen would: the text
+                // reads as confident and current whatever its age. Settings shows the same count
+                // above the Agent Summary; this is the Detailed Profile's half of that pair.
+                //
+                // Informational, not a block. "Update from my website" runs the identity job,
+                // which indexes before it generates, so pressing it resolves this notice rather
+                // than acting on the stale state it is warning about.
+                $profile_needs_index = method_exists( $this, 'count_content_needing_index' )
+                    ? (int) $this->count_content_needing_index()
+                    : 0;
+                $profile_staleness_cap = SiteStaffr_Admin::IDENTITY_STALENESS_COUNT_CAP;
+                ?>
+                <?php if ( $profile_needs_index > 0 ) : ?>
+                    <div class="sitestaffr-integration-notice is-warning" role="status">
+                        <?php
+                        $profile_count_label = $profile_needs_index >= $profile_staleness_cap
+                            ? sprintf( '%d+', $profile_staleness_cap )
+                            : number_format_i18n( $profile_needs_index );
+                        printf(
+                            /* translators: %s is a page count, e.g. "3" or "20+". */
+                            esc_html( _n(
+                                '%s page has changed since your agent last read it, so the profile below may not reflect it. Updating reads your pages first.',
+                                '%s pages have changed since your agent last read them, so the profile below may not reflect them. Updating reads your pages first.',
+                                $profile_needs_index,
+                                'sitestaffr'
+                            ) ),
+                            esc_html( $profile_count_label )
+                        );
+                        ?>
+                    </div>
+                <?php endif; ?>
                 <div class="sitestaffr-blog-form-field">
                     <label for="business_profile" class="screen-reader-text"><?php esc_html_e( 'Detailed Business Profile', 'sitestaffr' ); ?></label>
                     <?php
@@ -861,6 +894,47 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                     </div>
 
                 </div>
+            </div>
+        </section>
+
+        <?php
+        // Topics from the site's own Google searches, read through Google's Site Kit on
+        // this WordPress (#307). SiteStaffr never connects to the owner's Google account.
+        $google_status = SiteStaffr_Google_Searches::status();
+        ?>
+        <section class="sitestaffr-settings-card sitestaffr-google-searches" id="sitestaffr-google-searches" data-nonce="<?php echo esc_attr( wp_create_nonce( 'sitestaffr_google_searches' ) ); ?>">
+            <header class="sitestaffr-settings-card-header">
+                <h2>
+                    <span class="dashicons dashicons-search" aria-hidden="true"></span>
+                    <?php esc_html_e( 'Google search data', 'sitestaffr' ); ?>
+                </h2>
+            </header>
+            <div class="sitestaffr-settings-card-body">
+                <p class="description"><?php esc_html_e( 'Plan topics from what people actually search to find you. SiteStaffr reads your searches through Google\'s free Site Kit plugin, on your own WordPress, and never connects to your Google account.', 'sitestaffr' ); ?></p>
+
+                <?php if ( 'not_installed' === $google_status ) : ?>
+                    <p><?php esc_html_e( 'Install Site Kit by Google and connect it to Search Console to start.', 'sitestaffr' ); ?></p>
+                    <?php if ( current_user_can( 'install_plugins' ) ) : ?>
+                        <p><a class="button button-primary" href="<?php echo esc_url( admin_url( 'plugin-install.php?s=' . rawurlencode( 'Site Kit by Google' ) . '&tab=search&type=term' ) ); ?>"><?php esc_html_e( 'Install Site Kit', 'sitestaffr' ); ?></a></p>
+                    <?php endif; ?>
+                <?php elseif ( 'inactive' === $google_status ) : ?>
+                    <p><?php esc_html_e( 'Site Kit is installed but not active.', 'sitestaffr' ); ?></p>
+                    <p><a class="button button-primary" href="<?php echo esc_url( admin_url( 'plugins.php' ) ); ?>"><?php esc_html_e( 'Activate Site Kit', 'sitestaffr' ); ?></a></p>
+                <?php elseif ( 'not_connected' === $google_status ) : ?>
+                    <p><?php esc_html_e( 'Finish connecting Site Kit to Google (about 2 minutes).', 'sitestaffr' ); ?></p>
+                    <p><a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=googlesitekit-splash' ) ); ?>"><?php esc_html_e( 'Open Site Kit setup', 'sitestaffr' ); ?></a></p>
+                <?php else : ?>
+                    <div class="sitestaffr-blog-form-field sitestaffr-toggle-row">
+                        <label class="sitestaffr-toggle-switch">
+                            <input type="checkbox" id="sitestaffr-google-searches-enabled" value="1" <?php checked( 'off' !== $google_status ); ?> />
+                            <span class="sitestaffr-toggle-slider"></span>
+                        </label>
+                        <div class="sitestaffr-toggle-label">
+                            <span><?php esc_html_e( 'Use my Google searches when planning topics', 'sitestaffr' ); ?></span>
+                        </div>
+                    </div>
+                    <p id="sitestaffr-google-searches-status"><?php echo esc_html( SiteStaffr_Google_Searches::status_message() ); ?></p>
+                <?php endif; ?>
             </div>
         </section>
 

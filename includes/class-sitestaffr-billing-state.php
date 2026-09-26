@@ -47,6 +47,61 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
+	 * Is this a comped account the middleware never meters?
+	 *
+	 * `checkEntitlement()` short-circuits on `exempt_from_usage_limits` and returns
+	 * `allowed: true` before it reads a balance, before it refills and before any
+	 * subscription check. The seconds counter on the record is therefore inert for these
+	 * sites: it can run down to nothing and voice keeps answering. Anything that warns about
+	 * the balance, offers to sell minutes, or promises a reset is describing a mechanism that
+	 * does not apply here.
+	 *
+	 * ⚠️ Strict `true` only, and the asymmetry is deliberate — the same rule
+	 * `SiteStaffr_Agent_Health_Alerts` already applies to this flag. A cache that serialized
+	 * the flag as "1"/"true" cannot be told apart from one that serialized `false` as "0", and
+	 * reading loosely would silence a REAL low-balance warning for a paying customer, who then
+	 * loses voice with no notice. A missed suppression costs an internal account one wrong
+	 * banner; a wrong suppression costs a customer their agent.
+	 *
+	 * @since 1.54.2
+	 *
+	 * @param array|null $cache Billing cache to read; null reads the stored one.
+	 * @return bool True only when the flag is boolean true.
+	 */
+	public static function is_exempt( $cache = null ) {
+		if ( null === $cache ) {
+			$cache = self::get_cache();
+		}
+		if ( ! is_array( $cache ) ) {
+			return false;
+		}
+		return isset( $cache['exempt_from_usage_limits'] ) && true === $cache['exempt_from_usage_limits'];
+	}
+
+	/**
+	 * Should the widget drop to text-only because voice minutes are spent?
+	 *
+	 * Not for an exempt site: the middleware never meters it, so its seconds counter can read
+	 * zero while voice still works. On 2026-09-25 a day of test calls ran the sandbox's inert
+	 * counter to zero and the widget hid voice from a demo site that could still take calls.
+	 *
+	 * @since 1.54.8
+	 *
+	 * @param array|null $balance Result of get_minutes_balance(); null reads it.
+	 * @param array|null $cache   Billing cache; null reads the stored one.
+	 * @return bool True only when the balance is zero and the site is not exempt.
+	 */
+	public static function voice_exhausted( $balance = null, $cache = null ) {
+		if ( null === $balance ) {
+			$balance = self::get_minutes_balance();
+		}
+		if ( ! is_array( $balance ) || 0 !== (int) $balance['total'] ) {
+			return false;
+		}
+		return ! self::is_exempt( $cache );
+	}
+
+	/**
 	 * Check if subscription status indicates an inactive plan.
 	 *
 	 * @since 1.13.11
@@ -54,6 +109,14 @@ class SiteStaffr_Billing_State {
 	 */
 	public static function is_subscription_inactive() {
 		$cache = self::get_cache();
+
+		// checkEntitlement() skips every subscription check for an exempt site. Reading one
+		// as inactive turned the sandbox's widget into a bare contact form once its inert
+		// counter hit zero (2026-09-25).
+		if ( self::is_exempt( $cache ) ) {
+			return false;
+		}
+
 		$status = isset( $cache['subscription_status'] ) ? $cache['subscription_status'] : '';
 
 		$inactive_statuses = array( 'trial_expired', 'canceled', 'unpaid', 'past_due' );

@@ -61,7 +61,11 @@ class SiteStaffr_Salesforce {
 		// transient status-endpoint blip must not silently drop the push — let it
 		// schedule so push_lead attempts it and records synced/queued/failed
 		// (visible + retryable) rather than vanishing. The flag read is free.
-		if ( ! class_exists( 'SiteStaffr_Leads' ) || ! SiteStaffr_Leads::is_qualified( $contact_fields ) ) {
+		//
+		// ⚠️ Judged against the FORM this conversation used, not against literal field names. A
+		// Guided Form collecting `work_email` and `mobile` is a perfect lead, and gating on
+		// is_qualified() alone would have silently declined to push every one of them.
+		if ( ! class_exists( 'SiteStaffr_Leads' ) || ! SiteStaffr_Leads::qualifies_for_call( $call_id, $contact_fields ) ) {
 			return;
 		}
 		if ( ! get_option( self::CONNECTED_FLAG ) ) {

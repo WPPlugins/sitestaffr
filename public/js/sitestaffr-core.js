@@ -247,6 +247,19 @@
 			this.currentUtteranceStartMs = 0;
 			this.utteranceViolationCount = 0;
 			this.maxUtteranceViolations = 2;
+			// Turn-end watchdog: OpenAI's VAD can send speech_started and then never
+			// speech_stopped, leaving the widget "listening" to a quiet mic (44s on a live
+			// call, 2026-09-25). If the local mic stays quiet this long, the widget ends the
+			// turn itself.
+			this.turnEndQuietMs = 2500;
+			this.turnEndMinVoiceLevel = 0.02; // RMS the local mic must reach before a turn counts as speech
+			this.turnEndTimer = null;
+			this._turnPeakLevel = 0;
+			this._turnLastVoiceAt = 0;
+			this._forcedTurnEndAt = 0;
+			this._micLevelCtx = null;
+			this._micAnalyser = null;
+			this._micLevelBuf = null;
 
 			// Screen Wake Lock (prevents mobile screen sleep during calls)
 			this.wakeLock = null;
@@ -263,7 +276,8 @@
 				'goodbye',
 				'bye bye',
 				'bye for now',
-				'take care',
+				// 'take care' lives only in checkForConversationEnd's goodbye regex, which
+				// excludes "take care of" (a promise, not a goodbye).
 				'talk to you later',
 				'thanks for calling',
 				'thank you for calling',
@@ -277,6 +291,11 @@
 			];
 			this.shouldAutoHangup = false;
 			this.endSessionCalled = false; // True only when AI invokes end_session tool
+			// begin_farewell → the next response must be a SPOKEN goodbye (tool_choice "none"),
+			// and once it has been said the widget hangs up itself. gpt-realtime-2.1-mini answers
+			// a plain response.create in farewell mode with end_session and no audio.
+			this._farewellSpeechPending = false;
+			this._awaitingFarewellSpeech = false;
 			this._endedByHint = null; // 'timed_out' when a silence-timeout goodbye reuses the auto-hangup path
 			this.autoHangupFallbackTimer = null;
 			// Sound effects
@@ -542,6 +561,122 @@
 			this.currentUtteranceStartMs = 0;
 		}
 
+		_now() {
+			return Date.now();
+		}
+
+		/**
+		 * Meter the local mic so the turn-end watchdog can tell when the visitor has
+		 * gone quiet. Called from the click-initiated call start so the AudioContext
+		 * is allowed to run.
+		 */
+		initMicLevelMeter() {
+			this.closeMicLevelMeter();
+			try {
+				const AudioCtx = window.AudioContext || window.webkitAudioContext;
+				if (!AudioCtx || !this.mediaStream) {
+					return;
+				}
+				this._micLevelCtx = new AudioCtx();
+				const source = this._micLevelCtx.createMediaStreamSource(this.mediaStream);
+				this._micAnalyser = this._micLevelCtx.createAnalyser();
+				this._micAnalyser.fftSize = 1024;
+				this._micLevelBuf = new Float32Array(this._micAnalyser.fftSize);
+				source.connect(this._micAnalyser);
+				if (this._micLevelCtx.state === 'suspended') {
+					this._micLevelCtx.resume().catch(() => {});
+				}
+			} catch (e) {
+				this._micLevelCtx = null;
+				this._micAnalyser = null;
+			}
+		}
+
+		closeMicLevelMeter() {
+			if (this._micLevelCtx) {
+				this._micLevelCtx.close().catch(() => {});
+			}
+			this._micLevelCtx = null;
+			this._micAnalyser = null;
+			this._micLevelBuf = null;
+		}
+
+		/**
+		 * RMS level of the local mic, or null when it can't be read. A suspended
+		 * context reads as silence, so it must never count as "quiet".
+		 */
+		readMicLevel() {
+			if (!this._micAnalyser || !this._micLevelCtx || this._micLevelCtx.state !== 'running') {
+				return null;
+			}
+			this._micAnalyser.getFloatTimeDomainData(this._micLevelBuf);
+			let sum = 0;
+			for (let i = 0; i < this._micLevelBuf.length; i++) {
+				sum += this._micLevelBuf[i] * this._micLevelBuf[i];
+			}
+			return Math.sqrt(sum / this._micLevelBuf.length);
+		}
+
+		startTurnEndWatchdog() {
+			this.stopTurnEndWatchdog();
+			this._turnPeakLevel = 0;
+			this._turnLastVoiceAt = this._now();
+			this.turnEndTimer = setInterval(() => this.checkTurnEnd(), 250);
+		}
+
+		stopTurnEndWatchdog() {
+			if (this.turnEndTimer) {
+				clearInterval(this.turnEndTimer);
+				this.turnEndTimer = null;
+			}
+		}
+
+		checkTurnEnd() {
+			if (!this.inConversation || !this.isUserSpeaking) {
+				this.stopTurnEndWatchdog();
+				return;
+			}
+			const level = this.readMicLevel();
+			if (level === null) {
+				return; // Can't hear the mic: leave the turn to the server.
+			}
+			const now = this._now();
+			if (level > this._turnPeakLevel) {
+				this._turnPeakLevel = level;
+			}
+			// No voice seen locally (speech_started on noise): forcing a reply would make
+			// the AI answer nothing.
+			if (this._turnPeakLevel < this.turnEndMinVoiceLevel) {
+				this._turnLastVoiceAt = now;
+				return;
+			}
+			if (level >= Math.max(this.turnEndMinVoiceLevel / 2, this._turnPeakLevel * 0.15)) {
+				this._turnLastVoiceAt = now;
+				return;
+			}
+			if (now - this._turnLastVoiceAt >= this.turnEndQuietMs) {
+				this.forceTurnEnd();
+			}
+		}
+
+		/**
+		 * The visitor stopped talking but the server never sent speech_stopped:
+		 * commit what was said and ask for the reply.
+		 */
+		forceTurnEnd() {
+			this.stopTurnEndWatchdog();
+			console.warn('SiteStaffr: no end-of-speech from the server after the mic went quiet; ending the turn');
+			this.isUserSpeaking = false;
+			this.clearUtteranceTimers();
+			this._forcedTurnEndAt = this._now();
+			this.sendMessage({ type: 'input_audio_buffer.commit' });
+			// Page-scoped retrieval runs response.create from the transcript handler.
+			if (!this._pageScopedAutoRetrieval) {
+				this.sendMessage({ type: 'response.create' });
+			}
+			this.setState('thinking');
+		}
+
 		getCurrentUtteranceCapMs() {
 			return this.utteranceViolationCount > 0
 				? this.postViolationUtteranceDurationMs
@@ -732,6 +867,15 @@
 				this.contactMemory = this.createEmptyContactMemory();
 				this.declinedFields = [];
 				this._qualifiedLeadFired = false;
+				// ⚠️ Both capture counters are per CONVERSATION, not per page load. Left over
+				// from a previous conversation they start the next one already at the bound, so
+				// the first malformed or unstated value immediately hits "stop asking" and the
+				// visitor is never asked again — a silently lost lead on the second call from
+				// the same page.
+				this._emailRejections = 0;
+				this._provenanceRejections = 0;
+				this._heldToolOutputs = 0;
+				this._replyOwed = false;
 				this._reconnectAttempts = 0;
 				this._rateLimitRetries = 0;
 
@@ -1013,6 +1157,7 @@
 					}
 				});
 				this._hideMicOverlay();
+				this.initMicLevelMeter();
 			} catch (error) {
 				this._hideMicOverlay();
 				console.error('SiteStaffr: Microphone permission denied:', error);
@@ -1424,6 +1569,19 @@
 		 * reports closed, which loses the extra hardening but never closes early.
 		 */
 		isCollectionClosed() {
+			// A declared form is complete when every question ON it is settled. Adding name,
+			// phone and email regardless meant a form asking only for an address and a date
+			// could never close (staging, 2026-09-26), so its card check never came.
+			var declared = (this.config.contactFields || []).map(function (f) {
+				return f && typeof f.key === 'string' ? f.key : '';
+			}).filter(function (k) { return k && k !== 'reason'; });
+			if (declared.length) {
+				for (var d = 0; d < declared.length; d++) {
+					if (!this.isFieldSettled(declared[d])) return false;
+				}
+				return true;
+			}
+
 			var required = { name: true, phone: true, email: true };
 			var memory = this.contactMemory || {};
 			for (var key in memory) {
@@ -1459,15 +1617,58 @@
 		formatClosedContext() {
 			if (!this.isCollectionClosed()) return '';
 
+			// ⚠️ This block fires at exactly the moment the closing card check is due, and it
+			// used to forbid it: "never ask them to repeat or confirm a value" reads as a ban
+			// on any confirmation at all. On 2026-09-16 the agent reached the end of a Guided
+			// Form and asked "What else are you looking to do or ask about?" instead of asking
+			// the visitor to check the card, then drifted until the visitor left.
+			//
+			// The two rules are not in conflict and the wording now says so: never re-confirm
+			// an INDIVIDUAL value (that is the per-field read-back the card replaced), but DO
+			// ask once, about everything at once, before it goes to the team. Naming which is
+			// which is the whole fix — the model cannot be expected to infer the exception.
+			//
+			// Only when there is a card to look at. A button that declared no fields renders
+			// none (`button-declared-fields-test.php`), so for it this block is unchanged.
+			var hasCard = Array.isArray(this.config.contactFields) && this.config.contactFields.length > 0;
+
+			// A note for the team goes into the form's own free-text question. Mario, staging voice,
+			// 2026-09-26: "Can you let the team know that I'm in Russia?" got "I'll let the team
+			// know", and nothing was saved anywhere the team would see it.
+			var notesField = (this.config.contactFields || []).filter(function (f) {
+				return f && f.type === 'text' && f.key;
+			})[0];
+			var notesRule = notesField
+				? '- **When the visitor asks you to pass something on to the team**, or adds a detail the '
+					+ 'team should know, save it with update_contact_field as `' + notesField.key + '`, added '
+					+ 'after anything already saved there (never replace it), then tell them it is noted.\n'
+				: '';
+
+			var finalCheck = hasCard
+				? '- **NOW ASK THE VISITOR TO CHECK THE CARD — once, and only if you have not already.** '
+					+ 'Everything they gave you is on their screen. Ask, in your own words and as a QUESTION '
+					+ 'you then stop on, whether it all looks right before it goes to the team. Name no '
+					+ 'values — you are pointing at the screen, not reciting it. Then WAIT. If they name '
+					+ 'something to change, call update_contact_field with the corrected value and ask once '
+					+ 'more. This is the ONE confirmation that still happens, and it is not a re-confirmation '
+					+ 'of any single field.\n'
+					+ '- Once they say it looks right: address them by name, tell them the team will be in '
+					+ 'touch soon, and ask if there is anything else you can help with. Mention what it is '
+					+ 'about only in the visitor\'s own words, if they told you what they need; otherwise '
+					+ 'leave the topic out. Never say the word "reason" or name a field.\n'
+				: '';
+
 			return '## COLLECTION IS CLOSED\n'
 				+ 'You have everything you need from this visitor. Collecting is FINISHED for the rest of '
 				+ 'this conversation — you may never ask for a name, phone, email, or any other contact '
 				+ 'detail again, in any wording, for any reason, no matter what the visitor asks for next.\n'
+				+ finalCheck
+				+ notesRule
 				+ '- **When the visitor accepts a follow-up on a new topic**, do NOT restart collection and '
 				+ 'do NOT ask how to reach them. Add the topic to the reason with update_contact_field, tell '
 				+ 'them the team will follow up on it, and ask if there is anything else you can help with.\n'
-				+ '- Never offer a "phone or email" choice, never ask them to repeat or confirm a value, and '
-				+ 'never read their details back.\n\n';
+				+ '- Never offer a "phone or email" choice, never ask them to repeat or confirm an '
+				+ 'INDIVIDUAL value, and never read their details back one by one.\n\n';
 		}
 
 		/**
@@ -1502,22 +1703,59 @@
 		}
 
 		/**
+		 * True when a value offered as the visitor's reason is really a contact
+		 * detail or about the contact details. gpt-realtime-2.1-mini saved "Visitor
+		 * confirmed phone number: 555-123-4567" and "follow-up on contact details"
+		 * as reasons, and the team would have read those (sandbox 2026-09-25).
+		 */
+		isNotAReason(value) {
+			var text = String(value || '');
+			if (text.indexOf('@') !== -1) return true;
+			if (/\d{7,}/.test(text.replace(/[\s().+-]/g, ''))) return true;
+			return /\b(contact (details|info|information)|phone number|email address)\b/i.test(text);
+		}
+
+		/**
+		 * Store a captured field and tell the UI and the model's VISITOR CONTEXT.
+		 */
+		storeContactField(field, value) {
+			if (this.contactMemory[field] === value) return;
+			this.contactMemory[field] = value;
+			this.callbacks.onFieldUpdate(field, value);
+			if (this.sessionModes) {
+				this.refreshVisitorContext();
+			}
+		}
+
+		/**
 		 * Format a snapshot of all contactMemory fields for tool output.
 		 * Shows captured and missing fields so the AI always knows
 		 * exactly what info it has and what it still needs.
 		 */
-		formatContactSnapshot() {
+		formatContactSnapshot(justSaved) {
 			var fields = this.contactMemory || {};
 			var hasCaptured = false;
 			var parts = [];
 			for (var key in fields) {
 				if (fields.hasOwnProperty(key)) {
 					if (fields[key]) hasCaptured = true;
-					parts.push(key + ': ' + (fields[key] || '(not captured)'));
+					// A missing reason listed as "(not captured)" read as a to-do, and
+					// gpt-realtime-2.1-mini asked the visitor for it (sandbox 2026-09-25).
+					var missing = key === 'reason'
+						? '(save it silently from what the visitor asked; never ask the visitor for it)'
+						: '(not captured)';
+					parts.push(key + ': ' + (fields[key] || missing));
 				}
 			}
 			if (!hasCaptured) return '';
-			return 'Visitor info: ' + parts.join(' | ') + '. Do not re-ask for captured fields.';
+			// Right after a phone or email is saved, "Do not re-ask" was the last text before
+			// the model spoke, and it read the number back as a statement without asking if it
+			// was right (3 of 4 sandbox calls, 2026-09-25). Defer to the prompt, which decides
+			// per button whether that field is read back at all.
+			var tail = (justSaved === 'phone' || justSaved === 'email')
+				? ' Confirm it the way your instructions say before moving on; do not ask again for any other captured field.'
+				: ' Do not re-ask for captured fields.';
+			return 'Visitor info: ' + parts.join(' | ') + '.' + tail;
 		}
 
 		/**
@@ -1593,6 +1831,11 @@
 					output: JSON.stringify(this.withLanguageReminder(output))
 				}
 			});
+			// The reply response.done deferred while this output was held (see there).
+			if (this._replyOwed && !(this._heldToolOutputs > 0)) {
+				this._replyOwed = false;
+				this.sendMessage({ type: 'response.create' });
+			}
 		}
 
 		/**
@@ -1752,12 +1995,14 @@
 						this.silenceChecksSent = 0;
 						this.clearSilenceTimer();
 						this.startUtteranceTimer();
+						this.startTurnEndWatchdog();
 						this.setMicrophoneMuted(false);
 						this.setState('listening');
 						break;
 
 					case 'input_audio_buffer.speech_stopped':
 						this.isUserSpeaking = false;
+						this.stopTurnEndWatchdog();
 						this.clearUtteranceTimers();
 						this.setState('thinking');
 						break;
@@ -1776,6 +2021,8 @@
 						}
 						// Reset recovery counter — new user speech means fresh attempt allowed.
 						this._contextRecoveryAttempts = 0;
+						// ⚠️ The words the provenance guard was waiting for may have just arrived.
+						this.retryPendingProvenance();
 						// Page_scoped always-on retrieval: search, inject context, then respond.
 						if (this._pageScopedAutoRetrieval && !this.initialGreetingInProgress && event.transcript) {
 							this._doPageScopedRetrieval(event.transcript);
@@ -1785,6 +2032,7 @@
 					case 'response.created':
 						// Set speaking state immediately for instant UI feedback
 						this.isUserSpeaking = false;
+						this.stopTurnEndWatchdog();
 						this.setState('speaking');
 						// Mute microphone to prevent false speech detection
 						this.setMicrophoneMuted(true);
@@ -1835,6 +2083,7 @@
 						}
 						// Fallback farewell detection in case end_session tool wasn't invoked
 						this.checkForConversationEnd(this.currentAiText);
+						if (cleanText && this.callbacks.onAgentSaid) this.callbacks.onAgentSaid(cleanText);
 						break;
 					}
 
@@ -1853,6 +2102,8 @@
 							}
 							// Fallback farewell detection in case end_session tool wasn't invoked
 							this.checkForConversationEnd(event.transcript);
+							// What the agent just asked, so a form card can highlight that row.
+							if (cleanText && this.callbacks.onAgentSaid) this.callbacks.onAgentSaid(cleanText);
 						}
 						break;
 
@@ -1966,6 +2217,20 @@
 							this._contextRecoveryAttempts = 0;
 							this._rateLimitRetries = 0;
 						}
+						var spokeText = !!(event.response && event.response.status === 'completed' &&
+							event.response.output && event.response.output.some(function(o) {
+								return o.type === 'message' && (o.content || []).some(function(c) {
+									return ((c && (c.transcript || c.text)) || '').trim().length > 0;
+								});
+							}));
+						// The goodbye requested after begin_farewell has been spoken: hang up once
+						// its audio finishes (output_audio_buffer.stopped), exactly as end_session would.
+						if (this._awaitingFarewellSpeech && spokeText) {
+							this._awaitingFarewellSpeech = false;
+							this.endSessionCalled = true;
+							this.shouldAutoHangup = true;
+							this._endSessionMinDelay = Date.now() + 500;
+						}
 						// If the response contained function calls but no search is pending,
 						// the model needs response.create to continue.
 						// Skip when end_session already fired (shouldAutoHangup) to prevent duplicate goodbye.
@@ -1974,7 +2239,32 @@
 							this.searchingCount === 0 && !this.searchPending && !this.shouldAutoHangup &&
 							!this.initialGreetingInProgress &&
 							event.response.output && event.response.output.some(function(o) { return o.type === 'function_call'; })) {
-							this.sendMessage({ type: 'response.create' });
+							// ⚠️ Not while a save is still waiting on its transcript. Asking for the
+							// reply before the function_call_output exists left the model with
+							// nothing to answer, and nothing asked again once the output landed:
+							// 8s of LISTENING until the silence check-in spoke (staging,
+							// 2026-09-24). sendFunctionCallOutput() pays the debt instead.
+							if (this._heldToolOutputs > 0) {
+								this._replyOwed = true;
+							} else if (this._farewellSpeechPending) {
+								this._farewellSpeechPending = false;
+								if (spokeText) {
+									// It already said goodbye alongside begin_farewell: don't ask for a second one.
+									this.endSessionCalled = true;
+									this.shouldAutoHangup = true;
+									this._endSessionMinDelay = Date.now() + 500;
+								} else {
+									// tool_choice "none": this response can only be speech, so the model
+									// cannot skip the goodbye by going straight to end_session.
+									this._awaitingFarewellSpeech = true;
+									this.sendMessage({
+										type: 'response.create',
+										response: { output_modalities: ['audio'], tool_choice: 'none' }
+									});
+								}
+							} else {
+								this.sendMessage({ type: 'response.create' });
+							}
 						}
 						// Proactive context trimming on successful responses
 						if (this.conversationItemIds.length > 10) {
@@ -2019,7 +2309,15 @@
 						// Silently ignore item-delete failures (stale IDs after context trimming)
 						if (event.error && (
 							event.error.code === 'item_delete_invalid_item_id' ||
-							event.error.code === 'item_truncate_invalid_item_id'
+							event.error.code === 'item_truncate_invalid_item_id' ||
+							// A response.create raced the server's own VAD response. That response is
+							// already running and will answer, so nothing is lost; showing it to the
+							// visitor as an error notice was the only harm (2026-09-24).
+							event.error.code === 'conversation_already_has_active_response' ||
+							// The server closed the turn itself just after the turn-end
+							// watchdog committed it; the reply is already coming.
+							(event.error.code === 'input_audio_buffer_commit_empty' &&
+								this._now() - this._forcedTurnEndAt < 5000)
 						)) {
 							break;
 						}
@@ -2056,8 +2354,27 @@
 		 * Covers cases where the model fails to invoke end_session tool.
 		 */
 		checkForConversationEnd(text) {
+			// ⚠️ A turn that ends on a question is waiting for an answer, whatever phrase
+			// it contains. 2026-09-26: "The team will be in touch soon. Is there anything
+			// else I can help with?" matched 'be in touch' and hung up on the visitor.
+			if (/\?\s*$/.test(String(text || '').trim())) return;
 			const lowerText = text.toLowerCase();
 			const endPortion = lowerText.slice(-60);
+			// ⚠️ A real goodbye word gets a wider window than a soft phrase. 2026-09-26: the
+			// model skipped begin_farewell and said "Thank you, have a great day! If you need
+			// anything else, I'm here to help." The goodbye sat just outside the last 60
+			// characters and the session kept listening. Soft phrases ('be in touch', 'feel
+			// free to reach out') open a close as often as they end one, so they stay at 60.
+			const goodbyePortion = lowerText.slice(-120);
+			const goodbyeWords = /\b(have an? (great|good|nice|wonderful|excellent|lovely) day|goodbye|bye bye|bye for now|take care(?! of)|talk to you later)\b/;
+
+			if (goodbyeWords.test(goodbyePortion)) {
+				this.shouldAutoHangup = true;
+				if (this.config.persona === 'onboarding') {
+					this.endSessionCalled = true;
+				}
+				return;
+			}
 
 			for (const phrase of this.endPhrases) {
 				if (endPortion.includes(phrase)) {
@@ -2100,13 +2417,686 @@
 		 * - update_contact_field: Updates contactMemory with captured visitor info
 		 * - end_session: Signals the AI wants to end the conversation
 		 */
-		handleFunctionCall(name, callId, args, itemId) {
+		/**
+		 * Values that are never a real capture, judged without the transcript.
+		 *
+		 * ⚠️ Ported from the middleware's `isPlaceholderValue` (collection-fast-path.js), which
+		 * VOICE never reaches — realtime turns run browser↔OpenAI directly. Two of the
+		 * middleware's own incidents came through this exact gap: a model that invented the
+		 * contact record "Visitor / 123-456-7890 / visitor@example.com" on collection entry
+		 * (2026-07-14), and one that saved the acceptance phrase "Ok pleas" as the visitor's
+		 * NAME and then closed with "Got it, Ok pleas!" (Loria, 2026-07-31).
+		 *
+		 * These cannot cost a real lead: nobody is called "n/a", and a number of ten identical
+		 * digits is not a phone number. That is why NAME is guarded here rather than by
+		 * transcript provenance — a spoken name is transcribed too variably for a substring
+		 * test, and a strict check there would refuse real people.
+		 *
+		 * @param {string} field Contact field key.
+		 * @param {string} value Candidate value.
+		 * @return {boolean} True when the value is a placeholder rather than a capture.
+		 */
+		isPlaceholderValue(field, value) {
+			var v = String(value == null ? '' : value).trim();
+			if (!v) return false;
+
+			if (field === 'name') {
+				if (/^(visitor|guest|unknown( visitor)?|anonymous|client|customer|user|test( user)?|n\/?a|none|no name|not provided.*|name not provided.*|placeholder)$/i.test(v)) {
+					return true;
+				}
+				// Every word is agreement/politeness vocabulary. A value carrying any token
+				// outside the set — "Ana Please" — is a real name and is left alone.
+				var AGREEMENT = ['ok','okay','okey','oke','k','kk','yes','yeah','yea','yep','yup',
+					'yess','ya','sure','fine','alright','allright','absolutely','certainly',
+					'definitely','definately','of','course','sounds','good','great','perfect',
+					'cool','awesome','that','works','why','not','go','ahead','lets','do','it',
+					'no','nope','nah','please','pleas','plase','plese','plz','pls','plse',
+					'thanks','thank','thankyou','thx','ty','tks','you','hi','hello','hey',
+					'hiya','sir','maam'];
+				var tokens = v.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+				return tokens.length > 0 && tokens.length <= 4
+					&& tokens.every(function (tok) { return AGREEMENT.indexOf(tok) !== -1; });
+			}
+
+			if (field === 'phone') {
+				var digits = v.replace(/\D/g, '');
+				return digits === '1234567890' || digits === '0123456789' || /^(\d){9}$/.test(digits);
+			}
+
+			return false;
+		}
+
+		/**
+		 * Give ASR a moment to deliver the words before calling a value unstated.
+		 *
+		 * ⚠️ Transcription runs on a SEPARATE model and its events are not ordered against
+		 * response events, so for a spelled-out address the tool call routinely arrives before
+		 * the words do. Refusing on the first look would throw away real emails — the single most
+		 * likely way this guard could cost a lead.
+		 *
+		 * Polls rather than hooking the transcription event, because the value can be settled by
+		 * any of several events and a poll cannot miss one that fired early. Short by design: this
+		 * delays the function-call response and the model is waiting on it.
+		 *
+		 * @param {string} field Contact field key.
+		 * @param {string} value Value awaiting provenance.
+		 * @param {number} [timeoutMs] How long to wait.
+		 * @return {Promise<boolean>} True once the visitor is shown to have said it.
+		 */
+		/**
+		 * The visitor's own punctuation, for a value whose LETTERS already match theirs.
+		 *
+		 * ⚠️ Mario, 2026-09-16, and he is right: "when someone speaks, they don't spell
+		 * thinking that they're using hyphens. The AI should NEVER hallucinate hyphens or
+		 * dots or anything that the user didn't explicitly say."
+		 *
+		 * A person spelling "T-E-K" is saying three letters. The hyphens come from ASR, or
+		 * from the model writing out what it heard — never from the visitor. So punctuation
+		 * in a captured value needs POSITIVE evidence, and the strongest evidence available
+		 * is the visitor's own rendering of the same string.
+		 *
+		 * When the alphanumeric content is identical and only the separators differ, theirs
+		 * wins. That is not a guess between two candidate values — it is the same value,
+		 * punctuated the way the person who owns it punctuated it. It fixes an invented
+		 * hyphen and an invented dot with one rule, where a per-character heuristic needs a
+		 * separate detector for each and inverts when one of them misfires.
+		 *
+		 * @param {string} field Contact field key.
+		 * @param {string} value The value the model sent.
+		 * @return {string} The visitor's rendering, or '' when there is nothing better.
+		 */
+		visitorPunctuationFor(field, value) {
+			if (field !== 'email') return '';
+			var candidate = this.emailCandidateFromTranscript();
+			if (!candidate) return '';
+
+			var bare = function (s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); };
+			if (bare(candidate) !== bare(value)) return '';
+			return candidate === String(value).toLowerCase() ? '' : candidate;
+		}
+
+		/**
+		 * Did the visitor ask for this separator character — as opposed to complaining about it?
+		 *
+		 * ⚠️ A bare /\b(dash|hyphen)\b/ cannot tell "no hyphen" from "hyphen", and on
+		 * 2026-09-16 that ran a four-minute loop. The visitor spelled his domain
+		 * "T-E-K-Support.net" — hyphens as SPELLING separators — the model stored
+		 * `tek-support.invalid`, and he objected: "no hyphen", "you added a hyphen again", "I
+		 * never said dot". Every objection made the detector MORE certain he had asked for
+		 * one, so the stripper preserved the hyphen, so the next correction re-added it. He
+		 * said "this is terrible, you're doing a really bad job" and he was right.
+		 *
+		 * A negated mention is evidence AGAINST the character, so it is removed before the
+		 * plain mention is looked for.
+		 *
+		 * @param {string} word 'dash|hyphen' style alternation.
+		 * @param {string} text The visitor's words.
+		 * @return {boolean} True only when they asked FOR the character.
+		 */
+		visitorAskedForSeparator(word, text) {
+			var cleaned = String(text || '');
+
+			// Outright negation: "no hyphen", "without a dash", "I never said dot".
+			cleaned = cleaned.replace(new RegExp(
+				'\\b(no|not|never|without|remove|removed|drop|delete|take\\s+out|minus|isn\'?t|wasn\'?t|don\'?t|didn\'?t)\\b[^.!?]{0,24}?\\b(?:' + word + ')\\b',
+				'gi'
+			), ' ');
+
+			// ⚠️ And COMPLAINT, which is not negation and cost four minutes on its own:
+			// "You added a hyphen again." Scoped to the agent as the subject, so a visitor
+			// who genuinely wants one ("please add a hyphen") is untouched — and one who
+			// wants one normally spells it anyway ("tek dash support").
+			cleaned = cleaned.replace(new RegExp(
+				'\\b(you|u|why)\\b[^.!?]{0,20}?\\b(add|added|adding|adds|put|puts|putting|insert|inserted|inserting|stuck)\\b[^.!?]{0,24}?\\b(?:' + word + ')\\b',
+				'gi'
+			), ' ');
+
+			return new RegExp('\\b(?:' + word + ')\\b', 'i').test(cleaned);
+		}
+
+		/**
+		 * Is this field an address the visitor SPEAKS but that must be STORED as a URL?
+		 *
+		 * Read off the declared descriptor, never guessed from the key, so a form collecting
+		 * `portfolio` or `linkedin` with the website type is covered and one collecting
+		 * `notes` is not.
+		 *
+		 * @param {string} field Contact field key.
+		 * @return {boolean}
+		 */
+		isUrlField(field) {
+			var declared = (this.config.contactFields || []).filter(function (f) {
+				return f && f.key === field;
+			})[0];
+			if (!declared) return false;
+			return declared.format === 'url' || declared.validate === 'url' || declared.type === 'website';
+		}
+
+		/**
+		 * "No", "nothing", "that's all": a reply that means there is nothing to add. Mirrors
+		 * isNothingToAdd() in the middleware (prompt-sections/form-field-rules.js).
+		 */
+		isNothingToAdd(value) {
+			return /^(no|nope|nah|none|nothing( else)?|not really|nope,? that'?s (all|it)|no,? (nothing|that'?s (all|it))|that'?s (all|it)|all good|i'?m good|n\/a)[.!\s]*$/i
+				.test(String(value || '').trim());
+		}
+
+		/**
+		 * The value a Choice or Number question may store, or '' when it may not store this one.
+		 * Mirrors normalizeFieldValue() in the middleware (prompt-sections/form-field-rules.js),
+		 * which guards text chat; this guards voice, where the save never reaches the server.
+		 *
+		 * Returns null for any other type: not this check's business.
+		 */
+		normalizeTypedValue(field, value) {
+			var declared = (this.config.contactFields || []).filter(function (f) {
+				return f && f.key === field;
+			})[0];
+			if (!declared || typeof value !== 'string' || !value.trim()) return null;
+			var said = value.trim().toLowerCase();
+
+			if (declared.type === 'choice') {
+				var options = (Array.isArray(declared.options) ? declared.options : []).filter(function (o) {
+					return typeof o === 'string' && o.trim();
+				});
+				if (!options.length) return null;
+				for (var i = 0; i < options.length; i++) {
+					if (options[i].trim().toLowerCase() === said) return options[i].trim();
+				}
+				var named = options.filter(function (o) {
+					var esc = o.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+					return new RegExp('\\b' + esc + '\\b').test(said);
+				});
+				return named.length === 1 ? named[0].trim() : '';
+			}
+
+			if (declared.type === 'number') {
+				var digits = /(\d[\d,]*(?:\.\d+)?)/.exec(value);
+				if (digits) return digits[1].replace(/,/g, '');
+				var words = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+					eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+					eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100 };
+				var hit = said.split(/[^a-z]+/).filter(function (w) { return words.hasOwnProperty(w); })[0];
+				return hit ? String(words[hit]) : '';
+			}
+
+			return null;
+		}
+
+		/**
+		 * The address the VISITOR said, pulled back out of their own words.
+		 *
+		 * Only ever used to TELL THE MODEL what was heard — never written to the record
+		 * behind its back. A string comparison can decide that a value is disputed; it
+		 * cannot decide what the value should be, and the visitor is the one who settles
+		 * that. So this names a candidate and the model has to send it.
+		 *
+		 * Reads the spoken form too ("mario at tech support dot invalid"), because that is what
+		 * the transcript usually holds — the same normalisation the guard itself compares
+		 * against, so a candidate found here is one the guard will accept.
+		 *
+		 * @return {string} An email the visitor said, or '' when there is no clear single one.
+		 */
+		emailCandidateFromTranscript() {
+			var turns = (this.conversationTranscript || [])
+				.filter(function (t) { return t && t.role === 'user' && t.text; });
+			if (!turns.length) return '';
+
+			// ⚠️ Keeps WORD BOUNDARIES, unlike normalizeSpokenVariants(), which strips every
+			// space so it can compare a whole utterance against a known value. Stripping
+			// spaces here glued the surrounding sentence onto the address: "my email is
+			// mario at tech support dot invalid" came back as "myemailismario@techsupport.invalid".
+			// Matching needs no boundaries; EXTRACTING does.
+			for (var i = turns.length - 1; i >= 0; i--) {
+				var spoken = String(turns[i].text).toLowerCase()
+					.replace(/\s+at\s+/g, '@')
+					.replace(/\s+dot\s+/g, '.')
+					.replace(/\s+(dash|hyphen)\s+/g, '-')
+					.replace(/\s+underscore\s+/g, '_');
+
+				var tokens = spoken.split(/\s+/).filter(Boolean);
+				var found = [];
+
+				for (var t = 0; t < tokens.length; t++) {
+					var at = tokens[t].indexOf('@');
+					if (at <= 0) continue;
+
+					var local = tokens[t].slice(0, at).replace(/[^a-z0-9._%+-]/g, '');
+					var domain = tokens[t].slice(at + 1);
+
+					// A domain spoken as several words arrives as several tokens
+					// ("tech support dot invalid" -> "@tech" + "support.net"). Absorb the next few
+					// while the domain has no TLD yet — capped, so a sentence carrying on after
+					// the address cannot be swallowed whole.
+					var u = t + 1;
+					var absorbed = 0;
+					while (!/\.[a-z]{2,}$/.test(domain) && u < tokens.length && absorbed < 3
+						&& /^[a-z0-9.\-]+$/.test(tokens[u])) {
+						domain += tokens[u];
+						u++;
+						absorbed++;
+					}
+					t = u - 1;
+
+					domain = domain.replace(/[^a-z0-9.\-]/g, '').replace(/\.+$/, '');
+					if (local && /^[a-z0-9\-]+(\.[a-z0-9\-]+)*\.[a-z]{2,}$/.test(domain)) {
+						var addr = local + '@' + domain;
+						if (found.indexOf(addr) === -1) found.push(addr);
+					}
+				}
+
+				// The most recent turn carrying an address wins — a visitor correcting one says
+				// the new address last. Ambiguity inside that turn is not actionable: picking
+				// one of two would be the same guess this whole guard exists to refuse.
+				if (found.length) return found.length === 1 ? found[0] : '';
+			}
+
+			return '';
+		}
+
+		/**
+		 * Re-check values the provenance guard refused, now that more speech has arrived.
+		 *
+		 * Called from the transcription-completed event — the moment new evidence exists.
+		 * A value only clears if the visitor is NOW shown to have said it, so this rescues
+		 * a real capture that lost a race and cannot admit one that was invented.
+		 *
+		 * Saves and paints exactly as the normal path does, and refreshes VISITOR CONTEXT
+		 * so the model stops believing the field is missing — without that it would ask for
+		 * the email again, which is the loop this is supposed to end.
+		 */
+		retryPendingProvenance() {
+			var pending = this._pendingProvenance;
+			if (!pending) return;
+
+			for (var field in pending) {
+				if (!Object.prototype.hasOwnProperty.call(pending, field)) continue;
+				var value = pending[field];
+				if (!this.isValueVisitorStated(field, value)) continue;
+
+				delete pending[field];
+				// A value the visitor has since corrected wins over the late arrival: only
+				// fill a field that is still empty.
+				if (typeof this.contactMemory[field] === 'string' && this.contactMemory[field]) continue;
+
+				console.warn('[SiteStaffr capture] ' + JSON.stringify({
+					field: field, value: value, outcome: 'rescued-late-transcript',
+				}));
+				this.contactMemory[field] = value;
+				this._provenanceRejections = 0;
+				this.callbacks.onFieldUpdate(field, value);
+				if (this.sessionModes) {
+					this.refreshVisitorContext();
+				}
+			}
+		}
+
+		waitForVisitorTranscript(field, value, timeoutMs) {
+			var self = this;
+			var deadline = Date.now() + (timeoutMs || 1500);
+			return new Promise(function (resolve) {
+				(function poll() {
+					if (self.isValueVisitorStated(field, value)) return resolve(true);
+					if (Date.now() >= deadline) return resolve(false);
+					setTimeout(poll, 100);
+				})();
+			});
+		}
+
+		/**
+		 * Normalise a stretch of visitor speech into the shapes an address or a number can be
+		 * compared against.
+		 *
+		 * A spoken address is not the string it becomes. "mario at mariollc dot com" is what the
+		 * transcript holds, and people spell the local part out — which ASR renders as
+		 * "m a r i o", "M-A-R-I-O", "M. A. R. I. O." or "m, a, r, i, o" depending on the day.
+		 * Every one of those has to reach the same place as the stored value.
+		 *
+		 * ⚠️ Digit words are mapped in ONE variant only. "four seasons dental" is a real domain
+		 * and rewriting it to "4seasonsdental" would refuse a genuine capture, so the digit map
+		 * is offered alongside the untouched text rather than replacing it.
+		 *
+		 * @param {string} text Raw visitor speech.
+		 * @return {string[]} Variants to test a value against.
+		 */
+		normalizeSpokenVariants(text) {
+			var base = String(text || '').toLowerCase()
+				.replace(/\s+at\s+/g, '@')
+				.replace(/\s+dot\s+/g, '.')
+				.replace(/\s+plus\s+/g, '+')
+				.replace(/\s+underscore\s+/g, '_')
+				.replace(/\s+(dash|hyphen)\s+/g, '-');
+
+			var digitWords = {
+				zero: '0', oh: '0', one: '1', two: '2', three: '3', four: '4',
+				five: '5', six: '6', seven: '7', eight: '8', nine: '9'
+			};
+			var digitMapped = base.replace(
+				/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g,
+				function (w) { return digitWords[w]; }
+			);
+
+			var out = [];
+			[base, digitMapped].forEach(function (v) {
+				// Whitespace only — keeps a domain's own punctuation intact.
+				out.push(v.replace(/\s+/g, ''));
+				// Plus the separators ASR uses when spelling letters out. Dots go too, so the
+				// value is compared in its dotless form as well (see emailVariants).
+				out.push(v.replace(/[\s.,\-]/g, ''));
+			});
+			return out;
+		}
+
+		/**
+		 * Rewrite each word the visitor spelled out to the letters they gave for it.
+		 *
+		 * ⚠️ Staging, 2026-09-24: "Tech support, but it's spelled T-E-K", then an email the
+		 * transcription model rendered `name@techsupport.example`. The realtime model heard the same
+		 * sound, applied the spelling, and saved `name@teksupport.example` — the visitor's real
+		 * address — and provenance refused it, because the transcript can only hold ASR's guess
+		 * at a homophone. The visitor's own spelling is the one piece of evidence that settles it.
+		 *
+		 * Deliberately narrow, because this widens what the guard accepts:
+		 *  - A spelling only replaces a word said IN THE SAME TURN that starts with the same
+		 *    letter and is within two edits of it ("tech" -> "tek"), so it can only correct a
+		 *    mishearing, never introduce a word the visitor did not say.
+		 *  - The replacement applies only where the word STARTS a token ("techsupport", "tech
+		 *    support"), not inside one ("medtech"), since the spelling was about that word.
+		 *  - Runs separated only by spaces need three letters, because "a" and "I" are words.
+		 *
+		 * @param {Array<{text:string}>} turns Visitor turns.
+		 * @param {string} joined The turns' text joined with spaces.
+		 * @return {string} The joined text, lowercased, with each spelled word rewritten.
+		 */
+		applyVisitorSpellings(turns, joined) {
+			return this.respellText(String(joined || '').toLowerCase(), this.visitorSpellings(turns));
+		}
+
+		/**
+		 * The words the visitor spelled out, as letter strings, oldest first.
+		 *
+		 * ⚠️ The LATEST spelling of a sound wins. A visitor who spells T-E-K and later T-E-C-H is
+		 * correcting the first, and an earlier spelling must never override that, or the widget
+		 * fights the visitor. Spellings are compared by soundKey(), so a re-spelling replaces the
+		 * one it re-spells.
+		 *
+		 * @param {Array<{text:string}>} turns Visitor turns.
+		 * @return {string[]}
+		 */
+		visitorSpellings(turns) {
+			var self = this;
+			var spelled = [];
+			(turns || []).forEach(function (t) {
+				var text = String(t && t.text || '').toLowerCase();
+				var runs = text.match(/\b[a-z](?:(?:\s*[-.,]\s*|\s+)[a-z]\b)+\.?/g) || [];
+				runs.forEach(function (run) {
+					var letters = run.replace(/[^a-z]/g, '');
+					// Three letters minimum: two is too little to identify a sound, and "a" and
+					// "I" are words, so short space-separated runs are mostly ordinary speech.
+					if (letters.length < 3) return;
+					var key = self.soundKey(letters);
+					spelled = spelled.filter(function (l) { return self.soundKey(l) !== key; });
+					spelled.push(letters);
+				});
+			});
+			return spelled;
+		}
+
+		/**
+		 * A rough sound key: same key, same-sounding word ("tech" and "tek" are both "tk").
+		 *
+		 * Deliberately small. It folds the spellings that sound alike in English (ch/ck/c/q -> k,
+		 * ph -> f) and drops vowels after the first letter. It is only ever used together with an
+		 * edit-distance cap and a spelling the visitor actually gave, never on its own.
+		 *
+		 * @param {string} word
+		 * @return {string}
+		 */
+		soundKey(word) {
+			var w = String(word || '').toLowerCase().replace(/[^a-z]/g, '')
+				.replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/ch/g, 'k').replace(/q/g, 'k')
+				.replace(/c(?=[aou]|$)/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's');
+			if (!w) return '';
+			var rest = w.slice(1).replace(/[aeiouhwy]/g, '');
+			return (w.charAt(0) + rest).replace(/(.)\1+/g, '$1');
+		}
+
+		/**
+		 * Rewrite, in `text`, each word that SOUNDS like a spelling the visitor gave to their letters.
+		 *
+		 * ⚠️ By sound, not by the turn it was said in. Staging 2026-09-24 6:54pm: the spelled turn
+		 * was transcribed correctly ("Tek support and it's spelled T-E-K") and the next turn as
+		 * "Tech and Support", so matching within one turn found nothing to fix and "Tech Support"
+		 * was saved. A spelling is about a sound, and reaches that sound wherever it is.
+		 *
+		 * Narrow on purpose, because it rewrites what is saved:
+		 *  - only a word at the START of a token ("tech support", "techsupport.net", "@techsupport"),
+		 *    never inside one ("medtech");
+		 *  - the longest leading run of letters with the same sound key, within two edits of the
+		 *    spelling ("tech" in "techsupport", not "tec");
+		 *  - only spellings of three letters or more;
+		 *  - the first letter's case follows the text (Tech -> Tek, TECH -> TEK).
+		 *
+		 * @param {string} text
+		 * @param {string[]} spelled From visitorSpellings().
+		 * @return {string}
+		 */
+		respellText(text, spelled) {
+			var self = this;
+			var editDistance = function (a, b) {
+				var prev = [];
+				for (var j = 0; j <= b.length; j++) prev[j] = j;
+				for (var i = 1; i <= a.length; i++) {
+					var cur = [i];
+					for (var k = 1; k <= b.length; k++) {
+						cur[k] = Math.min(prev[k] + 1, cur[k - 1] + 1,
+							prev[k - 1] + (a.charAt(i - 1) === b.charAt(k - 1) ? 0 : 1));
+					}
+					prev = cur;
+				}
+				return prev[b.length];
+			};
+			var out = String(text || '');
+			(spelled || []).forEach(function (letters) {
+				var key = self.soundKey(letters);
+				out = out.replace(/(^|[^a-zA-Z0-9])([a-zA-Z]+)/g, function (all, pre, word) {
+					var lower = word.toLowerCase();
+					var best = 0;
+					for (var n = Math.min(lower.length, letters.length + 2); n >= Math.max(2, letters.length - 1); n--) {
+						var head = lower.slice(0, n);
+						if (self.soundKey(head) === key && editDistance(head, letters) <= 2) { best = n; break; }
+					}
+					if (!best) return all;
+					var head = word.slice(0, best);
+					if (head.toLowerCase() === letters) return all;
+					var to = letters;
+					if (head === head.toUpperCase() && head.length > 1) {
+						to = to.toUpperCase();
+					} else if (head.charAt(0) === head.charAt(0).toUpperCase()) {
+						to = to.charAt(0).toUpperCase() + to.slice(1);
+					}
+					return pre + to + word.slice(best);
+				});
+			});
+			return out;
+		}
+
+		/**
+		 * Apply the visitor's spellings to a value the model is saving.
+		 *
+		 * ⚠️ STATE, not wording. Staging 2026-09-24 6:28pm, gpt-realtime-2.1-mini: "Tech Support,
+		 * it's spelled T-E-K" was saved as "Tech Support", and the website kept the transcript's
+		 * spelling through "spelled the same way as the business name". The prompt carried both
+		 * the spelled-word rule and the voice carry-over rule; the model followed neither on
+		 * audio. Only name-like and address fields (isSpellableField).
+		 *
+		 * @param {string} value The value the model sent.
+		 * @return {string} The value with the visitor's spellings applied.
+		 */
+		respellWithVisitorSpellings(value) {
+			var turns = (this.conversationTranscript || []).filter(function (t) {
+				return t && t.role === 'user' && t.text;
+			});
+			return this.respellText(String(value), this.visitorSpellings(turns));
+		}
+
+		/**
+		 * Fields whose value is a name or an address the visitor may spell out. Free text is
+		 * excluded: "tech issues" in a description is not the business name.
+		 *
+		 * @param {string} field Contact field key.
+		 * @return {boolean}
+		 */
+		isSpellableField(field) {
+			if (field === 'name' || field === 'business_name' || field === 'email') return true;
+			if (this.isUrlField(field)) return true;
+			var declared = (this.config.contactFields || []).filter(function (f) {
+				return f && f.key === field;
+			})[0];
+			return !!declared && ['name', 'business_name', 'email', 'website'].indexOf(declared.type) !== -1;
+		}
+
+		/**
+		 * Did the VISITOR actually say this value?
+		 *
+		 * Guards the two fields where a fabricated value is a lie told to the business owner and
+		 * a dead end for the lead: `email` and `phone`. Deliberately NOT applied to names or
+		 * free text — those are paraphrased constantly ("Mario LLC" -> "Mario, LLC"), and
+		 * trading a fabricated-lead bug for a lost-lead bug is not a fix.
+		 *
+		 * Unjudgeable means allowed. An empty transcript is "cannot judge YET", not "the visitor
+		 * said nothing" — transcription lags the tool call, which is why the caller waits for it
+		 * before refusing.
+		 *
+		 * @param {string} field Contact field key.
+		 * @param {string} value The value the model wants to store.
+		 * @return {boolean} True when the value is traceable to the visitor, or not judgeable.
+		 */
+		isValueVisitorStated(field, value) {
+			// Judged without the transcript, and applies to NAME too — the one field the
+			// transcript cannot police without refusing real people.
+			if (this.isPlaceholderValue(field, value)) return false;
+
+			if (field !== 'email' && field !== 'phone') return true;
+
+			// ⚠️ Refused with no reference to the transcript at all. Nobody has a real address
+			// at these domains, so one can only have come from the model — and this alone
+			// stops the 2026-09-16 incident value. Ported from the middleware's
+			// PLACEHOLDER_EMAIL_DOMAIN_RE (collection-fast-path.js).
+			if (field === 'email' && /@(example\.(com|org|net)|test\.com|domain\.com|email\.com)$/i.test(String(value))) {
+				return false;
+			}
+
+			var turns = (this.conversationTranscript || []).filter(function (t) {
+				return t && t.role === 'user' && t.text;
+			});
+			if (!turns.length) return true;
+
+			if (field === 'phone') {
+				var wanted = String(value).replace(/\D/g, '');
+				if (wanted.length < 10) return true; // the format guard owns short values
+				wanted = wanted.slice(-10); // last ten, so a country code cannot hide a match
+
+				// ⚠️ Per turn, plus ADJACENT PAIRS. Pooling every digit in the conversation let
+				// a year, a floor area and a zip code concatenate into a "match" for a number
+				// nobody said; matching a single turn alone would refuse a number read slowly
+				// enough for ASR to split it.
+				for (var i = 0; i < turns.length; i++) {
+					var window = turns[i].text + ' ' + (i + 1 < turns.length ? turns[i + 1].text : '');
+					var variants = this.normalizeSpokenVariants(window);
+					for (var v = 0; v < variants.length; v++) {
+						if (variants[v].replace(/\D/g, '').indexOf(wanted) !== -1) return true;
+					}
+				}
+				return false;
+			}
+
+			var parts = String(value).toLowerCase().split('@');
+			if (parts.length !== 2) return true; // malformed; the format guard owns it
+			var local = parts[0];
+			var domain = parts[1];
+			if (!local || !domain) return true;
+
+			// ⚠️ CONTIGUOUS, not two independent substring tests. Independent tests let the
+			// model build an address out of nouns the visitor happened to say — "I'm Mario" +
+			// "I work at Acme" -> mario@acme.com — which is a likelier confabulation than
+			// inventing a domain. Contiguity also fixes the inversion the middleware documented
+			// (contact-field-recovery.js:42-51), where a TRUNCATED value passed provenance while
+			// the correct multi-word-domain value failed: "mike at north star clinic dot
+			// example" normalises to mike@northstarclinic.example, which contains the correct
+			// value as one run and does not contain mike@north.example at all.
+			// The value is compared in three shapes: as written, without dots, and without dots
+			// or hyphens. The last one matters because ASR sprays hyphens into a spelled-out
+			// address — and because the stripper below is what corrects those, which it only
+			// gets to do if the value survives this guard first.
+			var whole = local + '@' + domain;
+			var targets = [ whole, whole.replace(/\./g, ''), whole.replace(/[.\-]/g, '') ];
+			var joined = turns.map(function (t) { return String(t.text); }).join(' ');
+			var said = this.normalizeSpokenVariants(joined);
+			// Plus the same speech with each word the visitor SPELLED rewritten to their letters.
+			// See applyVisitorSpellings(): "tek" and "tech" are one sound, so the transcript can
+			// only ever hold the one ASR guessed, and the visitor's spelling is the tiebreaker.
+			var respelled = this.applyVisitorSpellings(turns, joined);
+			if (respelled !== joined.toLowerCase()) {
+				said = said.concat(this.normalizeSpokenVariants(respelled));
+			}
+			for (var s = 0; s < said.length; s++) {
+				for (var g = 0; g < targets.length; g++) {
+					if (targets[g] && said[s].indexOf(targets[g]) !== -1) return true;
+				}
+			}
+			return false;
+		}
+
+		async handleFunctionCall(name, callId, args, itemId) {
 			switch (name) {
 				case 'update_contact_field': {
 					const field = args.field;
 					const value = args.value;
+					// ⚠️ Capture diagnostics — one line per attempt, naming the branch that
+					// decided it. Every refusal on this path is invisible to the server:
+					// realtime runs browser↔OpenAI directly, so a dropped field surfaces only
+					// as a gap in the recap, and THREE separate hypotheses about why the email
+					// kept vanishing were wrong before this existed. Read them in DevTools.
+					this._captureLog = this._captureLog || [];
+					const logCapture = (outcome, detail) => {
+						const entry = {
+							field: field, value: value, outcome: outcome, detail: detail || '',
+							userTurns: (this.conversationTranscript || []).filter((t) => t && t.role === 'user').length,
+						};
+						this._captureLog.push(entry);
+						console.warn('[SiteStaffr capture] ' + JSON.stringify(entry));
+					};
+					if (field && value && !this.contactMemory.hasOwnProperty(field)) {
+						// Silently dropped today: an undeclared key writes nothing and still
+						// reports success. Worth seeing before it is worth fixing.
+						logCapture('dropped-unknown-key', Object.keys(this.contactMemory).join('|'));
+					}
 					if (field && value && this.contactMemory.hasOwnProperty(field)) {
 						var stringValue = String(value);
+
+						if (field === 'reason' && this.isNotAReason(stringValue)) {
+							this.sendFunctionCallOutput(callId, {
+								success: false,
+								message: 'Not saved. The reason is what the visitor wants help with, in their words'
+									+ ' (for example "check engine light inspection"), never a contact detail. Save that'
+									+ ' silently, and never ask the visitor for it.'
+							});
+							break;
+						}
+
+						// The visitor's own spelling beats the model's hearing (see
+						// respellWithVisitorSpellings). Before every other check, so format,
+						// provenance and the no-op guard all judge the value that will be stored.
+						var respelled = '';
+						if (this.isSpellableField(field)) {
+							var withSpelling = this.respellWithVisitorSpellings(stringValue);
+							if (withSpelling !== stringValue) {
+								logCapture('respelled-to-visitor', withSpelling);
+								respelled = withSpelling;
+								stringValue = withSpelling;
+							}
+						}
 
 						// Phone validation: US numbers must be exactly 10 digits.
 						// International numbers with + prefix accepted as-is.
@@ -2153,6 +3143,7 @@
 									break;
 								}
 
+								logCapture('refused-email-format', stringValue);
 								this.sendFunctionCallOutput(callId, {
 									success: false,
 									message: 'Not a valid email address: "' + stringValue + '" has no @ and domain. Ask the visitor once more, then save the address itself (name@domain.com) — never the words as you heard them spoken.'
@@ -2161,7 +3152,343 @@
 							}
 						}
 
+						// A Choice stores one of the owner's options, a Number stores digits. The
+						// prompt says both; on staging the text model followed it in one replay
+						// and not the next (2026-09-26), and voice is the same class of model.
+						// "Nothing to add" is not an answer to a free-text question. Mario, staging voice,
+						// 2026-09-26: "That's all." was saved as "Anything we should know".
+						var freeText = (this.config.contactFields || []).filter(function (f) { return f && f.key === field; })[0];
+						if (freeText && freeText.type === 'text' && this.isNothingToAdd(stringValue)) {
+							logCapture('refused-nothing-to-add', stringValue);
+							this.sendFunctionCallOutput(callId, {
+								success: false,
+								message: 'Not saved: that means they have nothing to add. Call decline_contact_field for this question instead, and move on.'
+							});
+							break;
+						}
+
+						var typed = this.normalizeTypedValue(field, stringValue);
+						if (typed === '') {
+							logCapture('refused-type', stringValue);
+							var typedField = (this.config.contactFields || []).filter(function (f) { return f && f.key === field; })[0] || {};
+							var typedOptions = (typedField.options || []).filter(function (o) { return typeof o === 'string' && o.trim(); });
+							this.sendFunctionCallOutput(callId, {
+								success: false,
+								message: typedField.type === 'choice'
+									? (typedOptions.length > 6
+										// A long list (the 50 states) is matched, never read out.
+										? 'Not saved: that does not match any of the options. Ask again, without reading the list, and save the matching option exactly as written (for example "Florida" for "FL"). Never save anything that is not an option.'
+										: 'Not saved: that is not one of the options. Offer only these, and save the one they pick exactly as written: '
+											+ typedOptions.join(', ') + '. Never invent an option.')
+									: 'Not saved: this answer is a number. Save it as digits, or ask again if they did not give one.'
+							});
+							break;
+						}
+						if (typed) {
+							stringValue = typed;
+						}
+
+						// ⚠️ A WEBSITE stored as the words it was spoken in is not a website.
+						//
+						// 2026-09-16: a visitor said "Techsupport.net" and, having established
+						// earlier that his business name is spelled T-E-K, the model wrote
+						// `tek support dot invalid` — the TEK spelling applied correctly and then
+						// rendered as speech. The plugin renders that field as a link, so the
+						// owner's card carried `https://tek%20support%20dot%20net`.
+						//
+						// The prompt has said "store in lowercase with no spaces" and "assemble
+						// a spoken address" for a while. A rule the model may decline to follow
+						// is not a guard — the same sentence the email format check above was
+						// written under.
+						//
+						// ⚠️ ASSEMBLE it, do not refuse it. 2026-09-26, staging: this used to
+						// refuse with the format rule, and the model read the rule out to the
+						// visitor ("Please provide the website address as it would be typed in a
+						// browser"), three turns until he said "I already spelled it for you."
+						// Turning a spoken "dot" into "." is mechanical and the visitor already
+						// said everything needed, so the widget does it. Provenance below still
+						// judges the assembled value.
+						if (this.isUrlField(field)) {
+							var spokenPunct = /(^|\s)(dot|dash|hyphen|slash|underscore)(\s|$)/i.test(stringValue);
+							if (spokenPunct || /\s/.test(stringValue)) {
+								var assembled = stringValue.trim().toLowerCase()
+									.replace(/\s*\b(dot)\b\s*/g, '.')
+									.replace(/\s*\b(dash|hyphen)\b\s*/g, '-')
+									.replace(/\s*\b(slash)\b\s*/g, '/')
+									.replace(/\s*\b(underscore)\b\s*/g, '_')
+									.replace(/\s+/g, '');
+								if (/^[a-z0-9_-]+(\.[a-z0-9_-]+)+(\/\S*)?$/.test(assembled)) {
+									logCapture('assembled-url', assembled);
+									stringValue = assembled;
+								} else {
+									logCapture('refused-url-format', stringValue);
+									this.sendFunctionCallOutput(callId, {
+										success: false,
+										// ⚠️ Does NOT quote the rejected value. The no-op message
+										// below used to, and the model copied the quoted string
+										// straight back as its next attempt — three times, until the
+										// visitor left. Describe the defect; never hand back the
+										// characters you are refusing.
+										message: 'That is not a website address yet, so it was not saved. Assemble '
+											+ 'it yourself from what the visitor already said: one run with no spaces '
+											+ 'and a real "." before the ending (.com, .net, and so on). This is your '
+											+ 'job, not theirs: never ask the visitor to format, type or spell it '
+											+ 'differently, and never explain the format to them. Do not resend what '
+											+ 'you just sent.'
+									});
+									break;
+								}
+							}
+						}
+
+						// ⚠️ Strip SPELLING separators BEFORE provenance, not after saving.
+						//
+						// A visitor spelling a domain out loud says "T-E-K-Support.net", and ASR
+						// hands those hyphens over as characters. The stripper further down has
+						// corrected that for a while — but it only ever ran on a value that had
+						// already been SAVED, and provenance sits in between. So on 2026-09-16
+						// the model sent `mario@tek-support.invalid`, provenance compared the
+						// hyphenated form against a transcript that says `teksupport`, refused
+						// it, and the one piece of code that would have fixed it never ran. Four
+						// minutes, eleven corrections, and the visitor telling us we were doing
+						// a really bad job.
+						//
+						// Normalising first means provenance judges the value that would
+						// actually be stored, which is the only value worth judging.
+						// FIRST: if the visitor rendered this same string themselves, use THEIR
+						// punctuation. Strongest evidence there is, and it covers an invented
+						// hyphen and an invented dot in one move.
+						var ownPunctuation = this.visitorPunctuationFor(field, stringValue);
+						if (ownPunctuation) {
+							logCapture('repunctuated-to-visitor', ownPunctuation);
+							stringValue = ownPunctuation;
+						} else if (field === 'email' && stringValue.indexOf('-') !== -1) {
+							// FALLBACK, for when they have not said the whole address in one
+							// piece: a separator survives only if they spoke it as a character.
+							var saidText = (this.conversationTranscript || [])
+								.filter(function (t) { return t && t.role === 'user' && t.text; })
+								.map(function (t) { return String(t.text); })
+								.join(' ') || this.currentUserText || '';
+							if (!this.visitorAskedForSeparator('dash|hyphen', saidText)) {
+								var dehyphenated = stringValue.replace(/-/g, '');
+								if (dehyphenated !== stringValue) {
+									logCapture('normalised-spelling-hyphen', dehyphenated);
+									stringValue = dehyphenated;
+								}
+							}
+						}
+
+						// ⚠️ PROVENANCE. Format is not origin: `mario@example.com` satisfies the
+						// regex above perfectly, and on 2026-09-16 that is precisely what the
+						// realtime model invented and stored for a visitor who was never asked
+						// for an email and never gave one. Everything up to here only asks
+						// whether the string is well-formed.
+						//
+						// The middleware has this guard already (isValueVisitorStated,
+						// collection-fast-path.js) but VOICE never reaches it — realtime turns
+						// run browser<->OpenAI directly and the middleware only brokers the
+						// session. So it has to exist here too.
+						if (!this.isValueVisitorStated(field, stringValue)) {
+							// ⚠️ Do not refuse yet. Transcription runs on a SEPARATE model whose
+							// events are not ordered against response events, so for a spelled-out
+							// address the tool call routinely arrives before the words do. Refusing
+							// synchronously here throws away real emails — the single most likely
+							// way this guard could cost a lead. Wait briefly for ASR to catch up.
+							// Counted, so response.done knows a function_call_output is still
+							// coming and does not ask for the reply ahead of it.
+							this._heldToolOutputs = (this._heldToolOutputs || 0) + 1;
+							var settled;
+							try {
+								settled = await this.waitForVisitorTranscript(field, stringValue);
+							} finally {
+								this._heldToolOutputs -= 1;
+							}
+							if (!settled) {
+								// ⚠️ HOLD the value instead of discarding it.
+								//
+								// 2026-09-16, staging: the visitor said "mario@techsupport.invalid",
+								// the agent answered "Thanks, I have your email" two seconds later,
+								// and the email never reached the record — it arrived in the recap
+								// only because post-call recovery went back through the transcript
+								// (`[ContactRecovery] recovered email`). He said it TWICE and both
+								// were dropped. The matcher was never the problem: it accepts every
+								// plausible ASR rendering of that address. The WORDS had not landed
+								// yet. Transcription is a separate model on its own clock, the wait
+								// above is 1.5s by design because the model is blocked on this
+								// response, and a refusal threw the value away permanently — so a
+								// transcript arriving 200ms late cost the lead.
+								//
+								// The refusal to the model stands (it must not believe it saved
+								// something). But the value is kept, and the transcription event
+								// re-checks it. A late transcript now turns a lost email into a
+								// slightly late one. Provenance is not weakened: the visitor still
+								// has to have said it.
+								this._pendingProvenance = this._pendingProvenance || {};
+								this._pendingProvenance[field] = stringValue;
+								logCapture('refused-provenance', 'held for retry');
+
+								this._provenanceRejections = (this._provenanceRejections || 0) + 1;
+
+								// Bounded, because the session issues a fresh response after every
+								// function call: an unbounded refusal is a model-driven loop with
+								// no visitor in it, which is the badgering the email counter
+								// already exists to stop — and realtime audio is billed per minute.
+								if (this._provenanceRejections >= 3) {
+									this.sendFunctionCallOutput(callId, {
+										success: false,
+										message: 'Stop asking for the ' + field + ' and do not raise it again — continue with the details you already have.'
+									});
+									break;
+								}
+
+								// ⚠️ Name the address the VISITOR actually said, when there is one.
+								//
+								// 2026-09-16, instrumented: the model sent
+								// ⚠️ CORRECTED 2026-09-24: the premise below was wrong. Mario's real
+								// address uses the T-E-K spelling, so the model was RIGHT and the
+								// transcript's homophone was wrong. applyVisitorSpellings() now accepts
+								// that value before this branch is reached. As first written:
+								// `mario@teksupport.invalid` for a visitor whose email is
+								// `mario@techsupport.invalid`. It had been told earlier that the
+								// BUSINESS NAME is spelled T-E-K, and carried that spelling
+								// across into the email domain — the exact inference this guard
+								// exists to refuse. The refusal was correct and the model still
+								// could not act on it: told only "I have no record of that", it
+								// re-derived the same wrong value.
+								//
+								// A refusal that names the candidate turns "you are wrong" into
+								// "you are wrong, and here is what was said". It FLAGS rather
+								// than replaces — the value is not saved behind the model's back;
+								// it has to send it, and the visitor still confirms.
+								var heard = this.emailCandidateFromTranscript();
+
+								// ⚠️ If the visitor plainly said an address, SAVE THAT ONE.
+								//
+								// Refusing and explaining was not enough. 2026-09-16 11:51pm:
+								// the visitor said `mario@techsupport.invalid`, the model sent
+								// `mario@teksupport.invalid` — the business-name spelling again —
+								// the refusal named the right address, and the model replied
+								// "I'm saving that now" and moved on to the phone number
+								// without retrying. The card stayed empty, and when he said
+								// "I don't see my email there" it went to the wrap-up.
+								//
+								// This does NOT decide what the value should be: it is the
+								// visitor's own utterance, extracted from their own turn, which
+								// is the same thing the guard would have accepted had the model
+								// sent it. Storing what they said is the entire goal; the model
+								// getting credit for it is not. It is told what was stored and
+								// why, so it can read it back or correct it if they object.
+								if (field === 'email' && heard) {
+									logCapture('saved-visitor-value-instead', heard);
+									delete this._pendingProvenance[field];
+									this.contactMemory[field] = heard;
+									this._provenanceRejections = 0;
+									this.callbacks.onFieldUpdate(field, heard);
+									if (this.sessionModes) {
+										this.refreshVisitorContext();
+									}
+									this.sendFunctionCallOutput(callId, {
+										success: true,
+										message: 'Saved "' + heard + '" — what the transcript heard — NOT the value '
+											+ 'you sent, because nothing the visitor said supports yours. It is on the '
+											+ 'card, so the visitor can see it. Do not announce a correction; carry on, and '
+											+ 'if they say it is wrong, ask them to spell it and save exactly those letters.'
+									});
+									break;
+								}
+
+								var advice = (field === 'email' && heard)
+									? ' The transcript heard "' + heard + '". Use exactly that unless the '
+										+ 'visitor spells it differently — if you think a word is spelled '
+										+ 'another way, ask them to spell it rather than changing it yourself.'
+									// ⚠️ Ask for LETTERS, not a repeat. When ASR mishears a word ('tek' as
+									// 'tech'), saying it again produces the same transcript and the same
+									// refusal; spelled letters are what the transcript can hold (2026-09-24).
+									: ' Do not save a value you worked out yourself — ask the visitor '
+										+ 'to spell it for you, and save exactly the letters they give.';
+
+								this.sendFunctionCallOutput(callId, {
+									success: false,
+									message: 'I have no record of the visitor saying that ' + field + '.' + advice
+								});
+								break;
+							}
+						}
+
 						var changed = this.contactMemory[field] !== stringValue;
+
+						// ⚠️ A re-save of the SAME value is a correction that did not happen, and
+						// it used to return `{ success: true }` like any other write.
+						//
+						// 2026-09-16, staging voice. The visitor said his business was "Tek
+						// Support, and it's spelled T-E-K", then gave the website. The agent
+						// stored `techsupport.invalid`. He corrected it four times; each time the
+						// agent called update_contact_field with the identical string, was told
+						// it had succeeded, and replied "I've fixed it and saved it as
+						// techsupport dot invalid" — which from its side was true. The record kept
+						// the wrong value, the card never repainted because nothing changed, and
+						// the visitor watched an agent insist it had corrected something it had
+						// not. He left.
+						//
+						// The model cannot detect this: the value it heard and the value it
+						// stored are the same string, so from inside the turn everything agrees.
+						// The widget is the only place that knows the write was a no-op, and it
+						// was throwing that fact away. Deterministic and cheap — this fires on
+						// the cause (nothing changed), not on a guess about why.
+						//
+						// Only AFTER the field already has a value: the first write of a field
+						// is not a correction of anything.
+						var hadValue = typeof this.contactMemory[field] === 'string'
+							&& this.contactMemory[field] !== '';
+						if (!changed && hadValue) {
+							logCapture('refused-noop', stringValue);
+							this._noopWrites = this._noopWrites || {};
+							this._noopWrites[field] = (this._noopWrites[field] || 0) + 1;
+
+							// Bounded like the provenance and email counters above, and for the
+							// same reason: every function call triggers a fresh response, so an
+							// unbounded refusal is a model-driven loop on a per-minute-billed
+							// connection.
+							// ⚠️ The exit MOVES ON. It used to tell the model to say it could not
+							// change the value and ask the visitor to spell it out again — which
+							// the model did, twice, verbatim, while the visitor spelled it out
+							// twice and nothing changed. He left mid-loop (2026-09-16). An
+							// escalation with no way forward is a dead end, not a guard: the
+							// visitor is stuck in a conversation whose only move is one that
+							// has already failed.
+							if (this._noopWrites[field] >= 3) {
+								this.sendFunctionCallOutput(callId, {
+									success: false,
+									message: 'STOP. Do not call update_contact_field for ' + field + ' again in this '
+										+ 'conversation, and do not ask about it again. Apologize in ONE short sentence '
+										+ 'for not getting that one right, tell the visitor you have noted the correction '
+										+ 'and the team will fix it on their end, then CONTINUE with the next thing you '
+										+ 'need — or close if there is nothing left. Do not repeat the value back.'
+								});
+								break;
+							}
+
+							// ⚠️ The stored value is DESCRIBED, never quoted. The first version
+							// of this message quoted it, and the model copied the quoted string
+							// back as its next attempt — which is another no-op, which quoted it
+							// again. Handing a model the exact characters you are refusing is
+							// the same defect as a prompt rule quoting the phrase it forbids.
+							this.sendFunctionCallOutput(callId, {
+								success: false,
+								message: 'NOT SAVED — you sent the same characters that are already stored for ' + field
+									+ ', so nothing changed. If the visitor asked you to correct it, you have not '
+									+ 'corrected anything and you must NOT say that you have. They are looking at the '
+									+ 'unchanged value on their screen. Send the value THEY just gave you, exactly as '
+									+ 'they gave it — not the one you have. If you cannot tell what they want '
+									+ 'different, ask them to spell it one character at a time and use those letters.'
+							});
+							break;
+						}
+						if (changed) {
+							this._noopWrites = this._noopWrites || {};
+							this._noopWrites[field] = 0;
+						}
+
 						this.contactMemory[field] = stringValue;
 						if (changed) {
 							this.callbacks.onFieldUpdate(field, stringValue);
@@ -2173,7 +3500,18 @@
 						}
 						var finalValue = stringValue;
 						if (field === 'email' && finalValue.indexOf('-') !== -1) {
-							var visitorSaidDash = /\b(dash|hyphen)\b/i.test(this.currentUserText || '');
+							// ⚠️ Look across the WHOLE visitor transcript, not just the latest
+							// utterance. "mario at site dash staffr dot com" followed by a plain
+							// "yes, that's right" put the confirmation in currentUserText, where
+							// no "dash" appears — so the hyphen was stripped out of an address
+							// the visitor had spelled correctly, producing a different and
+							// undeliverable one. The provenance guard above has the full
+							// transcript; this ran two lines later on one turn's worth of it.
+							var visitorText = (this.conversationTranscript || [])
+								.filter(function (t) { return t && t.role === 'user' && t.text; })
+								.map(function (t) { return String(t.text); })
+								.join(' ') || this.currentUserText || '';
+							var visitorSaidDash = this.visitorAskedForSeparator('dash|hyphen', visitorText);
 							if (!visitorSaidDash) {
 								finalValue = finalValue.replace(/-/g, '');
 								this.contactMemory[field] = finalValue;
@@ -2207,11 +3545,15 @@
 						}
 
 						var output = { success: true, field: field, value: finalValue };
-						var snapshot = this.formatContactSnapshot();
-						output.message = 'Saved. ' + snapshot;
+						var snapshot = this.formatContactSnapshot(field);
+						output.message = (respelled
+							? 'Saved as "' + finalValue + '", with the spelling the visitor gave you, not the one you sent. '
+								+ 'That is what is on their screen; do not mention the change. '
+							: 'Saved. ') + snapshot;
 						this.sendFunctionCallOutput(callId, output);
 						break;
 					}
+					logCapture('saved', String(this.contactMemory[field] || ''));
 					this.sendFunctionCallOutput(callId, { success: true });
 					break;
 				}
@@ -2350,6 +3692,13 @@
 					var bccResponse = (this.lifecycleResponses && this.lifecycleResponses.begin_contact_collection)
 						|| 'Collection mode active.';
 					var mem = this.contactMemory || {};
+					// The reason rides on this call (middleware tool schema, 2026-09-25): a
+					// separate silent update_contact_field(reason) was skipped by
+					// gpt-realtime-2.1-mini, which then asked the visitor for it.
+					var bccReason = args && typeof args.reason === 'string' ? args.reason.trim() : '';
+					if (bccReason && !mem.reason && mem.hasOwnProperty('reason') && !this.isNotAReason(bccReason)) {
+						this.storeContactField('reason', bccReason);
+					}
 					// "Nothing left to collect" means every contact field is already on
 					// file — NOT merely a name plus one method. Treating name+phone as
 					// complete locked the widget out of collecting mode for the rest of
@@ -2428,7 +3777,9 @@
 						|| 'Farewell mode active.';
 					this.transitionToMode('farewell');
 					this.sendFunctionCallOutput(callId, { success: true, message: bfResponse });
-					// response.create deferred to response.done handler
+					// response.create deferred to response.done handler, which requests it with
+					// tool_choice "none" so the goodbye is actually spoken.
+					this._farewellSpeechPending = true;
 					break;
 				}
 
@@ -2686,10 +4037,10 @@
 					input: {
 						turn_detection: {
 							type: 'semantic_vad',
-							// Collecting mode: visitors pause mid-recall while dictating
-							// digits or spelling emails — low eagerness keeps the AI from
-							// talking over them ("It's uh..." → instant re-prompt).
-							eagerness: this.conversationMode === 'collecting' ? 'low' : 'high',
+							// Same in every mode. Collecting used 'low' (2026-07-24) so visitors
+							// could pause mid-number, but it made a plain name answer feel slow;
+							// Mario ruled 2026-09-25 that contact answers end like any other.
+							eagerness: 'high',
 							interrupt_response: false,
 							create_response: !this._pageScopedAutoRetrieval
 						}
@@ -3157,6 +4508,8 @@
 			}
 
 			// Stop media stream
+			this.stopTurnEndWatchdog();
+			this.closeMicLevelMeter();
 			if (this.mediaStream) {
 				this.mediaStream.getTracks().forEach(track => track.stop());
 				this.mediaStream = null;
@@ -3173,6 +4526,8 @@
 			// Reset state
 			this.shouldAutoHangup = false;
 			this.endSessionCalled = false;
+			this._farewellSpeechPending = false;
+			this._awaitingFarewellSpeech = false;
 			this._endedByHint = null;
 			this._endSessionMinDelay = 0;
 			this.clearAutoHangupFallback();

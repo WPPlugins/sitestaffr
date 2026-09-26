@@ -311,6 +311,86 @@
 }
 
 /* ===========================
+   GUIDED FORM MODAL (#249)
+   ===========================
+
+   Neon is the one preset that survives to render time, so it is the one that has to reach the
+   form modal. Everything here is a token read — no new colour is decided in this file.
+
+   ⚠️ A DESCENDANT selector, unlike the panel and landing card above, which carry
+   `.sitestaffr-theme-neon` on themselves. The class sits on `.sitestaffr-button-container` and
+   the modal is its child (it stays nested so it keeps inheriting the button's inline
+   custom properties — see public/css/sitestaffr-button-widget.css). */
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-card {
+	background: var(--neon-surface);
+	border: 1px solid var(--neon-line);
+	color: var(--neon-ink);
+	/* ⚠️ No scrim here. The backdrop was briefly a `0 0 0 100vmax` spread shadow on the card,
+	   and this rule still carried its own copy after the base stylesheet moved to a real
+	   backdrop element — which stacked BOTH under Neon and dimmed the page twice. */
+	box-shadow:
+		0 18px 50px rgba(0, 0, 0, 0.45),
+		inset 0 0 var(--neon-blur-inset) rgba(var(--neon-rgb), 0.28);
+}
+
+/* The backdrop element itself. Without this a dark Neon widget is dimmed with the neutral
+   grey scrim, which is the "reads as a bug" case the old rule existed to avoid. */
+.sitestaffr-theme-neon .sitestaffr-onboarding-backdrop {
+	background: rgba(3, 12, 17, 0.62);
+	backdrop-filter: blur(2px);
+}
+
+/* The dismiss control is near-black by default — invisible on Neon's dark surface. */
+.sitestaffr-theme-neon .sitestaffr-onboarding-close {
+	color: var(--neon-ink-muted);
+}
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-close:hover,
+.sitestaffr-theme-neon .sitestaffr-onboarding-close:focus-visible {
+	background: rgba(var(--neon-rgb), 0.14);
+	color: var(--neon-ink);
+}
+
+/* `> h3` for the same reason as the base stylesheet: the completion title is an `h3` inside the
+   panel, and matching it by descent would outrank its own rule. Here it happens to want the same
+   colour and is named on the next line anyway — scoped so it stays that way by intent rather
+   than by luck. */
+.sitestaffr-theme-neon .sitestaffr-onboarding-card > h3,
+.sitestaffr-theme-neon .sitestaffr-onboarding-success__title {
+	color: var(--neon);
+}
+
+/* The live-state strip (#287). Its default surface is a light grey wash, which on Neon's dark
+   modal reads as a hole punched in the card. The graphic takes the glow rather than the flat
+   `--widget-bg-color`, for the same reason the heading does: on Neon the glow IS the brand
+   colour, and the raw accent beside it looks like a second, wrong one. */
+.sitestaffr-theme-neon .sitestaffr-onboarding-status {
+	background: var(--neon-surface-2);
+}
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-status__label {
+	color: var(--neon-ink);
+}
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-status__wave span,
+.sitestaffr-theme-neon .sitestaffr-onboarding-status__dots span {
+	background: var(--neon);
+}
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-field {
+	border-bottom-color: var(--neon-hairline);
+}
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-label {
+	color: var(--neon-ink);
+}
+
+.sitestaffr-theme-neon .sitestaffr-onboarding-value {
+	color: var(--neon-ink-muted);
+}
+
+/* ===========================
    CONTACT FORM
    =========================== */
 

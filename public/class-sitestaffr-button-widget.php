@@ -249,12 +249,9 @@ class SiteStaffr_Button_Widget {
 			$mode = 'voice';
 		}
 
-		// Override to text-only when voice minutes are exhausted.
-		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) ) {
-			$balance = SiteStaffr_Billing_State::get_minutes_balance();
-			if ( is_array( $balance ) && 0 === (int) $balance['total'] ) {
-				$mode = 'text';
-			}
+		// Override to text-only when voice minutes are exhausted (never for an exempt site).
+		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::voice_exhausted() ) {
+			$mode = 'text';
 		}
 
 		$sounds_enabled = ( 'off' !== sanitize_key( $atts['sounds'] ) );
@@ -364,9 +361,10 @@ class SiteStaffr_Button_Widget {
 			$classes[] = 'sitestaffr-button--hero';
 		}
 
-		$preset_contact_fields = isset( $preset['contact_fields'] ) && is_array( $preset['contact_fields'] )
-			? $preset['contact_fields']
-			: array();
+		// ⚠️ Resolved through the ONE resolver, not read off the record. A button may be on a
+		// Guided Form or still on its pre-Forms `contact_fields` list, and nothing downstream —
+		// the card, the browser's contact memory, the signed payload — should have to know which.
+		$preset_contact_fields = SiteStaffr_Buttons::collected_fields( $preset );
 
 		// Build button HTML
 		ob_start();
@@ -383,7 +381,7 @@ class SiteStaffr_Button_Widget {
 		     // standard four, and show the captured value on screen. Without them a declared
 		     // field is asked for, answered, and dropped by the browser.
 		     ?>
-		     data-contact-fields="<?php echo esc_attr( wp_json_encode( array_values( $preset_contact_fields ) ) ); ?>"
+		     data-contact-fields="<?php echo esc_attr( wp_json_encode( SiteStaffr_Form_Fields::wire( $preset_contact_fields ) ) ); ?>"
 		     <?php
 		     // Per-button greeting. `sitestaffr_button_data` is localized once per PAGE, so the
 		     // site-wide greeting there cannot differ between two buttons on the same page —
@@ -392,7 +390,31 @@ class SiteStaffr_Button_Widget {
 		     ?>
 		     data-greeting="<?php echo esc_attr( SiteStaffr_Buttons::resolved_greeting( $preset ) ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
-		     style="--widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background ); ?>; --widget-icon-color: <?php echo esc_attr( $text_color ); ?>">
+		     <?php
+		     // ⚠️ An EMPTY custom property is not the same as an absent one, and the difference
+		     // is invisible until something consumes it with a fallback. `sanitize_hex_color()`
+		     // returns '' for a malformed value, and `--widget-bg-color: ;` makes every
+		     // `var(--widget-bg-color, #1FB6CC)` invalid at computed-value time — the fallback
+		     // does NOT apply, because the property IS set, just to nothing. The modal's border
+		     // and heading would silently vanish rather than fall back. Omit instead of emitting
+		     // empty, so the fallback is reachable.
+		     $sitestaffr_style_vars = array();
+		     if ( ! empty( $background_color ) ) {
+		         $sitestaffr_style_vars[] = '--widget-bg-color: ' . $background_color;
+		     }
+		     if ( ! empty( $hover_background ) ) {
+		         $sitestaffr_style_vars[] = '--widget-hover-bg-color: ' . $hover_background;
+		     }
+		     if ( ! empty( $text_color ) ) {
+		         $sitestaffr_style_vars[] = '--widget-icon-color: ' . $text_color;
+		     }
+		     $sitestaffr_style_attr = implode( '; ', $sitestaffr_style_vars );
+		     if ( '' !== $sitestaffr_style_attr ) {
+		         $sitestaffr_style_attr .= ';';
+		     }
+		     $sitestaffr_style_attr .= $neon_vars;
+		     ?>
+		     style="<?php echo esc_attr( $sitestaffr_style_attr ); ?>">
 
 			<button type="button"
 			        class="<?php echo esc_attr( implode( ' ', $classes ) ); ?>"
@@ -447,31 +469,110 @@ class SiteStaffr_Button_Widget {
 
 			<!-- Audio Element (hidden) -->
 			<audio class="sitestaffr-button-audio" style="display: none;"></audio>
-		</div>
 
 		<?php
 		// ⚠️ The card is driven by what the button DECLARED, not by the key `onboarding`. It used
 		// to render five fixed rows for that one key, so a button collecting anything else showed
 		// the visitor nothing, and the onboarding rows were right only by coincidence.
+		//
+		// ⚠️ It renders INSIDE `.sitestaffr-button-container`, and that is load-bearing, not
+		// tidiness. The container is the only element carrying the button's resolved style as
+		// inline custom properties (`--widget-bg-color` and the `--neon-*` set) and the
+		// `sitestaffr-theme-neon` class. Custom properties and descendant selectors both work
+		// down the DOM only, so as a SIBLING — which is what it was until #249 — the card could
+		// never read either: its accent silently fell back to the old hardcoded teal and the
+		// whole neon block was dead CSS. Both failures are invisible on a site whose button
+		// happens to be teal, which is ours.
+		//
+		// Moving it does not change where it appears, because it is `position: fixed`. The JS
+		// still finds it: `container.parentElement.querySelector()` searches that subtree, which
+		// contains the container.
 		if ( ! empty( $preset_contact_fields ) ) :
+			$card_copy       = self::card_copy( $preset );
+			$card_heading    = $card_copy['heading'];
+			$success_title   = $card_copy['title'];
+			$success_message = $card_copy['message'];
 			?>
-		<div class="sitestaffr-onboarding-card" hidden>
-			<h3><?php echo esc_html__( 'Your Details', 'sitestaffr' ); ?></h3>
+		<div class="sitestaffr-onboarding-backdrop" hidden></div>
+		<?php
+		// ⚠️ `role="dialog"` and deliberately no modality attribute. It would tell a screen reader to
+		// hide the rest of the page, which is only honest if focus is actually moved into the
+		// dialog and trapped there. We move focus in and restore it on close, but we do not
+		// trap it — so claiming modality would leave a screen-reader user with the page hidden
+		// and their focus outside it, which is worse than not claiming it at all.
+		?>
+		<div class="sitestaffr-onboarding-card" role="dialog"
+		     aria-label="<?php echo esc_attr( $card_heading ); ?>" hidden>
+			<?php
+			// ⚠️ The card had no dismiss control at all, because until #249 it was an inline
+			// panel under the button rather than something covering it. As a modal it hid the
+			// only control that could end the conversation — and on a COMPLETED flow it stays
+			// up to show the success state, so the visitor was sealed in with no way out.
+			?>
+			<button type="button" class="sitestaffr-onboarding-close"
+			        aria-label="<?php esc_attr_e( 'Close', 'sitestaffr' ); ?>">&times;</button>
+			<h3><?php echo esc_html( $card_heading ); ?></h3>
+			<?php
+			// ⚠️ The live conversation state renders HERE while this card is open, and the button
+			// stops rendering it — see `_applyButtonState()` in the widget JS. Every signal that
+			// the agent is listening, thinking, searching or speaking used to live on the button
+			// alone, which was correct while the card was an inline panel sitting under it. Once
+			// the card became a viewport-sized modal (#249) the button went behind a backdrop, so
+			// a visitor answering questions got no signal at all that anything was happening.
+			// Mario, #287, after his first real run: "we should probably deactivate the buttons
+			// states whenever a form goes into modal view and we should make an animation above
+			// the form itself with those states."
+			//
+			// Hidden until a conversation is actually running — the card can be opened by a
+			// recovered field with nothing in flight, and a strip claiming "Listening..." then
+			// would be a lie told in an animation.
+			//
+			// ⚠️ NOT a live region, deliberately. This is a VOICE conversation: a screen reader
+			// announcing "Speaking…" every turn talks over the agent that is speaking, which is
+			// the one thing a blind visitor cannot afford here. The label is real text and
+			// reachable; it just is not shouted. The graphic beside it is a picture of that same
+			// label, so it is aria-hidden.
+			?>
+			<div class="sitestaffr-onboarding-status" hidden>
+				<span class="sitestaffr-onboarding-status__viz" aria-hidden="true">
+					<span class="sitestaffr-onboarding-status__wave"><span></span><span></span><span></span><span></span><span></span></span>
+					<span class="sitestaffr-onboarding-status__dots"><span></span><span></span><span></span></span>
+				</span>
+				<span class="sitestaffr-onboarding-status__label"></span>
+			</div>
 			<?php foreach ( $preset_contact_fields as $preset_field ) : ?>
 				<?php
-				$field_key = isset( $preset_field['key'] ) ? sanitize_key( $preset_field['key'] ) : '';
-				if ( '' === $field_key ) {
-					continue;
-				}
-				// The owner's own wording is written for the AI to SAY ("their business name"),
-				// which reads oddly as a label, so strip the leading possessive.
-				$field_label = isset( $preset_field['label'] ) && '' !== $preset_field['label']
-					? preg_replace( '/^(their|your)\s+/i', '', $preset_field['label'] )
-					: str_replace( '_', ' ', $field_key );
+				$field_key = $preset_field['key'];
+				// ⚠️ The label comes from the RESOLVED descriptor, which already carries either
+				// the type's own wording or the owner's. It used to be re-derived here by
+				// stripping a leading possessive off prose written for the AI to say — one more
+				// place that had to guess at a field's presentation, and one more place to keep
+				// in step. The type decides now, in a single library.
+				$field_label = $preset_field['label'];
 				?>
-				<div class="sitestaffr-onboarding-field" data-field="<?php echo esc_attr( $field_key ); ?>">
-					<span class="sitestaffr-onboarding-label"><?php echo esc_html( ucfirst( $field_label ) ); ?></span>
+				<div class="sitestaffr-onboarding-field"
+				     data-field="<?php echo esc_attr( $field_key ); ?>"
+				     data-render="<?php echo esc_attr( $preset_field['card_render'] ); ?>">
+					<span class="sitestaffr-onboarding-label"><?php echo esc_html( $field_label ); ?></span>
 					<span class="sitestaffr-onboarding-value"></span>
+					<?php
+					// A Choice shows its options on the card (Mario, 2026-09-26: "it didn't display the
+					// options for like a selection"). Shown, not clickable: see _markChosenOption().
+					$field_options = ( 'choice' === $preset_field['type'] && ! empty( $preset_field['settings']['options'] ) && is_array( $preset_field['settings']['options'] ) )
+						? $preset_field['settings']['options']
+						: array();
+					// A long list (fifty states) shows only the answer, not fifty pills.
+					if ( count( $field_options ) > SiteStaffr_Form_Fields::LIST_ALOUD_MAX ) {
+						$field_options = array();
+					}
+					if ( ! empty( $field_options ) ) :
+						?>
+						<div class="sitestaffr-onboarding-options" aria-label="<?php echo esc_attr( $field_label ); ?>">
+							<?php foreach ( $field_options as $field_option ) : ?>
+								<span class="sitestaffr-onboarding-option" data-value="<?php echo esc_attr( $field_option ); ?>"><?php echo esc_html( $field_option ); ?></span>
+							<?php endforeach; ?>
+						</div>
+					<?php endif; ?>
 				</div>
 			<?php endforeach; ?>
 			<div class="sitestaffr-onboarding-success" hidden>
@@ -481,14 +582,64 @@ class SiteStaffr_Button_Widget {
 						<path d="M14 24l7 7 13-13" stroke="#10b981" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" class="sitestaffr-checkmark-check"/>
 					</svg>
 				</div>
-				<h3 class="sitestaffr-onboarding-success__title"><?php echo esc_html__( "You're all set!", 'sitestaffr' ); ?></h3>
-				<p class="sitestaffr-onboarding-success__text"><?php echo esc_html__( 'Our team will reach out soon to get your voice agent live. Get ready for something awesome!', 'sitestaffr' ); ?></p>
+				<h3 class="sitestaffr-onboarding-success__title"><?php echo esc_html( $success_title ); ?></h3>
+				<?php
+				// ⚠️ This copy ships in EVERY customer's widget, so it cannot describe OUR
+				// product. It used to read "Our team will reach out soon to get your voice
+				// agent live" — a dental patient finishing an appointment request was told
+				// about their voice agent going live. It is the same defect as the "thanks
+				// for your interest in SiteStaffr!" line fixed in the chat panel in 1.50.1;
+				// it survived here because this panel renders from the shortcode.
+				//
+				// The default now says only what is true of any form on any site. A form's
+				// own completion copy overrides it.
+				?>
+				<p class="sitestaffr-onboarding-success__text"><?php echo esc_html( $success_message ); ?></p>
 			</div>
 		</div>
 		<?php endif; ?>
+		</div>
 
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * The card heading and the completion panel's title and message.
+	 *
+	 * ⚠️ **Every string here ships in every customer's widget, so none of them may describe
+	 * SiteStaffr.** The completion message used to read *"Our team will reach out soon to get
+	 * your voice agent live"* — a dental practice's patient finishing an appointment request
+	 * was told about their voice agent going live. It is the same defect class as the
+	 * *"thanks for your interest in SiteStaffr!"* line found in the chat panel and fixed in
+	 * 1.50.1; this panel renders from the shortcode instead, so that fix never reached it.
+	 *
+	 * Defaults say only what is true of any form on any site. A Guided Form overrides them per
+	 * slot, so an owner writes their own completion copy in a text box rather than in an
+	 * instruction — which is the difference between a control and a prompt.
+	 *
+	 * @since 1.54.2
+	 * @param array $preset Resolved button record.
+	 * @return array{heading:string,title:string,message:string}
+	 */
+	public static function card_copy( $preset ) {
+		$defaults = array(
+			'heading' => __( 'Your details', 'sitestaffr' ),
+			'title'   => __( "You're all set", 'sitestaffr' ),
+			'message' => __( "Thanks — we've got your details and someone will be in touch soon.", 'sitestaffr' ),
+		);
+
+		$form   = SiteStaffr_Buttons::resolve_form( $preset );
+		$stored = null !== $form ? SiteStaffr_Forms::card_copy( $form ) : array();
+
+		$out = array();
+
+		foreach ( $defaults as $slot => $fallback ) {
+			$value       = isset( $stored[ $slot ] ) ? trim( (string) $stored[ $slot ] ) : '';
+			$out[ $slot ] = '' !== $value ? $value : $fallback;
+		}
+
+		return $out;
 	}
 
 	/**

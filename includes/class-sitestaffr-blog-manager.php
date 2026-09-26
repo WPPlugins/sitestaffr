@@ -1149,9 +1149,13 @@ class SiteStaffr_Blog_Manager {
      * separately from posts so a site that publishes daily cannot push its
      * marketing pages out of the window.
      *
+     * 50 so a site with a page per industry or service fits (sitestaffr.com
+     * has 20+ /for/ pages alone). Posts + pages must stay within the
+     * middleware's 100-item existing_content cap.
+     *
      * @since 1.37.1
      */
-    const LINK_CANDIDATE_PAGE_LIMIT = 25;
+    const LINK_CANDIDATE_PAGE_LIMIT = 50;
 
     /**
      * Build the internal-link candidate list (published content + signals).
@@ -1591,6 +1595,105 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Move one live topic to the front of the queue so it is written next (the
+     * owner picked it from the full list). A reserve topic enters the visible slate;
+     * if that overfills the slate, the LAST visible topic goes back to the FRONT of
+     * the reserve, so it is the first promoted again. Pure: returns the new queue,
+     * or null when the id is not a live row.
+     *
+     * @since 1.55.0
+     * @param array  $queue    Topic queue rows.
+     * @param string $topic_id Topic UUID.
+     * @param int    $slate    Visible slate size.
+     * @return array|null
+     */
+    public static function reorder_write_next( $queue, $topic_id, $slate ) {
+        $history    = array();
+        $actionable = array();
+        $reserve    = array();
+        $picked     = null;
+        foreach ( array_values( (array) $queue ) as $row ) {
+            $status = isset( $row['status'] ) ? $row['status'] : '';
+            $is_it  = isset( $row['id'] ) && $row['id'] === $topic_id;
+            if ( in_array( $status, array( 'queued', 'approved' ), true ) ) {
+                if ( $is_it ) {
+                    $picked = $row;
+                } else {
+                    $actionable[] = $row;
+                }
+            } elseif ( 'reserve' === $status ) {
+                if ( $is_it ) {
+                    $picked = $row;
+                } else {
+                    $reserve[] = $row;
+                }
+            } else {
+                $history[] = $row;
+            }
+        }
+        if ( null === $picked ) {
+            return null;
+        }
+        $picked['status'] = 'approved';
+        array_unshift( $actionable, $picked );
+        while ( count( $actionable ) > max( 1, (int) $slate ) ) {
+            $bumped           = array_pop( $actionable );
+            $bumped['status'] = 'reserve';
+            array_unshift( $reserve, $bumped );
+        }
+        return array_merge( $history, $actionable, $reserve );
+    }
+
+    /**
+     * Persist reorder_write_next for one topic.
+     *
+     * @since 1.55.0
+     * @param string $topic_id Topic UUID.
+     * @return bool Whether the topic was a live row.
+     */
+    public static function write_topic_next( $topic_id ) {
+        $queue = self::get_topic_queue();
+
+        // A reserve topic can sit unpromoted long enough for its title to get
+        // published through another path (promote_from_reserve guards this at
+        // draw time, but Write next picks a specific row directly and bypassed
+        // it). If the picked row's title is already published, supersede it
+        // instead of putting a duplicate into the slate.
+        $published = array();
+        foreach ( self::get_all_published_titles( 300 ) as $title ) {
+            $published[ strtolower( trim( (string) $title ) ) ] = true;
+        }
+        foreach ( $queue as $i => $row ) {
+            if ( ! isset( $row['id'] ) || $row['id'] !== $topic_id ) {
+                continue;
+            }
+            // Only a live row (queued/approved/reserve) can be "already
+            // published" out from under Write next — a stale click on a
+            // history row (used/skipped/superseded) must not flip it to
+            // superseded, which would drop it from previous-topics dedup.
+            $status = isset( $row['status'] ) ? $row['status'] : '';
+            if ( ! in_array( $status, array( 'queued', 'approved', 'reserve' ), true ) ) {
+                break;
+            }
+            $title_key = strtolower( trim( isset( $row['topic'] ) ? (string) $row['topic'] : '' ) );
+            if ( '' !== $title_key && isset( $published[ $title_key ] ) ) {
+                $queue[ $i ]['status'] = 'superseded';
+                self::save_topic_queue( $queue );
+                self::replace_consumed_topic();
+                return false;
+            }
+            break;
+        }
+
+        $queue = self::reorder_write_next( $queue, $topic_id, self::VISIBLE_SLATE );
+        if ( null === $queue ) {
+            return false;
+        }
+        self::save_topic_queue( $queue );
+        return true;
+    }
+
+    /**
      * Pop the oldest actionable topic, marking it used.
      *
      * Accepts legacy 'queued' entries (from the removed manual-approval mode)
@@ -1718,6 +1821,19 @@ class SiteStaffr_Blog_Manager {
             return 0;
         }
 
+        // The AI call above takes 30-60s. Re-read the queue and pool counts now
+        // rather than reusing the pre-call copy: a Write next / Skip / Edit made
+        // while the batch was planning would otherwise be silently reverted when
+        // we write back the stale copy below (and a reserve row someone just
+        // picked via Write next could get wrongly marked superseded next).
+        // sitestaffr_settings is autoloaded, so within this request get_option()
+        // is served from the in-memory alloptions cache — flush it first or the
+        // "re-read" below just returns the same pre-call copy.
+        wp_cache_delete( 'alloptions', 'options' );
+        wp_cache_delete( 'sitestaffr_settings', 'options' );
+        $queue = self::get_topic_queue();
+        $pool  = self::count_topic_pool();
+
         // The new plan supersedes any stale reserve rows (visible topics stay).
         foreach ( $queue as &$stale ) {
             if ( isset( $stale['status'] ) && 'reserve' === $stale['status'] ) {
@@ -1733,16 +1849,19 @@ class SiteStaffr_Blog_Manager {
             if ( empty( $suggestion['topic'] ) || empty( $suggestion['keyword'] ) ) {
                 continue;
             }
-            $queue[] = array(
-                'id'         => wp_generate_uuid4(),
-                'topic'      => sanitize_text_field( $suggestion['topic'] ),
-                'keyword'    => sanitize_text_field( $suggestion['keyword'] ),
-                'rationale'  => isset( $suggestion['rationale'] ) ? sanitize_text_field( $suggestion['rationale'] ) : '',
-                'pillar'     => isset( $suggestion['pillar'] ) ? sanitize_text_field( $suggestion['pillar'] ) : '',
-                'shape'      => isset( $suggestion['shape'] ) ? sanitize_text_field( $suggestion['shape'] ) : '',
-                'status'     => $added < $slate_room ? 'approved' : 'reserve',
-                'created_at' => current_time( 'mysql' ),
-                'used_at'    => null,
+            $queue[] = array_merge(
+                array(
+                    'id'         => wp_generate_uuid4(),
+                    'topic'      => sanitize_text_field( $suggestion['topic'] ),
+                    'keyword'    => sanitize_text_field( $suggestion['keyword'] ),
+                    'rationale'  => isset( $suggestion['rationale'] ) ? sanitize_text_field( $suggestion['rationale'] ) : '',
+                    'pillar'     => isset( $suggestion['pillar'] ) ? sanitize_text_field( $suggestion['pillar'] ) : '',
+                    'shape'      => isset( $suggestion['shape'] ) ? sanitize_text_field( $suggestion['shape'] ) : '',
+                    'status'     => $added < $slate_room ? 'approved' : 'reserve',
+                    'created_at' => current_time( 'mysql' ),
+                    'used_at'    => null,
+                ),
+                self::topic_row_extras( $suggestion )
             );
             $added++;
         }
@@ -1780,6 +1899,73 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
+     * Audience and hub for a stored topic row. The planner names who each topic
+     * is for (the owner filters Upcoming Topics by it) and which existing page it
+     * links back to; both used to be dropped on storage.
+     *
+     * @param array $suggestion One topic from the middleware.
+     * @return array { audience: string, hub: string, search_query: string }
+     */
+    public static function topic_row_extras( $suggestion ) {
+        $audience = isset( $suggestion['audience'] ) ? sanitize_text_field( $suggestion['audience'] ) : '';
+        $hub      = isset( $suggestion['hub'] ) ? esc_url_raw( (string) $suggestion['hub'] ) : '';
+        // The real Google search a topic was built on (#307), shown as "From Google searches".
+        $search_query = isset( $suggestion['search_query'] ) ? sanitize_text_field( $suggestion['search_query'] ) : '';
+        return array(
+            'audience'     => function_exists( 'mb_substr' ) ? mb_substr( $audience, 0, 60, 'UTF-8' ) : substr( $audience, 0, 60 ),
+            'hub'          => $hub,
+            'search_query' => function_exists( 'mb_substr' ) ? mb_substr( $search_query, 0, 200, 'UTF-8' ) : substr( $search_query, 0, 200 ),
+        );
+    }
+
+    /**
+     * Audience names already on live topics, sent back so the planner reuses them
+     * and the filter's options don't drift between batches.
+     *
+     * @param array $queue Topic queue rows.
+     * @return string[]
+     */
+    public static function collect_audience_names( $queue ) {
+        $names = array();
+        foreach ( (array) $queue as $row ) {
+            $status = isset( $row['status'] ) ? $row['status'] : '';
+            $name   = isset( $row['audience'] ) ? trim( (string) $row['audience'] ) : '';
+            if ( '' === $name || ! in_array( $status, array( 'queued', 'approved', 'reserve' ), true ) ) {
+                continue;
+            }
+            $key = strtolower( $name );
+            if ( ! isset( $names[ $key ] ) ) {
+                $names[ $key ] = $name;
+            }
+        }
+        return array_slice( array_values( $names ), 0, 50 );
+    }
+
+    /**
+     * Existing-content items for the topic planner: title, url, type, excerpt.
+     *
+     * The planner treats pages (any non-post type) as hubs and plans posts that
+     * link back to them, so it needs the type to tell a page from a post and
+     * the excerpt to know what a bare title like "Pest Control" is about.
+     * Sending title + url alone left every page looking like a post.
+     *
+     * @param array $candidates Rows from get_existing_content_candidates().
+     * @return array<int,array>
+     */
+    public static function topic_existing_payload( $candidates ) {
+        $existing = array();
+        foreach ( (array) $candidates as $item ) {
+            $existing[] = array(
+                'title'   => $item['title'],
+                'url'     => $item['url'],
+                'type'    => isset( $item['type'] ) ? $item['type'] : 'post',
+                'excerpt' => isset( $item['excerpt'] ) ? (string) $item['excerpt'] : '',
+            );
+        }
+        return $existing;
+    }
+
+    /**
      * Shared request context for the middleware's stateless topic suggester.
      *
      * @since 1.24.0
@@ -1790,10 +1976,7 @@ class SiteStaffr_Blog_Manager {
     private static function build_topic_request_args( $blog_settings, $queue ) {
         $settings = get_option( 'sitestaffr_settings', array() );
 
-        $existing = array();
-        foreach ( self::get_existing_content_candidates() as $item ) {
-            $existing[] = array( 'title' => $item['title'], 'url' => $item['url'] );
-        }
+        $existing = self::topic_existing_payload( self::get_existing_content_candidates() );
 
         $previous = array();
         foreach ( $queue as $topic ) {
@@ -1826,9 +2009,12 @@ class SiteStaffr_Blog_Manager {
             'existing_content' => $existing,
             'existing_titles'  => self::get_all_published_titles( 200 ),
             'previous_topics'  => $previous,
+            // The site's own Google searches via Site Kit (#307); empty without it.
+            'search_demand'    => SiteStaffr_Google_Searches::rows_for_request(),
             'preferences'      => array(
-                'tone'     => isset( $blog_settings['tone'] ) ? $blog_settings['tone'] : 'professional',
-                'language' => isset( $blog_settings['language'] ) ? $blog_settings['language'] : 'en',
+                'tone'           => isset( $blog_settings['tone'] ) ? $blog_settings['tone'] : 'professional',
+                'language'       => isset( $blog_settings['language'] ) ? $blog_settings['language'] : 'en',
+                'audience_names' => self::collect_audience_names( $queue ),
             ),
         );
     }

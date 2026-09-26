@@ -3,7 +3,7 @@
  * Plugin Name: SiteStaffr
  * Plugin URI: https://sitestaffr.com
  * Description: AI chat and voice agent for WordPress. Visitors can type or talk, your agent answers from your own website content, and every conversation is saved with a transcript, a summary, and suggested follow-up.
- * Version: 1.54.0
+ * Version: 1.55.0
  * Author: SiteStaffr
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,7 +25,7 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * Current plugin version.
  */
-define( 'SITESTAFFR_VERSION', '1.54.0' );
+define( 'SITESTAFFR_VERSION', '1.55.0' );
 define( 'SITESTAFFR_DAILY_GEN_LIMIT', 10 );
 
 /**
@@ -56,6 +56,8 @@ define( 'SITESTAFFR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 $_sitestaffr_boot_files = array(
 	'includes/class-sitestaffr-logger.php'      => 'SiteStaffr_Logger',
 	'includes/class-sitestaffr-buttons.php'     => 'SiteStaffr_Buttons',
+	'includes/class-sitestaffr-form-fields.php' => 'SiteStaffr_Form_Fields',
+	'includes/class-sitestaffr-forms.php'       => 'SiteStaffr_Forms',
 	'includes/class-sitestaffr.php'             => 'SiteStaffr',
 	// Empty class name = check the file is there, but never assert it loaded. The
 	// deactivator is required inside the is_admin() branch below and legitimately does not
@@ -335,6 +337,15 @@ require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-logger.php';
  * Loaded in every context, not just admin: the shortcode resolves presets on the front end.
  */
 require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-buttons.php';
+
+/**
+ * Guided Forms — the field type library and the form records buttons point at.
+ *
+ * Loaded on the front end too: the shortcode renders the card from the resolved form, and the
+ * signed payload is assembled from it.
+ */
+require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-form-fields.php';
+require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-forms.php';
 
 /**
  * The core plugin class that is used to define internationalization,

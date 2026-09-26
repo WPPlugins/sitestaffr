@@ -1717,19 +1717,25 @@
 	gap: 6px;
 }
 
-/* `.sitestaffr-ws-field` sets `display: flex`, which beats the user-agent's
-   `[hidden] { display: none }` — hiding a field with the attribute alone
-   silently does nothing. Same fix as admin-visibility.css:17. */
-.sitestaffr-ws-behavior [hidden] {
-	display: none !important;
-}
+/* ⚠️ ONE RULE, DELIBERATELY BROAD — do not narrow it back.
 
-/* The parked editor, when every card is collapsed. It stays in the DOM because
-   autosave collects its fields by selector — a detached pane would save nothing.
-   `!important` because `.sitestaffr-ws-section-body` sets its own display, which
-   beats the user-agent `[hidden]` rule. That is the SECOND time this bit here;
-   see .sitestaffr-ws-behavior [hidden] above. */
-#sitestaffr-button-editor[hidden] {
+   Almost everything on this screen carries a `display` of its own
+   (`.sitestaffr-ws-field` is flex, `.sitestaffr-ws-section-body` is grid,
+   `.sitestaffr-modal-footer .button` is flex), and every one of those beats the
+   user-agent `[hidden] { display: none }`. So `prop('hidden', true)` from JS
+   silently does nothing and the control stays visible and clickable.
+
+   This has now been rediscovered FOUR times — the behavior panel, the parked
+   button editor, the dialog footer, and the button's Form row — each time as a
+   bug report rather than a guess. Three narrow rules have been replaced by this
+   one. The modal is listed separately because SiteStaffrModal.enhance() moves it
+   to <body>, out of the page wrapper.
+
+   If you are adding a fourth scoped `[hidden]` rule, you have found the same
+   trap again: it is already fixed here. */
+.sitestaffr-widget-settings-wrap [hidden],
+.sitestaffr-widget-settings-wrap[hidden],
+.sitestaffr-modal [hidden] {
 	display: none !important;
 }
 
@@ -1844,4 +1850,284 @@
 	border-radius: 3px;
 	padding: 1px 6px;
 	white-space: nowrap;
+}
+
+/* ===== Guided Forms — the questions ARE the screen =====================================
+ *
+ * ⚠️ The first version of this section put eight controls on screen at once and only one of
+ * them was the form (Mario, 2026-08-30: *"the forms UI looks like a crazy mess… this seems
+ * very overwhelming for someone to configure"*). Everything cosmetic now lives behind one
+ * closed disclosure, and what remains has to read as a LIST OF QUESTIONS at a glance.
+ */
+
+/* The picker sits in the section header rather than under a label of its own: the form's name
+ * is the only thing it says, so a "This button opens" row above it was a second copy of that. */
+.sitestaffr-ws-ci-fields > .sitestaffr-ws-ci-head #sitestaffr-btn-form {
+	max-width: 280px;
+	margin-left: auto;
+}
+
+.sitestaffr-form-questions-head {
+	margin-top: 18px;
+}
+
+/* One question, one line. Type on the left as a quiet chip, then the label and the sentence the
+ * visitor will actually hear, then the actions. Nothing competes with the sentence. */
+.sitestaffr-ci-card.sitestaffr-form-question {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+/* Drag handle: the order of the questions is the order the agent asks them. */
+.sitestaffr-form-question__handle {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--sitestaffr-text-muted, #646970);
+	cursor: grab;
+}
+
+.sitestaffr-form-question__handle:hover,
+.sitestaffr-form-question__handle:focus-visible {
+	background: rgba(0, 0, 0, 0.05);
+	color: #1d2327;
+}
+
+.sitestaffr-form-question.ui-sortable-helper {
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+	cursor: grabbing;
+}
+
+.sitestaffr-form-question--placeholder {
+	height: 44px;
+	margin-bottom: 8px;
+	border: 1px dashed #c3c4c7;
+	border-radius: 6px;
+	background: #f6f7f7;
+}
+
+.sitestaffr-form-question__ask {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The question is supporting detail, not a second heading — it earns its place by showing the
+ * owner the wording their TYPE chose, which is the whole reason nobody has to write it. */
+/* The label and the question ran together as one string — "Name What's your name?". They are two
+ * different things: what the owner calls it, and what the visitor hears. Space them. */
+.sitestaffr-form-question__ask strong {
+	margin-right: 10px;
+}
+
+.sitestaffr-form-question__ask em {
+	color: var(--sitestaffr-text-muted, #646970);
+	font-style: italic;
+}
+
+/* The opening-line preview reads as a consequence of the list above it, so it hangs directly
+ * under the questions rather than floating as another paragraph in the stack. */
+.sitestaffr-form-greeting-preview:empty {
+	display: none;
+}
+
+.sitestaffr-form-greeting-preview {
+	margin: 10px 2px 0;
+	padding-left: 10px;
+	border-left: 2px solid var(--sitestaffr-border, #E8E2D8);
+}
+
+/* Optional-by-default sections start closed and read as optional. */
+.sitestaffr-form-wording,
+.sitestaffr-cf-key-advanced {
+	margin-top: 18px;
+}
+
+.sitestaffr-cf-key-advanced > summary {
+	padding: 8px 0;
+	font-size: 13px;
+}
+
+.sitestaffr-cf-key-advanced {
+	border: 0;
+	background: transparent;
+}
+
+.sitestaffr-cf-key-advanced .sitestaffr-ws-advanced-body {
+	padding: 0 0 8px;
+}
+
+/* Form cards reuse the button card shell; only the two extra chips are new. */
+.sitestaffr-ws-form-card-usage {
+	margin-left: auto;
+	padding: 2px 8px;
+	border-radius: 10px;
+	background: #f0f0f1;
+	color: #50575e;
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+.sitestaffr-ws-form-empty {
+	padding: 32px 16px;
+	text-align: center;
+	border: 1px dashed #dcdcde;
+	border-radius: 8px;
+}
+
+.sitestaffr-ws-form-empty h4 {
+	margin: 0 0 4px;
+}
+
+/* ==========================================================================
+   BUTTON'S FORM ROW — always-visible picker, question count, Edit and the
+   start-in-collection checkbox (Task 3).
+   ========================================================================== */
+
+.sitestaffr-ws-button-job {
+	margin: 12px 0 4px;
+	padding: 12px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+}
+
+.sitestaffr-ws-button-job-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.sitestaffr-ws-button-job-count {
+	color: #50575e;
+	font-size: 12px;
+}
+
+.sitestaffr-ws-button-job-shared {
+	padding: 2px 8px;
+	border-radius: 10px;
+	background: #f0f0f1;
+	color: #50575e;
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Guided Forms — stacked field layout.
+
+   Mario, 2026-09-02, testing 1.54.5: "The checkbox is all cramped up and it's
+   just very confusing", "the create a form modal is just weird", "the add
+   questions and wording and behavior are also bad UI".
+
+   One cause underneath all of it. `.sitestaffr-ws-field` is `display:flex` with a
+   fixed `width:100px` label column, and each field's hint `<p class="description">`
+   is a SIBLING of the input — so the hint was flexed into a third column and every
+   label longer than ~14 characters wrapped inside 100px. "Start the conversation
+   with this form" broke onto three lines; "Heading on the details card" onto two.
+
+   The stacked layout already existed and was locked inside the max-width:782px
+   media query. This promotes it for the form editor only, so the compact rows
+   elsewhere on the screen (Label / Size) keep their inline shape.
+   --------------------------------------------------------------------------- */
+
+#sitestaffr-form-editor .sitestaffr-ws-field,
+#sitestaffr-form-new .sitestaffr-ws-field,
+.sitestaffr-ws-button-job .sitestaffr-ws-field {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 4px;
+	margin-bottom: 18px;
+}
+
+#sitestaffr-form-editor .sitestaffr-ws-field > label,
+#sitestaffr-form-new .sitestaffr-ws-field > label,
+.sitestaffr-ws-button-job .sitestaffr-ws-field > label {
+	width: auto;
+	margin: 0;
+	white-space: normal;
+}
+
+#sitestaffr-form-editor .sitestaffr-ws-field input[type="text"],
+#sitestaffr-form-editor .sitestaffr-ws-field select,
+#sitestaffr-form-new .sitestaffr-ws-field input[type="text"],
+.sitestaffr-ws-button-job .sitestaffr-ws-field input[type="text"] {
+	width: 100%;
+	max-width: 100%;
+}
+
+/* The hint belongs under the control it explains, not beside it. */
+#sitestaffr-form-editor .sitestaffr-ws-field > .description,
+#sitestaffr-form-new .sitestaffr-ws-field > .description,
+.sitestaffr-ws-button-job .sitestaffr-ws-field > .description {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.5;
+	color: #646970;
+}
+
+/* Two-up rows (the "When they finish" pair, and the question inputs) become a
+   real grid instead of a flex row that could squeeze one field to nothing. */
+#sitestaffr-form-editor .sitestaffr-ws-cf-inputs {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 0 20px;
+	align-items: start;
+}
+
+/* A row holding ONE control (the Name field's "Which name") lines up under the
+   type picker instead of stretching: auto-fill keeps the empty tracks, so the
+   single field takes one column, the same width as "Ask for" above it. */
+#sitestaffr-form-editor #sitestaffr-cf-name-row {
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+/* The question editor: "Ask for", "Call it" and Required were jammed onto one
+   line at 110px each. Same stacked treatment, laid out as a grid. */
+#sitestaffr-btn-cf-form {
+	padding: 16px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	background: #fff;
+	margin-bottom: 16px;
+}
+
+#sitestaffr-form-editor .sitestaffr-ws-field--compact input[type="text"],
+#sitestaffr-form-editor .sitestaffr-ws-field--compact select {
+	width: 100%;
+}
+
+/* Required is a checkbox: it reads as one line, not as a stacked field. */
+#sitestaffr-form-editor .sitestaffr-ws-field--check {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+}
+
+#sitestaffr-form-editor .sitestaffr-ws-field--check > label,
+.sitestaffr-ws-button-job .sitestaffr-ws-field--check > label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 400;
+}
+
+/* The modal was 640px carrying two-column fields; with room to breathe the
+   editor no longer has to fight for horizontal space. */
+.sitestaffr-modal--ci {
+	max-width: 780px;
+}
+
+.sitestaffr-modal--ci .sitestaffr-modal-body {
+	padding: 20px 24px;
 }

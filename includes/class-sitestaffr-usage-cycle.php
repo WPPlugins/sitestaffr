@@ -65,6 +65,38 @@ class SiteStaffr_Usage_Cycle {
 			$end_ts = strtotime( current_time( 'mysql' ) );
 		}
 
+		/*
+		 * A billing cycle is monthly, or annual at the outside. Anything longer means the
+		 * cached subscription_current_period_end is not a period end.
+		 *
+		 * ⚠️ Seen on staging 2026-09-02: a period end of 2029-12-31 against an Apr 2026
+		 * start was used verbatim, so "Billing Cycle" read "Apr 5, 2026 - Dec 31, 2029",
+		 * "Next Reset" promised 2029, and the daily chart plotted 1,366 points — mostly
+		 * zero, with the x-axis labels overlapping into an unreadable smear. Every number
+		 * on the screen was then an aggregate over three and a half years while claiming
+		 * to describe one cycle.
+		 *
+		 * Rather than clamp to an arbitrary window, roll the subscription's own anchor day
+		 * forward month by month to the cycle that contains today. That keeps the billing
+		 * day the customer actually renews on and yields a window that can be charted.
+		 */
+		$max_span_seconds = 400 * DAY_IN_SECONDS;
+		if ( ( $end_ts - $start_ts ) > $max_span_seconds ) {
+			$now_ts      = strtotime( current_time( 'mysql' ) );
+			$cycle_start = $start_ts;
+			// Bounded so a nonsense anchor cannot spin: 600 months is 50 years.
+			for ( $i = 0; $i < 600; $i++ ) {
+				$next = strtotime( '+1 month', $cycle_start );
+				if ( false === $next || $next > $now_ts ) {
+					break;
+				}
+				$cycle_start = $next;
+			}
+			$start_ts = $cycle_start;
+			$next_end = strtotime( '+1 month', $cycle_start );
+			$end_ts   = ( false === $next_end ) ? $now_ts : $next_end;
+		}
+
 		return array(
 			'start_ts' => (int) $start_ts,
 			'end_ts'   => (int) $end_ts,

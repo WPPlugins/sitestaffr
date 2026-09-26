@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
 Requires at least: 6.2
 Tested up to: 7.0
-Stable tag: 1.54.0
+Stable tag: 1.55.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -128,6 +128,8 @@ Data may include:
 
 SiteStaffr does not use your data for advertising.
 
+If Google's Site Kit plugin is connected on your site, the Blog Agent can plan topics from your own Search Console searches. SiteStaffr reads them through Site Kit on your WordPress and never connects to your Google account. The searches where Google shows your site past page 1 (the search phrase, the page it found, and its impressions and position) are kept in your WordPress database and sent to the SiteStaffr service with each topic request, where they are used to plan topics and not stored. You can turn this off under Blog Agent → Settings → Google search data.
+
 == Frequently Asked Questions ==
 
 = How does SiteStaffr work? =
@@ -196,6 +198,95 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.55.0 - 2026-09-26 =
+
+* Changed: the form now opens as a pop-up sized to the screen instead of being squeezed into
+  whatever column it sits in, and it scrolls inside itself so a long form always reaches its
+  last question.
+* Changed: the form takes the look of the button that opened it - its color on the heading and
+  the border, and the full neon treatment when that button uses it. Nothing to set up.
+* Added: Guided Forms. A form is a set of questions your agent asks one at a time — a name, a
+  date, an address, whatever you need. Forms have their own tab under Widget & Button, with a
+  list, create, duplicate and delete, and a count of which buttons use each one. Several buttons
+  can share the same form, and a button edits the form it points at without taking you away from
+  the button.
+* Added: Ten question types — Name, Email, Phone, Website, Business name, Address, Date, Number,
+  Choice and Custom text. The type does the work: it decides how the agent asks, whether it reads
+  the answer back on a call, and how the answer appears on screen. Picking "Email" is the whole
+  setup for an email question.
+* Added: Date questions accept "next Tuesday" or "the 3rd" without making the visitor say it as a
+  calendar date. Choice questions carry their options, so the agent can never offer something you
+  do not do. Address can be set to city only.
+* Added: Drag questions up or down to change the order the agent asks them in (or use the arrow
+  keys on the handle).
+* Added: A Choice question names its options when the agent asks, and shows them on the form.
+  Long lists, like the 50 US states (up to 60 options), are matched rather than read aloud: say
+  "FL" and Florida is saved.
+* Added: Dates are saved as real dates: "tomorrow" or "next Tuesday" becomes the calendar date,
+  worked out from your site's own date. Numbers are saved as digits, and a Choice only ever saves
+  one of your options.
+* Added: Anything a visitor asks the agent to pass on to your team is saved on the form's
+  free-text question, so it reaches you.
+* Added: Each question can be required or optional, and you can set what happens when a visitor
+  asks something off-topic, plus your own wording for the opening message and the "you're all
+  set" panel. All of that is tucked behind one "Wording and behavior" section that starts closed
+  — most people will never need to open it.
+* Changed: A working form needs no written instructions at all. The instruction box is still
+  there for anything unusual, but a normal setup never has to open it.
+* Changed: Every button you already have keeps working with nothing to do. One that collected
+  details becomes a form of the same name, asking for exactly what it asked for before.
+* Changed: whether a button collects anything is now a switch, and the form list shows your forms
+  and nothing else.
+* Fixed: The "you're all set" panel used to tell your visitors that our team would get their
+  voice agent live. That was our copy in your widget. It now says something that fits any
+  business, and you can replace it with your own.
+* Fixed: A form that renames its fields is counted as a lead properly. One collecting "work
+  email" and "mobile" took a complete lead and recorded nothing.
+* Fixed: your plan's included voice minutes were read from a stale table in four places, so the
+  header could say "of 700 minutes" while the usage screen said "of 600" for the same plan.
+  Starter reads 100 minutes and Pro 600, matching what is sold.
+* Fixed: a bad billing period could show a cycle years long, which made the usage chart
+  unreadable.
+* Fixed: on a voice call, the agent no longer hangs up right after asking "Is there anything else I
+  can help with?", and a goodbye with one more sentence after it still ends the call.
+* Fixed: a website address said out loud ("tek support dot net") is saved as a real address, and
+  the visitor is never asked to repeat or reformat it.
+* Fixed: the closing line no longer says the team will reach out "about your reason".
+* Fixed: sites exempt from usage limits no longer show only a contact form when their minute counter reaches zero.
+* Fixed: sites exempt from usage limits keep the voice option when their minute counter reaches zero.
+* Improved: the voice agent returns a visitor's greeting.
+* Fixed: the voice agent asks the visitor to confirm their phone number or email after reading it back.
+* Fixed: the voice agent no longer asks visitors why they are reaching out after they have already said so.
+* Improved: voice conversations respond faster when a visitor gives their name or contact details.
+* Fixed: voice conversations no longer get stuck listening after the visitor has finished speaking.
+* Fixed: voice conversations now always end with a spoken goodbye before the call closes.
+* Fixed: visitors no longer see a technical error message during some voice conversations.
+
+= 1.54.1 - 2026-09-15 =
+
+* Fixed: accounts that are not metered no longer see a low-balance warning, or an offer to buy
+  minutes they do not need. The warning said voice would pause when the balance ran out; on
+  these accounts it never does, and the "Next Reset" date on Usage & Billing now reads
+  "Unlimited" rather than naming a day nothing happens on.
+* Fixed: the button settings no longer say a button collects email by default on every
+  channel. Text chat asks for name, phone and email; a voice call asks for name and phone and
+  asks for email only if the caller would rather not give a phone. Add the fields to a button
+  to collect all of them every time.
+* Fixed: the setup wizard no longer promises to teach your AI "everything about your
+  business". It reads your main pages to start, and you can add more pages anytime under
+  My AI Agent.
+* Added: the last setup screen links to what your AI learned, and the Knowledge page shows
+  how many of your pages it has read (for example "12 of 38") instead of a bare count.
+* Added: the dashboard tells you when your AI has read fewer than half of your pages, so it
+  can't answer questions about the rest. You can dismiss the reminder; it comes back only if
+  more pages go unread.
+* Fixed: removed an old behind-the-scenes action that could rewrite your business summary and
+  profile from pages your agent had not re-read. Everything you can press already reads your
+  pages first, so nothing you use day to day changes.
+* Added: the Detailed Business Profile screen now tells you when pages have changed since your
+  agent last read them, the same way Settings already did for your Agent Summary. Pressing
+  "Update from my website" reads those pages before it rewrites anything.
 
 = 1.54.0 - 2026-09-15 =
 

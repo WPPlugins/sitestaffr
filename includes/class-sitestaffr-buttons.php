@@ -74,12 +74,49 @@ class SiteStaffr_Buttons {
 	 * details: "How can I help you today?" invites a question the button is not there to
 	 * answer, and the visitor has to work out that they are supposed to start giving details.
 	 *
-	 * This is only the opening half. `default_collection_greeting()` completes it by asking
-	 * for the button's FIRST declared field, so the visitor has a real question in front of
-	 * them rather than a preamble to acknowledge. Text chat makes no server call until the
-	 * visitor sends something, so the opening line has to be worth answering.
+	 * This is only the opening half. `resolved_greeting()` completes it with the FIRST field's
+	 * own question, taken from its type in {@see SiteStaffr_Form_Fields}, so the visitor has a
+	 * real question in front of them rather than a preamble to acknowledge. Text chat makes no
+	 * server call until the visitor sends something, so the opening line has to be worth
+	 * answering.
 	 */
 	const DEFAULT_GREETING_OPENER = 'Hi there! Happy to help.';
+
+	/**
+	 * Complete an opening line with the form's first question: "<opening> To start, <question>".
+	 *
+	 * Mario, 2026-09-24: "can we add something like 'To begin, what's your name?' so we don't just
+	 * get a cold 'What's your name?'" One place builds this, for the automatic greeting and for an
+	 * owner's own intro that asks nothing, so the form, the button and the admin preview cannot
+	 * word it three ways.
+	 *
+	 * An intro that already ends in a question is the owner's own ask and is returned untouched.
+	 *
+	 * @since 1.54.2
+	 * @param string $opening  Opening words (the default opener or the owner's intro).
+	 * @param string $question The first field's question; '' when its type cannot phrase one.
+	 * @return string
+	 */
+	public static function lead_into_first_question( $opening, $question ) {
+		$opening  = trim( (string) $opening );
+		$question = trim( (string) $question );
+
+		if ( '?' === substr( $opening, -1 ) ) {
+			return $opening;
+		}
+		if ( '' === $question ) {
+			return trim( $opening . ' ' . __( 'Let me take a few quick details. What should I put down first?', 'sitestaffr' ) );
+		}
+
+		// Lower-case the first letter so "What's your name?" reads as the end of one sentence —
+		// unless it is "I" or an acronym, whose capitals are part of the word.
+		if ( ! preg_match( '/^(I|[A-Z]{2})/', $question ) ) {
+			$question = lcfirst( $question );
+		}
+
+		/* translators: %s: the form's first question, e.g. "what's your name?" */
+		return trim( $opening . ' ' . sprintf( __( 'To start, %s', 'sitestaffr' ), $question ) );
+	}
 
 	/**
 	 * The presentation attributes a preset carries.
@@ -265,6 +302,15 @@ class SiteStaffr_Buttons {
 			// profile's custom_instructions_list, so one directive can be switched off
 			// without deleting it or hunting through a paragraph.
 			'instructions'    => array(),
+			// The Guided Form this button opens, by key. A form is its own object — any number
+			// of buttons can point at one, and a form can outlive the button that created it.
+			// Empty means this button collects nothing, unless it still carries the pre-Forms
+			// `contact_fields` list below.
+			'form'            => '',
+			// ⚠️ SUPERSEDED BY `form`, and deliberately still here. Every button that declared
+			// fields before Guided Forms keeps its list untouched through the migration, which
+			// is what makes the migration reversible and what lets a site roll back a version
+			// without losing what its buttons collect. `collected_fields()` prefers the form.
 			'contact_fields'  => array(),
 			// Open the conversation already collecting, instead of answering questions and
 			// hoping the model decides to start. Text chat has no greeting turn, so without
@@ -610,90 +656,124 @@ class SiteStaffr_Buttons {
 	 */
 	public static function resolved_greeting( $record ) {
 		$own = isset( $record['greeting'] ) ? trim( (string) $record['greeting'] ) : '';
-		if ( '' !== $own ) {
+		if ( '' === $own ) {
+			$form = self::resolve_form( $record );
+			if ( null !== $form ) {
+				$own = trim( (string) $form['greeting'] );
+			}
+		}
+
+		if ( ! self::starts_in_collection( $record ) ) {
 			return $own;
 		}
 
-		$collects = ! empty( $record['start_in_collection'] )
-			&& ! empty( $record['contact_fields'] )
-			&& is_array( $record['contact_fields'] );
+		$fields = self::collected_fields( $record );
+		if ( empty( $fields ) ) {
+			return $own;
+		}
 
-		return $collects ? self::default_collection_greeting( $record['contact_fields'] ) : '';
+		// ⚠️ The opening line must END IN A QUESTION. Text chat renders its greeting client-side
+		// and makes no server call until the visitor sends something, so a greeting that only
+		// announces itself leaves the visitor with nothing to answer and the conversation never
+		// starts. The wording comes from the field's TYPE, which is what removes the last reason
+		// an owner had to write an opening line by hand.
+		$question = $fields[0]['question'];
+
+		// An owner's own intro that asks nothing is completed the same way.
+		return self::lead_into_first_question( '' !== $own ? $own : self::DEFAULT_GREETING_OPENER, $question );
 	}
 
 	/**
-	 * The automatic opening line: a hello, then the first field, asked outright.
+	 * The Guided Form this button opens, or null.
 	 *
-	 * Asking straight away rather than announcing that questions are coming — a preamble the
-	 * visitor has to acknowledge wastes the one turn where they are most willing to answer.
+	 * A dangling key — a form the owner deleted, or one they have not built yet — is not an
+	 * error. It resolves to null and the button falls back to its own legacy field list, which
+	 * for a migrated button is still exactly what it collected before.
 	 *
-	 * @param array $fields Declared contact fields, in order.
-	 * @return string
+	 * @since 1.54.2
+	 * @param array $record Hydrated button record.
+	 * @return array|null
 	 */
-	public static function default_collection_greeting( $fields ) {
-		$phrase = self::first_field_question( $fields );
-
-		if ( '' === $phrase ) {
-			// Every collection button has at least one field with a key, so this is
-			// unreachable in practice — but a greeting is visitor-facing, so it degrades to a
-			// sentence rather than to "What's your ?".
-			return self::DEFAULT_GREETING_OPENER . ' Let me take a few quick details. What should I put down first?';
+	/**
+	 * Does this button open the conversation in collection?
+	 *
+	 * Mario, 2026-09-16: *"Buttons or widgets that are used as forms are primarily used for info
+	 * collection."* So pointing at a Guided Form IS the signal — it does not also need a
+	 * checkbox, and on 2026-09-16 it did not have one.
+	 *
+	 * ⚠️ That combination produced an incoherent conversation, not merely a chattier one. A
+	 * form's own greeting asks the first question outright (see `resolved_greeting()`, which
+	 * returns it BEFORE consulting this setting), while `button_start_in_collection` went out
+	 * false — so the middleware opened the session in GREETING mode, which does not even carry
+	 * `update_contact_field`, and the model improvised an entire lead from a mode with none of
+	 * the collection rules. It read three fields back that should have been captured quietly,
+	 * narrated its own deliberation, and invented an email address.
+	 *
+	 * It also makes the setting robust against its own bug: 1.54.2 fixed a save path that could
+	 * CLEAR `start_in_collection`, and a derived value cannot be cleared by a form that forgot
+	 * to round-trip a checkbox.
+	 *
+	 * ⚠️ Derived from the FORM POINTER, not from "declares any fields". A pre-Forms button with
+	 * a legacy `contact_fields` list and the toggle off is live on customer sites and was
+	 * configured that way deliberately; widening this to any declared field would silently flip
+	 * every one of them into opening with a question.
+	 *
+	 * @since 1.54.2
+	 * @param array $record Hydrated button record.
+	 * @return bool
+	 */
+	public static function starts_in_collection( $record ) {
+		if ( ! empty( $record['start_in_collection'] ) ) {
+			return true;
 		}
 
-		return self::DEFAULT_GREETING_OPENER . ' First, what\'s ' . $phrase . '?';
+		if ( null === self::resolve_form( $record ) ) {
+			return false;
+		}
+
+		// A form that resolves to nothing collectable is not a collection button — the
+		// middleware requires a non-empty field list alongside the flag, and a dangling form
+		// key must not put the session into a mode with nothing to ask for.
+		return ! empty( self::collected_fields( $record ) );
+	}
+
+	public static function resolve_form( $record ) {
+		$key = isset( $record['form'] ) ? (string) $record['form'] : '';
+
+		if ( '' === $key || ! class_exists( 'SiteStaffr_Forms' ) ) {
+			return null;
+		}
+
+		return SiteStaffr_Forms::get( $key );
 	}
 
 	/**
-	 * The first declared field, phrased so it can follow "what's".
+	 * The resolved field descriptors this button collects, in order.
 	 *
-	 * Labels are written from the AI's side of the conversation ("their business name"), so
-	 * the possessive is REWRITTEN rather than stripped. Stripping only a leading "their " was
-	 * the first attempt and it produced "what's your the size of their property?" — the
-	 * possessive is not always at the front. Rewriting in place handles both, and the "your"
-	 * is only prepended when the phrase does not already carry one.
+	 * ⚠️ **This is the single resolver, and every consumer must use it.** The card, the client's
+	 * contact memory, the signed payload and the recap all read from here, so none of them has
+	 * to know whether a button is on a Guided Form or still on its pre-Forms field list. Twelve
+	 * separate lists have enumerated field names across this codebase, each invisible until
+	 * something outside its list arrived; the fix is not a thirteenth list but one resolver whose
+	 * output is data.
 	 *
-	 * Falls back to the key when a field has no label, because a key is always present and
-	 * `business_name` reads perfectly well once the underscores are gone.
-	 *
-	 * @param array $fields Declared contact fields, in order.
-	 * @return string Noun phrase ready to follow "what's", or '' when nothing is usable.
+	 * @since 1.54.2
+	 * @param array $record Hydrated button record.
+	 * @return array<int,array> Resolved descriptors, possibly empty.
 	 */
-	private static function first_field_question( $fields ) {
-		if ( ! is_array( $fields ) || empty( $fields ) ) {
-			return '';
+	public static function collected_fields( $record ) {
+		$form = self::resolve_form( $record );
+
+		if ( null !== $form ) {
+			$fields = SiteStaffr_Forms::resolved_fields( $form );
+			if ( ! empty( $fields ) ) {
+				return $fields;
+			}
 		}
 
-		$first = reset( $fields );
-		if ( ! is_array( $first ) ) {
-			return '';
-		}
+		$legacy = isset( $record['contact_fields'] ) ? $record['contact_fields'] : array();
 
-		$phrase = isset( $first['label'] ) ? trim( (string) $first['label'] ) : '';
-
-		if ( '' === $phrase ) {
-			$phrase = isset( $first['key'] ) ? str_replace( '_', ' ', (string) $first['key'] ) : '';
-		}
-
-		// Rewrite the AI-side possessive wherever it sits, not just at the front.
-		$phrase = preg_replace( '/\b(the\s+visitor\'?s|visitor\'?s|their)\b/i', 'your', $phrase );
-		$phrase = trim( preg_replace( '/\s+/', ' ', $phrase ) );
-
-		if ( '' === $phrase ) {
-			return '';
-		}
-
-		// Lower-case a leading capital only when nothing else in the phrase is capitalised.
-		// "Name" becomes "name"; "LLC number" and "Salesforce ID" keep their shape.
-		if ( $phrase === ucfirst( strtolower( $phrase ) ) ) {
-			$phrase = lcfirst( $phrase );
-		}
-
-		// Only add a possessive when the phrase does not already carry one.
-		if ( ! preg_match( '/\byour\b/i', $phrase ) ) {
-			$phrase = 'your ' . $phrase;
-		}
-
-		return $phrase;
+		return SiteStaffr_Form_Fields::resolve_legacy( $legacy );
 	}
 
 	public static function request_payload( $raw ) {
@@ -702,20 +782,50 @@ class SiteStaffr_Buttons {
 
 		$settings = get_option( 'sitestaffr_settings', array() );
 
+		$form = self::resolve_form( $record );
+
+		// ⚠️ RESOLVED descriptors, never the stored shape. The middleware is deliberately kept
+		// ignorant of field names: it reads `{ key, type, label, ask, required, read_back,
+		// validate, options }` and behaves from that, so adding a field type here cannot leave a
+		// stale enumeration behind on the server. See spec §11 for the twelve lists that taught
+		// us this.
+		$fields = SiteStaffr_Form_Fields::wire( self::collected_fields( $record ) );
+
 		$payload = array(
 			'persona'               => $key,
 			// Composed here, not on the wire: the middleware takes one string, and only the
 			// enabled entries belong in it.
-			'button_instructions'   => self::instructions_text( $record ),
-			'button_contact_fields' => $record['contact_fields'],
+			//
+			// A form's own advanced instructions are appended to the button's. Both are expected
+			// to be empty — a working form needs no prose, and if one is being written to make
+			// something behave, that behavior belongs in a control instead.
+			'button_instructions'   => self::composed_instructions( $record, $form ),
+			'button_contact_fields' => $fields,
 			// State, not a suggestion: the middleware opens the conversation in collection
 			// mode when this is set, instead of leaving it to the model to decide.
-			'button_start_in_collection' => ! empty( $record['start_in_collection'] ),
+			'button_start_in_collection' => self::starts_in_collection( $record ),
 			// ⚠️ OVERRIDES the unfiltered list the handler already put in business_info. The
 			// caller merges this payload last for exactly that reason: a button that opted out
 			// of a business instruction must not have it arrive by the other route.
 			'custom_instructions_user' => self::business_instructions_text( $record ),
 		);
+
+		// What this conversation is FOR, and what to do with a question it is not for. Together
+		// these replace three of the twelve instructions — the retyped field list, "you are not
+		// answering support questions", and "if they ask about pricing, answer briefly and
+		// return" — with values the owner picks rather than sentences they write.
+		if ( ! empty( $fields ) ) {
+			$payload['form_name'] = null !== $form && '' !== $form['name']
+				? (string) $form['name']
+				: (string) $record['label'];
+
+			$payload['form_off_topic'] = null !== $form ? (string) $form['off_topic'] : 'brief';
+
+			// The site's own date, in the site's timezone. A Date question has to turn "tomorrow"
+			// into a real date, and the agent otherwise has no idea what today is (Mario,
+			// 2026-09-26: it saved the word "tomorrow" and could not say what day that was).
+			$payload['site_today'] = wp_date( 'l, F j, Y' );
+		}
 
 		// Tri-state switches. Only emitted when the button actually overrides, so an untouched
 		// button leaves the site's own value in business_info untouched.
@@ -922,11 +1032,26 @@ class SiteStaffr_Buttons {
 			isset( $record['contact_fields'] ) ? $record['contact_fields'] : array()
 		);
 
-		// Only meaningful alongside a field list — a button that declares nothing to collect
-		// cannot open in collection mode, so the flag is forced off rather than stored as a
-		// setting that silently does nothing.
+		// The form key is stored even when no such form exists yet: an owner can point a button
+		// at a form they are about to build, and `resolve_form()` treats a dangling key as no
+		// form rather than as an error.
+		//
+		// ⚠️ Validated by SiteStaffr_Forms' OWN rule, not by sanitize_key(). sanitize_key permits
+		// an underscore and the form store does not, so `book_a_call` was accepted here, stored,
+		// and then resolved to no form for the rest of its life — a button that looks configured
+		// and collects nothing, with no error anywhere.
+		$form          = isset( $record['form'] ) ? sanitize_key( (string) $record['form'] ) : '';
+		$clean['form'] = ( '' !== $form && true === SiteStaffr_Forms::validate_key( $form ) ) ? $form : '';
+
+		// Only meaningful alongside something to collect — a button that collects nothing cannot
+		// open in collection mode, so the flag is forced off rather than stored as a setting
+		// that silently does nothing.
+		//
+		// ⚠️ Tested against the FORM as well as the legacy list. Checking only `contact_fields`
+		// silently forced the flag off on every migrated button the moment its fields moved to a
+		// form, which would have turned a collection button back into a question-answering one.
 		$clean['start_in_collection'] = ! empty( $record['start_in_collection'] )
-			&& ! empty( $clean['contact_fields'] );
+			&& ( ! empty( $clean['contact_fields'] ) || '' !== $clean['form'] );
 
 		$clean['greeting'] = isset( $record['greeting'] )
 			? sanitize_text_field( (string) $record['greeting'] )
@@ -1035,6 +1160,38 @@ class SiteStaffr_Buttons {
 		}
 
 		return self::truncate( implode( "\n\n", $lines ), self::MAX_INSTRUCTIONS );
+	}
+
+	/**
+	 * The button's instructions and its form's, composed into the one string the middleware takes.
+	 *
+	 * ⚠️ Both are expected to be EMPTY. Guided Forms exists because SiteStaffr's own Get Started
+	 * button needed twelve hand-written instructions to behave, and ten of them described generic
+	 * form behavior that now lives in code. If something needs an instruction to work, that is a
+	 * missing control, not a missing sentence — do not add a default instruction string here to
+	 * paper over one.
+	 *
+	 * @since 1.54.2
+	 * @param array      $record Hydrated button record.
+	 * @param array|null $form   Resolved form, or null.
+	 * @return string
+	 */
+	public static function composed_instructions( $record, $form = null ) {
+		$parts = array();
+
+		$button = self::instructions_text( $record );
+		if ( '' !== $button ) {
+			$parts[] = $button;
+		}
+
+		if ( null !== $form && class_exists( 'SiteStaffr_Forms' ) ) {
+			$form_text = SiteStaffr_Forms::instructions_text( $form );
+			if ( '' !== $form_text ) {
+				$parts[] = $form_text;
+			}
+		}
+
+		return self::truncate( implode( "\n\n", $parts ), self::MAX_INSTRUCTIONS );
 	}
 
 	/**

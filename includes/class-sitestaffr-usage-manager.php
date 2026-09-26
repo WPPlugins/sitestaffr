@@ -104,13 +104,50 @@ class SiteStaffr_Usage_Manager {
      * @since    0.14.44
      * @return   int    Included minutes quota for the active plan.
      */
-    private static function get_plan_included_minutes() {
-        $plan_quotas = array(
+    public static function plan_quota_table() {
+        /*
+         * THE ONLY COPY. Mirrors config/billing.js `included_seconds` in the middleware,
+         * which is the authority, and the pricing published on sitestaffr.com.
+         *
+         * ⚠️ On 2026-09-02 this table existed FIVE times in the plugin and four copies
+         * were stale at the pre-repricing starter=60 / pro=700. The repricing of
+         * 2026-08-10 (starter 60 -> 100, pro 700 -> 600) reached the middleware and the
+         * website and only one of the five plugin copies. The visible symptom was the
+         * header banner reading "57 of 700 AI minutes" directly above a tile reading
+         * "117 of 600 minutes" for the same plan on the same screen.
+         *
+         * Every consumer must call this. tests/unit/plan-quota-single-source.test.js
+         * fails if a second copy appears or if these values drift from what is sold.
+         */
+        return array(
             'trial'    => 30,
-            'starter'  => 60,
+            'starter'  => 100,
             'business' => 300,
-            'pro'      => 700,
+            'pro'      => 600,
         );
+    }
+
+    /**
+     * Included voice minutes for a plan.
+     *
+     * @param  string|null $plan Plan key; null resolves the site's active plan.
+     * @return int               Included minutes, defaulting to Starter when unknown.
+     */
+    public static function plan_quota_minutes( $plan = null ) {
+        $quotas = self::plan_quota_table();
+        if ( null === $plan || '' === $plan ) {
+            $plan = self::resolve_active_plan();
+        }
+        $plan = sanitize_key( $plan );
+        return isset( $quotas[ $plan ] ) ? (int) $quotas[ $plan ] : (int) $quotas['starter'];
+    }
+
+    /**
+     * The site's active plan key, from the middleware billing cache when available.
+     *
+     * @return string Plan key.
+     */
+    public static function resolve_active_plan() {
         $plan_name = '';
         if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
             $cache = SiteStaffr_Billing_State::get_cache();
@@ -120,7 +157,11 @@ class SiteStaffr_Usage_Manager {
             $subscription = get_option( 'sitestaffr_subscription', array() );
             $plan_name = isset( $subscription['plan_name'] ) ? sanitize_key( $subscription['plan_name'] ) : 'starter';
         }
-        return isset( $plan_quotas[ $plan_name ] ) ? (int) $plan_quotas[ $plan_name ] : 60;
+        return $plan_name;
+    }
+
+    private static function get_plan_included_minutes() {
+        return self::plan_quota_minutes();
     }
 
     /**

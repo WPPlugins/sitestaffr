@@ -259,6 +259,9 @@
 	height: 8px;
 }
 
+/* Shared with the form modal's status strip (#287) — see `.sitestaffr-onboarding-status__wave`
+   below, which is the same bar pulse at a different size, count and tempo. Retuning this retunes
+   both, which is the point: one bar-pulse motion in the product, not two that drift. */
 @keyframes sitestaffr-button-soundwave {
 	0%, 100% {
 		transform: scaleY(0.5);
@@ -462,27 +465,301 @@
 	50%, 100% { transform: translateX(260%); }
 }
 
-/* ===== Onboarding Card ===== */
+/* ===== Onboarding Card — a modal, sized by the viewport (#249) =====
+ *
+ * This was `max-width: 400px; margin: 20px auto 0` on a flow element living inside
+ * `.sitestaffr-button-container`, which is an `inline-block`. Its width was therefore
+ * `min(400px, whatever column the shortcode was dropped into)` — 228px on staging's homepage,
+ * on a 1920px screen. Mario, #249: "sometimes the form gets compressed in a small column."
+ *
+ * ⚠️ It stays a DOM CHILD of `.sitestaffr-button-container` on purpose. That div carries the
+ * button's resolved style as inline custom properties, and custom properties inherit down the
+ * DOM — reparenting this to <body> to "make it a real modal" would silently drop every
+ * inherited colour below. `position: fixed` needs no reparenting.
+ *
+ * Centred with `inset: 0; margin: auto` rather than a translate, because
+ * `sitestaffr-card-appear` animates `transform` and the two would fight.
+ */
 .sitestaffr-onboarding-card {
-	max-width: 400px;
-	margin: 20px auto 0;
+	position: fixed;
+	inset: 0;
+	margin: auto;
+	/* Border-box explicitly: themes do not reliably set it, and under content-box the 24px
+	   padding and the border sit OUTSIDE the declared width, so `min(…, 100vw - 32px)` stops
+	   being a real viewport bound and the gutter silently shrinks by 50px. */
+	box-sizing: border-box;
+	width: min(560px, calc(100vw - 32px));
+	height: fit-content;
+	/* A long form scrolls INSIDE the modal. Letting it grow instead puts the last question
+	   off-screen behind a fixed element, where no amount of page scrolling reaches it. */
+	/* ⚠️ `dvh`, not `vh`. On mobile `100vh` is the LARGE viewport while `inset: 0` resolves
+	   against the small one, so a full-height card puts its last rows under the browser
+	   toolbar — the exact failure this max-height exists to prevent. `vh` first for the
+	   handful of engines without `dvh`. */
+	max-height: calc(100vh - 32px);
+	max-height: calc(100dvh - 32px);
+	overflow-y: auto;
 	padding: 24px;
-	background: #E0F7FA;
+	background: #fff;
 	border-radius: 12px;
-	border: 1px solid #1FB6CC;
+	/* The button's own colour, inherited from the container. The fallback is the pre-#249
+	   teal, for a card that somehow renders outside a button container. */
+	border: 1px solid var(--widget-bg-color, #1FB6CC);
+	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
 	text-align: left;
+	/* Level with the button (999999); the chat panel and landing card sit at 999998. */
+	z-index: 999999;
 	animation: sitestaffr-card-appear 0.4s ease-out;
 }
 
-.sitestaffr-onboarding-card h3 {
-	color: #00838F;
+/*
+ * Text chat: the card docks BESIDE the chat panel instead of covering it (Mario, 2026-09-26:
+ * it covered the box he was typing into). Left, top, width and max-height are set inline by
+ * _dockCardBesidePanel() from the panel's position; this only undoes the modal centring.
+ */
+.sitestaffr-onboarding-card.is-docked {
+	inset: auto;
+	margin: 0;
+	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+
+/*
+ * The backdrop is a real element, toggled with the card.
+ *
+ * It went through two worse versions worth recording. First
+ * `.sitestaffr-button-container:has(…)::before`, which matched nothing because the card was a
+ * sibling of the container, not a child. Then a `0 0 0 100vmax` spread shadow on the card,
+ * which dimmed correctly and needed no markup — but a box shadow is not hit-testable, so
+ * clicking outside the modal did nothing. That only became a defect once the modal needed a
+ * way OUT, which it did the moment a real visitor met it.
+ */
+.sitestaffr-onboarding-backdrop {
+	position: fixed;
+	inset: 0;
+	background: rgba(8, 20, 26, 0.45);
+	z-index: 999998;
+	animation: sitestaffr-card-appear 0.4s ease-out;
+}
+
+.sitestaffr-onboarding-backdrop[hidden] {
+	display: none;
+}
+
+/* The dismiss control. Sized to the 44px touch target rather than the glyph. */
+.sitestaffr-onboarding-close {
+	/* ⚠️ STICKY, not absolute. The card scrolls internally (`overflow-y: auto` above), and an
+	   absolutely-positioned control scrolls away with the content — so on a form long enough to
+	   need the scrolling, the only visible way out disappears exactly when it is most needed.
+	   That is the same dead end as clicking outside mid-conversation, one form longer. */
+	position: sticky;
+	top: 0;
+	float: right;
+	margin-right: -8px;
+	width: 44px;
+	height: 44px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: #55676F;
+	font-size: 26px;
+	line-height: 1;
+	cursor: pointer;
+	border-radius: 8px;
+}
+
+.sitestaffr-onboarding-close:hover,
+.sitestaffr-onboarding-close:focus-visible {
+	background: rgba(8, 20, 26, 0.06);
+	color: #1F2A30;
+}
+
+
+/*
+ * ⚠️ A CHILD combinator, and it is load-bearing. As `.sitestaffr-onboarding-card h3` this also
+ * matched `.sitestaffr-onboarding-success__title`, which is an `h3` nested inside the completion
+ * panel — and at (0,1,1) it outranked that title's own single-class rule, so EVERY declaration
+ * below silently overrode it. Two visible consequences:
+ *
+ *   1. The Thank You title inherited `padding-right: 44px`, which exists only to clear the close
+ *      button beside the COLLECTION heading. Its panel is `text-align: center`, so centring
+ *      inside a box 44px narrower on one side put the title ~19px left of the icon and the
+ *      message above and below it. Mario: "make sure the Thank You confirmation is all centered".
+ *   2. The title's declared 1.3rem/700 was dead for the same reason — it rendered at 18px/600,
+ *      the collection heading's size, so the completion panel had no typographic hierarchy.
+ *
+ * Scoping to the direct child says what this rule always meant: it is the collection heading's
+ * rule. The completion title is not a direct child, and styles itself.
+ */
+.sitestaffr-onboarding-card > h3 {
+	color: var(--widget-bg-color, #00838F);
 	margin: 0 0 16px;
+	/* Clears the close button, which floats in the same corner. */
+	padding-right: 44px;
 	font-size: 18px;
 	font-weight: 600;
 }
 
+/* ===== Live conversation state, ON the modal (#287) =====
+ *
+ * All of this used to render on the button and nowhere else. That was fine while the card was
+ * an inline panel under the button; once the card became a modal with a backdrop (#249) the
+ * button was invisible, so the visitor answering the questions had no signal that the agent was
+ * listening or thinking. The states moved here, and the button's copies are suppressed in JS
+ * while the card is open rather than being overridden here — an animation nobody can see is a
+ * paint cost, not a fallback.
+ *
+ * ⚠️ `display: flex` needs the `[hidden]` rule below it. A `display` declaration beats the UA
+ * stylesheet's `[hidden] { display: none }`, so without it this strip ignores being hidden and
+ * the card opens claiming a conversation that is not running.
+ */
+.sitestaffr-onboarding-status {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	/* Fixed height so swapping between the two graphics — which are different shapes — never
+	   nudges the form rows under it. The card is a modal the visitor is reading; text that
+	   jumps a few pixels each turn is worse than no indicator. */
+	min-height: 38px;
+	margin: 0 0 16px;
+	padding: 8px 12px;
+	border-radius: 10px;
+	/* Neutral, not the accent. The rule the rest of this card follows is one brand colour per
+	   surface: the accent appears on the heading, the border and — here — the GRAPHIC, which is
+	   not text and carries no contrast requirement. */
+	background: rgba(8, 20, 26, 0.05);
+}
+
+.sitestaffr-onboarding-status[hidden] {
+	display: none;
+}
+
+.sitestaffr-onboarding-status__label {
+	font-size: 13px;
+	font-weight: 600;
+	color: #1F2A30;
+	letter-spacing: 0.01em;
+}
+
+/*
+ * Both graphics ship in the markup and the state picks one — the same arrangement the button
+ * already uses for its mic, spinner and soundwave, so there is one pattern to know rather than
+ * two.
+ *
+ * Two shapes for five states, not five. The distinction a visitor acts on is "the line is open,
+ * keep talking" versus "it is working, wait"; a distinct icon per state would be five things to
+ * learn and the label already names which one it is.
+ */
+.sitestaffr-onboarding-status__viz {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.sitestaffr-onboarding-status__wave,
+.sitestaffr-onboarding-status__dots {
+	align-items: center;
+	gap: 3px;
+	height: 18px;
+}
+
+/*
+ * ⚠️ The dots are the DEFAULT, and only the two wave states are enumerated. Both were listed
+ * explicitly at first — which meant a state named in neither list (a `reconnecting` added to
+ * sitestaffr-core.js, say) rendered a strip with no graphic in it at all, while the button
+ * behind the card stayed suppressed. Defaulting to "it is working, wait" means an unmapped
+ * state degrades to the honest generic instead of to nothing, and only one list has to be kept
+ * in step with core instead of two.
+ */
+.sitestaffr-onboarding-status__wave {
+	display: none;
+}
+
+.sitestaffr-onboarding-status__dots {
+	display: inline-flex;
+}
+
+.sitestaffr-onboarding-status[data-state="listening"] .sitestaffr-onboarding-status__wave,
+.sitestaffr-onboarding-status[data-state="speaking"] .sitestaffr-onboarding-status__wave {
+	display: inline-flex;
+}
+
+.sitestaffr-onboarding-status[data-state="listening"] .sitestaffr-onboarding-status__dots,
+.sitestaffr-onboarding-status[data-state="speaking"] .sitestaffr-onboarding-status__dots {
+	display: none;
+}
+
+.sitestaffr-onboarding-status__wave span {
+	width: 3px;
+	height: 16px;
+	border-radius: 2px;
+	/* The button's own colour, inherited from the container — the same channel the heading and
+	   the border read. */
+	background: var(--widget-bg-color, #1FB6CC);
+	transform-origin: center;
+	/* ⚠️ The BUTTON's soundwave keyframe, reused rather than copied. It was briefly its own
+	   `sitestaffr-status-wave` at a slightly different scale floor — two near-identical bar
+	   pulses that would have drifted the first time either was retuned. */
+	animation: sitestaffr-button-soundwave 1.1s ease-in-out infinite;
+}
+
+.sitestaffr-onboarding-status__wave span:nth-child(1) { animation-delay: 0s; }
+.sitestaffr-onboarding-status__wave span:nth-child(2) { animation-delay: 0.12s; }
+.sitestaffr-onboarding-status__wave span:nth-child(3) { animation-delay: 0.24s; }
+.sitestaffr-onboarding-status__wave span:nth-child(4) { animation-delay: 0.36s; }
+.sitestaffr-onboarding-status__wave span:nth-child(5) { animation-delay: 0.48s; }
+
+/* Speaking is the agent's voice, listening is the visitor's — same bars, faster tempo, so the
+   two are told apart at a glance without reading the label. */
+.sitestaffr-onboarding-status[data-state="speaking"] .sitestaffr-onboarding-status__wave span {
+	animation-duration: 0.7s;
+}
+
+@keyframes sitestaffr-status-wave {
+	0%, 100% { transform: scaleY(0.28); }
+	50% { transform: scaleY(1); }
+}
+
+.sitestaffr-onboarding-status__dots span {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--widget-bg-color, #1FB6CC);
+	animation: sitestaffr-status-dots 1.2s ease-in-out infinite;
+}
+
+.sitestaffr-onboarding-status__dots span:nth-child(1) { animation-delay: 0s; }
+.sitestaffr-onboarding-status__dots span:nth-child(2) { animation-delay: 0.16s; }
+.sitestaffr-onboarding-status__dots span:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes sitestaffr-status-dots {
+	0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+	40% { opacity: 1; transform: translateY(-4px); }
+}
+
+/*
+ * Five bars pulsing beside a form the visitor is reading is exactly the motion someone turning
+ * this setting on is turning off. The strip itself stays — the STATE is information, only its
+ * animation is decoration — and the marks settle at full size rather than at the 0.28 scale and
+ * 0.25 opacity their keyframes start from.
+ *
+ * ⚠️ Here, not in the `prefers-reduced-motion` block further up this file. That block is ABOVE
+ * these rules, and the selectors are identical in specificity, so the later one wins and the
+ * animation kept running — a rule that reads correctly and does nothing.
+ */
+@media (prefers-reduced-motion: reduce) {
+	.sitestaffr-onboarding-status__wave span,
+	.sitestaffr-onboarding-status__dots span {
+		animation: none;
+		opacity: 1;
+	}
+}
+
 .sitestaffr-onboarding-field {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: center;
 	padding: 10px 0;
@@ -506,19 +783,89 @@
 	animation: sitestaffr-field-glow 0.6s ease-out;
 }
 
+/*
+ * The row the agent is asking about right now (Mario, 2026-09-24: "focus on the input that it
+ * is asking about"). Full strength among the faded empty rows, and a tint in the button's own
+ * colour. No left bar (removed per Mario, 2026-09-25). The negative margin keeps the label where it was while the padding makes room for
+ * the tint.
+ */
+/*
+ * A Choice question's options, shown on the card as pills (Mario, 2026-09-26). Display only:
+ * the visitor says or types their pick, and the saved one fills with the button's own colour.
+ * Full-row width, under the label and value.
+ */
+.sitestaffr-onboarding-options {
+	flex-basis: 100%;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.sitestaffr-onboarding-option {
+	display: inline-block;
+	margin: 0;
+	padding: 5px 12px;
+	border: 1px solid var(--widget-bg-color, #1FB6CC);
+	border-radius: 999px;
+	background: #fff;
+	color: #1d2327;
+	font: inherit;
+	font-size: 13px;
+	line-height: 1.3;
+	transition: background 0.2s ease, color 0.2s ease;
+}
+
+.sitestaffr-onboarding-option.is-selected {
+	background: var(--widget-bg-color, #1FB6CC);
+	color: #fff;
+}
+
+.sitestaffr-onboarding-field.is-current {
+	opacity: 1;
+	transform: translateY(0);
+	margin: 0 -10px;
+	padding-left: 10px;
+	padding-right: 10px;
+	border-radius: 6px;
+	background: rgba(31, 182, 204, 0.08);
+	background: color-mix(in srgb, var(--widget-bg-color, #1FB6CC) 9%, transparent);
+	transition: background 0.3s ease, opacity 0.4s ease, transform 0.4s ease;
+}
+
+/*
+ * Body text is NEUTRAL, not brand-coloured. These were teal (#004D40 / #00838F), which was
+ * invisible while the card surface was fixed teal and the accent was teal too. Now that the
+ * accent is the button's own colour, teal text beside a red border reads as a broken theme.
+ * The accent appears on the heading and the border only — one brand colour per surface.
+ */
 .sitestaffr-onboarding-label {
 	font-weight: 600;
-	color: #004D40;
+	color: #1F2A30;
 	font-size: 14px;
 	flex-shrink: 0;
 	margin-right: 12px;
 }
 
 .sitestaffr-onboarding-value {
-	color: #00838F;
+	color: #55676F;
 	font-size: 14px;
 	text-align: right;
 	word-break: break-word;
+}
+
+/*
+ * A field's TYPE decides how its value reads on the card. An email and a phone number are
+ * checked character by character by the person who just said them out loud, and a proportional
+ * face makes 1/l and 0/O ambiguous at exactly the moment that matters. Everything else stays in
+ * the body face — this is legibility, not decoration.
+ */
+.sitestaffr-onboarding-value.is-render-email,
+.sitestaffr-onboarding-value.is-render-phone,
+.sitestaffr-onboarding-value.is-render-url {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 13px;
+	letter-spacing: 0.01em;
 }
 
 @keyframes sitestaffr-card-appear {
@@ -527,7 +874,10 @@
 }
 
 @keyframes sitestaffr-field-glow {
+	/* Flashes the button's own colour. The literal is the pre-#249 teal, kept as the
+	   fallback for engines without color-mix. */
 	0% { background: rgba(31, 182, 204, 0.2); }
+	0% { background: color-mix(in srgb, var(--widget-bg-color, #1FB6CC) 20%, transparent); }
 	100% { background: transparent; }
 }
 
@@ -556,8 +906,10 @@
 	animation: sitestaffr-check-draw 0.4s ease-out 0.5s forwards;
 }
 
+/* Same accent as the heading. It stayed teal when the heading became the button's colour,
+   which is only visible on a site whose button is NOT teal — ours is. */
 .sitestaffr-onboarding-success__title {
-	color: #00838F;
+	color: var(--widget-bg-color, #00838F);
 	font-size: 1.3rem;
 	font-weight: 700;
 	margin: 0 0 8px;

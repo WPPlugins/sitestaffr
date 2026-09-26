@@ -404,7 +404,7 @@ if ( empty( $account_email ) ) {
                                         <span class="dashicons dashicons-superhero-alt"></span>
                                     </div>
                                     <p class="sitestaffr-scan-hero-title"><?php esc_html_e( 'Create Your AI Knowledge Base', 'sitestaffr' ); ?></p>
-                                    <p class="sitestaffr-scan-hero-subtitle"><?php esc_html_e( 'We\'ll analyze your website content and teach your AI everything about your business.', 'sitestaffr' ); ?></p>
+                                    <p class="sitestaffr-scan-hero-subtitle"><?php esc_html_e( 'We\'ll read your website\'s main pages and teach your AI the essentials of your business. You can add more pages anytime under My AI Agent.', 'sitestaffr' ); ?></p>
                                     <button type="button" id="btn-scan-website" class="sitestaffr-btn-scan-hero">
                                         <span class="dashicons dashicons-admin-generic"></span>
                                         <?php esc_html_e( 'Generate', 'sitestaffr' ); ?>

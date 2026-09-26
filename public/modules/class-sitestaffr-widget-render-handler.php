@@ -89,12 +89,9 @@ class SiteStaffr_Widget_Render_Handler {
 			$mode = 'voice';
 		}
 
-		// Override to text-only when voice minutes are exhausted.
-		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) ) {
-			$balance = SiteStaffr_Billing_State::get_minutes_balance();
-			if ( is_array( $balance ) && 0 === (int) $balance['total'] ) {
-				$mode = 'text';
-			}
+		// Override to text-only when voice minutes are exhausted (never for an exempt site).
+		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::voice_exhausted() ) {
+			$mode = 'text';
 		}
 
 		$sounds_enabled = ( 'off' !== sanitize_key( $atts['sounds'] ) );

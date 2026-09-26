@@ -53,6 +53,22 @@
 		// The Button section is a list of buttons; one is open at a time.
 		initButtonList();
 
+		// The Form section is a list of forms; one is open at a time, or none.
+		initFormList();
+
+		// The form editor's own fields (questions, wording) plus the button's form picker.
+		// ⚠️ Independent of initButtonList(): the Form tab's editor works with no Button section
+		// on the page at all, and used to only get wired when initButtonList() ran, which
+		// returns early without #sitestaffr-button-list.
+		initContactFields();
+
+		// The dialog the Form section's "Create a form" opens, and the modal a button will use
+		// (Task 3) to edit its form without leaving the button.
+		initFormModal();
+
+		// The button's Form row: Edit opens that same dialog on the button's own form.
+		initButtonFormRow();
+
 		// "Edit these" on a button's inherited instructions — a dialog, not a trip to
 		// another screen.
 		initBusinessInstructionsModal();
@@ -102,12 +118,24 @@
 			// flatten them into instructions[0][text] keys.
 			instructions: JSON.stringify(currentInstructions()),
 			contact_fields: JSON.stringify(record.contact_fields || []),
+			// The Guided Form this button opens. The POINTER only — the form itself saves on the
+			// Form tab, or from the modal, through the form section's own autosave. It used to
+			// ride along here, which meant editing one form from two buttons had each write
+			// stomping the other's questions.
+			form: record.form || '',
 			excluded: JSON.stringify(record.excluded || []),
 			collect_contact: $('#sitestaffr_button_collect').val() || 'inherit',
 			disregard_pii: $('#sitestaffr_button_pii').val() || 'inherit',
 			// Explicit 0/1 — an unticked checkbox posts nothing, and "absent" would read as
 			// "unchanged" on the server rather than "off".
-			start_in_collection: $('#sitestaffr_button_start_collecting').is(':checked') ? 1 : 0,
+			//
+			// ⚠️ The control is not always on screen — Task 2 moved it off the Button tab, and
+			// Task 3 puts it back. `.is(':checked')` on an empty jQuery set is falsy, so reading
+			// it unconditionally posted 0 on every save while it was gone, silently clearing the
+			// stored value on the next edit of anything else. Fall back to the stored record.
+			start_in_collection: $('#sitestaffr_button_start_collecting').length
+				? ($('#sitestaffr_button_start_collecting').is(':checked') ? 1 : 0)
+				: (record.start_in_collection ? 1 : 0),
 			greeting: $('#sitestaffr_button_greeting').val() || ''
 		};
 	}
@@ -182,6 +210,635 @@
 		initCopyButtons();
 	}
 
+	// =========================================================================
+	// FORMS — the same list-plus-one-editor shape as Buttons. "Used by N
+	// buttons" is the reason this tab exists: sharing is what makes a form its
+	// own object and it is invisible everywhere else in the admin.
+	// =========================================================================
+
+	// null = every card collapsed, which is how the tab loads.
+	//
+	// ⚠️ NOT the same thing as currentFormKey() below — that resolves the open BUTTON's form
+	// pointer, and is unrelated to which form card (if any) is open here on the Form tab or in
+	// the modal. This variable is that: the key of the form currently loaded into the shared
+	// #sitestaffr-form-editor node.
+	var currentFormCardKey = null;
+	var formsUsedBy = (window.sitestaffr_admin_data && sitestaffr_admin_data.forms_used_by) || {};
+
+	// True only while a record is being written into the editor fields. Loading is not editing:
+	// without this, opening a card queues a save of a form the owner never touched.
+	var loadingForm = false;
+
+	function usedByLabel(key) {
+		var users = formsUsedBy[key] || [];
+		if (!users.length) {
+			return wsI18n('form_unused');
+		}
+		return users.length === 1
+			? wsI18n('form_used_by_one')
+			: wsI18n('form_used_by_many').replace('%d', users.length);
+	}
+
+	function questionsLabel(record) {
+		var n = ((record && record.fields) || []).length;
+		return n === 1 ? wsI18n('form_questions_one') : wsI18n('form_questions').replace('%d', n);
+	}
+
+	/**
+	 * True while the dialog holds the shared editor node — i.e. while it is open on a form.
+	 *
+	 * The dialog owns `currentFormCardKey`, the title and the editor's fields as one unit for as
+	 * long as it holds the node. Every function below that would otherwise move the node, or
+	 * repoint what it shows, checks this first and refuses to run rather than leave the three
+	 * disagreeing.
+	 */
+	function dialogHoldsEditor() {
+		return $('#sitestaffr-form-modal-host').has('#sitestaffr-form-editor').length > 0;
+	}
+
+	/**
+	 * Render the card list. Like the button list, rows are markup rather than templates so the
+	 * whole list can be redrawn after any create/duplicate/delete without a page reload.
+	 *
+	 * @param {boolean} [force] Re-parent the editor even if the dialog currently holds it. Only
+	 *                          the dialog's own close handler may pass this — see the guard below.
+	 */
+	function renderFormList(force) {
+		var $list = $('#sitestaffr-form-list');
+		if (!$list.length) {
+			return;
+		}
+
+		// The dialog owns the editor while it holds it. Only closeFormModal() may pull it back
+		// out, and it does so explicitly with `force`. This guard exists for every OTHER path
+		// that can reach renderFormList() (or closeFormCard()) while the dialog is still showing
+		// the node — Task 3 adds one, from the Button tab — which would otherwise yank the editor
+		// out from under an open dialog.
+		if (!force && dialogHoldsEditor()) {
+			return;
+		}
+
+		var $editor = $('#sitestaffr-form-editor').detach();
+		$list.empty();
+
+		var any = false;
+
+		$.each(formRecords, function(key, record) {
+			any = true;
+			var open = key === currentFormCardKey;
+
+			var $card = $(
+				'<div class="sitestaffr-ws-button-card sitestaffr-ws-form-card' + (open ? ' is-open' : '') + '" data-key="' + esc(key) + '">' +
+					'<div class="sitestaffr-ws-button-card-head" tabindex="0" role="button" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+						'<span class="sitestaffr-ws-button-card-toggle dashicons ' + (open ? 'dashicons-arrow-down-alt2' : 'dashicons-arrow-right-alt2') + '"></span>' +
+						'<span class="sitestaffr-ws-button-card-name">' + esc(record.name || key) + '</span>' +
+						'<span class="sitestaffr-ws-button-card-ci">' + esc(questionsLabel(record)) + '</span>' +
+						'<span class="sitestaffr-ws-form-card-usage">' + esc(usedByLabel(key)) + '</span>' +
+						'<span class="sitestaffr-ws-button-card-actions">' +
+							'<button type="button" class="button-link sitestaffr-ws-form-duplicate" title="' + esc(wsI18n('duplicate')) + '"><span class="dashicons dashicons-admin-page"></span></button>' +
+							'<button type="button" class="button-link sitestaffr-ws-form-delete" title="' + esc(wsI18n('delete')) + '"><span class="dashicons dashicons-trash"></span></button>' +
+						'</span>' +
+					'</div>' +
+					'<div class="sitestaffr-ws-button-card-body"></div>' +
+				'</div>'
+			);
+
+			$list.append($card);
+
+			if (open) {
+				$card.find('.sitestaffr-ws-button-card-body').append($editor);
+			}
+		});
+
+		if (!any) {
+			$list.append(
+				'<div class="sitestaffr-ws-form-empty">' +
+					'<h4>' + esc(wsI18n('form_empty_title')) + '</h4>' +
+					'<p class="description">' + esc(wsI18n('form_empty_body')) + '</p>' +
+				'</div>'
+			);
+		}
+
+		// Nothing open — park the editor in a hidden holder. It has to stay in the DOM: the
+		// autosave collects its fields by selector, and a detached pane would save nothing.
+		if (!$editor.parent().length) {
+			$list.after($editor);
+			$editor.attr('hidden', 'hidden');
+		} else {
+			$editor.removeAttr('hidden');
+		}
+	}
+
+	/**
+	 * Open one form card, closing whichever was open.
+	 *
+	 * ⚠️ Refuses to run while the dialog holds the editor. Without this, a create or duplicate
+	 * that completes while the dialog is open (Task 3 makes this owner-reachable, not just
+	 * programmatic) would set `currentFormCardKey` and load fields into a node that is physically
+	 * sitting inside the dialog — the dialog's title stays whatever it was, but the fields under
+	 * it silently start showing (and saving) a different form. The Form tab is left alone; the
+	 * dialog keeps whatever it already had.
+	 */
+	function openFormCard(key) {
+		if (dialogHoldsEditor() || !formRecords[key]) {
+			return;
+		}
+		flushFormSave();
+		currentFormCardKey = key;
+		loadingForm = true;
+		try {
+			renderFormList();
+			loadFormIntoFields();
+		} finally {
+			loadingForm = false;
+		}
+	}
+
+	/** Same reasoning as openFormCard() above — the dialog owns the key while it is open. */
+	function closeFormCard() {
+		if (dialogHoldsEditor()) {
+			return;
+		}
+		flushFormSave();
+		currentFormCardKey = null;
+		renderFormList();
+	}
+
+	/**
+	 * What the Form section's save should post right now.
+	 *
+	 * Same reasoning as snapshotButtonEdit: a save can fire after the owner has moved to a
+	 * different card, and reading the fields then would write one form's questions onto another.
+	 */
+	function snapshotFormEdit() {
+		if (loadingForm || !currentFormCardKey || !formRecords[currentFormCardKey]) {
+			return null;
+		}
+
+		return {
+			form_record: JSON.stringify(formRecords[currentFormCardKey])
+		};
+	}
+
+	/**
+	 * Write out whatever is in the editor BEFORE the fields belong to a different form.
+	 *
+	 * Mirrors flushButtonSave(): the autosave debounces, and switching cards resets the
+	 * debounce timer on the NEXT card, so a form's own edit was otherwise never posted if
+	 * another card opened within the debounce window.
+	 */
+	function flushFormSave() {
+		var auto = sectionDirty.form;
+		if (auto && currentFormCardKey && auto.isDirty()) {
+			auto.flush();
+		}
+	}
+
+	function initFormList() {
+		if (!$('#sitestaffr-form-list').length) {
+			return;
+		}
+
+		renderFormList();
+
+		$('#sitestaffr-form-list').on('click keydown', '.sitestaffr-ws-button-card-head', function(e) {
+			if ('keydown' === e.type && 'Enter' !== e.key && ' ' !== e.key) {
+				return;
+			}
+			if ($(e.target).closest('.sitestaffr-ws-button-card-actions').length) {
+				return;
+			}
+			e.preventDefault();
+
+			// ⚠️ NOT .data('key') — jQuery coerces a numeric-looking data-key ("2024") to a
+			// number, and currentFormCardKey is always a string, so the comparison below and
+			// openFormCard()'s formRecords[key] lookup would both silently miss.
+			var key = $(this).closest('.sitestaffr-ws-form-card').attr('data-key');
+			if (key === currentFormCardKey) {
+				closeFormCard();
+			} else {
+				openFormCard(key);
+			}
+		});
+
+		// ⚠️ NOT window.prompt. Naming a form is the first thing an owner does with the feature
+		// and a browser prompt is the least explicable control on the page. The modal is the one
+		// create surface, reachable from here and from a button's picker.
+		$('#sitestaffr-form-add').on('click', function() {
+			openFormModal(null);
+		});
+
+		$('#sitestaffr-form-list').on('click', '.sitestaffr-ws-form-duplicate', function(e) {
+			e.stopPropagation();
+			var key = $(this).closest('.sitestaffr-ws-form-card').attr('data-key');
+			manageForm({ op: 'duplicate', key: key }, function(newKey) {
+				openFormCard(newKey);
+			});
+		});
+
+		// ⚠️ Deleting is safe at the data layer — a button whose form is gone falls back to its
+		// legacy field list — but the owner is told which buttons change, by name, first.
+		$('#sitestaffr-form-list').on('click', '.sitestaffr-ws-form-delete', function(e) {
+			e.stopPropagation();
+			var key = $(this).closest('.sitestaffr-ws-form-card').attr('data-key');
+			var users = formsUsedBy[key] || [];
+			var message = users.length
+				? wsI18n('form_delete_used').replace('%s', $.map(users, function(u) { return u.label; }).join(', '))
+				: wsI18n('form_delete_plain');
+
+			if (!window.confirm(message)) {
+				return;
+			}
+
+			// ⚠️ Clear the open key BEFORE the request even goes out, not in the onDone callback
+			// below. manageForm() calls adoptForms() with the fresh (post-delete) records before
+			// it calls this callback — if currentFormCardKey still named the deleted form at that
+			// point, adoptForms()'s "keep the local edit" guard would re-insert the record it just
+			// asked the server to delete.
+			//
+			// ⚠️ But remember what it was. If the delete never actually completes — the request
+			// fails, or manageForm() is still busy with another op and refuses this one — the card
+			// is still on screen, still `is-open`, and the owner can keep typing into it. Without
+			// restoring the key, that typing goes nowhere: updateForm() returns early on !key and
+			// snapshotFormEdit() returns null, so nothing is ever queued, with no error shown for
+			// the second time.
+			var wasOpen = key === currentFormCardKey;
+			if (wasOpen) {
+				currentFormCardKey = null;
+			}
+
+			manageForm({ op: 'delete', key: key }, function() {
+				renderFormList();
+			}, function() {
+				if (wasOpen) {
+					currentFormCardKey = key;
+					renderFormList();
+				}
+			});
+		});
+	}
+
+	// True while a create/duplicate/delete round trip is in flight. All three share this one
+	// function and none of them has an in-flight guard of its own — without it, a second click
+	// before the first response lands (e.g. double-clicking Create) sends a second request and
+	// creates two forms.
+	var manageFormInFlight = false;
+
+	/**
+	 * One round trip for create/duplicate/delete, then adopt whatever the server now holds.
+	 *
+	 * @param {Object}   payload
+	 * @param {Function} [onDone] Called with the server's `key` once the op actually completes.
+	 * @param {Function} [onFail] Called if the op does not complete — the request failed, the
+	 *                             server rejected it, or another op was already in flight. A
+	 *                             caller that changed local state in anticipation of success
+	 *                             (e.g. clearing `currentFormCardKey` before a delete) uses this
+	 *                             to put it back.
+	 */
+	function manageForm(payload, onDone, onFail) {
+		if (manageFormInFlight) {
+			// ⚠️ Used to return here with no word to the owner at all — a delete confirmed while
+			// a duplicate was still in flight looked accepted (the confirm dialog closed, nothing
+			// else happened) but nothing was ever sent. Telling them beats a silent no-op, and
+			// costs nothing the alert on an actual failure below doesn't already cost.
+			window.alert(wsI18n('form_busy'));
+			if (onFail) {
+				onFail();
+			}
+			return;
+		}
+		manageFormInFlight = true;
+
+		$.post(ajaxurl, $.extend({
+			action: 'sitestaffr_manage_form',
+			nonce: sitestaffr_admin_data.save_widget_nonce
+		}, payload)).done(function(response) {
+			if (!response || !response.success || !response.data) {
+				window.alert(wsI18n('failed'));
+				if (onFail) {
+					onFail();
+				}
+				return;
+			}
+			adoptForms(response.data.forms);
+			// The usage map is derived from the button records, so a create or delete can change
+			// it; recompute from what we hold rather than leaving a stale count on screen.
+			recomputeFormUsage();
+			if (onDone) {
+				onDone(response.data.key);
+			}
+		}).fail(function() {
+			window.alert(wsI18n('failed'));
+			if (onFail) {
+				onFail();
+			}
+		}).always(function() {
+			manageFormInFlight = false;
+		});
+	}
+
+	/** Rebuild "used by" from the button records the screen already holds. */
+	function recomputeFormUsage() {
+		var map = {};
+		$.each(formRecords, function(key) { map[key] = []; });
+		$.each(buttonRecords, function(key, record) {
+			if (record.form && map[record.form]) {
+				map[record.form].push({ key: key, label: record.label || key });
+			}
+		});
+		formsUsedBy = map;
+	}
+
+	// What to do with the newly created form. Set by whoever opened the modal in new-form
+	// state — the Form tab wants the card opened, a button wants its pointer set first.
+	var onFormCreated = null;
+	// Runs when the form dialog closes without having created anything, so the caller can
+	// undo whatever it optimistically turned on to open it.
+	var formModalCancelFallback = null;
+
+	/**
+	 * Open the form dialog.
+	 *
+	 * @param {string|null} key Existing form to edit, or null to create one.
+	 *
+	 * ⚠️ There is ONE editor node. Opening for an existing form takes it off the Form tab and
+	 * closes whichever card was open there; closing puts it back. A form open in both places at
+	 * once would mean two sets of controls carrying the same ids.
+	 */
+	// The dialog's chrome (backdrop, X, Escape, focus trap/return, body scroll lock). Set by
+	// initFormModal() — the same shared component initBusinessInstructionsModal() uses for the
+	// sibling dialog on this screen, rather than hand-rolled open/close handling of its own.
+	var formModal = null;
+
+	function openFormModal(key) {
+		if (!formModal) {
+			return;
+		}
+		var isNew = !key || !formRecords[key];
+
+		// ⚠️ NOT flushFormSave() here too. closeFormCard() below already flushes before it clears
+		// currentFormCardKey — an explicit flush first sent the same in-flight edit twice, once
+		// from here and once from inside closeFormCard(), because the first flush was still in
+		// flight when the second one ran and queued an identical follow-up POST.
+		closeFormCard();
+
+		$('#sitestaffr-form-new').prop('hidden', !isNew);
+		$('#sitestaffr-form-create-save').prop('hidden', !isNew).prop('disabled', true);
+		$('#sitestaffr-form-modal-done').prop('hidden', isNew);
+		// Only claim sharing when it is true. Most forms are used by one button or none,
+		// and a warning that is wrong most of the time trains the owner to ignore it.
+		$('#sitestaffr-form-modal-shared').prop('hidden', isNew || (formsUsedBy[key] || []).length < 2);
+
+		if (isNew) {
+			currentFormCardKey = null;
+			$('#sitestaffr-form-modal-title').text(wsI18n('form_new_title'));
+			$('#sitestaffr-form-new-name').val('');
+		} else {
+			currentFormCardKey = key;
+			loadingForm = true;
+			try {
+				$('#sitestaffr-form-modal-title').text(formRecords[key].name || key);
+				$('#sitestaffr-form-modal-host').append($('#sitestaffr-form-editor').detach().removeAttr('hidden'));
+				loadFormIntoFields();
+			} finally {
+				loadingForm = false;
+			}
+		}
+
+		formModal.open();
+	}
+
+	function closeFormModal() {
+		if (formModal) {
+			formModal.close();
+		}
+	}
+
+	/** How many OTHER buttons point at this form. Zero means editing it is a private act. */
+	function otherUsersOf(key) {
+		var users = formsUsedBy[key] || [];
+		var others = 0;
+
+		$.each(users, function(i, user) {
+			if (user.key !== currentButtonKey) {
+				others++;
+			}
+		});
+
+		return others;
+	}
+
+	/**
+	 * The button's Form row: question count, who else uses it, Edit, and start-in-collection.
+	 *
+	 * ⚠️ The sharing line is the whole reason a form is its own object, and it has to be TRUE.
+	 * Telling an owner "changing this changes every button that points at it" when nothing else
+	 * points at it is the same defect as saying nothing at all — they stop believing it.
+	 */
+	function updateButtonFormRow() {
+		var key = $('#sitestaffr-btn-form').val();
+		var record = (key && key !== '__new__') ? formRecords[key] : null;
+		var others = record ? otherUsersOf(key) : 0;
+		var collecting = !!(buttonRecords[currentButtonKey] && buttonRecords[currentButtonKey].form);
+
+		// The toggle is the single statement of "does this button collect?". Everything
+		// about which form and how it opens lives underneath it and is meaningless without it.
+		$('#sitestaffr_button_collect_enabled').prop('checked', collecting);
+		$('#sitestaffr-btn-form-fields').prop('hidden', !collecting);
+
+		$('#sitestaffr-btn-form-count').text(record ? questionsLabel(record) : '');
+
+		$('#sitestaffr-btn-form-shared')
+			.text(others ? (others === 1
+				? wsI18n('form_shared_one')
+				: wsI18n('form_shared_many').replace('%d', others)) : '')
+			.prop('hidden', !others);
+
+		$('#sitestaffr-btn-form-edit').prop('hidden', !record);
+		// With no form attached the checkbox has nothing to mean, so it is not on screen — and
+		// it must not keep posting 1 for a button that no longer collects anything.
+		$('#sitestaffr-btn-start-row').prop('hidden', !record);
+		if (!record) {
+			$('#sitestaffr_button_start_collecting').prop('checked', false);
+			if (buttonRecords[currentButtonKey]) {
+				buttonRecords[currentButtonKey].start_in_collection = false;
+			}
+		}
+	}
+
+	function initButtonFormRow() {
+		$('#sitestaffr-btn-form-edit').on('click', function() {
+			var key = $('#sitestaffr-btn-form').val();
+			if (key && key !== '__new__') {
+				openFormModal(key);
+			}
+		});
+
+		// Creating from the Button tab keeps the owner on the button: the dialog opens over
+		// it and Done returns them to exactly the button they were configuring, with the new
+		// form already selected. That is why this is a modal and not a jump to the Form tab
+		// (Mario, 2026-09-02: "I don't want the user getting redirected while he's
+		// configuring a button").
+		$('#sitestaffr-btn-form-new').on('click', function() {
+			createFormForCurrentButton();
+		});
+
+		$('#sitestaffr_button_collect_enabled').on('change', function() {
+			if (!buttonRecords[currentButtonKey]) {
+				return;
+			}
+
+			if (!$(this).prop('checked')) {
+				// Turning collection off drops the pointer AND the opening behavior. Leaving
+				// start_in_collection set would have the button open by asking the first
+				// question of a form it no longer has.
+				buttonRecords[currentButtonKey].form = '';
+				buttonRecords[currentButtonKey].start_in_collection = false;
+				$('#sitestaffr_button_start_collecting').prop('checked', false);
+				recomputeFormUsage();
+				renderFormPicker();
+				updateButtonFormRow();
+				renderFormList();
+				markSectionDirty($('#sitestaffr-btn-form'));
+				return;
+			}
+
+			var firstKey = Object.keys(formRecords)[0];
+			if (!firstKey) {
+				// Nothing to point at yet, so the only useful next step IS creating one.
+				createFormForCurrentButton();
+				return;
+			}
+
+			buttonRecords[currentButtonKey].form = firstKey;
+			recomputeFormUsage();
+			renderFormPicker();
+			$('#sitestaffr-btn-form').val(firstKey);
+			loadFormIntoFields();
+			updateButtonFormRow();
+			renderFormList();
+			markSectionDirty($('#sitestaffr-btn-form'));
+		});
+	}
+
+	/**
+	 * Create a form and attach it to the button being configured.
+	 *
+	 * ⚠️ The form is created SERVER-SIDE and FIRST, then the pointer is saved. A pointer
+	 * landing before its form resolves to no form and the button falls back to its legacy
+	 * field list — harmless, but the owner would see an empty card until the next save.
+	 */
+	function createFormForCurrentButton() {
+		var hadForm = !!(buttonRecords[currentButtonKey] && buttonRecords[currentButtonKey].form);
+
+		onFormCreated = function(key) {
+			if (buttonRecords[currentButtonKey]) {
+				buttonRecords[currentButtonKey].form = key;
+			}
+			recomputeFormUsage();
+			renderFormPicker();
+			$('#sitestaffr-btn-form').val(key);
+			loadFormIntoFields();
+			updateButtonFormRow();
+			renderFormList();
+			markSectionDirty($('#sitestaffr-btn-form'));
+		};
+
+		// If the create is canceled and this button still has no form, the toggle must fall
+		// back to off rather than sitting on with an empty picker underneath it.
+		formModalCancelFallback = function() {
+			if (!hadForm && buttonRecords[currentButtonKey] && !buttonRecords[currentButtonKey].form) {
+				$('#sitestaffr_button_collect_enabled').prop('checked', false);
+				$('#sitestaffr-btn-form-fields').prop('hidden', true);
+			}
+		};
+
+		openFormModal(null);
+	}
+
+	function initFormModal() {
+		var overlay = document.getElementById('sitestaffr-form-modal');
+		if (!overlay || !window.SiteStaffrModal) {
+			return;
+		}
+
+		// Read initBusinessInstructionsModal() first and match it — enhance() gives this dialog
+		// the same focus trap, focus return, body scroll lock, Escape and backdrop handling as
+		// every other dialog on the screen, in place of a second, hand-rolled implementation.
+		formModal = window.SiteStaffrModal.enhance(overlay, {
+			onOpen: function() {
+				// The new-form field is the one control worth stealing focus for; editing an
+				// existing form leaves enhance()'s own default (the dialog card) in place.
+				if (!$('#sitestaffr-form-new').prop('hidden')) {
+					$('#sitestaffr-form-new-name').trigger('focus');
+				}
+			},
+			onClose: function() {
+				currentFormCardKey = null;
+				onFormCreated = null;
+				if (formModalCancelFallback) {
+					var fallback = formModalCancelFallback;
+					// Cleared BEFORE running: the fallback touches the toggle, and a handler
+					// that re-entered this close path would otherwise run it twice.
+					formModalCancelFallback = null;
+					fallback();
+				}
+				// force=true: this IS the one caller allowed to pull the editor back out of the
+				// dialog's host. (Not a manual detach()-then-renderFormList() — a manual detach
+				// leaves the node floating with no parent, and renderFormList()'s own
+				// $('#sitestaffr-form-editor') re-query, being an ID selector against the
+				// document, cannot find a node that is no longer IN the document.)
+				//
+				// Hands the node back to the Form tab, parked and hidden, so the tab is usable
+				// again and the autosave can still find its fields by selector.
+				renderFormList(true);
+				renderFormPicker();
+				updateButtonFormRow();
+			}
+		});
+
+		$('#sitestaffr-form-new-name').on('input', function() {
+			$('#sitestaffr-form-create-save').prop('disabled', '' === $.trim($(this).val()));
+		});
+
+		$('#sitestaffr-form-create-save').on('click', function() {
+			var name = $.trim($('#sitestaffr-form-new-name').val());
+			if ('' === name) {
+				return;
+			}
+			var after = onFormCreated;
+			manageForm({ op: 'create', name: name }, function(key) {
+				// The dialog may have been dismissed (Escape, backdrop, X) while this request
+				// was in flight. Reopening it now, or firing the button's "point at the new
+				// form" callback, would surprise an owner who already closed it and moved on —
+				// the form is still created either way, only the dialog does not reopen.
+				if (!formModal.isOpen()) {
+					return;
+				}
+				if (after) {
+					after(key);
+				}
+				// Straight from naming it into filling it in, in the same dialog.
+				openFormModal(key);
+			});
+		});
+
+		// ⚠️ THE MODAL IS OUTSIDE THE FORM SECTION. The autosave tracks dirtiness by listening on
+		// its container, and markSectionDirty() resolves the section with .closest() — so without
+		// this bridge every edit made in the dialog is silently never saved.
+		$('#sitestaffr-form-modal').on('input change', ':input', function() {
+			if (loadingForm || !currentFormCardKey) {
+				return;
+			}
+			if (sectionDirty.form) {
+				sectionDirty.form.markDirty();
+				if (sectionDirty.form.queue) {
+					sectionDirty.form.queue();
+				}
+			}
+		});
+	}
+
 	/** Strings live in the markup elsewhere; these few are only needed from JS. */
 	function wsI18n(slug) {
 		var strings = (window.sitestaffr_admin_data && sitestaffr_admin_data.button_strings) || {};
@@ -249,7 +906,8 @@
 
 		renderInherited();
 		renderInstructions();
-		renderContactFields();
+		loadFormIntoFields();
+		updateButtonFormRow();
 		toggleBorderDependents('button');
 		updateButtonWidgetPreview();
 		} finally {
@@ -321,6 +979,39 @@
 	 * a response that predates an edit made while it was in flight would undo it on screen. Its
 	 * own save is already queued behind this one; keep the newer local copy until it answers.
 	 */
+	/**
+	 * Replace the in-memory forms with what the server just saved.
+	 *
+	 * ⚠️ The OPEN form is kept local while the section is still dirty, for the same reason the
+	 * open button's instructions are: a response that predates an edit made while it was in
+	 * flight would undo that edit on screen, and its own save is already queued behind this one.
+	 *
+	 * A form is shared between buttons, so this also has to run before adoptButtonRecords —
+	 * otherwise the picker re-renders against the previous form list and a form created in this
+	 * very save is missing from its own dropdown.
+	 */
+	function adoptForms(fresh) {
+		if (!fresh || typeof fresh !== 'object') {
+			return;
+		}
+
+		// The form being edited right now — on the Form tab or in the modal, never the button
+		// (the button only points at one; it has not held the editor since forms got their own
+		// tab). Guarding on the Form section's own dirty flag is what matters here.
+		var open = currentFormCardKey;
+		var stillEditing = sectionDirty.form && sectionDirty.form.isDirty();
+
+		// ⚠️ `&& fresh[open]` matters as much as `stillEditing` does. Without it, a delete
+		// response (which has no `open` key at all) still passed the first two checks and wrote
+		// the just-deleted record straight back into the fresh copy — adoptButtonRecords()
+		// (below) gets this right already, for the same reason.
+		if (open && stillEditing && fresh[open] && formRecords[open]) {
+			fresh[open] = formRecords[open];
+		}
+
+		formRecords = fresh;
+	}
+
 	function adoptButtonRecords(fresh) {
 		var open = currentButtonKey;
 		var local = open && buttonRecords[open];
@@ -332,6 +1023,7 @@
 			fresh[open].excluded = local.excluded;
 			fresh[open].start_in_collection = local.start_in_collection;
 			fresh[open].greeting = local.greeting;
+			fresh[open].form = local.form;
 		}
 
 		// A card shows a name, an on/off tag and an instruction count — nothing else. Most saves
@@ -345,6 +1037,10 @@
 		var changed = summary(fresh) !== summary(buttonRecords);
 
 		buttonRecords = fresh;
+
+		// The usage map is derived from these records, so any save that returns a fresh set can
+		// have changed it.
+		recomputeFormUsage();
 
 		if (changed) {
 			renderButtonList();
@@ -444,11 +1140,47 @@
 		});
 	}
 
-	// --- Contact fields: what this button is allowed to capture ------------
+	// --- GUIDED FORMS: the questions this button asks -----------------------
+	//
+	// ⚠️ **The bar is that a working form can be built here without writing a single line of
+	// prose.** SiteStaffr's own Get Started button needed twelve hand-written instructions to
+	// behave; ten of them described generic form behavior. Every control below replaces one of
+	// those sentences. If something in this screen ever needs an instruction to work, the answer
+	// is a control or a change in the type library — never a default instruction string.
 
-	function currentContactFields() {
+	/** Every stored form, keyed by key. Refreshed from each save response. */
+	var formRecords = (window.sitestaffr_admin_data && sitestaffr_admin_data.forms) || {};
+
+	/** The type library, exactly as the plugin's SiteStaffr_Form_Fields defines it. */
+	function fieldTypes() {
+		return (window.sitestaffr_admin_data && sitestaffr_admin_data.form_field_types) || {};
+	}
+
+	function fieldType(id) {
+		var types = fieldTypes();
+		return types[id] || types.text || {};
+	}
+
+	/** The key of the form the open button points at, or ''. */
+	function currentFormKey() {
 		var record = buttonRecords[currentButtonKey];
-		return (record && record.contact_fields) || [];
+		return (record && record.form) || '';
+	}
+
+	/**
+	 * The form record currently loaded into the shared editor, or null.
+	 *
+	 * ⚠️ NOT currentFormKey() — that is the open button's pointer, which is a different question
+	 * now that the editor lives on the Form tab / in the modal rather than under the button. This
+	 * reads currentFormCardKey, the key of whichever form the editor is actually showing.
+	 */
+	function currentForm() {
+		return (currentFormCardKey && formRecords[currentFormCardKey]) || null;
+	}
+
+	function currentFormFields() {
+		var form = currentForm();
+		return (form && form.fields) || [];
 	}
 
 	/** A stable, readable key from what the owner typed. This is the enum value the AI sees. */
@@ -460,23 +1192,228 @@
 			.slice(0, 32);
 	}
 
+	// ⚠️ Form keys are minted SERVER-SIDE by SiteStaffr_Admin::unique_form_key(), which is the
+	// only place that can see every stored form. The client pair that used to do it here was
+	// deleted with the window.prompt create flow — a second key generator that drifts from the
+	// server's is worse than no client one at all.
+
+	/**
+	 * Resolve a stored field the same way SiteStaffr_Form_Fields::resolve() does.
+	 *
+	 * ⚠️ A deliberate second implementation, and the only one in the codebase. The screen has to
+	 * show the owner the question the agent will ACTUALLY ask before they save, and the only
+	 * alternative is a round trip on every keystroke. Two rules keep it honest: it reads the type
+	 * library the server sent rather than a copy of it, and it is only ever used to DISPLAY —
+	 * every stored value still goes through the PHP resolver before it reaches a visitor.
+	 */
+	function resolveField(field) {
+		var type = fieldType(field && field.type);
+		var raw = $.trim(String((field && field.label) || '')) || type.label || '';
+		var renamed = raw.toLowerCase() !== String(type.label || '').toLowerCase();
+
+		return {
+			key: (field && field.key) || type.key || '',
+			type: (field && field.type) || 'text',
+			// The DISPLAY label, tidied the same way SiteStaffr_Form_Fields::display_label()
+			// tidies it, so the row an owner sees here matches the row a visitor sees on the
+			// card. The question keeps the raw wording, which is what it was written for.
+			label: displayLabel(raw),
+			required: !field || field.required === undefined || !!field.required,
+			question: ((field && field.type) === 'choice')
+				? questionWithOptions(renamed ? derivedQuestion(raw, 'choice') : (type.question || ''), (field.settings && field.settings.options) || [])
+				: (renamed ? derivedQuestion(raw, (field && field.type) || 'text') : (type.question || '')),
+			// ⚠️ No `readBack` here any more, and no badge for it.
+			//
+			// It was computed from the type and never rendered — the `form_read_back` string
+			// ("read back on voice") is localized and has no reader either. Leaving a stale
+			// copy of a rule the server no longer follows is how a second definition gets
+			// picked up by the next person who needs one. Nothing is read back now: the
+			// captured-details card shows every value as it is stored, which is a better
+			// check than the agent spelling its own re-derivation out loud.
+			// Whether the row should bother showing the type.
+			//
+			// ⚠️ NOT `renamed`. That compares the RAW stored label, which for a migrated field is
+			// AI-side prose ("their name"), so it read as renamed on every single row and the
+			// echo came straight back. What matters is whether the label the owner SEES already
+			// tells them the type: "Email address" says Email, "Phone number" says Phone, and
+			// "Business website address" says Website. Containment either way covers all three
+			// without a list of synonyms — and "Practice name" vs "Business name", the case worth
+			// tagging, still shows, because neither contains the other.
+			showType: !labelImplies(displayLabel(raw), type.label || '')
+		};
+	}
+
+	/** True when one of the two strings already contains the other, ignoring case. */
+	function labelImplies(label, typeLabel) {
+		var a = $.trim(String(label || '')).toLowerCase();
+		var b = $.trim(String(typeLabel || '')).toLowerCase();
+		if (!a || !b) return false;
+		return a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
+	}
+
+	/** Mirrors SiteStaffr_Form_Fields::display_label(): "their job title" → "Job title". */
+	function displayLabel(label) {
+		var out = $.trim(String(label || ''))
+			.replace(/^(their|your|the\s+visitor'?s|visitor'?s)\s+/i, '')
+			.replace(/\s+/g, ' ');
+		return out ? out.charAt(0).toUpperCase() + out.slice(1) : '';
+	}
+
+	/** Mirrors SiteStaffr_Form_Fields::with_options(): "Which service would you like: A, B or C?". */
+	function questionWithOptions(question, options) {
+		var list = $.map(options || [], function(o) { o = $.trim(String(o || '')); return o || null; });
+		question = $.trim(String(question || ''));
+		if (!list.length || list.length > 6 || !question) return question;
+		var named = list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' or ' + list[list.length - 1];
+		return question.replace(/\?+$/, '') + ': ' + named + '?';
+	}
+
+	/** The label-derived question, mirroring SiteStaffr_Form_Fields::derive_question(). */
+	function derivedQuestion(label, typeId) {
+		// A label that is already a question is the question (see derive_question()).
+		var flat = $.trim(String(label || '').replace(/\s+/g, ' '))
+			.replace(/\b(the\s+visitor'?s|visitor'?s|their)\b/gi, 'your');
+		if (!flat) {
+			return '';
+		}
+		if (/\?$/.test(flat)) {
+			return flat.charAt(0).toUpperCase() + flat.slice(1);
+		}
+		if (/^(how|what|when|where|which|who|why|is|are|do|does|did|can|could|would|will|should|have|has|any|anything)\b/i.test(flat)) {
+			flat = flat.replace(/[.!]+$/, '');
+			return flat.charAt(0).toUpperCase() + flat.slice(1) + '?';
+		}
+
+		var phrase = $.trim(String(label || ''))
+			.replace(/\b(the\s+visitor'?s|visitor'?s|their)\b/gi, 'your')
+			.replace(/\s+/g, ' ');
+
+		if (!phrase) {
+			return '';
+		}
+		if (phrase === phrase.charAt(0).toUpperCase() + phrase.slice(1).toLowerCase()) {
+			phrase = phrase.charAt(0).toLowerCase() + phrase.slice(1);
+		}
+		if (!/\byour\b/i.test(phrase)) {
+			phrase = 'your ' + phrase;
+		}
+		if (typeId === 'choice') {
+			return 'Which ' + phrase.replace(/^your\s+/i, '') + ' would you like?';
+		}
+		return "What's " + phrase + '?';
+	}
+
+	/**
+	 * The picker lists FORMS AND NOTHING ELSE.
+	 *
+	 * ⚠️ It used to carry two entries that were not forms: "This button does not collect
+	 * anything" at the top and "Build a new form…" at the bottom. The first read as a
+	 * statement that the BUTTON was inert (Mario, 2026-09-02) rather than a statement about
+	 * the form slot; the second was a verb hiding in a list of nouns. Off is now the
+	 * #sitestaffr_button_collect_enabled toggle and creating is now the "New form" button,
+	 * so a dropdown of nouns contains only nouns.
+	 */
+	function renderFormPicker() {
+		var $picker = $('#sitestaffr-btn-form').empty();
+		var selected = currentFormKey();
+
+		$.each(formRecords, function(key, form) {
+			$picker.append(
+				'<option value="' + esc(key) + '"' + (key === selected ? ' selected' : '') + '>' +
+					esc(form.name || key) +
+				'</option>'
+			);
+		});
+
+		// ⚠️ Resolve a selection ONLY when this button actually points at a form.
+		//
+		// An earlier version fell back to the first form whenever the button had none, on
+		// the reasoning that the block is hidden with the toggle off so it could not matter.
+		// It did: the Default button, which collects nothing, then sat there with the picker
+		// reading "Onboarding", the Edit button showing and the count claiming "5 questions".
+		// Invisible, but it is a value every save path can read, and the derived UI was
+		// describing a form the button does not use. Caught by driving the real screen —
+		// nothing about the markup or the diff showed it.
+		//
+		// With no empty <option> in the list, an unmatched value leaves selectedIndex at -1
+		// and the control renders blank, which is what a button with no form should show.
+		$picker.val(selected && formRecords[selected] ? selected : '');
+	}
+
+	function renderOffTopic() {
+		var modes = (window.sitestaffr_admin_data && sitestaffr_admin_data.form_off_topic) || {};
+		var form = currentForm();
+		var $select = $('#sitestaffr-form-offtopic').empty();
+
+		$.each(modes, function(value, label) {
+			$select.append('<option value="' + esc(value) + '">' + esc(label) + '</option>');
+		});
+
+		$select.val((form && form.off_topic) || 'brief');
+	}
+
+	function renderTypePicker() {
+		var $select = $('#sitestaffr-btn-cf-type');
+		if ($select.children().length) {
+			return;
+		}
+		$.each(fieldTypes(), function(id, type) {
+			$select.append('<option value="' + esc(id) + '">' + esc(type.label) + '</option>');
+		});
+	}
+
 	function renderContactFields() {
-		var list = currentContactFields();
+		var list = currentFormFields();
 		var $list = $('#sitestaffr-btn-cf-list').empty();
 
 		$('#sitestaffr-btn-cf-count').text(list.length);
 
-		if (!list.length) {
-			$list.append('<p class="description"><em>' + esc(wsI18n('cf_default')) + '</em></p>');
+		if (!currentFormCardKey) {
+			renderGreetingPreview();
 			return;
 		}
 
-		$.each(list, function(_, field) {
+		if (!list.length) {
+			$list.append('<p class="description"><em>' + esc(wsI18n('form_no_fields')) + '</em></p>');
+			renderGreetingPreview();
+			return;
+		}
+
+		$.each(list, function(_, stored) {
+			var field = resolveField(stored);
+
+			// ⚠️ ONE LINE PER QUESTION: what it is, and what the agent will say. Nothing else.
+			//
+			// This row used to carry five things — a type chip, the label, the question, the
+			// storage key, and "Required" — for a single question, and five rows of that read as
+			// a database table rather than a list of questions someone will be asked.
+			//
+			// The key moved into the edit panel where it is set. "Required" is the DEFAULT, so
+			// showing it on every row is noise; only the exception is worth a tag, which is the
+			// same reason the button list does not label every enabled button "Enabled".
+			var tags = '';
+			// ⚠️ The TYPE only earns a place on the row when the label does not already say it.
+			// Showing it always produced "Name — Name", "Email — Email address" on every row: an
+			// echo, in the same section where the point was to stop repeating one question five
+			// ways. It appears when the owner renamed the question, which is exactly when knowing
+			// "this is still an Email underneath" is worth something.
+			if (field.showType) {
+				tags += '<span class="sitestaffr-ci-char-badge">' + esc(fieldType(field.type).label || field.type) + '</span>';
+			}
+			if (!field.required) {
+				tags += '<span class="sitestaffr-ci-char-badge">' + esc(wsI18n('form_optional')) + '</span>';
+			}
+
 			$list.append(
-				'<div class="sitestaffr-ci-card" data-cf-key="' + esc(field.key) + '">' +
-					'<span class="sitestaffr-ci-text">' + esc(field.label || field.key) + '</span>' +
-					'<code class="sitestaffr-ws-cf-key">' + esc(field.key) + '</code>' +
-					(field.format ? '<span class="sitestaffr-ci-char-badge">' + esc(wsI18n('cf_format_' + field.format) || field.format) + '</span>' : '') +
+				'<div class="sitestaffr-ci-card sitestaffr-form-question" data-cf-key="' + esc(field.key) + '">' +
+					(list.length > 1
+						? '<button type="button" class="sitestaffr-form-question__handle" title="' + esc(wsI18n('form_reorder')) + '" aria-label="' + esc(wsI18n('form_reorder')) + '"><span class="dashicons dashicons-menu" aria-hidden="true"></span></button>'
+						: '') +
+					'<span class="sitestaffr-ci-text sitestaffr-form-question__ask">' +
+						'<strong>' + esc(field.label) + '</strong>' +
+						'<em> ' + esc(field.question) + '</em>' +
+					'</span>' +
+					tags +
 					'<div class="sitestaffr-ci-actions">' +
 						'<button type="button" class="sitestaffr-btn-cf-edit" title="' + esc(wsI18n('edit')) + '"><span class="dashicons dashicons-edit-page"></span></button>' +
 						'<button type="button" class="sitestaffr-btn-cf-delete" title="' + esc(wsI18n('delete')) + '"><span class="dashicons dashicons-trash"></span></button>' +
@@ -484,24 +1421,163 @@
 				'</div>'
 			);
 		});
+
+		// Drag a question by its handle to change the order the agent asks in (Mario,
+		// 2026-09-26). The order of `form.fields` IS the asking order, so a drop just rewrites it.
+		if (list.length > 1 && $.fn.sortable) {
+			$list.sortable({
+				items: '.sitestaffr-form-question',
+				handle: '.sitestaffr-form-question__handle',
+				// ⚠️ jQuery UI's default `cancel` includes `button`, which silently refuses every
+				// drag that starts on the handle, because the handle IS a button (so the keyboard
+				// can reach it).
+				cancel: 'input, textarea, select, option, .sitestaffr-ci-actions button',
+				axis: 'y',
+				containment: 'parent',
+				tolerance: 'pointer',
+				placeholder: 'sitestaffr-form-question--placeholder',
+				update: function() {
+					reorderQuestions($list.children('.sitestaffr-form-question').map(function() {
+						return $(this).attr('data-cf-key');
+					}).get());
+				}
+			});
+		}
+
+		renderGreetingPreview();
+	}
+
+	/**
+	 * Put the open form's questions in the given key order. Unknown keys are ignored and any
+	 * question missing from the order keeps its place at the end, so a stale drop can never
+	 * delete a question.
+	 */
+	function reorderQuestions(order) {
+		var fields = currentFormFields();
+		var byKey = {};
+		$.each(fields, function(_, field) { byKey[field.key] = field; });
+		var next = [];
+		$.each(order, function(_, key) {
+			if (byKey[key]) {
+				next.push(byKey[key]);
+				delete byKey[key];
+			}
+		});
+		$.each(fields, function(_, field) {
+			if (byKey[field.key]) next.push(field);
+		});
+		setContactFields(next);
+	}
+
+	/**
+	 * Show the opening line the visitor will actually see.
+	 *
+	 * ⚠️ The automatic greeting is built from the FIRST field's type, and an owner has no other
+	 * way to discover that. Without this preview the natural move is to write an opening line by
+	 * hand — which is precisely the prose the feature exists to remove.
+	 */
+	function renderGreetingPreview() {
+		var $preview = $('#sitestaffr-form-greeting-preview');
+		var own = $.trim($('#sitestaffr-form-greeting').val() || '');
+		var fields = currentFormFields();
+
+		if (!fields.length) {
+			$preview.text(own ? wsI18n('form_will_ask') + ' "' + own + '"' : '');
+			return;
+		}
+
+		var first = resolveField(fields[0]);
+		$preview.text(wsI18n('form_will_ask') + ' "' + leadIntoFirstQuestion(own || 'Hi there! Happy to help.', first.question) + '"');
+	}
+
+	/**
+	 * Mirror of SiteStaffr_Buttons::lead_into_first_question(): "<opening> To start, <question>",
+	 * or the opening untouched when it already asks something. Keep the two in step.
+	 */
+	function leadIntoFirstQuestion(opening, question) {
+		opening = $.trim(opening || '');
+		question = $.trim(question || '');
+		if (opening.slice(-1) === '?') return opening;
+		if (!question) return $.trim(opening + ' Let me take a few quick details. What should I put down first?');
+		if (!/^(I\b|[A-Z]{2})/.test(question)) {
+			question = question.charAt(0).toLowerCase() + question.slice(1);
+		}
+		return $.trim(opening + ' To start, ' + question);
+	}
+
+	/** Write a change back to the open form and mark the section dirty. */
+	function updateForm(mutate) {
+		var key = currentFormCardKey;
+		if (!key || !formRecords[key]) {
+			return;
+		}
+		mutate(formRecords[key]);
+		renderContactFields();
+		markSectionDirty($('#sitestaffr-btn-cf-list'));
 	}
 
 	function setContactFields(list) {
-		if (buttonRecords[currentButtonKey]) {
-			buttonRecords[currentButtonKey].contact_fields = list;
-		}
-		renderContactFields();
-		markSectionDirty($('#sitestaffr-btn-cf-list'));
+		updateForm(function(form) { form.fields = list; });
 	}
 
 	function closeContactFieldForm() {
 		$('#sitestaffr-btn-cf-form').hide();
 		$('#sitestaffr-btn-cf-label').val('');
 		$('#sitestaffr-btn-cf-key').val('').removeData('touched');
-		$('#sitestaffr-btn-cf-format').val('');
+		$('#sitestaffr-btn-cf-options').val('');
+		$('#sitestaffr-btn-cf-scope').prop('checked', false);
+		$('#sitestaffr-btn-cf-name-ask').val($('#sitestaffr-btn-cf-name-ask option').first().val());
+		$('#sitestaffr-btn-cf-required').prop('checked', true);
 		$('#sitestaffr-btn-cf-edit-key').val('');
 		$('.sitestaffr-ws-cf-key-hint').text('');
 		$('#sitestaffr-btn-cf-save').prop('disabled', true);
+	}
+
+	/**
+	 * Show only the extra controls this type actually has.
+	 *
+	 * Choice needs its options and Address needs its scope; every other type needs neither, and
+	 * showing an empty options box on a Name field is how a screen starts looking like a form
+	 * builder rather than a list of questions.
+	 */
+	function syncTypeControls() {
+		var type = $('#sitestaffr-btn-cf-type').val();
+		$('#sitestaffr-cf-options-row').prop('hidden', type !== 'choice');
+		$('#sitestaffr-cf-scope-row').prop('hidden', type !== 'address');
+		$('#sitestaffr-cf-name-row').prop('hidden', type !== 'name');
+	}
+
+	/**
+	 * Point the Name field's "Ask for" choice at the current label, when it is one of them.
+	 * The choice only ever WRITES the label; the label is the source of truth, because the
+	 * server derives the question from it.
+	 */
+	function syncNameAsk() {
+		var label = $.trim($('#sitestaffr-btn-cf-label').val() || '').toLowerCase();
+		var $ask = $('#sitestaffr-btn-cf-name-ask');
+		var match = $ask.find('option').filter(function() {
+			return String($(this).val()).toLowerCase() === label;
+		}).first();
+		$ask.val(match.length ? match.val() : $ask.find('option').first().val());
+	}
+
+	/** Fill label and key from the chosen type, unless the owner has already typed their own. */
+	function prefillFromType() {
+		var type = fieldType($('#sitestaffr-btn-cf-type').val());
+		var $label = $('#sitestaffr-btn-cf-label');
+		var $key = $('#sitestaffr-btn-cf-key');
+
+		if (!$label.data('touched')) {
+			$label.val(type.label || '');
+		}
+		if (!$key.data('touched')) {
+			$key.val(type.key || fieldKeyFrom(type.label));
+		}
+
+		$label.attr('placeholder', type.label || '');
+		$key.attr('placeholder', type.key || '');
+		$('#sitestaffr-btn-cf-save').prop('disabled', '' === fieldKeyFrom($key.val()));
+		syncTypeControls();
 	}
 
 	function initContactFields() {
@@ -509,19 +1585,109 @@
 			return;
 		}
 
+		renderTypePicker();
+
+		// --- The form picker -------------------------------------------------
+
+		$('#sitestaffr-btn-form').on('change', function() {
+			var value = $(this).val();
+
+			// '__new__' used to be an option here; creating now has its own button and
+			// createFormForCurrentButton(). Kept as a guard because a stale cached script
+			// could still hold the old markup.
+			if (value === '__new__') {
+				createFormForCurrentButton();
+				return;
+			}
+
+			if (buttonRecords[currentButtonKey]) {
+				buttonRecords[currentButtonKey].form = value;
+			}
+
+			// ⚠️ Repointing a button IS a change to "used by N buttons". Without this the Form
+			// tab keeps showing the count from page load, and the delete confirmation names the
+			// wrong buttons — or says a form is unused while a live button points at it.
+			recomputeFormUsage();
+
+			renderFormPicker();
+			loadFormIntoFields();
+			updateButtonFormRow();
+			renderFormList();
+			// ⚠️ NOT $('#sitestaffr-btn-cf-list') — that element now lives inside the form editor,
+			// which is parked inside the Form section when nothing is open, so .closest() there
+			// resolves to the WRONG section and this button action queues (or silently drops) a
+			// form save instead of the button save it actually is. #sitestaffr-btn-form is the
+			// picker itself, which lives in the Button tab.
+			markSectionDirty($('#sitestaffr-btn-form'));
+		});
+
+		// --- Form-level settings ---------------------------------------------
+
+		// Renaming a form renames it in the picker too — the picker IS the name now, so the two
+		// drifting apart would leave the owner reading a stale label with no way to reconcile it.
+		$('#sitestaffr-form-name').on('input', function() {
+			var name = $(this).val();
+			updateForm(function(form) { form.name = name; });
+			renderFormPicker();
+		});
+
+		$('#sitestaffr-form-offtopic').on('change', function() {
+			var mode = $(this).val();
+			updateForm(function(form) { form.off_topic = mode; });
+		});
+
+		$('#sitestaffr-form-greeting').on('input', function() {
+			var greeting = $(this).val();
+			updateForm(function(form) { form.greeting = greeting; });
+		});
+
+		$('#sitestaffr-form-card-heading').on('input', function() {
+			var heading = $(this).val();
+			updateForm(function(form) { form.card_heading = heading; });
+		});
+
+		$('#sitestaffr-form-done-title').on('input', function() {
+			var title = $(this).val();
+			updateForm(function(form) { form.completion = $.extend({}, form.completion, { title: title }); });
+		});
+
+		$('#sitestaffr-form-done-message').on('input', function() {
+			var message = $(this).val();
+			updateForm(function(form) { form.completion = $.extend({}, form.completion, { message: message }); });
+		});
+
+		// --- Adding and editing a question -----------------------------------
+
 		$('#sitestaffr-btn-cf-add').on('click', function() {
 			closeContactFieldForm();
+			$('#sitestaffr-btn-cf-label').removeData('touched');
+			$('#sitestaffr-btn-cf-type').val('name');
+			prefillFromType();
 			$('#sitestaffr-btn-cf-form').show();
-			$('#sitestaffr-btn-cf-label').trigger('focus');
+			$('#sitestaffr-btn-cf-type').trigger('focus');
+		});
+
+		$('#sitestaffr-btn-cf-type').on('change', function() {
+			prefillFromType();
+			syncNameAsk();
+		});
+
+		// ⚠️ Sets the LABEL only, and deliberately does not fire the label's input handler, which
+		// would re-derive the storage key from it ("first_name"). A Name field keeps the key
+		// `name`, which is what lead emails, the recap and integrations read.
+		$('#sitestaffr-btn-cf-name-ask').on('change', function() {
+			$('#sitestaffr-btn-cf-label').val($(this).val()).data('touched', true);
 		});
 
 		// The key follows the label until the owner types one themselves, then it is theirs.
 		$('#sitestaffr-btn-cf-label').on('input', function() {
+			$(this).data('touched', true);
 			var $key = $('#sitestaffr-btn-cf-key');
 			if (!$key.data('touched')) {
 				$key.val(fieldKeyFrom($(this).val()));
 			}
 			$('#sitestaffr-btn-cf-save').prop('disabled', '' === fieldKeyFrom($key.val()));
+			syncNameAsk();
 		});
 
 		$('#sitestaffr-btn-cf-key').on('input', function() {
@@ -536,15 +1702,33 @@
 		$('#sitestaffr-btn-cf-cancel').on('click', closeContactFieldForm);
 
 		$('#sitestaffr-btn-cf-save').on('click', function() {
+			var type = $('#sitestaffr-btn-cf-type').val() || 'text';
 			var label = $.trim($('#sitestaffr-btn-cf-label').val());
 			var key = fieldKeyFrom($('#sitestaffr-btn-cf-key').val()) || fieldKeyFrom(label);
 			if (!key) {
 				return;
 			}
 
+			var entry = {
+				type: type,
+				key: key,
+				label: label,
+				required: $('#sitestaffr-btn-cf-required').is(':checked')
+			};
+
+			if (type === 'choice') {
+				entry.settings = {
+					options: $.map(($('#sitestaffr-btn-cf-options').val() || '').split(/\r\n|\r|\n/), function(line) {
+						line = $.trim(line);
+						return line || null;
+					})
+				};
+			} else if (type === 'address') {
+				entry.settings = { scope: $('#sitestaffr-btn-cf-scope').is(':checked') ? 'city' : 'full' };
+			}
+
 			var editKey = $('#sitestaffr-btn-cf-edit-key').val();
-			var list = currentContactFields().slice();
-			var entry = { key: key, label: label, format: $('#sitestaffr-btn-cf-format').val() || '' };
+			var list = currentFormFields().slice();
 			var replaced = false;
 
 			list = $.map(list, function(field) {
@@ -552,7 +1736,8 @@
 					replaced = true;
 					return entry;
 				}
-				// Two fields with one key would collide in the enum; the later one wins.
+				// Two questions with one key would collide in the tool enum and in the browser's
+				// contact memory, where the second silently overwrites the first.
 				return field.key === key && !editKey ? null : field;
 			});
 
@@ -566,22 +1751,82 @@
 
 		$(document).on('click', '.sitestaffr-btn-cf-edit', function() {
 			var key = String($(this).closest('.sitestaffr-ci-card').data('cf-key'));
-			$.each(currentContactFields(), function(_, field) {
-				if (field.key === key) {
-					$('#sitestaffr-btn-cf-edit-key').val(key);
-					$('#sitestaffr-btn-cf-key').val(key).data('touched', true);
-					$('#sitestaffr-btn-cf-label').val(field.label || field.key).trigger('input');
-					$('#sitestaffr-btn-cf-format').val(field.format || '');
-					$('#sitestaffr-btn-cf-form').show();
-					$('#sitestaffr-btn-cf-label').trigger('focus');
+
+			$.each(currentFormFields(), function(_, field) {
+				if (field.key !== key) {
+					return;
 				}
+
+				var settings = field.settings || {};
+
+				$('#sitestaffr-btn-cf-edit-key').val(key);
+				$('#sitestaffr-btn-cf-type').val(field.type || 'text');
+				$('#sitestaffr-btn-cf-key').val(key).data('touched', true);
+				$('#sitestaffr-btn-cf-label').val(field.label || '').data('touched', true);
+				$('#sitestaffr-btn-cf-required').prop('checked', field.required === undefined || !!field.required);
+				$('#sitestaffr-btn-cf-options').val((settings.options || []).join('\n'));
+				$('#sitestaffr-btn-cf-scope').prop('checked', settings.scope === 'city');
+				$('#sitestaffr-btn-cf-save').prop('disabled', false);
+				syncTypeControls();
+				syncNameAsk();
+				$('#sitestaffr-btn-cf-form').show();
+				$('#sitestaffr-btn-cf-label').trigger('focus');
 			});
+		});
+
+		// Keyboard reordering on the drag handle: Up and Down move the question one place.
+		$(document).on('keydown', '.sitestaffr-form-question__handle', function(e) {
+			if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
+				return;
+			}
+			e.preventDefault();
+			var key = $(this).closest('.sitestaffr-ci-card').attr('data-cf-key');
+			var order = $.map(currentFormFields(), function(field) { return field.key; });
+			var i = order.indexOf(key);
+			var j = e.key === 'ArrowUp' ? i - 1 : i + 1;
+			if (i === -1 || j < 0 || j >= order.length) {
+				return;
+			}
+			order[i] = order[j];
+			order[j] = key;
+			reorderQuestions(order);
+			$('#sitestaffr-btn-cf-list .sitestaffr-form-question').filter(function() {
+				return $(this).attr('data-cf-key') === key;
+			}).find('.sitestaffr-form-question__handle').trigger('focus');
 		});
 
 		$(document).on('click', '.sitestaffr-btn-cf-delete', function() {
 			var key = String($(this).closest('.sitestaffr-ci-card').data('cf-key'));
-			setContactFields(currentContactFields().filter(function(field) { return field.key !== key; }));
+			if (!window.confirm(wsI18n('form_delete_field'))) {
+				return;
+			}
+			setContactFields(currentFormFields().filter(function(field) { return field.key !== key; }));
 		});
+	}
+
+	/**
+	 * Refill every form control from the form the editor is currently showing.
+	 *
+	 * ⚠️ A control that is NOT refilled keeps whatever the last button left in it and then saves
+	 * that here — the defect behind "a preset saved its style to the other button" in 1.49.1, and
+	 * the reason every field below is written unconditionally rather than only when it has a value.
+	 */
+	function loadFormIntoFields() {
+		var form = currentForm();
+
+		renderFormPicker();
+		renderOffTopic();
+
+		var completion = (form && form.completion) || {};
+
+		$('#sitestaffr-form-name').val((form && form.name) || '');
+		$('#sitestaffr-form-greeting').val((form && form.greeting) || '');
+		$('#sitestaffr-form-card-heading').val((form && form.card_heading) || '');
+		$('#sitestaffr-form-done-title').val(completion.title || '');
+		$('#sitestaffr-form-done-message').val(completion.message || '');
+
+		closeContactFieldForm();
+		renderContactFields();
 	}
 
 	function setInstructions(list) {
@@ -723,6 +1968,7 @@
 				return;
 			}
 			buttonRecords = response.data.buttons;
+			adoptForms(response.data.forms);
 			onDone(response.data);
 		}).fail(function() {
 			window.alert(wsI18n('failed'));
@@ -736,10 +1982,13 @@
 
 		renderButtonList();
 		initInstructions();
-		initContactFields();
 
 		// Open a card. Ignore clicks that landed on a control inside the header.
-		$(document).on('click keydown', '.sitestaffr-ws-button-card-head', function(e) {
+		//
+		// ⚠️ Scoped to #sitestaffr-button-list, not $(document). Form cards carry this same class
+		// (they reuse the button card shell) — bound on document, every click on a FORM card also
+		// ran this handler, and a form key that collided with a button key opened the wrong card.
+		$('#sitestaffr-button-list').on('click keydown', '.sitestaffr-ws-button-card-head', function(e) {
 			if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') {
 				return;
 			}
@@ -1104,8 +2353,18 @@
 
 	function markSectionDirty(target) {
 		var section = $(target).closest('.sitestaffr-ws-section').data('section');
+
+		// The form dialog lives outside every section. Anything edited in it belongs to the
+		// Form section's autosave.
+		if (!section && $(target).closest('#sitestaffr-form-modal').length) {
+			section = 'form';
+		}
+
 		// Loading a record into the fields is not an edit, however many change events it fires.
 		if ('button' === section && loadingButton) {
+			return;
+		}
+		if ('form' === section && loadingForm) {
 			return;
 		}
 		if (sectionDirty[section]) {
@@ -1886,14 +3145,15 @@
 				return;
 			}
 
-			// The Button section is the only one whose fields belong to something that changes
-			// under them, so it writes a snapshot taken at the moment of the edit rather than
-			// whatever the editor happens to be showing when the request goes out. The other
-			// sections have nothing to move under them and read their fields as before.
+			// The Button and Form sections both edit one record at a time out of a list, so a
+			// save that fires after the owner has moved on would otherwise write whatever the
+			// editor happens to be showing. Both take a snapshot at the moment of the edit
+			// instead. Fixed Widget is a singleton with nothing to move under it.
 			var auto = SiteStaffrSaveUX.autosave({
 				container: $section,
 				status: $section.find('.sitestaffr-ws-save-status'),
-				snapshot: 'button' === section ? snapshotButtonEdit : null,
+				snapshot: 'button' === section ? snapshotButtonEdit
+					: ('form' === section ? snapshotFormEdit : null),
 				save: function(done, snapshot) {
 					var payload = {
 						action: 'sitestaffr_save_widget_section',
@@ -1909,6 +3169,12 @@
 						payload = $.extend(payload, snapshot);
 					}
 
+					// The Form section posts the whole form and nothing else — it has no
+					// widget-settings fields of its own.
+					if (section === 'form') {
+						payload = $.extend(payload, snapshot);
+					}
+
 					$.post(ajaxurl, payload).done(function(response) {
 						// Take the saved records back. Without this the in-memory copy still holds
 						// what the button looked like BEFORE the edit, so reopening its card
@@ -1916,7 +3182,12 @@
 						// to undo itself.
 						if ('button' === section && response && response.success &&
 							response.data && response.data.buttons) {
+							adoptForms(response.data.forms);
 							adoptButtonRecords(response.data.buttons);
+						}
+						if ('form' === section && response && response.success &&
+							response.data && response.data.forms) {
+							adoptForms(response.data.forms);
 						}
 						done(!!(response && response.success));
 					}).fail(function() {

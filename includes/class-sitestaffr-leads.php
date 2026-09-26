@@ -33,24 +33,86 @@ class SiteStaffr_Leads {
 	 * Bar: name non-empty AND (phone non-empty OR valid email). Identical to the
 	 * client-side `sitestaffr_qualified_lead` dataLayer event.
 	 *
-	 * @param array $contact_fields Function-call contact fields.
+	 * ⚠️ **`$declared` is how a Guided Form gets counted at all.** This used to look for the
+	 * literal keys `name`, `phone` and `email`, which is the same enumerate-by-field-name trap
+	 * that has now bitten this feature thirteen times: a form collecting `work_email` and
+	 * `mobile` captured a perfect lead and was scored as no lead, because none of its keys were
+	 * spelled the way this function expected. It would have shown up as "the dashboard says we
+	 * got nothing" long after the conversations happened.
+	 *
+	 * Passing the form's resolved descriptors lets the bar be read off TYPES instead: any field
+	 * of type Name satisfies the name half, any Phone or Email satisfies the contact half.
+	 * Without them the literal keys still apply, which is exactly right for the standard flow.
+	 *
+	 * @param array      $contact_fields Function-call contact fields, keyed by field key.
+	 * @param array|null $declared       Resolved descriptors from SiteStaffr_Buttons::collected_fields().
 	 * @return bool
 	 */
-	public static function is_qualified( $contact_fields ) {
+	public static function is_qualified( $contact_fields, $declared = null ) {
 		if ( ! is_array( $contact_fields ) ) {
 			return false;
 		}
 
-		$name  = isset( $contact_fields['name'] ) ? trim( (string) $contact_fields['name'] ) : '';
-		$phone = isset( $contact_fields['phone'] ) ? trim( (string) $contact_fields['phone'] ) : '';
-		$email = isset( $contact_fields['email'] ) ? trim( (string) $contact_fields['email'] ) : '';
+		$value = function ( $key ) use ( $contact_fields ) {
+			return isset( $contact_fields[ $key ] ) ? trim( (string) $contact_fields[ $key ] ) : '';
+		};
+
+		$name       = '';
+		$has_phone  = false;
+		$has_email  = false;
+
+		if ( is_array( $declared ) && ! empty( $declared ) ) {
+			$declares = array( 'name' => false, 'phone' => false, 'email' => false );
+
+			foreach ( $declared as $field ) {
+				if ( ! is_array( $field ) || empty( $field['key'] ) ) {
+					continue;
+				}
+
+				$type = isset( $field['type'] ) ? $field['type'] : '';
+				if ( isset( $declares[ $type ] ) ) {
+					$declares[ $type ] = true;
+				}
+
+				$captured = $value( $field['key'] );
+				if ( '' === $captured ) {
+					continue;
+				}
+
+				if ( 'name' === $type && '' === $name ) {
+					$name = $captured;
+				} elseif ( 'phone' === $type ) {
+					$has_phone = true;
+				} elseif ( 'email' === $type && is_email( $captured ) ) {
+					$has_email = true;
+				}
+			}
+
+			// ⚠️ **Per half, fall back to the literal key when the form declares no field of that
+			// type at all.** Judging purely by type meant a form whose name question happens to be
+			// a Custom text field — or one migrated from a button whose Kind dropdown was left on
+			// Text — scored ZERO leads forever, silently, which is the same class of failure this
+			// parameter was added to fix. Falling back only when the type is ABSENT keeps the
+			// guarantee that matters: a form that DOES declare an Email field is judged on that
+			// field, not on some unrelated captured key that happens to be called `email`.
+			if ( '' === $name && ! $declares['name'] ) {
+				$name = $value( 'name' );
+			}
+			if ( ! $has_phone && ! $declares['phone'] ) {
+				$has_phone = ( '' !== $value( 'phone' ) );
+			}
+			if ( ! $has_email && ! $declares['email'] ) {
+				$has_email = ( '' !== $value( 'email' ) && (bool) is_email( $value( 'email' ) ) );
+			}
+		} else {
+			$name      = $value( 'name' );
+			$has_phone = ( '' !== $value( 'phone' ) );
+			$has_email = ( '' !== $value( 'email' ) && (bool) is_email( $value( 'email' ) ) );
+		}
 
 		if ( '' === $name ) {
 			return false;
 		}
-
-		$has_phone = ( '' !== $phone );
-		$has_email = ( '' !== $email && (bool) is_email( $email ) );
 
 		return $has_phone || $has_email;
 	}
@@ -108,6 +170,118 @@ class SiteStaffr_Leads {
 	}
 
 	/**
+	 * The resolved field descriptors a conversation's button collects, or null.
+	 *
+	 * Null rather than an empty array when the button declares nothing: the callers treat null as
+	 * "use the standard name/phone/email keys", which is exactly right for the standard flow.
+	 *
+	 * @since 1.54.2
+	 * @param string $persona Conversation's persona, i.e. the button key.
+	 * @return array|null
+	 */
+	private static function declared_fields_for_persona( $persona ) {
+		$persona = sanitize_key( (string) $persona );
+
+		if ( '' === $persona || ! class_exists( 'SiteStaffr_Buttons' ) ) {
+			return null;
+		}
+
+		$button = SiteStaffr_Buttons::resolve( $persona );
+		if ( ! is_array( $button ) ) {
+			return null;
+		}
+
+		$fields = SiteStaffr_Buttons::collected_fields( $button );
+
+		return empty( $fields ) ? null : $fields;
+	}
+
+	/**
+	 * Does this conversation qualify, judged against the form its button actually used?
+	 *
+	 * For any caller that holds a call id but not the button. Costs one indexed lookup, which is
+	 * the price of not scoring a Guided Form's lead by literal field name — a form collecting
+	 * `work_email` and `mobile` is a perfect lead and was being thrown away.
+	 *
+	 * @since 1.54.2
+	 * @param int   $call_id        Saved call record ID.
+	 * @param array $contact_fields Captured values.
+	 * @return bool
+	 */
+	public static function qualifies_for_call( $call_id, $contact_fields ) {
+		global $wpdb;
+
+		$call_id = absint( $call_id );
+		if ( ! $call_id ) {
+			return false;
+		}
+
+		$persona = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT persona FROM %i WHERE id = %d',
+				$wpdb->prefix . 'phoneease_calls',
+				$call_id
+			)
+		);
+
+		return self::is_qualified( $contact_fields, self::declared_fields_for_persona( (string) $persona ) );
+	}
+
+	/**
+	 * The captured value of the first declared field of a given TYPE.
+	 *
+	 * ⚠️ The point of this helper is that the caller never spells a field name. `lead_email`
+	 * should be filled by whichever field IS the email — `email`, `work_email`, `contacto` —
+	 * and the type is the only thing that knows which. With no descriptors it falls back to the
+	 * literal key, preserving the standard flow byte for byte.
+	 *
+	 * @since 1.54.2
+	 * @param array      $contact_fields Captured values, keyed by field key.
+	 * @param array|null $declared       Resolved descriptors, or null.
+	 * @param string     $type           Type id to look for.
+	 * @return string Trimmed value, or ''.
+	 */
+	private static function value_of_type( $contact_fields, $declared, $type ) {
+		if ( ! is_array( $contact_fields ) ) {
+			return '';
+		}
+
+		$declares_this_type = false;
+
+		if ( is_array( $declared ) && ! empty( $declared ) ) {
+			foreach ( $declared as $field ) {
+				if ( ! is_array( $field ) || empty( $field['key'] ) ) {
+					continue;
+				}
+				if ( ! isset( $field['type'] ) || $field['type'] !== $type ) {
+					continue;
+				}
+
+				$declares_this_type = true;
+
+				$value = isset( $contact_fields[ $field['key'] ] )
+					? trim( (string) $contact_fields[ $field['key'] ] )
+					: '';
+
+				if ( '' !== $value ) {
+					return $value;
+				}
+			}
+		}
+
+		// A form that declares a field of this type and captured nothing for it means the column
+		// stays empty — that is the answer, not a reason to go looking under the literal key.
+		// A form that declares NO field of this type never had an opinion, so the literal key is
+		// still the best guess and keeping it is what stops `lead_email` going blank on a form
+		// whose email question is a Custom text field. Mirrors is_qualified()'s per-half fallback.
+		if ( $declares_this_type ) {
+			return '';
+		}
+
+		return isset( $contact_fields[ $type ] ) ? trim( (string) $contact_fields[ $type ] ) : '';
+	}
+
+	/**
 	 * Flag a completed conversation as a qualified lead when it meets the bar.
 	 *
 	 * Hooked to `sitestaffr_call_completed`. Excludes test
@@ -124,21 +298,14 @@ class SiteStaffr_Leads {
 		if ( ! $call_id ) {
 			return;
 		}
-		if ( ! self::is_qualified( $contact_fields ) ) {
-			SiteStaffr_Logger::legacy( sprintf(
-				'SiteStaffr Leads: skip call %d — not qualified (name=%s phone=%s email=%s)',
-				$call_id,
-				( ! empty( $contact_fields['name'] ) ) ? 'yes' : 'no',
-				( ! empty( $contact_fields['phone'] ) ) ? 'yes' : 'no',
-				( ! empty( $contact_fields['email'] ) ) ? 'yes' : 'no'
-			) );
-			return;
-		}
 
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 
-		// Exclude test calls.
+		// ⚠️ The row is read BEFORE the qualification check, not after, because the button this
+		// conversation came from is what says which captured field is the name and which is the
+		// email. Qualifying first meant qualifying by literal key, and a Guided Form collecting
+		// `work_email` and `mobile` was scored as no lead at all.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				'SELECT persona, is_test_call, ai_summary FROM %i WHERE id = %d',
@@ -150,12 +317,27 @@ class SiteStaffr_Leads {
 			return;
 		}
 
-		$email = isset( $contact_fields['email'] ) ? strtolower( trim( (string) $contact_fields['email'] ) ) : '';
+		$declared = self::declared_fields_for_persona( isset( $row->persona ) ? $row->persona : '' );
+
+		if ( ! self::is_qualified( $contact_fields, $declared ) ) {
+			SiteStaffr_Logger::legacy( sprintf(
+				'SiteStaffr Leads: skip call %d — not qualified (name=%s phone=%s email=%s)',
+				$call_id,
+				'' !== self::value_of_type( $contact_fields, $declared, 'name' ) ? 'yes' : 'no',
+				'' !== self::value_of_type( $contact_fields, $declared, 'phone' ) ? 'yes' : 'no',
+				'' !== self::value_of_type( $contact_fields, $declared, 'email' ) ? 'yes' : 'no'
+			) );
+			return;
+		}
+
+		// The three `lead_*` columns are typed, not named: whichever declared field IS the email
+		// fills lead_email, whatever the owner called it.
+		$email = strtolower( self::value_of_type( $contact_fields, $declared, 'email' ) );
 		if ( '' !== $email && ! is_email( $email ) ) {
 			$email = '';
 		}
-		$phone    = isset( $contact_fields['phone'] ) ? self::normalize_phone( $contact_fields['phone'] ) : '';
-		$name     = isset( $contact_fields['name'] ) ? self::normalize_name( $contact_fields['name'] ) : '';
+		$phone    = self::normalize_phone( self::value_of_type( $contact_fields, $declared, 'phone' ) );
+		$name     = self::normalize_name( self::value_of_type( $contact_fields, $declared, 'name' ) );
 		// "What they wanted": captured reason, else the recap's intent line.
 		$interest = self::derive_interest(
 			isset( $contact_fields['reason'] ) ? $contact_fields['reason'] : '',

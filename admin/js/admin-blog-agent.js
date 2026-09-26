@@ -7,6 +7,9 @@
     var currentRowId = null;
     var profileAutosave = null;
     var currentImageGeneration = sitestaffrBlogData.settings && sitestaffrBlogData.settings.image_generation;
+    // Upcoming Topics: whether the reserve (planned) rows are shown alongside
+    // the visible queue. Toggled by "Show all ideas" / "Show fewer".
+    var topicsExpanded = false;
 
     // Tab behavior lives in the shared SiteStaffrTabs component
     // (admin/js/sitestaffr-tabs.js) — the tablist carries data-tab-storage.
@@ -583,6 +586,26 @@
 
     // Blog Agent → Settings: autosaves, no button. Selects and toggles save on the
     // spot; the image direction box is free text, so it waits out the debounce.
+    // Google search data card (#307): its own switch, saved on the spot.
+    function initGoogleSearches() {
+        var $card = $('#sitestaffr-google-searches');
+        $card.on('change', '#sitestaffr-google-searches-enabled', function() {
+            var $box = $(this).prop('disabled', true);
+            $.post(ajaxurl, {
+                action: 'sitestaffr_google_searches_toggle',
+                nonce: $card.data('nonce'),
+                enabled: $box.is(':checked') ? '1' : '0'
+            }).done(function(resp) {
+                if (resp && resp.success && resp.data) {
+                    $('#sitestaffr-google-searches-status').text(resp.data.message);
+                    $box.prop('checked', resp.data.status !== 'off');
+                }
+            }).always(function() {
+                $box.prop('disabled', false);
+            });
+        });
+    }
+
     function initSettingsSave() {
         var $form = $('.sitestaffr-blog-settings-form');
         if (!$form.length) return;
@@ -868,6 +891,27 @@
                 return;
             }
 
+            var visible = response.data.topics || [];
+            var reserve = response.data.reserve || [];
+            var all = visible.concat(reserve);
+
+            // The "For:" filter choice survives a reload; if it no longer
+            // matches anything (e.g. audiences changed since it was saved),
+            // drop it instead of showing an empty table.
+            var choice = '';
+            try { choice = localStorage.getItem('sitestaffrTopicFor') || ''; } catch (e) {}
+            if (choice && !SitestaffrTopicFilter.filterTopics(all, choice).length) {
+                choice = '';
+                try { localStorage.removeItem('sitestaffrTopicFor'); } catch (e) {}
+            }
+            var expanded = topicsExpanded;
+
+            var showFilter = SitestaffrTopicFilter.shouldShowFilter(all);
+            if (!showFilter) { choice = ''; }
+
+            var rows = choice ? SitestaffrTopicFilter.filterTopics(all, choice) : (expanded ? all : visible);
+            var firstId = visible.length ? visible[0].id : null;
+
             // The publish-slot column only means something when autopilot
             // schedules the queue; without it topics are generated on demand.
             var showSlots = !!(sitestaffrBlogData.settings && sitestaffrBlogData.settings.autopilot_enabled);
@@ -877,8 +921,39 @@
                 .attr('data-tooltip', sitestaffrBlogData.i18n.upcomingTooltip)
                 .append('<span class="dashicons dashicons-info" aria-hidden="true"></span>');
 
-            var topics = response.data.topics;
             var html = '<div id="sitestaffr-blog-upcoming"><h3>' + sitestaffrBlogData.i18n.upcoming + ' ' + $('<div>').append($tipTrigger).html() + '</h3>';
+
+            if (showFilter) {
+                // Built as a DOM select and serialized to an HTML string below
+                // (the string is what actually gets inserted into the page).
+                // .prop('selected', true) only sets the live DOM property — it
+                // is never written into the serialized markup — so it must be
+                // .attr('selected', 'selected') here, or the re-inserted select
+                // would always render on its first option regardless of choice.
+                var $forSelect = $('<select id="sitestaffr-blog-for-select"></select>');
+                var $allOpt = $('<option></option>').attr('value', '').text(sitestaffrBlogData.i18n.allTopics);
+                if (!choice) { $allOpt.attr('selected', 'selected'); }
+                $forSelect.append($allOpt);
+
+                SitestaffrTopicFilter.audienceOptions(all).forEach(function(opt) {
+                    var $opt = $('<option></option>').attr('value', opt.name).text(opt.name + ' (' + opt.count + ')');
+                    if (choice === opt.name) { $opt.attr('selected', 'selected'); }
+                    $forSelect.append($opt);
+                });
+
+                // "General" (no audience) is only worth offering when it isn't
+                // an empty bucket — otherwise choosing it always shows nothing.
+                var generalCount = SitestaffrTopicFilter.generalCount(all);
+                if (generalCount > 0) {
+                    var $generalOpt = $('<option></option>').attr('value', '__general').text(sitestaffrBlogData.i18n.general + ' (' + generalCount + ')');
+                    if (choice === '__general') { $generalOpt.attr('selected', 'selected'); }
+                    $forSelect.append($generalOpt);
+                }
+
+                html += '<label class="sitestaffr-blog-for-filter">' + $('<span>').text(sitestaffrBlogData.i18n.forLabel).html() +
+                    ' ' + $('<div>').append($forSelect).html() + '</label>';
+            }
+
             html += '<table class="widefat sitestaffr-blog-upcoming-table"><thead><tr>';
             html += '<th class="col-topic">' + sitestaffrBlogData.i18n.topic + '</th>';
             html += '<th class="col-keyword">' + sitestaffrBlogData.i18n.keyword + '</th>';
@@ -888,13 +963,38 @@
             html += '<th class="col-actions">' + sitestaffrBlogData.i18n.actions + '</th>';
             html += '</tr></thead><tbody>';
 
-            topics.forEach(function(topic) {
-                var actions = '<button type="button" class="button button-small sitestaffr-blog-generate-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.generateNow + '</button> ';
-                actions += '<button type="button" class="button button-small sitestaffr-blog-edit-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.edit + '</button> ';
-                actions += '<button type="button" class="button button-small sitestaffr-blog-skip-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.skip + '<span class="dashicons dashicons-controls-skipforward" aria-hidden="true"></span></button>';
+            rows.forEach(function(topic) {
+                var actions = '';
+                if (!topic.reserve) {
+                    actions += '<button type="button" class="button button-small sitestaffr-blog-generate-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.generateNow + '</button> ';
+                    actions += '<button type="button" class="button button-small sitestaffr-blog-edit-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.edit + '</button> ';
+                    actions += '<button type="button" class="button button-small sitestaffr-blog-skip-topic" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.skip + '<span class="dashicons dashicons-controls-skipforward" aria-hidden="true"></span></button>';
+                    // Autopilot's next topic (the first row of the visible
+                    // queue) is already about to be written — no point
+                    // offering to move it to the front of itself.
+                    if (topic.id !== firstId) {
+                        actions += ' <button type="button" class="button button-small sitestaffr-blog-write-next" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.writeNext + '</button>';
+                    }
+                } else {
+                    actions += '<button type="button" class="button button-small sitestaffr-blog-write-next" data-id="' + topic.id + '">' + sitestaffrBlogData.i18n.writeNext + '</button>';
+                }
+
+                // The title lives in its own span so Edit/Cancel/Save can read and
+                // rewrite just the title text without touching (or swallowing) the
+                // "For:" label span next to it.
+                var topicCell = '<span class="sitestaffr-blog-topic-title">' + $('<span>').text(topic.topic).html() + '</span>';
+                if (topic.audience) {
+                    topicCell += '<span class="sitestaffr-blog-topic-for">' + $('<span>').text(sitestaffrBlogData.i18n.forLabel).html() +
+                        ' ' + $('<span>').text(topic.audience).html() + '</span>';
+                }
+                // Built on a real Google search the site already shows up for (#307).
+                if (topic.search_query) {
+                    topicCell += '<span class="sitestaffr-blog-topic-source" title="' + $('<span>').text(sitestaffrBlogData.i18n.googleSearchTitle + ' ' + topic.search_query).html().replace(/"/g, '&quot;') + '">' +
+                        $('<span>').text(sitestaffrBlogData.i18n.fromGoogle).html() + '</span>';
+                }
 
                 html += '<tr data-topic-id="' + topic.id + '">';
-                html += '<td class="col-topic" data-colname="' + sitestaffrBlogData.i18n.topic + '">' + $('<span>').text(topic.topic).html() + '</td>';
+                html += '<td class="col-topic" data-colname="' + sitestaffrBlogData.i18n.topic + '">' + topicCell + '</td>';
                 html += '<td class="col-keyword" data-colname="' + sitestaffrBlogData.i18n.keyword + '">' + $('<span>').text(topic.keyword).html() + '</td>';
                 if (showSlots) {
                     html += '<td class="col-slot" data-colname="' + sitestaffrBlogData.i18n.publishes + '">' + (topic.scheduled_for ? $('<span>').text(topic.scheduled_for).html() : '&mdash;') + '</td>';
@@ -903,7 +1003,16 @@
                 html += '</tr>';
             });
 
-            html += '</tbody></table></div>';
+            html += '</tbody></table>';
+
+            if (!choice && reserve.length) {
+                var showAllLabel = expanded
+                    ? sitestaffrBlogData.i18n.showFewer
+                    : sitestaffrBlogData.i18n.showAllIdeas.replace('%d', all.length);
+                html += '<button type="button" class="button-link sitestaffr-blog-show-all">' + $('<span>').text(showAllLabel).html() + '</button>';
+            }
+
+            html += '</div>';
 
             var $existing = $('#sitestaffr-blog-upcoming');
             if ($existing.length) {
@@ -916,10 +1025,11 @@
     }
 
     function initTopicActions() {
-        // Skips mutate the saved topic queue (mark skipped + add one replacement).
-        // Firing several at once races on that read-modify-write and topics get
-        // lost, so we serialize: only one skip runs at a time.
-        var skipInProgress = false;
+        // Skip and Write next both mutate the saved topic queue (a
+        // read-modify-write). Firing either while the other is in flight races
+        // on that same read-modify-write and topics get lost, so both share one
+        // lock: only one queue action runs at a time.
+        var queueActionInProgress = false;
 
         $(document).on('click', '.sitestaffr-blog-generate-topic', function() {
             var $btn = $(this);
@@ -962,18 +1072,19 @@
         });
 
         $(document).on('click', '.sitestaffr-blog-skip-topic', function() {
-            if (skipInProgress) return; // one skip at a time — see note above.
+            if (queueActionInProgress) return; // one queue action at a time — see note above.
             var $btn = $(this);
             window.SiteStaffrModal.confirm({
                 message: sitestaffrBlogData.i18n.confirmSkipTopic
             }).then(function(ok) {
-            if (!ok || skipInProgress) return;
+            if (!ok || queueActionInProgress) return;
 
-            skipInProgress = true;
+            queueActionInProgress = true;
             var topicId = $btn.data('id');
-            // Disable EVERY skip button while one is in flight so rapid clicks can't
-            // fire concurrent requests that clobber each other's queue writes.
-            $('.sitestaffr-blog-skip-topic').prop('disabled', true);
+            // Disable EVERY skip/write-next button while one is in flight so rapid
+            // clicks can't fire concurrent requests that clobber each other's
+            // queue writes.
+            $('.sitestaffr-blog-skip-topic, .sitestaffr-blog-write-next').prop('disabled', true);
 
             // Show a spinner on the clicked button: the server generates a fresh
             // replacement topic (an AI call), so give the owner clear feedback that
@@ -984,8 +1095,8 @@
             );
 
             var releaseAndEnable = function() {
-                skipInProgress = false;
-                $('.sitestaffr-blog-skip-topic').prop('disabled', false);
+                queueActionInProgress = false;
+                $('.sitestaffr-blog-skip-topic, .sitestaffr-blog-write-next').prop('disabled', false);
                 $btn.removeClass('is-skipping').html(originalBtnHtml);
             };
 
@@ -1025,8 +1136,14 @@
             var $keywordCell = $row.find('td.col-keyword');
             var $actionsCell = $row.find('td.col-actions');
 
+            // Only the title span, not the whole cell — the cell also carries the
+            // "For: <audience>" label, which must survive editing untouched.
+            var $titleSpan = $topicCell.find('.sitestaffr-blog-topic-title');
+            var origForHtml = $topicCell.find('.sitestaffr-blog-topic-for').prop('outerHTML') || '';
+
             // Stash originals so Cancel can restore the row untouched.
-            $row.data('origTopic', $topicCell.text());
+            $row.data('origTopic', $titleSpan.length ? $titleSpan.text() : $topicCell.text());
+            $row.data('origForHtml', origForHtml);
             $row.data('origKeyword', $keywordCell.text());
             $row.data('origActions', $actionsCell.html());
 
@@ -1083,12 +1200,54 @@
                 notify(sitestaffrBlogData.i18n.updateFailed);
             });
         });
+
+        $(document).on('change', '#sitestaffr-blog-for-select', function() {
+            try { localStorage.setItem('sitestaffrTopicFor', $(this).val() || ''); } catch (e) {}
+            refreshUpcomingTopics();
+        });
+        $(document).on('click', '.sitestaffr-blog-show-all', function() {
+            topicsExpanded = !topicsExpanded;
+            refreshUpcomingTopics();
+        });
+        $(document).on('click', '.sitestaffr-blog-write-next', function() {
+            if (queueActionInProgress) return; // one queue action at a time — see note above.
+            queueActionInProgress = true;
+            var $btn = $(this);
+            $('.sitestaffr-blog-skip-topic, .sitestaffr-blog-write-next').prop('disabled', true);
+
+            var releaseAndEnable = function() {
+                queueActionInProgress = false;
+                $('.sitestaffr-blog-skip-topic, .sitestaffr-blog-write-next').prop('disabled', false);
+            };
+
+            $.post(ajaxurl, {
+                action: 'sitestaffr_blog_write_next',
+                nonce: sitestaffrBlogData.nonces.blog,
+                topic_id: $btn.data('id')
+            }, function(response) {
+                if (response.success) { refreshUpcomingTopics(releaseAndEnable); }
+                else {
+                    // A stale click (e.g. the topic was just superseded
+                    // server-side) leaves the dead row on screen with nothing
+                    // to refresh it — notify, then refresh so the row (and the
+                    // shortfall it may have left in the slate) reflects reality.
+                    // refreshUpcomingTopics always calls its callback, even on
+                    // its own request failure, so the lock still releases.
+                    notify(sitestaffrBlogData.i18n.writeNextFailed);
+                    refreshUpcomingTopics(releaseAndEnable);
+                }
+            }).fail(function() { releaseAndEnable(); notify(sitestaffrBlogData.i18n.writeNextFailed); });
+        });
     }
 
     // Restore a row out of edit mode. With no overrides it reverts to the
-    // stashed originals (Cancel); with them it shows the saved values.
+    // stashed originals (Cancel); with them it shows the saved values. The
+    // title goes back into its own span, with the "For:" label (untouched by
+    // this edit) reattached after it.
     function restoreTopicRow($row, topic, keyword) {
-        $row.find('td.col-topic').text(typeof topic !== 'undefined' ? topic : $row.data('origTopic'));
+        var titleText = typeof topic !== 'undefined' ? topic : $row.data('origTopic');
+        var titleHtml = '<span class="sitestaffr-blog-topic-title">' + $('<span>').text(titleText).html() + '</span>';
+        $row.find('td.col-topic').html(titleHtml + ($row.data('origForHtml') || ''));
         $row.find('td.col-keyword').text(typeof keyword !== 'undefined' ? keyword : $row.data('origKeyword'));
         $row.find('td.col-actions').html($row.data('origActions'));
         $row.removeClass('is-editing');
@@ -1262,6 +1421,7 @@
         initSuggestTopic();
         initDraftsActions();
         initSettingsSave();
+        initGoogleSearches();
         initImageSettings();
         initRunStylePicker();
         initProfileSave();

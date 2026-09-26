@@ -15,6 +15,40 @@
 	// Track the single active panel across all button widget instances
 	let activePanel = null; // { el, widget }
 
+	/**
+	 * Which row of the form the agent is asking about: an index into `rows`, or -1 for none.
+	 *
+	 * Mario, 2026-09-24: "could we make it so that it focuses on the input that it is asking
+	 * about?" The agent asks in form order, so the first empty row is almost always right. When
+	 * the agent's own words name a different EMPTY row (an optional field skipped, a question
+	 * asked out of order), that row wins, the longest label first so "business name" beats
+	 * "name". A filled row is never picked.
+	 *
+	 * @param {Array<{label:string, empty:boolean}>} rows In card order.
+	 * @param {string} agentText What the agent last said ('' when unknown).
+	 * @return {number}
+	 */
+	function pickAskedField(rows, agentText) {
+		var norm = function (s) {
+			return String(s || '').toLowerCase().replace(/[^a-z0-9À-ɏ]+/g, ' ').trim();
+		};
+		var said = ' ' + norm(agentText) + ' ';
+		var best = -1;
+		var bestLength = 0;
+		var firstEmpty = -1;
+		(rows || []).forEach(function (row, i) {
+			if (!row || !row.empty) return;
+			if (firstEmpty === -1) firstEmpty = i;
+			var label = norm(row.label);
+			if (label && said.indexOf(' ' + label + ' ') !== -1 && label.length > bestLength) {
+				best = i;
+				bestLength = label.length;
+			}
+		});
+		return best !== -1 ? best : firstEmpty;
+	}
+	window.SiteStaffrAskedField = pickAskedField;
+
 	// Listen for other widgets (including floating widget) opening panels
 	document.addEventListener('sitestaffr:panel-opening', () => {
 		if (activePanel) {
@@ -140,6 +174,7 @@
 					onConversationStart: () => this.handleConversationStart(),
 					onConversationEnd: (reason, detail) => this.handleConversationEnd(reason, detail),
 					onFieldUpdate: (field, value) => this.handleFieldUpdate(field, value),
+					onAgentSaid: (text) => this._markAskedField(text),
 					onSearchStart: (query) => this.showSearchIndicator(query),
 					onSearchEnd: () => this.hideSearchIndicator(),
 					onMicDenied: () => this.handleMicDenied(),
@@ -181,6 +216,9 @@
 						void openPanel.offsetWidth;
 						openPanel.style.transition = '';
 					}
+					if (this.onboardingCard && this.onboardingCard.classList.contains('is-docked')) {
+						this.setOnboardingCardOpen(true);
+					}
 				}, 100);
 			});
 
@@ -193,10 +231,245 @@
 
 			// The captured-details card. Rendered whenever the button DECLARES fields to collect
 			// — it used to exist only for a button keyed `onboarding`, with five fixed rows.
-			this.onboardingCard = this.container.parentElement
-				? this.container.parentElement.querySelector('.sitestaffr-onboarding-card')
+			// ⚠️ Scoped to THIS container, not to its parent. The lookup used to walk up to
+			// parentElement because the card was a sibling — which meant two
+			// [sitestaffr_button] shortcodes in one wrapper both bound the FIRST card and
+			// drove each other's UI. The card is a child now, so this is both correct and
+			// strictly narrower.
+			this.onboardingCard = this.container.querySelector('.sitestaffr-onboarding-card');
+			this.onboardingBackdrop = this.container.querySelector('.sitestaffr-onboarding-backdrop');
+			// Where the conversation's live state renders while the card is covering the button.
+			// Both refs cached here, like every other element this class touches — the label is
+			// rewritten on every state change and every search tick, several times a turn.
+			this.onboardingStatus = this.container.querySelector('.sitestaffr-onboarding-status');
+			this.onboardingStatusLabel = this.onboardingStatus
+				? this.onboardingStatus.querySelector('.sitestaffr-onboarding-status__label')
 				: null;
 
+			this.bindOnboardingCardDismiss();
+		}
+
+		/**
+		 * Fill the chosen option in a Choice row and clear the others.
+		 *
+		 * The options are shown, not clickable (Mario, 2026-09-26: "I think the click option might
+		 * cause issues"). A tap on a voice call can land while the agent is speaking, or on a question
+		 * it has not reached yet. The visitor says or types the option; this highlights what was saved.
+		 */
+		_markChosenOption(fieldEl, value) {
+			if (!fieldEl) return;
+			var wanted = String(value || '').trim().toLowerCase();
+			var opts = fieldEl.querySelectorAll('.sitestaffr-onboarding-option');
+			for (var i = 0; i < opts.length; i++) {
+				var v = String(opts[i].getAttribute('data-value') || '').trim().toLowerCase();
+				opts[i].classList.toggle('is-selected', !!wanted && v === wanted);
+			}
+		}
+
+		/**
+		 * Give the card a way out.
+		 *
+		 * ⚠️ As a modal it covers the button, and the button is the ONLY control that can end
+		 * the conversation — so without this the visitor is sealed in. Worse on a COMPLETED
+		 * flow, where the card deliberately stays up to show the success state and nothing
+		 * ever takes it down.
+		 *
+		 * Dismissing is not hanging up. The conversation keeps running and the button becomes
+		 * reachable again, which is what someone who just wants their screen back expects; a
+		 * close box that silently killed a live call would be a worse surprise than no close
+		 * box at all.
+		 */
+		bindOnboardingCardDismiss() {
+			if (!this.onboardingCard) return;
+
+			var closeBtn = this.onboardingCard.querySelector('.sitestaffr-onboarding-close');
+			if (closeBtn) {
+				closeBtn.addEventListener('click', () => this.setOnboardingCardOpen(false));
+			}
+
+			if (this.onboardingBackdrop) {
+				this.onboardingBackdrop.addEventListener('click', () => {
+					// ⚠️ Not while a conversation is running. Mario, 2026-09-16: "I pressed
+					// outside of the form and the form escaped and there was no way for me to
+					// go back to the form." Click-outside is the easiest gesture to make by
+					// accident and the only one with no intent behind it, so it is the one
+					// that must not strand someone mid-answer. The close button and Escape
+					// are deliberate and still work.
+					if (this.inConversation) return;
+					this.setOnboardingCardOpen(false);
+				});
+			}
+
+			// Bound once per widget and scoped by the `hidden` check, so two buttons on one
+			// page cannot both act on a single Escape.
+			document.addEventListener('keydown', (e) => {
+				if (e.key === 'Escape' && !this.onboardingCard.hidden) {
+					this.setOnboardingCardOpen(false);
+				}
+			});
+		}
+
+		/**
+		 * Open or close the card and its backdrop together.
+		 *
+		 * One place owns both, because they were toggled independently for exactly as long as
+		 * it took to leave a backdrop dimming the page over a card that was no longer there.
+		 */
+		setOnboardingCardOpen(open) {
+			var wasOpen = this.onboardingCard && !this.onboardingCard.hidden;
+
+			// ⚠️ In TEXT chat the card must not be a modal. Mario, 2026-09-26 (staging): after
+			// the first answer the card opened over the chat panel and covered the box he was
+			// typing into. The modal was designed for voice, where the card IS the screen. In
+			// text the conversation is the chat panel, so the card docks beside it: no
+			// backdrop, no focus theft, and only where there is room. With no room (a phone)
+			// it stays closed and the typed answers in the chat are the record.
+			var docked = false;
+			if (open && this.onboardingCard && this._textChatIsOpen()) {
+				docked = true;
+				if (!this._dockCardBesidePanel()) open = false;
+			}
+			if (this.onboardingCard) {
+				this.onboardingCard.classList.toggle('is-docked', open && docked);
+				if (!(open && docked)) this._clearCardDock();
+			}
+
+			if (this.onboardingCard) this.onboardingCard.hidden = !open;
+			if (this.onboardingBackdrop) this.onboardingBackdrop.hidden = !open || docked;
+			if (!this.onboardingCard) return;
+
+			// Move focus in, and put it back where it came from on close. Without this the card
+			// announces itself as a dialog while the keyboard is still somewhere behind it, and
+			// Escape is bound to a card the user never reached. Deliberately NOT paired with
+			// `aria-modal` — see the note in the template: we move and restore focus but do not
+			// trap it, and claiming modality we do not enforce is worse than not claiming it.
+			if (open && !wasOpen && !docked) {
+				this._focusBeforeCard = document.activeElement;
+				var closeBtn = this.onboardingCard.querySelector('.sitestaffr-onboarding-close');
+				if (closeBtn) closeBtn.focus();
+			} else if (!open && wasOpen && this._focusBeforeCard) {
+				var back = this._focusBeforeCard;
+				this._focusBeforeCard = null;
+				if (back && typeof back.focus === 'function' && document.contains(back)) {
+					back.focus();
+				} else if (this.button) {
+					this.button.focus();
+				}
+			}
+
+			// ⚠️ Which surface shows the conversation's state depends entirely on whether this
+			// card is up, so both have to be re-synced HERE and not only on the next state
+			// change. The card is dismissable mid-conversation: without this, closing it leaves
+			// a bare button with no indicator until the agent happens to change state, and
+			// opening it leaves the strip blank for the same window.
+			this._applyButtonState();
+			this._syncCardStatus();
+		}
+
+		/**
+		 * Is a text conversation on screen in the chat panel?
+		 */
+		_textChatIsOpen() {
+			return !!(this.chatPanelOpen && this.panelEl && this.panelEl.classList.contains('is-open'));
+		}
+
+		/**
+		 * Place the card beside the open chat panel, right side first, then left.
+		 *
+		 * @return {boolean} false when neither side has room for a readable card.
+		 */
+		_dockCardBesidePanel() {
+			var card = this.onboardingCard;
+			if (!card || !this.panelEl) return false;
+			var rect = this.panelEl.getBoundingClientRect();
+			var gap = 16, edge = 16, minW = 280, maxW = 420;
+			var right = window.innerWidth - rect.right - gap - edge;
+			var left = rect.left - gap - edge;
+			var width, x;
+			if (right >= minW) {
+				width = Math.min(maxW, right);
+				x = rect.right + gap;
+			} else if (left >= minW) {
+				width = Math.min(maxW, left);
+				x = rect.left - gap - width;
+			} else {
+				return false;
+			}
+			var top = Math.max(edge, rect.top);
+			card.style.left = Math.round(x) + 'px';
+			card.style.top = Math.round(top) + 'px';
+			card.style.width = Math.round(width) + 'px';
+			card.style.maxHeight = Math.max(160, Math.round(window.innerHeight - top - edge)) + 'px';
+			return true;
+		}
+
+		_clearCardDock() {
+			var card = this.onboardingCard;
+			if (!card) return;
+			card.style.left = card.style.top = card.style.width = card.style.maxHeight = '';
+		}
+
+		/**
+		 * Is the form modal currently covering the button?
+		 */
+		_cardIsOpen() {
+			return !!this.onboardingCard && !this.onboardingCard.hidden;
+		}
+
+		/**
+		 * Paint the current state onto the button — unless the card is covering it.
+		 *
+		 * ⚠️ `this.currentState` stays authoritative either way. Only the CLASSES are withheld,
+		 * so the moment the card is dismissed the button is correct without replaying anything.
+		 *
+		 * Strips every `state-*` class rather than remembering the previous one. It used to
+		 * remove exactly `state-${this.currentState}` before overwriting it, which only works
+		 * while that class is guaranteed to have been added — and suppression breaks precisely
+		 * that guarantee. It also mops up the `state-error` that showStaticError() sets outside
+		 * this path.
+		 */
+		_applyButtonState() {
+			var next = this._cardIsOpen() ? null : this.currentState;
+
+			[this.button, this.container].forEach(function(el) {
+				if (!el) return;
+				Array.prototype.slice.call(el.classList).forEach(function(cls) {
+					if (cls.indexOf('state-') === 0) el.classList.remove(cls);
+				});
+				if (next) el.classList.add('state-' + next);
+			});
+		}
+
+		/**
+		 * Render the conversation's state above the form.
+		 *
+		 * Shown only while the card is open AND the state is one with something to say. An idle
+		 * or errored conversation gets no strip at all rather than an empty one — during a live
+		 * call the state is always one of the five, so this does not flicker per turn; it comes
+		 * up when the conversation starts and goes down when it ends.
+		 */
+		_syncCardStatus() {
+			if (!this.onboardingStatus) return;
+
+			// ⚠️ Hidden for the two states where silence is the RIGHT answer, and for those only.
+			// Anything else gets a strip even if this build has no wording for it — see below.
+			if (!this._cardIsOpen() || this.currentState === 'idle' || this.currentState === 'error') {
+				this.onboardingStatus.hidden = true;
+				this.onboardingStatus.removeAttribute('data-state');
+				return;
+			}
+
+			// ⚠️ An UNKNOWN state must not be a silent one. If sitestaffr-core.js ever grows a
+			// state this build has no wording for, falling through to a hidden strip would show
+			// the visitor nothing — while the button behind the card is suppressed and also
+			// showing nothing. That is exactly the defect #287 exists to fix, reintroduced
+			// quietly by a change in another file. Something generic and true beats nothing.
+			this.onboardingStatus.hidden = false;
+			this.onboardingStatus.setAttribute('data-state', this.currentState);
+
+			if (this.onboardingStatusLabel) {
+				this.onboardingStatusLabel.textContent = this.conversationStatusText() || 'Working...';
+			}
 		}
 
 		/**
@@ -510,7 +783,12 @@
 					onMessage: (role, text) => this.appendMessage(role, text),
 					onTextDelta: (delta) => this.appendStreamDelta(delta),
 					onStreamStart: () => this.showTypingIndicator(),
-					onStreamEnd: () => { this.hideTypingIndicator(); this.finalizeStreamMessage(); },
+					onStreamEnd: () => {
+						var said = this._streamingBubble ? this._streamingBubble.textContent : '';
+						this.hideTypingIndicator();
+						this.finalizeStreamMessage();
+						this._markAskedField(said);
+					},
 					onFieldUpdate: (field, value) => this.handleFieldUpdate(field, value),
 					onEndSession: (reason) => {
 						if (reason === 'inactivity') {
@@ -555,10 +833,12 @@
 			if (this.chatInstance && !this.chatInstance.ended) {
 				this.chatInstance.endConversation('visitor_close');
 			}
+			var cardWasDocked = this.onboardingCard && this.onboardingCard.classList.contains('is-docked');
 			if (this.panelEl) {
 				this.panelEl.classList.remove('is-open');
 			}
 			this.chatPanelOpen = false;
+			if (cardWasDocked) this.setOnboardingCardOpen(false);
 			if (activePanel && activePanel.widget === this) activePanel = null;
 			document.dispatchEvent(new CustomEvent('sitestaffr:panel-closed'));
 		}
@@ -971,12 +1251,12 @@
 		   ============================================= */
 
 		handleStateChange(state, oldState) {
-			this.button.classList.remove(`state-${this.currentState}`);
-			this.container.classList.remove(`state-${this.currentState}`);
-
 			this.currentState = state;
-			this.button.classList.add(`state-${this.currentState}`);
-			this.container.classList.add(`state-${this.currentState}`);
+
+			// ⚠️ The button is no longer painted from here. `_applyButtonState()` decides whether
+			// it gets the class at all, because while the form modal is up the button sits under
+			// a backdrop where none of this is visible (#287).
+			this._applyButtonState();
 
 			this.updateButtonUI();
 		}
@@ -1078,10 +1358,11 @@
 
 			// Show onboarding card.
 			if (this.onboardingCard) {
-				this.onboardingCard.hidden = false;
+				this.setOnboardingCardOpen(true);
 				var fields = this.onboardingCard.querySelectorAll('.sitestaffr-onboarding-field');
 				for (var j = 0; j < fields.length; j++) {
 					fields[j].classList.remove('is-filled', 'is-filling');
+					this._markChosenOption(fields[j], '');
 					fields[j].style.display = '';
 					var val = fields[j].querySelector('.sitestaffr-onboarding-value');
 					if (val) val.textContent = '';
@@ -1090,6 +1371,7 @@
 				if (successEl) successEl.hidden = true;
 				var h3 = this.onboardingCard.querySelector('h3');
 				if (h3) h3.style.display = '';
+				this._markAskedField('');
 			}
 		}
 
@@ -1101,6 +1383,7 @@
 				// Clean up any running typewriter timers.
 				var fields = this.onboardingCard.querySelectorAll('.sitestaffr-onboarding-field');
 				for (var j = 0; j < fields.length; j++) {
+					fields[j].classList.remove('is-current');
 					if (fields[j]._typewriterTimer) {
 						clearInterval(fields[j]._typewriterTimer);
 						fields[j]._typewriterTimer = null;
@@ -1118,7 +1401,7 @@
 					if (successEl) successEl.hidden = false;
 				} else {
 					// Early hangup — hide the card so the button is reusable.
-					this.onboardingCard.hidden = true;
+					this.setOnboardingCardOpen(false);
 				}
 			}
 		}
@@ -1126,12 +1409,39 @@
 		showSearchIndicator(query) {
 			var displayQuery = query && query.length > 40 ? query.slice(0, 40) + '...' : query;
 			this.searchQuery = displayQuery || '';
-			this.updateButtonText();
+			// updateButtonUI, not updateButtonText — the searched-for term has to reach the
+			// modal's strip too, and while the card is open that is the only surface showing it.
+			this.updateButtonUI();
 		}
 
 		hideSearchIndicator() {
 			this.searchQuery = null;
-			this.updateButtonText();
+			this.updateButtonUI();
+		}
+
+		/**
+		 * Highlight the card row the agent is asking about (see pickAskedField()).
+		 *
+		 * @param {string} agentText What the agent just said, or '' to fall back to form order.
+		 */
+		_markAskedField(agentText) {
+			if (!this.onboardingCard || this.onboardingCard.hidden) return;
+			var rows = Array.prototype.filter.call(
+				this.onboardingCard.querySelectorAll('.sitestaffr-onboarding-field'),
+				function (el) { return el.style.display !== 'none'; }
+			);
+			var picked = pickAskedField(rows.map(function (el) {
+				var labelEl = el.querySelector('.sitestaffr-onboarding-label');
+				var valueEl = el.querySelector('.sitestaffr-onboarding-value');
+				return {
+					label: labelEl ? labelEl.textContent : '',
+					empty: !el.classList.contains('is-filling') && !(valueEl && valueEl.textContent.trim()),
+				};
+			}), agentText);
+			rows.forEach(function (el, i) { el.classList.toggle('is-current', i === picked); });
+			if (picked !== -1 && typeof rows[picked].scrollIntoView === 'function') {
+				rows[picked].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+			}
 		}
 
 		/**
@@ -1139,6 +1449,16 @@
 		 */
 		handleFieldUpdate(field, value) {
 			if (!this.onboardingCard) return;
+
+			// ⚠️ Re-open if it was dismissed. Closing the card does not end the conversation,
+			// and nothing else could bring it back — the button ends the call rather than
+			// reopening the card — so a visitor who dismissed it was left answering questions
+			// into a screen that showed none of them, with no way back. The card is there to
+			// show captured details; a newly captured detail is exactly when it earns the
+			// screen again.
+			if (this.onboardingCard.hidden) {
+				this.setOnboardingCardOpen(true);
+			}
 
 			var fieldEl = this.onboardingCard.querySelector('[data-field="' + field + '"]');
 			if (!fieldEl) return;
@@ -1151,7 +1471,16 @@
 			}
 
 			fieldEl.classList.remove('is-filled');
+			this._markChosenOption(fieldEl, value);
 			fieldEl.classList.add('is-filling');
+			// The row being answered is no longer the one being asked; move to the next.
+			this._markAskedField('');
+
+			// How the field's TYPE says to render it — email, phone, url, date or plain text.
+			// Read off the row rather than guessed from the key, so a form collecting `mobile`
+			// still gets the phone treatment and one collecting `notes` does not.
+			var render = fieldEl.getAttribute('data-render') || 'text';
+			valueEl.className = 'sitestaffr-onboarding-value is-render-' + render;
 
 			var chars = value.split('');
 			var i = 0;
@@ -1172,43 +1501,49 @@
 
 		updateButtonUI() {
 			this.updateButtonText();
+			this._syncCardStatus();
+		}
+
+		/**
+		 * What the live conversation is doing, in words. `''` when there is nothing to report.
+		 *
+		 * ⚠️ ONE source for this wording, read by both the button and the modal's status strip.
+		 * They describe the same state on two surfaces and the visitor may see either, so the
+		 * same state must not get two different names — least of all 'connecting', which carries
+		 * the AI disclosure a visitor has to meet exactly once however they meet it.
+		 */
+		conversationStatusText() {
+			switch (this.currentState) {
+				case 'connecting':
+					// Same AI disclosure as the main widget — see the note there. Kept
+					// identical in both, because a visitor meets whichever one the site
+					// happens to embed.
+					return 'Connecting to AI Assistant...';
+				case 'listening':
+					return this.uiConfig.listeningText;
+				case 'thinking':
+					return 'Processing...';
+				case 'searching':
+					return this.searchQuery ? 'Searching ' + this.searchQuery + '...' : 'Searching...';
+				case 'speaking':
+					return 'Speaking...';
+				default:
+					return '';
+			}
 		}
 
 		updateButtonText() {
 			if (!this.buttonText) return;
 
-			let text = '';
-
 			if (this.inConversation || (this.core && this.core.isInConversation())) {
-				switch (this.currentState) {
-					case 'connecting':
-						// Same AI disclosure as the main widget — see the note there. Kept
-						// identical in both, because a visitor meets whichever one the site
-						// happens to embed.
-						text = 'Connecting to AI Assistant...';
-						break;
-					case 'listening':
-						text = this.uiConfig.listeningText;
-						break;
-					case 'thinking':
-						text = 'Processing...';
-						break;
-					case 'searching':
-						text = this.searchQuery ? 'Searching ' + this.searchQuery + '...' : 'Searching...';
-						break;
-					case 'speaking':
-						text = 'Speaking...';
-						break;
-					case 'error':
-						return;
-					default:
-						text = 'Click to hang up';
-				}
+				// The error message is written by handleError() and must not be overwritten here.
+				if (this.currentState === 'error') return;
+				// 'Click to hang up' is an affordance rather than a state, so it lives here
+				// rather than in the shared wording — the strip has no button to describe.
+				this.buttonText.textContent = this.conversationStatusText() || 'Click to hang up';
 			} else {
-				text = this.uiConfig.idleText;
+				this.buttonText.textContent = this.uiConfig.idleText;
 			}
-
-			this.buttonText.textContent = text;
 		}
 
 		showStaticError(message) {

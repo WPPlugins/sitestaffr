@@ -110,12 +110,7 @@ if ( empty( $dashboard_plan_key ) ) {
     $dashboard_plan_key = 'starter';
 }
 
-$dashboard_plan_quotas = array(
-    'trial'    => 30,
-    'starter'  => 60,
-    'business' => 300,
-    'pro'      => 700,
-);
+$dashboard_plan_quotas = SiteStaffr_Usage_Manager::plan_quota_table();
 if ( ! isset( $dashboard_plan_quotas[ $dashboard_plan_key ] ) ) {
     $dashboard_plan_key = 'starter';
 }
@@ -273,6 +268,19 @@ $widget_auto_display = ! isset( $health_widget_settings['fixed_auto_display'] ) 
 // Knowledge stats (first-run checklist + Agent health reuse these).
 $health_knowledge_stats = SiteStaffr_Knowledge_Manager::get_stats();
 $health_knowledge_total = isset( $health_knowledge_stats['total_posts'] ) ? (int) $health_knowledge_stats['total_posts'] : 0;
+
+// Low page coverage (#300): the AI has read under half the site's pages. Only once
+// something is synced — a site with nothing synced gets the "No knowledge synced yet" row.
+$health_page_coverage = array( 'read' => 0, 'total' => 0 );
+$health_coverage_nudge = false;
+if ( $health_knowledge_total > 0 && class_exists( 'SiteStaffr_Knowledge_Coverage' ) ) {
+    $health_page_coverage  = SiteStaffr_Knowledge_Coverage::get_page_coverage();
+    $health_coverage_nudge = SiteStaffr_Knowledge_Coverage::should_nudge(
+        $health_page_coverage['read'],
+        $health_page_coverage['total'],
+        SiteStaffr_Knowledge_Coverage::get_dismissed_unread( $health_page_coverage['read'], $health_page_coverage['total'] )
+    );
+}
 
 // $health_service_connected was captured above from the live billing refresh.
 
@@ -853,6 +861,27 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
                         </div>
                         <span class="dashicons dashicons-arrow-right-alt2"></span>
                     </a>
+                    <?php elseif ( $health_coverage_nudge ) : ?>
+                    <div class="sitestaffr-health-row-dismissible" id="sitestaffr-coverage-nudge">
+                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-health-row is-warn">
+                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-book"></span></span>
+                            <div class="sitestaffr-sidebar-content">
+                                <div class="sitestaffr-action-title">
+                                    <?php
+                                    echo esc_html( sprintf(
+                                        /* translators: 1: pages the AI has read, 2: published pages */
+                                        __( 'Your AI has read %1$s of %2$s pages', 'sitestaffr' ),
+                                        number_format_i18n( $health_page_coverage['read'] ),
+                                        number_format_i18n( $health_page_coverage['total'] )
+                                    ) );
+                                    ?>
+                                </div>
+                                <div class="sitestaffr-action-desc"><?php esc_html_e( 'Add the rest so it can answer questions about them', 'sitestaffr' ); ?></div>
+                            </div>
+                            <span class="dashicons dashicons-arrow-right-alt2"></span>
+                        </a>
+                        <button type="button" class="sitestaffr-coverage-nudge-dismiss" aria-label="<?php esc_attr_e( 'Dismiss', 'sitestaffr' ); ?>"><span class="dashicons dashicons-no-alt" aria-hidden="true"></span></button>
+                    </div>
                     <?php elseif ( $health_knowledge_total > 0 ) : ?>
                     <div class="sitestaffr-health-row is-ok is-static">
                         <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-book"></span></span>

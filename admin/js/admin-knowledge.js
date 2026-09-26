@@ -511,7 +511,16 @@
 
 	function updateStats(stats) {
 		$('#stat-chunks').text(stats.total_chunks || 0);
-		$('#stat-posts').text(stats.total_posts || 0);
+		// "12 of 38", not a bare 12: a bare count gave no sense of how much of the site
+		// the AI has not read (#240). The list below is every eligible item with its
+		// status, so the denominator is what the owner can see and sync from.
+		var $items = $('#knowledge-content-sections .content-item');
+		if ($items.length) {
+			var synced = $items.filter('[data-status="synced"], [data-status="stale"]').length;
+			$('#stat-posts').text(synced + ' of ' + $items.length);
+		} else {
+			$('#stat-posts').text(stats.total_posts || 0);
+		}
 		// Server sends a preformatted Eastern Time date string.
 		$('#stat-last-sync').text(stats.last_synced ? stats.last_synced : 'Never');
 	}

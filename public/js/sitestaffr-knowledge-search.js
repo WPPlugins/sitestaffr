@@ -140,6 +140,9 @@ var SiteStaffrKnowledgeSearch = (function() {
         return JSON.stringify({
             results: formatted,
             reminder: 'Verify the chunk\'s listed items AND quantities exactly match the visitor\'s request before quoting any price. A chunk for a different quantity has a different price — do not use it. Never add individual prices together.',
+            // The answer is generated right after this output, far from the prompt's
+            // greeting rule: greeted back once in 8 sandbox calls (2026-09-25).
+            greeting_reminder: 'If the visitor greeted you in their last message, greet them back in a word or two before answering.',
             language_reminder: LANGUAGE_REMINDER,
         });
     }

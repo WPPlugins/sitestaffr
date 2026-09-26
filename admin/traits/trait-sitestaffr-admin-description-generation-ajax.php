@@ -255,49 +255,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
     }
 
     /**
-     * AJAX handler: generate business description from synced knowledge chunks.
-     *
-     * Collects all synced knowledge chunks and sends them to middleware for
-     * AI synthesis into a structured business description.
-     *
-     * @since 1.10.0
-     */
-    public function ajax_generate_business_description_from_website() {
-        $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
-        if ( empty( $nonce ) || ! wp_verify_nonce( $nonce, 'sitestaffr_generate_business_description' ) ) {
-            wp_send_json_error( array( 'message' => __( 'Security check failed. Please refresh and try again.', 'sitestaffr' ) ) );
-            return;
-        }
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ), 403 );
-            return;
-        }
-
-        // RAG synthesis can take 30-90s — extend limits for this request only.
-        ignore_user_abort( true ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
-        if ( function_exists( 'set_time_limit' ) ) {
-            set_time_limit( 120 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged
-        }
-
-        $result = $this->generate_and_store_business_identity();
-
-        if ( is_wp_error( $result ) ) {
-            $status = ( 'scan_rate_limited' === $result->get_error_code() ) ? 429 : 200;
-            wp_send_json_error(
-                array(
-                    'message'    => $result->get_error_message(),
-                    'error_code' => $result->get_error_code(),
-                ),
-                $status
-            );
-            return;
-        }
-
-        wp_send_json_success( $result );
-    }
-
-    /**
      * Start the background identity job (learn the site + write the identity).
      *
      * Returns immediately; the work runs on cron so it completes whether or not the

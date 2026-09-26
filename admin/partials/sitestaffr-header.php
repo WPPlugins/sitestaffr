@@ -114,6 +114,22 @@ $_pe_upgrade_url       = admin_url( 'admin.php?page=sitestaffr-usage#purchase-mi
 
 // Allow individual pages to suppress the alert (e.g. Dashboard has its own inline CTA).
 $_pe_suppress_alert = ! empty( $sitestaffr_suppress_low_balance_alert );
+
+/*
+ * A comped account has no balance to run out of. `checkEntitlement()` returns
+ * `reason: 'exempt'` before it ever reads the seconds counter, so the number on the record
+ * is inert — it can sit at 57 of 600 forever while voice answers every call. Warning that
+ * "voice conversations pause if your balance runs out", above a button offering to sell
+ * minutes, is then simply untrue, and nothing resets it either: the middleware's refill
+ * requires an active Stripe subscription, which an exempt trial does not have.
+ *
+ * Observed on staging 2026-09-16 and reported as a bug, which it was. Same guard, same
+ * reason, as `SiteStaffr_Agent_Health_Alerts::evaluate_state()`.
+ */
+if ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_exempt( isset( $header_cache ) ? $header_cache : null ) ) {
+	$_pe_suppress_alert = true;
+}
+
 // Allow focused onboarding pages to skip rendering unrelated purchase UI.
 $_pe_suppress_buy_modal = ! empty( $sitestaffr_suppress_buy_minutes_modal );
 
@@ -124,8 +140,7 @@ if ( ! $_pe_suppress_alert && class_exists( 'SiteStaffr_Usage_Manager' ) && clas
 
 	$_pe_bcache  = isset( $header_cache ) ? $header_cache : SiteStaffr_Billing_State::get_cache();
 	$_pe_plan    = isset( $_pe_bcache['plan_name'] ) ? sanitize_key( $_pe_bcache['plan_name'] ) : 'starter';
-	$_pe_quotas  = array( 'trial' => 30, 'starter' => 60, 'business' => 300, 'pro' => 700 );
-	$_pe_iq      = isset( $_pe_quotas[ $_pe_plan ] ) ? (int) $_pe_quotas[ $_pe_plan ] : 60;
+	$_pe_iq      = (int) SiteStaffr_Usage_Manager::plan_quota_minutes( $_pe_plan );
 	$_pe_tq      = $_pe_iq + (int) $_pe_balance['purchased'];
 	$_pe_pct     = ( $_pe_tq > 0 ) ? ( $_pe_total_minutes / $_pe_tq ) * 100 : 0;
 

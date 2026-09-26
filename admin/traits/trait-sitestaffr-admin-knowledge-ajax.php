@@ -79,6 +79,24 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
+     * Dismiss the dashboard's low-coverage row (#300) at the current unread count.
+     */
+    public function ajax_dismiss_coverage_nudge() {
+        if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        SiteStaffr_Knowledge_Coverage::dismiss();
+        wp_send_json_success();
+    }
+
+    /**
      * Format a site-local MySQL datetime as an Eastern Time date for display.
      *
      * @param string       $datetime   Site-local MySQL datetime string.

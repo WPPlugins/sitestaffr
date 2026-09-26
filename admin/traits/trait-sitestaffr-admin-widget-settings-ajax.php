@@ -35,8 +35,28 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		}
 
 		$section = isset( $_POST['section'] ) ? sanitize_key( wp_unslash( $_POST['section'] ) ) : '';
-		if ( ! in_array( $section, array( 'fixed', 'button' ), true ) ) {
+		if ( ! in_array( $section, array( 'fixed', 'button', 'form' ), true ) ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid section.', 'sitestaffr' ) ), 400 );
+			return;
+		}
+
+		// A form saves on its own now. It used to ride along with whichever button was open,
+		// which meant editing one form from two buttons had each write stomping the other's
+		// questions — and a form no button pointed at could not be saved at all.
+		if ( 'form' === $section ) {
+			$saved = $this->save_form_record();
+
+			if ( is_wp_error( $saved ) ) {
+				wp_send_json_error( array( 'message' => $saved->get_error_message() ), 400 );
+				return;
+			}
+
+			wp_send_json_success(
+				array(
+					'message' => __( 'Form saved.', 'sitestaffr' ),
+					'forms'   => SiteStaffr_Forms::all(),
+				)
+			);
 			return;
 		}
 
@@ -65,6 +85,10 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 						// holding the pre-save values — reloading a card from a stale copy wrote the
 						// old look straight back over the edit.
 						'buttons' => SiteStaffr_Buttons::all(),
+						// Forms come back for the same reason: a form is shared between buttons,
+						// so the screen's copy has to be refreshed after any save or switching to
+						// the other button would render it from a stale one.
+						'forms'   => SiteStaffr_Forms::all(),
 					)
 				);
 				return;
@@ -84,6 +108,7 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		// Default's style IS the widget settings, so this save changed its record too.
 		if ( 'button' === $section && class_exists( 'SiteStaffr_Buttons' ) ) {
 			$response['buttons'] = SiteStaffr_Buttons::all();
+			$response['forms']   = SiteStaffr_Forms::all();
 		}
 
 		wp_send_json_success( $response );
@@ -123,6 +148,10 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 			if ( is_array( $decoded ) ) {
 				$record['contact_fields'] = $decoded;
 			}
+		}
+
+		if ( isset( $_POST['form'] ) ) {
+			$record['form'] = sanitize_key( wp_unslash( $_POST['form'] ) );
 		}
 
 		// Business instructions this button opts out of, by id. Same JSON reasoning.
@@ -289,6 +318,147 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 			$candidate = substr( $base, 0, SiteStaffr_Buttons::MAX_KEY_LENGTH - strlen( $suffix ) ) . $suffix;
 
 			if ( null === SiteStaffr_Buttons::get( $candidate ) ) {
+				return $candidate;
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Persist the form the Form tab is editing.
+	 *
+	 * JSON for the same reason instructions are: jQuery flattens nested objects into
+	 * `form_record[fields][0][label]` keys, and a Choice field's option list does not survive
+	 * that trip. SiteStaffr_Forms::save() sanitizes and bounds everything.
+	 *
+	 * @since 1.54.2
+	 * @return true|WP_Error
+	 */
+	private function save_form_record() {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by the caller.
+		if ( ! isset( $_POST['form_record'] ) || ! is_string( $_POST['form_record'] ) ) {
+			return new WP_Error( 'sitestaffr_form_missing', __( 'No form was sent.', 'sitestaffr' ) );
+		}
+
+		$decoded = json_decode( wp_unslash( $_POST['form_record'] ), true );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( ! is_array( $decoded ) || empty( $decoded['key'] ) ) {
+			return new WP_Error( 'sitestaffr_form_malformed', __( 'That form could not be read.', 'sitestaffr' ) );
+		}
+
+		return SiteStaffr_Forms::save( $decoded );
+	}
+
+	/**
+	 * AJAX: create, duplicate or delete a form.
+	 *
+	 * Mirrors ajax_manage_button(). Deleting is safe at the data layer — a button whose form is
+	 * gone falls back to its legacy field list via SiteStaffr_Buttons::collected_fields() — but
+	 * the screen names the affected buttons before it happens.
+	 *
+	 * @since 1.54.2
+	 * @return void
+	 */
+	public function ajax_manage_form() {
+		check_ajax_referer( 'sitestaffr_save_widget_settings', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		if ( ! class_exists( 'SiteStaffr_Forms' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Forms unavailable.', 'sitestaffr' ) ), 500 );
+			return;
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- verified above.
+		$op   = isset( $_POST['op'] ) ? sanitize_key( wp_unslash( $_POST['op'] ) ) : '';
+		$key  = isset( $_POST['key'] ) ? sanitize_key( wp_unslash( $_POST['key'] ) ) : '';
+		$name = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( 'delete' === $op ) {
+			if ( ! SiteStaffr_Forms::delete( $key ) ) {
+				wp_send_json_error( array( 'message' => __( 'No such form.', 'sitestaffr' ) ), 400 );
+				return;
+			}
+			wp_send_json_success( array( 'forms' => SiteStaffr_Forms::all() ) );
+			return;
+		}
+
+		if ( 'create' === $op || 'duplicate' === $op ) {
+			$source = null;
+
+			if ( 'duplicate' === $op ) {
+				$source = SiteStaffr_Forms::get( $key );
+				if ( null === $source ) {
+					wp_send_json_error( array( 'message' => __( 'No such form.', 'sitestaffr' ) ), 400 );
+					return;
+				}
+				$name = sprintf(
+					/* translators: %s: source form name. */
+					__( '%s (copy)', 'sitestaffr' ),
+					$source['name']
+				);
+			}
+
+			$new_key = $this->unique_form_key( '' !== $name ? $name : __( 'New form', 'sitestaffr' ) );
+
+			if ( '' === $new_key ) {
+				wp_send_json_error( array( 'message' => __( 'Could not make a key from that name. Use letters and numbers.', 'sitestaffr' ) ), 400 );
+				return;
+			}
+
+			// ⚠️ A new form starts EMPTY of instructions and stays that way for an ordinary
+			// setup. Seeding a default instruction here defeats the whole feature.
+			$record = null !== $source ? $source : SiteStaffr_Forms::blank();
+			$record['key']          = $new_key;
+			$record['name']         = '' !== $name ? $name : __( 'New form', 'sitestaffr' );
+			$record['instructions'] = array();
+
+			$saved = SiteStaffr_Forms::save( $record );
+
+			if ( is_wp_error( $saved ) ) {
+				wp_send_json_error( array( 'message' => $saved->get_error_message() ), 400 );
+				return;
+			}
+
+			wp_send_json_success( array( 'key' => $new_key, 'forms' => SiteStaffr_Forms::all() ) );
+			return;
+		}
+
+		wp_send_json_error( array( 'message' => __( 'Unknown operation.', 'sitestaffr' ) ), 400 );
+	}
+
+	/**
+	 * Find a free form key near the requested name, inside the key-length bound.
+	 *
+	 * @since 1.54.2
+	 * @param string $base Desired name.
+	 * @return string A usable key, or '' if none could be formed.
+	 */
+	private function unique_form_key( $base ) {
+		$base = strtolower( (string) $base );
+		$base = preg_replace( '/[^a-z0-9]+/', '-', $base );
+		$base = trim( (string) $base, '-' );
+		$base = substr( $base, 0, SiteStaffr_Forms::MAX_KEY_LENGTH );
+
+		if ( '' === $base ) {
+			return '';
+		}
+
+		if ( null === SiteStaffr_Forms::get( $base ) ) {
+			return $base;
+		}
+
+		for ( $i = 2; $i < 100; $i++ ) {
+			$suffix    = '-' . $i;
+			$candidate = substr( $base, 0, SiteStaffr_Forms::MAX_KEY_LENGTH - strlen( $suffix ) ) . $suffix;
+
+			if ( null === SiteStaffr_Forms::get( $candidate ) ) {
 				return $candidate;
 			}
 		}

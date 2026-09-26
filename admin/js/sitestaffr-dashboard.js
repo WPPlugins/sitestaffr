@@ -63,6 +63,17 @@
             $(this).closest('.sitestaffr-plan-alert-banner').hide();
         });
 
+        // Low page-coverage row (#300). Stored server-side at the current unread count,
+        // so it returns only if more pages go unread. Hide first: a failed save costs
+        // one more appearance on the next load, which is harmless.
+        $('.sitestaffr-coverage-nudge-dismiss').on('click', function() {
+            $(this).closest('#sitestaffr-coverage-nudge').hide();
+            $.post(ajaxurl, {
+                action: 'sitestaffr_dismiss_coverage_nudge',
+                nonce: d.nonces.ajax
+            });
+        });
+
         // ====================================================================
         // CONVERSATION ROWS - click navigates to detail
         // ====================================================================
