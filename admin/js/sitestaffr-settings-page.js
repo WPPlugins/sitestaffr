@@ -876,6 +876,145 @@
 		} )();
 
 
+		// ── Brand ────────────────────────────────────────────────────────────
+		// Colors and logo. Autosaves like the cards around it; the whole card is
+		// posted every time, so a removed color cannot read as "unchanged".
+
+		( function() {
+			var $card = $( '#sitestaffr-brand' );
+			if ( ! $card.length || ! window.SiteStaffrSaveUX ) {
+				return;
+			}
+
+			var $swatches = $( '#sitestaffr-brand-swatches' );
+			var max       = parseInt( $swatches.data( 'max' ), 10 ) || 5;
+
+			var auto = window.SiteStaffrSaveUX.autosave( {
+				container: $card,
+				status:    '#sitestaffr-brand-save-status',
+				// Hold, don't fail, while a hex is half-typed: saving '#1f' would drop it.
+				validate:  function() {
+					return $swatches.find( '.sitestaffr-brand-color' ).filter( function() {
+						return ! /^#([0-9a-f]{3}){1,2}$/i.test( $.trim( $( this ).val() ) );
+					} ).length === 0;
+				},
+				save:      function( done ) {
+					var colors = $swatches.find( '.sitestaffr-brand-color' ).map( function() {
+						return $( this ).val();
+					} ).get();
+
+					$.post( ajaxurl, {
+						action:  'sitestaffr_save_brand',
+						nonce:   d.nonces.admin,
+						colors:  colors,
+						logo_id: $( '#sitestaffr-brand-logo-id' ).val() || 0,
+						icon_id: $( '#sitestaffr-brand-icon-id' ).val() || 0
+					} ).done( function( response ) {
+						if ( response.success ) {
+							showImage( 'logo', response.data.logo );
+							showImage( 'icon', response.data.icon );
+							done( true, d.i18n.settingsSaved );
+						} else {
+							done( false, response.data && response.data.message ? response.data.message : d.i18n.saveFailed );
+						}
+					} ).fail( function() {
+						done( false, d.i18n.networkError );
+					} );
+				}
+			} );
+
+			// The color pickers commit through .val(), which fires no event, and
+			// iris fires continuously while a swatch is dragged, so queue(), not flush().
+			function initPicker( $input ) {
+				$input.wpColorPicker( {
+					change: function( event, ui ) {
+						$( event.target ).val( ui.color.toString() );
+						auto.markDirty();
+						auto.queue();
+					}
+				} );
+			}
+
+			// The first swatch is the primary; the last one cannot be removed.
+			function refresh() {
+				var $all = $swatches.find( '.sitestaffr-brand-swatch' );
+				$all.find( '.sitestaffr-brand-swatch-role' ).text( '' );
+				$all.first().find( '.sitestaffr-brand-swatch-role' ).text( d.i18n.brandPrimary );
+				$all.find( '.sitestaffr-brand-swatch-remove' ).prop( 'hidden', $all.length < 2 );
+				$( '#sitestaffr-brand-add-color' ).prop( 'hidden', $all.length >= max );
+			}
+
+			// The logo and the square icon: the image in use (possibly the WordPress one,
+			// resolved by the server) and where it came from.
+			function showImage( kind, img ) {
+				if ( ! img ) {
+					return;
+				}
+				$( '#sitestaffr-brand-' + kind + '-img' ).attr( 'src', img.url || '' ).prop( 'hidden', ! img.url );
+				$( '#sitestaffr-brand-' + kind + '-empty' ).prop( 'hidden', !! img.url );
+				$( '#sitestaffr-brand-' + kind + '-source' ).prop( 'hidden', ! img.is_site );
+				$( '#sitestaffr-brand-' + kind + '-reset' ).prop( 'hidden', ! parseInt( $( '#sitestaffr-brand-' + kind + '-id' ).val(), 10 ) );
+				$( '#sitestaffr-brand-' + kind + '-choose' ).text( img.url ? d.i18n.brandReplace : ( 'icon' === kind ? d.i18n.brandChooseIcon : d.i18n.brandChooseLogo ) );
+			}
+
+			$swatches.find( '.sitestaffr-brand-color' ).each( function() {
+				initPicker( $( this ) );
+			} );
+			refresh();
+
+			$( '#sitestaffr-brand-add-color' ).on( 'click', function() {
+				// Rebuild the picker from a bare input: an initialized one does not clone.
+				var $swatch = $swatches.find( '.sitestaffr-brand-swatch' ).first().clone();
+				var $input  = $( '<input type="text" class="sitestaffr-brand-color" />' ).val( '#0a1f2b' );
+				$swatch.find( '.wp-picker-container' ).replaceWith( $input );
+				$swatches.append( $swatch );
+				initPicker( $input );
+				refresh();
+				auto.markDirty();
+				auto.flush();
+			} );
+
+			$swatches.on( 'click', '.sitestaffr-brand-swatch-remove', function() {
+				$( this ).closest( '.sitestaffr-brand-swatch' ).remove();
+				refresh();
+				auto.markDirty();
+				auto.flush();
+			} );
+
+			// Media library pickers for the logo and the icon, one frame each.
+			$.each( [ 'logo', 'icon' ], function( i, kind ) {
+				var frame = null;
+
+				$( '#sitestaffr-brand-' + kind + '-choose' ).on( 'click', function() {
+					if ( ! window.wp || ! wp.media ) {
+						return;
+					}
+					if ( ! frame ) {
+						frame = wp.media( {
+							title:    'icon' === kind ? d.i18n.brandChooseIcon : d.i18n.brandChooseLogo,
+							button:   { text: 'icon' === kind ? d.i18n.brandUseIcon : d.i18n.brandUseLogo },
+							library:  { type: 'image' },
+							multiple: false
+						} );
+						frame.on( 'select', function() {
+							$( '#sitestaffr-brand-' + kind + '-id' ).val( frame.state().get( 'selection' ).first().toJSON().id );
+							auto.markDirty();
+							auto.flush();
+						} );
+					}
+					frame.open();
+				} );
+
+				// Back to the WordPress one, which the server resolves and returns.
+				$( '#sitestaffr-brand-' + kind + '-reset' ).on( 'click', function() {
+					$( '#sitestaffr-brand-' + kind + '-id' ).val( 0 );
+					auto.markDirty();
+					auto.flush();
+				} );
+			} );
+		} )();
+
+
 		// ── Email Notifications ──────────────────────────────────────────────
 		// Same autosave contract as Business Information: no Save button, toggles
 		// commit at once, typing debounces. The payload is the WHOLE table every

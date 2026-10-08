@@ -3,7 +3,7 @@
  * Plugin Name: SiteStaffr
  * Plugin URI: https://sitestaffr.com
  * Description: AI chat and voice agent for WordPress. Visitors can type or talk, your agent answers from your own website content, and every conversation is saved with a transcript, a summary, and suggested follow-up.
- * Version: 1.55.0
+ * Version: 1.57.0
  * Author: SiteStaffr
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,7 +25,7 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * Current plugin version.
  */
-define( 'SITESTAFFR_VERSION', '1.55.0' );
+define( 'SITESTAFFR_VERSION', '1.57.0' );
 define( 'SITESTAFFR_DAILY_GEN_LIMIT', 10 );
 
 /**

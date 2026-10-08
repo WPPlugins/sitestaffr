@@ -35,7 +35,7 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		}
 
 		$section = isset( $_POST['section'] ) ? sanitize_key( wp_unslash( $_POST['section'] ) ) : '';
-		if ( ! in_array( $section, array( 'fixed', 'button', 'form' ), true ) ) {
+		if ( ! in_array( $section, array( 'fixed', 'button', 'form', 'chat' ), true ) ) {
 			wp_send_json_error( array( 'message' => __( 'Invalid section.', 'sitestaffr' ) ), 400 );
 			return;
 		}
@@ -95,8 +95,15 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 			}
 		}
 
-		// Sanitize through the existing sanitize callback.
-		$sanitized = $this->sanitize_widget_settings( $raw );
+		// The chat section is sanitized by its own function rather than the full
+		// sanitize_widget_settings() callback. That callback writes some keys
+		// UNCONDITIONALLY — fixed_icon falls back to 'typing' whether or not it was
+		// posted — and this save posts only chat_* fields, so running it here would
+		// reset fixed_icon (and anything else it writes outside an isset() guard)
+		// on every chat-only save.
+		$sanitized = 'chat' === $section
+			? SiteStaffr_Widget_Settings_Provider::sanitize_chat_style( $raw )
+			: $this->sanitize_widget_settings( $raw );
 
 		// Merge with existing settings so the other section is preserved.
 		$existing = get_option( 'sitestaffr_widget_settings', array() );

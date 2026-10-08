@@ -1,18 +1,18 @@
-=== SiteStaffr – AI Chatbot and Voice Agent for WordPress ===
+=== SiteStaffr – AI Receptionist, Chat and Voice Agent for WordPress ===
 Contributors: sitestaffr
-Tags: chatbot, ai chatbot, live chat, lead generation, voice agent
+Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
-Tested up to: 7.0
-Stable tag: 1.55.0
+Tested up to: 7.1
+Stable tag: 1.57.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-AI chatbot and voice agent for your site. It answers visitors day or night, captures their name and email or phone, and emails you the lead.
+An AI receptionist for your website. It answers visitors by chat or voice 24/7, using your own pages, and emails you each lead.
 
 == Description ==
 
-SiteStaffr adds an AI agent to your WordPress site. Visitors can type their question or speak it, and your agent answers 24/7 using what it knows from your own website pages. Every conversation is saved with a full transcript, an AI summary, and suggested follow-up, so nothing gets lost.
+SiteStaffr is an AI receptionist for your WordPress website. Visitors can type their question or speak it, and your agent answers 24/7 using what it knows from your own website pages. Every conversation is saved with a full transcript, an AI summary, and suggested follow-up, so nothing gets lost.
 
 Text chat is unlimited on every paid plan, with no per-conversation fees. Voice is included on every plan too, so a visitor who would rather speak can do that on your website instead of calling. When a visitor leaves their name and their email or phone, the lead lands in your inbox.
 
@@ -168,17 +168,29 @@ No. Audio is not stored by this plugin. Conversation transcripts are saved in yo
 
 No. The widget does not display any SiteStaffr branding text.
 
+= Is it a phone answering service? =
+
+No. SiteStaffr works on your website. Visitors type or speak to it in the widget on your pages, so there is no phone line to forward and no number to set up. It answers their questions from your own website content and emails you their name and their email or phone when they leave them.
+
+= What is an AI receptionist for a website? =
+
+It is the person at the front desk, for your website: it greets visitors, answers their questions about your services, hours and pricing from your own pages, and takes down their details so you can follow up. SiteStaffr does this by chat and by voice, 24/7, including nights and weekends when nobody is in the office.
+
+= Can my web designer or agency set it up for me? =
+
+Yes. Anyone with access to your WordPress admin can install and connect it in a few minutes. Web designers and agencies who set it up for their clients can earn 30% through the SiteStaffr Partner Program: https://sitestaffr.com/for/agencies/#partner
+
 = Is there a free trial? =
 
-Yes. SiteStaffr includes a free 30-day trial so you can test it on your site before committing to a plan. Visit [sitestaffr.com](https://sitestaffr.com) for pricing details.
+Yes. SiteStaffr includes a free 30-day trial, no credit card required, so you can test it on your site before committing to a plan. Visit [sitestaffr.com](https://sitestaffr.com) for pricing details.
 
 == Plans & Free Trial ==
 
-SiteStaffr includes a **30-day free trial** so you can try every feature before you pick a plan.
+SiteStaffr includes a **30-day free trial**, no credit card required, so you can try it on your own site before you pick a plan.
 
 After your trial, choose the plan that fits your site:
 
-* **Free Trial**: full access for 30 days
+* **Free Trial**: 30 days, no credit card required
 * **Starter**: unlimited text chat plus everyday voice, for smaller sites
 * **Business**: unlimited text chat plus more voice minutes, for growing sites
 * **Pro**: unlimited text chat plus our most voice minutes, for busy sites
@@ -198,6 +210,30 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.57.0 - 2026-09-27 =
+
+* New: Settings > Brand - set your brand colors, logo and a square icon once. Your chat button,
+  chat window, lead emails and blog images use them, and each place can still be set on its own.
+  Your brand colors appear as one-click choices in every color picker.
+* New: Chat Window settings with four presets - Refined, Signature, Airy and Bold - and controls
+  for the header, business initial or icon, message styles, background (including a Brand wash),
+  corners, font ("Match my website") and labels, with a live preview. You can also pick your own
+  colors for the header and messages.
+* Changed: your brand color runs through the whole chat, and text on it switches between black
+  and white automatically so it is always easy to read.
+* Changed: lead emails come in your brand color and match your chat window.
+* New: in the Neon style, set the icon's glow separately from the outline's. Choosing Neon turns
+  your widget's color into the glow, and switching back turns it into the fill again.
+* Fixed: choosing a widget style no longer replaces the colors you picked.
+* Improved: the tooltip next to the chat button uses your brand color in every style.
+* Fixed: the chat button's hover effect now works while the welcome tooltip is showing, and in the
+  Neon style it uses the hover color you picked.
+* Fixed: some themes and page builders restyled the chat's buttons and message box. The widget now
+  keeps its own look on those sites.
+* Fixed: the "voice AI minutes have been used up" notice stays closed once you close it, and no
+  longer appears on sites whose voice is not limited.
+* Fixed: several contrast and readability fixes in the Neon style and the chat window.
 
 = 1.55.0 - 2026-09-26 =
 

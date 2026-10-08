@@ -288,6 +288,84 @@ if ( ! defined( 'WPINC' ) ) {
             ?>
 
             <?php
+            // ── Brand ──────────────────────────────────────────────────────────
+            // One home for the brand. The launcher, the Default button and the Blog
+            // Agent's images follow it unless set differently on their own screens.
+            $sitestaffr_brand          = SiteStaffr_Brand::get();
+            $sitestaffr_brand_logo_id  = SiteStaffr_Brand::logo_id();
+            $sitestaffr_brand_logo_url = $sitestaffr_brand_logo_id ? wp_get_attachment_image_url( $sitestaffr_brand_logo_id, 'medium' ) : '';
+            // Shown only when the logo is the WordPress one, so the owner knows where it
+            // came from and that choosing one here takes over.
+            $sitestaffr_brand_logo_is_site = $sitestaffr_brand_logo_id && $sitestaffr_brand_logo_id !== $sitestaffr_brand['logo_id'];
+            $sitestaffr_brand_icon_id      = SiteStaffr_Brand::icon_id();
+            $sitestaffr_brand_icon_url     = $sitestaffr_brand_icon_id ? wp_get_attachment_image_url( $sitestaffr_brand_icon_id, 'thumbnail' ) : '';
+            $sitestaffr_brand_icon_is_site = $sitestaffr_brand_icon_id && $sitestaffr_brand_icon_id !== $sitestaffr_brand['icon_id'];
+            ?>
+            <section class="sitestaffr-settings-card sitestaffr-settings-card-brand" id="sitestaffr-brand">
+                <header class="sitestaffr-settings-card-header">
+                    <h2>
+                        <span class="dashicons dashicons-art" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Brand', 'sitestaffr' ); ?>
+                    </h2>
+                </header>
+                <div class="sitestaffr-settings-card-body">
+                    <p class="description sitestaffr-brand-intro">
+                        <?php esc_html_e( 'Your chat widget, chat button and blog images use these. Each can still be set differently on its own screen.', 'sitestaffr' ); ?>
+                    </p>
+                    <div class="sitestaffr-brand-grid">
+                        <div class="sitestaffr-brand-colors">
+                            <h3><?php esc_html_e( 'Colors', 'sitestaffr' ); ?></h3>
+                            <div id="sitestaffr-brand-swatches" class="sitestaffr-brand-swatches" data-max="<?php echo esc_attr( SiteStaffr_Brand::MAX_COLORS ); ?>">
+                                <?php foreach ( $sitestaffr_brand['colors'] as $sitestaffr_brand_color ) : ?>
+                                    <span class="sitestaffr-brand-swatch">
+                                        <input type="text" class="sitestaffr-brand-color" value="<?php echo esc_attr( $sitestaffr_brand_color ); ?>" />
+                                        <span class="sitestaffr-brand-swatch-role"></span>
+                                        <button type="button" class="sitestaffr-brand-swatch-remove" aria-label="<?php esc_attr_e( 'Remove color', 'sitestaffr' ); ?>">&times;</button>
+                                    </span>
+                                <?php endforeach; ?>
+                            </div>
+                            <button type="button" class="button button-secondary" id="sitestaffr-brand-add-color"><?php esc_html_e( 'Add color', 'sitestaffr' ); ?></button>
+                            <p class="description"><?php esc_html_e( 'The first is your primary color. Your chat widget and button use it.', 'sitestaffr' ); ?></p>
+                        </div>
+                        <div class="sitestaffr-brand-logo">
+                            <h3><?php esc_html_e( 'Logo', 'sitestaffr' ); ?></h3>
+                            <div class="sitestaffr-brand-logo-preview">
+                                <img id="sitestaffr-brand-logo-img" src="<?php echo esc_url( $sitestaffr_brand_logo_url ); ?>" alt="<?php esc_attr_e( 'Logo preview', 'sitestaffr' ); ?>" <?php echo $sitestaffr_brand_logo_url ? '' : 'hidden'; ?> />
+                                <span id="sitestaffr-brand-logo-empty" <?php echo $sitestaffr_brand_logo_url ? 'hidden' : ''; ?>><?php esc_html_e( 'No logo yet', 'sitestaffr' ); ?></span>
+                            </div>
+                            <input type="hidden" id="sitestaffr-brand-logo-id" value="<?php echo esc_attr( $sitestaffr_brand['logo_id'] ); ?>" />
+                            <p class="sitestaffr-brand-logo-actions">
+                                <button type="button" class="button button-secondary" id="sitestaffr-brand-logo-choose"><?php echo $sitestaffr_brand_logo_url ? esc_html__( 'Replace', 'sitestaffr' ) : esc_html__( 'Choose a logo', 'sitestaffr' ); ?></button>
+                                <button type="button" class="button-link" id="sitestaffr-brand-logo-reset" <?php echo $sitestaffr_brand['logo_id'] ? '' : 'hidden'; ?>><?php esc_html_e( 'Use my WordPress site logo', 'sitestaffr' ); ?></button>
+                            </p>
+                            <p class="description" id="sitestaffr-brand-logo-source" <?php echo $sitestaffr_brand_logo_is_site ? '' : 'hidden'; ?>>
+                                <?php esc_html_e( 'This is your WordPress site logo. Choose one here to use a different one.', 'sitestaffr' ); ?>
+                            </p>
+                        </div>
+                        <div class="sitestaffr-brand-logo sitestaffr-brand-icon">
+                            <h3><?php esc_html_e( 'Icon', 'sitestaffr' ); ?></h3>
+                            <div class="sitestaffr-brand-logo-preview sitestaffr-brand-icon-preview">
+                                <img id="sitestaffr-brand-icon-img" src="<?php echo esc_url( $sitestaffr_brand_icon_url ); ?>" alt="<?php esc_attr_e( 'Icon preview', 'sitestaffr' ); ?>" <?php echo $sitestaffr_brand_icon_url ? '' : 'hidden'; ?> />
+                                <span id="sitestaffr-brand-icon-empty" <?php echo $sitestaffr_brand_icon_url ? 'hidden' : ''; ?>><?php esc_html_e( 'No icon yet', 'sitestaffr' ); ?></span>
+                            </div>
+                            <input type="hidden" id="sitestaffr-brand-icon-id" value="<?php echo esc_attr( $sitestaffr_brand['icon_id'] ); ?>" />
+                            <p class="sitestaffr-brand-logo-actions">
+                                <button type="button" class="button button-secondary" id="sitestaffr-brand-icon-choose"><?php echo $sitestaffr_brand_icon_url ? esc_html__( 'Replace', 'sitestaffr' ) : esc_html__( 'Choose an icon', 'sitestaffr' ); ?></button>
+                                <button type="button" class="button-link" id="sitestaffr-brand-icon-reset" <?php echo $sitestaffr_brand['icon_id'] ? '' : 'hidden'; ?>><?php esc_html_e( 'Use my WordPress site icon', 'sitestaffr' ); ?></button>
+                            </p>
+                            <p class="description"><?php esc_html_e( 'A square version of your logo. The chat window can show it beside your business name.', 'sitestaffr' ); ?></p>
+                            <p class="description" id="sitestaffr-brand-icon-source" <?php echo $sitestaffr_brand_icon_is_site ? '' : 'hidden'; ?>>
+                                <?php esc_html_e( 'This is your WordPress site icon.', 'sitestaffr' ); ?>
+                            </p>
+                        </div>
+                    </div>
+                    <div class="sitestaffr-settings-save-wrap">
+                        <span id="sitestaffr-brand-save-status" class="sitestaffr-inline-status" role="status"></span>
+                    </div>
+                </div>
+            </section>
+
+            <?php
             // ── Email Notifications ────────────────────────────────────────────
             // One home for every email the plugin sends. Two of these events were
             // previously configurable NOWHERE: the AI-visibility report silently

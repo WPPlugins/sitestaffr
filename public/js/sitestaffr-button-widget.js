@@ -541,6 +541,7 @@
 					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
 				</button>
 				<div class="sitestaffr-landing-card-header">
+					${window.SiteStaffrChatStyle.chooserEyebrowHtml(this.container)}
 					<h3>How would you like to connect?</h3>
 					<p>Choose your preferred way to chat</p>
 				</div>
@@ -554,8 +555,11 @@
 								<line x1="8" y1="23" x2="16" y2="23"></line>
 							</svg>
 						</div>
-						<span class="sitestaffr-landing-tile-label">Voice</span>
-						<span class="sitestaffr-landing-tile-desc">Talk with our AI assistant</span>
+						<span class="sitestaffr-landing-tile-text">
+							<span class="sitestaffr-landing-tile-label">Voice</span>
+							<span class="sitestaffr-landing-tile-desc">Talk with our AI assistant</span>
+						</span>
+						${window.SiteStaffrChatStyle.chevronSvg}
 					</div>
 					<div class="sitestaffr-landing-tile" data-choice="text">
 						<div class="sitestaffr-landing-tile-icon">
@@ -563,8 +567,11 @@
 								<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
 							</svg>
 						</div>
-						<span class="sitestaffr-landing-tile-label">Text</span>
-						<span class="sitestaffr-landing-tile-desc">Type your questions</span>
+						<span class="sitestaffr-landing-tile-text">
+							<span class="sitestaffr-landing-tile-label">Text</span>
+							<span class="sitestaffr-landing-tile-desc">Type your questions</span>
+						</span>
+						${window.SiteStaffrChatStyle.chevronSvg}
 					</div>
 				</div>
 			`;
@@ -632,7 +639,6 @@
 		createChatPanel() {
 			if (this.panelEl) return this.panelEl;
 
-			const businessName = 'AI Assistant';
 			const speakerOnSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
 			const speakerOffSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
 
@@ -640,7 +646,7 @@
 			panel.className = 'sitestaffr-chat-panel';
 			panel.innerHTML = `
 				<div class="sitestaffr-chat-header">
-					<span class="sitestaffr-chat-header-title">${this._escapeHtml(businessName)}</span>
+					${window.SiteStaffrChatStyle.headerIdentityHtml(this.container)}
 					<div class="sitestaffr-chat-header-actions">
 						${this.soundsEnabled ? `<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-mute-btn" aria-label="Toggle sounds">${speakerOnSvg}</button>` : ''}
 						<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-close-btn" aria-label="Close chat">
@@ -1169,15 +1175,7 @@
 		 * have to be carried over by hand.
 		 */
 		_propagateCssVars(el) {
-			const style = getComputedStyle(this.container);
-			['--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
-				const val = style.getPropertyValue(prop).trim();
-				if (val) el.style.setProperty(prop, val);
-			});
-
-			if (this.container.classList.contains('sitestaffr-theme-neon')) {
-				el.classList.add('sitestaffr-theme-neon');
-			}
+			window.SiteStaffrChatStyle.apply(this.container, el);
 		}
 
 		/**

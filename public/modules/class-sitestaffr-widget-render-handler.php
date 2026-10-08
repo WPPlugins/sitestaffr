@@ -67,7 +67,10 @@ class SiteStaffr_Widget_Render_Handler {
 
 		// Sanitize attributes
 		$position               = sanitize_text_field( $atts['position'] );
+		// Never empty: `--widget-bg-color: ;` is SET, so no var() fallback applies, and the
+		// launcher and the brand-colored tooltip (#318) render transparent.
 		$background_color       = sanitize_hex_color( $atts['background_color'] );
+		$background_color       = $background_color ? $background_color : SiteStaffr_Brand::DEFAULT_COLOR;
 		$hover_background_color = ! empty( $atts['hover_background_color'] ) ? sanitize_hex_color( $atts['hover_background_color'] ) : $background_color;
 		$icon_color             = sanitize_hex_color( $atts['icon_color'] );
 		$hover_icon_color       = ! empty( $atts['hover_icon_color'] ) ? sanitize_hex_color( $atts['hover_icon_color'] ) : '';
@@ -149,6 +152,15 @@ class SiteStaffr_Widget_Render_Handler {
 		$neon_class   = $neon_enabled ? ' sitestaffr-theme-neon' : '';
 		$neon_vars    = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $widget_settings, 'fixed', $background_color );
 
+		// Chat window: one set of controls for the whole widget (panel + chooser),
+		// read from the global widget settings and emitted as data-ss-* attributes
+		// plus two custom properties, so the stylesheet keys off the attributes
+		// instead of a style-specific CSS file per preset.
+		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attrs( $widget_settings );
+		$chat_title       = SiteStaffr_Widget_Settings_Provider::chat_title();
+		$chat_accent_vars = SiteStaffr_Widget_Settings_Provider::accent_style_vars( $background_color, $icon_color, $widget_settings, 'fixed' );
+		$chat_style_vars = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings );
+
 		$tooltip_behavior_class = '';
 		if ( 'off' === $tooltip_behavior ) {
 			$tooltip_behavior_class = ' sitestaffr-tooltip--off';
@@ -171,7 +183,9 @@ class SiteStaffr_Widget_Render_Handler {
 		     data-idle-text="<?php echo esc_attr( $tooltip_text ); ?>"
 		     data-persona="<?php echo esc_attr( $persona ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
-		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?>">
+		     data-ss-title="<?php echo esc_attr( $chat_title ); ?>"
+		     <?php echo $chat_style_attrs; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- chat_style_attrs() already escapes each value with esc_attr(). ?>
+		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?><?php echo esc_attr( $chat_accent_vars . $chat_style_vars ); ?>">
 
 			<!-- Widget Button -->
 			<button type="button" class="sitestaffr-widget-button" aria-label="<?php esc_attr_e( 'Talk to AI Assistant', 'sitestaffr' ); ?>">

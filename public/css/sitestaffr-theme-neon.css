@@ -45,6 +45,10 @@
 	--neon-hairline: rgba(238, 247, 250, 0.14);
 
 	--neon: rgb(var(--neon-rgb));
+	/* The glow as TEXT. A dark glow (copper, navy, purple) glows fine but reads at ~3:1 on the
+	   dark surface; mixing toward the ink keeps the hue and clears AA across the 13-brand
+	   matrix, near-black included (#314 contrast audit). */
+	--neon-text: color-mix(in srgb, var(--neon) 45%, var(--neon-ink, #eef7fa));
 	--neon-line: rgba(var(--neon-rgb), 0.6);
 	--neon-dim: rgba(var(--neon-rgb), 0.35);
 	--neon-faint: rgba(var(--neon-rgb), 0.14);
@@ -56,6 +60,13 @@
 	--neon-blur-far: calc(var(--neon-strength) * 0.5333px);
 	--neon-spread-far: calc(var(--neon-strength) * 0.0667px);
 	--neon-blur-inset: calc(var(--neon-strength) * 0.2px);
+
+	/* The icon has its own strength (#317), so a lit outline can sit around a crisp
+	   icon. It follows --neon-strength unless set; at 60 these are the original 4px
+	   and 10px. 0 is emitted as --neon-icon-filter: none (a zero blur still fringes). */
+	--neon-icon-strength: var(--neon-strength);
+	--neon-icon-blur-near: calc(var(--neon-icon-strength) * 1px / 15);
+	--neon-icon-blur-far: calc(var(--neon-icon-strength) * 1px / 6);
 }
 
 /* ===========================
@@ -83,14 +94,17 @@
 /* The icon reads as light rather than sitting flat on the fill. */
 .sitestaffr-theme-neon .sitestaffr-icon,
 .sitestaffr-theme-neon .sitestaffr-button-icon {
-	filter:
-		drop-shadow(0 0 4px rgba(var(--neon-rgb), 0.9))
-		drop-shadow(0 0 10px rgba(var(--neon-rgb), 0.55));
+	filter: var(--neon-icon-filter,
+		drop-shadow(0 0 var(--neon-icon-blur-near) rgba(var(--neon-rgb), 0.9))
+		drop-shadow(0 0 var(--neon-icon-blur-far) rgba(var(--neon-rgb), 0.55)));
 }
 
 .sitestaffr-theme-neon .sitestaffr-widget-button:hover,
 #sitestaffr-widget.sitestaffr-theme-neon:not(.state-listening):not(.state-thinking):not(.state-speaking):not(.state-searching):not(.state-error) .sitestaffr-widget-button:hover {
-	background-color: var(--neon-surface-2);
+	/* The owner's Hover background, like every other style. It was always the derived
+	   surface step, so the Hover background picker did nothing under Neon (Mario,
+	   2026-09-27). The step stays the fallback. */
+	background-color: var(--widget-hover-bg-color, var(--neon-surface-2));
 	color: var(--widget-hover-icon-color, var(--widget-icon-color, var(--neon-ink)));
 	box-shadow:
 		0 0 0 1px rgba(var(--neon-rgb), 0.4),
@@ -133,7 +147,7 @@
    would open a neon panel and the two would not look like one product. */
 .sitestaffr-theme-neon .sitestaffr-button-widget {
 	--btn-background: var(--neon-surface);
-	--btn-hover-background: var(--neon-surface-2);
+	--btn-hover-background: var(--widget-hover-bg-color, var(--neon-surface-2));
 	--btn-text-color: var(--widget-icon-color, var(--neon));
 	--btn-icon-color: var(--widget-icon-color, var(--neon));
 	--btn-bdw: 2px;
@@ -180,9 +194,12 @@
    PANEL + LANDING CARD TOKENS
    =========================== */
 
-/* Everything below is a token override — the panel CSS already reads these. */
+/* Everything below is a token override — the panel CSS already reads these.
+   --ss-r is pinned too: Neon owns its whole skin, so the Chat Window corner setting
+   (#236, carried as --ss-corners) must not square off or over-round a Neon panel. */
 .sitestaffr-theme-neon.sitestaffr-chat-panel,
 .sitestaffr-theme-neon.sitestaffr-landing-card {
+	--ss-r: 14px;
 	--chat-primary: var(--neon);
 	--chat-primary-hover: var(--neon);
 	--chat-text-on-primary: #06222b;
@@ -235,11 +252,11 @@
 
 .sitestaffr-theme-neon .sitestaffr-chat-message--assistant code {
 	background: rgba(var(--neon-rgb), 0.14);
-	color: var(--neon);
+	color: var(--neon-text);
 }
 
 .sitestaffr-theme-neon .sitestaffr-chat-message--assistant a {
-	color: var(--neon);
+	color: var(--neon-text);
 }
 
 .sitestaffr-theme-neon .sitestaffr-chat-messages::-webkit-scrollbar-thumb {
@@ -282,6 +299,36 @@
 
 .sitestaffr-theme-neon.sitestaffr-chat-panel .sitestaffr-chat-send-btn:hover {
 	box-shadow: 0 0 20px rgba(var(--neon-rgb), 0.75);
+}
+
+/* ===========================
+   LANDING CARD HEADER
+   =========================== */
+
+/* The base chooser (#236) paints its question on a band of the brand color with
+   text-on-brand ink. Under Neon both halves of that are wrong at once: the "brand"
+   here is the dark surface, and --chat-text-on-primary is the dark ink meant for the
+   lit send button — dark on dark, found by Mario on the live sandbox. The header gets
+   the same lit-rule treatment as the chat header instead, in the surface's own ink. */
+.sitestaffr-theme-neon .sitestaffr-landing-card-header {
+	background: linear-gradient(180deg, rgba(var(--neon-rgb), 0.12), rgba(var(--neon-rgb), 0.02));
+	color: var(--neon-ink);
+	border-bottom: 1px solid rgba(var(--neon-rgb), 0.25);
+}
+
+.sitestaffr-theme-neon .sitestaffr-landing-card-header h3 {
+	color: var(--neon-ink);
+	text-shadow: 0 0 10px rgba(var(--neon-rgb), 0.45);
+}
+
+.sitestaffr-theme-neon .sitestaffr-landing-card-header p {
+	color: var(--neon-ink-muted);
+	opacity: 1;
+}
+
+.sitestaffr-theme-neon .sitestaffr-landing-card-eyebrow {
+	color: var(--neon-text);
+	opacity: 1;
 }
 
 /* ===========================
@@ -358,7 +405,7 @@
    than by luck. */
 .sitestaffr-theme-neon .sitestaffr-onboarding-card > h3,
 .sitestaffr-theme-neon .sitestaffr-onboarding-success__title {
-	color: var(--neon);
+	color: var(--neon-text);
 }
 
 /* The live-state strip (#287). Its default surface is a light grey wash, which on Neon's dark

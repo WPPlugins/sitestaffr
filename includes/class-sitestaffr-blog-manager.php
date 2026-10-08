@@ -937,8 +937,9 @@ class SiteStaffr_Blog_Manager {
 
         $use_colors = ! empty( $blog_settings['image_use_brand_colors'] );
         $colors     = array();
-        if ( $use_colors && ! empty( $blog_settings['image_brand_colors'] ) && is_array( $blog_settings['image_brand_colors'] ) ) {
-            foreach ( $blog_settings['image_brand_colors'] as $color ) {
+        $palette    = self::image_palette( $blog_settings );
+        if ( $use_colors && ! empty( $palette ) ) {
+            foreach ( $palette as $color ) {
                 $valid = sanitize_hex_color( strtolower( (string) $color ) );
                 if ( $valid ) {
                     $colors[] = $valid;
@@ -2718,7 +2719,7 @@ class SiteStaffr_Blog_Manager {
      * @since 1.43.0
      * @var int
      */
-    const MAX_BRAND_COLORS = 5;
+    const MAX_BRAND_COLORS = SiteStaffr_Brand::MAX_COLORS;
 
     /**
      * Featured-image style presets.
@@ -2839,23 +2840,21 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Initial brand-color swatches for a site that has never saved the setting.
+     * The swatches the images are painted with: the brand's (Settings → Brand),
+     * or the blog's own when the owner chose different colors for images.
      *
-     * Seeded from the widget's configured color so nobody starts from an empty
-     * list. Independent thereafter: this never migrates or modifies the widget
-     * color field, and once the setting has been saved — even as an empty list —
-     * the stored value wins and this is not consulted again.
-     *
-     * @since 1.43.0
-     * @return array
+     * @since 1.57.0
+     * @param array $blog_settings Blog Agent settings.
+     * @return string[] Hex colors, in order.
      */
-    public static function get_seed_brand_colors() {
-        $widget_settings = get_option( 'sitestaffr_widget_settings', array() );
-        if ( ! is_array( $widget_settings ) || empty( $widget_settings['fixed_background_color'] ) ) {
-            return array();
+    public static function image_palette( $blog_settings ) {
+        if ( 'brand' === SiteStaffr_Brand::blog_colors_source( $blog_settings ) ) {
+            return SiteStaffr_Brand::colors();
         }
-        $color = sanitize_hex_color( $widget_settings['fixed_background_color'] );
-        return $color ? array( $color ) : array();
+
+        return isset( $blog_settings['image_brand_colors'] ) && is_array( $blog_settings['image_brand_colors'] )
+            ? array_values( $blog_settings['image_brand_colors'] )
+            : array();
     }
 
     /**
@@ -2863,19 +2862,15 @@ class SiteStaffr_Blog_Manager {
      *
      * An explicit override wins: it is set by the Replace button in Blog Agent
      * settings, and a control the resolver ignored would silently do nothing.
-     * Otherwise fall back to what the site already declares about itself —
-     * the Customizer logo, then the site icon.
+     * Then the brand logo (Settings → Brand), then what the site already
+     * declares about itself — the Customizer logo, then the site icon.
      *
      * @since 1.43.0
      * @param int $override_id Manually chosen attachment ID, 0 for none.
      * @return int Attachment ID, or 0 when the site has no usable logo.
      */
     public static function resolve_logo_attachment_id( $override_id = 0 ) {
-        $candidates = array(
-            (int) $override_id,
-            (int) get_theme_mod( 'custom_logo' ),
-            (int) get_option( 'site_icon' ),
-        );
+        $candidates = array_merge( array( (int) $override_id ), SiteStaffr_Brand::logo_candidates() );
 
         foreach ( $candidates as $candidate ) {
             if ( $candidate > 0 && self::is_usable_logo_attachment( $candidate ) ) {
@@ -2992,9 +2987,11 @@ class SiteStaffr_Blog_Manager {
             'image_aspect_ratio'     => '1536x864',
             'image_direction'        => '',
             'image_use_brand_colors' => false,
-            // wp_parse_args lets a stored value win, including a stored empty
-            // array — so this seeds only a site that has never saved the field.
-            'image_brand_colors'     => self::get_seed_brand_colors(),
+            // The blog's OWN swatches, used only when image_colors_source is
+            // 'custom'. Seeded with the brand so switching to custom starts from
+            // it. image_colors_source itself is deliberately NOT defaulted here:
+            // unset, SiteStaffr_Brand::blog_colors_source() decides from these.
+            'image_brand_colors'     => SiteStaffr_Brand::colors(),
             'image_use_logo'         => false,
             'image_logo_id'          => 0,
             'schedule_days'      => array( 'tuesday', 'thursday' ),

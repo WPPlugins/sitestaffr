@@ -72,15 +72,43 @@
 	outline: none;
 }
 
-/* Color properties use ID selector for Elementor specificity */
+/* Color properties use ID selector for Elementor specificity.
+   The shadow takes the brand's own hue so the button sits on the page like part of
+   the site rather than a gray sticker; the inset line is a hint of top light. Neon
+   replaces all of this with its glow (higher specificity in sitestaffr-theme-neon.css). */
 #sitestaffr-widget .sitestaffr-widget-button {
 	background-color: var(--widget-bg-color, #0073aa);
 	color: var(--widget-icon-color, #ffffff);
+	box-shadow:
+		0 10px 24px -8px rgba(var(--widget-bg-rgb, 15, 23, 42), 0.5),
+		0 4px 10px -4px rgba(15, 23, 42, 0.25),
+		inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* Theme-bleed guard. Page builders style every bare <button> — Elementor's
+   `.elementor-kit-N button { padding: 20px 50px; border: … }` is (0,1,1) and outranked the
+   (0,1,0) rule above, stretching the launcher sideways and ringing it in the theme's color.
+   The ID scope restates what the launcher's own settings already decided. */
+#sitestaffr-widget .sitestaffr-widget-button {
+	padding: 0;
+	margin: 0;
+	border: var(--widget-bdw, 0) var(--widget-bds, none) var(--widget-bdc, transparent);
+	border-radius: var(--widget-border-radius, 20px 20px 20px 0px);
+	box-sizing: border-box;
+	letter-spacing: normal;
+	text-transform: none;
+	line-height: 1;
 }
 
 .sitestaffr-widget-button:hover {
-	transform: scale(1.05);
-	box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+	transform: translateY(-2px);
+}
+
+#sitestaffr-widget .sitestaffr-widget-button:hover {
+	box-shadow:
+		0 14px 30px -8px rgba(var(--widget-bg-rgb, 15, 23, 42), 0.55),
+		0 6px 14px -6px rgba(15, 23, 42, 0.28),
+		inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 /* Hover colors — idle state only (listening/speaking/thinking states have fixed colors) */
@@ -247,16 +275,25 @@
    =========================== */
 
 .sitestaffr-widget-tooltip {
+	/* The tooltip wears the brand (#318), the same accent the chat window uses: the
+	   launcher's background, or under Outline (whose background is light) its glow or
+	   border color. It used to be fixed near-black in every style but Neon. */
+	--ss-tip-bg: var(--widget-accent, var(--widget-bg-color, rgba(15, 23, 42, 0.92)));
+	--ss-tip-ink: var(--widget-accent-ink, var(--widget-icon-color, #ffffff));
 	position: absolute;
 	bottom: calc(100% + 10px);
 	left: 50%;
 	transform: translateX(-50%);
-	background-color: rgba(0, 0, 0, 0.85);
-	color: #ffffff;
-	padding: 8px 12px;
-	border-radius: 6px;
+	background-color: var(--ss-tip-bg);
+	color: var(--ss-tip-ink);
+	padding: 9px 13px;
+	border-radius: 10px;
+	font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	font-size: 13px;
 	font-weight: 500;
+	letter-spacing: normal;
+	text-transform: none;
+	box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.45);
 	white-space: nowrap;
 	max-width: min(350px, calc(100vw - 24px));
 	text-align: center;
@@ -273,7 +310,19 @@
 	left: 50%;
 	transform: translateX(-50%);
 	border: 6px solid transparent;
-	border-top-color: rgba(0, 0, 0, 0.85);
+	border-top-color: var(--ss-tip-bg);
+}
+
+/* Text on the brand, black or white by WCAG relative luminance, exactly as the chat
+   window computes --ss-on-accent (sitestaffr-chat-panel.css). The launcher's Icon color
+   is only the fallback: an icon can be a deliberate low-contrast accent, text cannot. */
+@supports (color: rgb(from red calc(pow(r, 1)) g b)) {
+	.sitestaffr-widget-tooltip {
+		--ss-tip-ink: rgb(from var(--ss-tip-bg)
+			clamp(0, (0.179 - (0.2126 * pow(r / 255, 2.2) + 0.7152 * pow(g / 255, 2.2) + 0.0722 * pow(b / 255, 2.2))) * 100000, 255)
+			clamp(0, (0.179 - (0.2126 * pow(r / 255, 2.2) + 0.7152 * pow(g / 255, 2.2) + 0.0722 * pow(b / 255, 2.2))) * 100000, 255)
+			clamp(0, (0.179 - (0.2126 * pow(r / 255, 2.2) + 0.7152 * pow(g / 255, 2.2) + 0.0722 * pow(b / 255, 2.2))) * 100000, 255));
+	}
 }
 
 /* Keep tooltip inside viewport for edge-pinned widget positions */
@@ -317,7 +366,7 @@
 	top: auto;
 	bottom: 100%;
 	border-top-color: transparent;
-	border-bottom-color: rgba(0, 0, 0, 0.85);
+	border-bottom-color: var(--ss-tip-bg);
 }
 
 /* Persistent tooltip — always visible when enabled */
@@ -340,16 +389,20 @@
 	100%  { opacity: 0; }
 }
 
-/* Auto-dismiss bounce nudge for the widget button — starts immediately */
+/* Auto-dismiss bounce nudge for the widget button — starts immediately.
+   It moves the `translate` property, not `transform` (#319). A running animation
+   outranks every normal rule, so animating `transform` held the hover lift and the
+   press at 0 for all 8.8s, and the button looked dead while the tooltip showed.
+   `translate` composes with `transform`, so hover works the whole time. */
 @keyframes sitestaffr-bounce-nudge {
-	0%    { transform: translateY(0); }
-	5%    { transform: translateY(-8px); }
-	10%   { transform: translateY(0); }
-	15%   { transform: translateY(-8px); }
-	20%   { transform: translateY(0); }
-	25%   { transform: translateY(-8px); }
-	30%   { transform: translateY(0); }
-	100%  { transform: translateY(0); }
+	0%    { translate: 0 0; }
+	5%    { translate: 0 -8px; }
+	10%   { translate: 0 0; }
+	15%   { translate: 0 -8px; }
+	20%   { translate: 0 0; }
+	25%   { translate: 0 -8px; }
+	30%   { translate: 0 0; }
+	100%  { translate: 0 0; }
 }
 
 .sitestaffr-tooltip--auto-dismiss .sitestaffr-widget-tooltip {
@@ -491,7 +544,7 @@
 
 .sitestaffr-mic-retry-btn {
 	display: inline-block;
-	background: #1FB6CC;
+	background: var(--widget-bg-color, #1FB6CC);
 	color: #fff;
 	border: none;
 	padding: 10px 24px;
@@ -503,7 +556,7 @@
 }
 
 .sitestaffr-mic-retry-btn:hover {
-	background: #00838F;
+	background: var(--widget-hover-bg-color, #00838F);
 }
 
 .sitestaffr-mic-dismiss-btn {

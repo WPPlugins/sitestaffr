@@ -75,9 +75,9 @@ $blog_logo_override_id  = isset( $blog_settings['image_logo_id'] ) ? (int) $blog
 $blog_logo_id           = SiteStaffr_Blog_Manager::resolve_logo_attachment_id( $blog_logo_override_id );
 // The user always sees exactly what will be sent, rather than trusting a toggle.
 $blog_logo_url          = $blog_logo_id ? wp_get_attachment_image_url( $blog_logo_id, 'medium' ) : '';
-$blog_brand_colors      = isset( $blog_settings['image_brand_colors'] ) && is_array( $blog_settings['image_brand_colors'] )
-    ? $blog_settings['image_brand_colors']
-    : array();
+// The swatches shown are the palette the images use: the brand's, or the blog's own.
+$blog_colors_source     = SiteStaffr_Brand::blog_colors_source( $blog_settings );
+$blog_brand_colors      = SiteStaffr_Blog_Manager::image_palette( $blog_settings );
 // Resolved rather than read raw, so a site that has never saved this setting
 // shows the first swatch marked Dominant — which is what it has always been
 // doing — instead of rendering as Balanced and changing behavior on next save.
@@ -763,9 +763,9 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                             </div>
                             <input type="hidden" id="sitestaffr-blog-logo-id" value="<?php echo esc_attr( $blog_logo_override_id ); ?>" />
                             <button type="button" class="button" id="sitestaffr-blog-logo-replace"><?php echo $blog_logo_url ? esc_html__( 'Replace', 'sitestaffr' ) : esc_html__( 'Choose a logo', 'sitestaffr' ); ?></button>
-                            <button type="button" class="button-link" id="sitestaffr-blog-logo-reset" <?php echo $blog_logo_override_id ? '' : 'style="display:none;"'; ?>><?php esc_html_e( 'Use site logo', 'sitestaffr' ); ?></button>
+                            <button type="button" class="button-link" id="sitestaffr-blog-logo-reset" <?php echo $blog_logo_override_id ? '' : 'style="display:none;"'; ?>><?php esc_html_e( 'Use my brand logo', 'sitestaffr' ); ?></button>
                             <p class="description" id="sitestaffr-blog-logo-warning" <?php echo $blog_logo_url ? 'style="display:none;"' : ''; ?>>
-                                <?php esc_html_e( 'No logo found on this site. Choose one above, or set one in Appearance → Customize → Site Identity. Until then images are generated without it.', 'sitestaffr' ); ?>
+                                <?php esc_html_e( 'No logo found on this site. Choose one above, or add one in Settings → Brand. Until then images are generated without it.', 'sitestaffr' ); ?>
                             </p>
                         </div>
 
@@ -784,12 +784,19 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                             </div>
                         </div>
 
-                        <div class="sitestaffr-blog-form-field sitestaffr-blog-swatches-field" id="sitestaffr-blog-color-options"
+                        <div class="sitestaffr-blog-form-field sitestaffr-blog-swatches-field<?php echo 'brand' === $blog_colors_source ? ' is-brand' : ''; ?>" id="sitestaffr-blog-color-options"
                             <?php echo ! empty( $blog_settings['image_use_brand_colors'] ) ? '' : 'style="display:none;"'; ?>>
+                            <div class="sitestaffr-blog-colors-source" role="radiogroup" aria-label="<?php esc_attr_e( 'Image colors', 'sitestaffr' ); ?>">
+                                <label><input type="radio" name="sitestaffr_blog_colors_source" value="brand" <?php checked( 'brand', $blog_colors_source ); ?> /> <?php esc_html_e( 'My brand colors', 'sitestaffr' ); ?></label>
+                                <label><input type="radio" name="sitestaffr_blog_colors_source" value="custom" <?php checked( 'custom', $blog_colors_source ); ?> /> <?php esc_html_e( 'Different colors for images', 'sitestaffr' ); ?></label>
+                                <a class="sitestaffr-blog-colors-brand-link" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-settings#sitestaffr-brand' ) ); ?>"><?php esc_html_e( 'Change them in Settings → Brand', 'sitestaffr' ); ?></a>
+                            </div>
                             <div id="sitestaffr-blog-swatches" class="sitestaffr-blog-swatches"
                                 data-max="<?php echo esc_attr( SiteStaffr_Blog_Manager::MAX_BRAND_COLORS ); ?>">
                                 <?php foreach ( $blog_brand_colors as $brand_color ) : ?>
                                     <span class="sitestaffr-blog-swatch">
+                                        <?php // Shown instead of the picker while these are the brand's colors (edited in Settings → Brand). ?>
+                                        <span class="sitestaffr-brand-chip"><span class="sitestaffr-brand-chip-swatch" style="background: <?php echo esc_attr( $brand_color ); ?>;"></span><span class="sitestaffr-brand-chip-hex"><?php echo esc_html( $brand_color ); ?></span></span>
                                         <span class="sitestaffr-blog-swatch-row">
                                             <input type="text" class="sitestaffr-blog-swatch-field" value="<?php echo esc_attr( $brand_color ); ?>" />
                                             <button type="button" class="sitestaffr-blog-swatch-remove" aria-label="<?php esc_attr_e( 'Remove color', 'sitestaffr' ); ?>">&times;</button>

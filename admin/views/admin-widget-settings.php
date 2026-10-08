@@ -18,26 +18,6 @@ if ( ! defined( 'WPINC' ) ) {
 
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 
-// The Brand color control is seeded from whichever saved color the active preset
-// actually treats AS the brand. For most presets that is the background. Under
-// Neon it is the GLOW: neon's background is a dark surface, so seeding from the
-// background made the control reload holding #0B1A24, and re-applying the preset
-// then set the glow to near-black -- a glow you cannot see, from a control that
-// looked like it was just showing your brand color.
-if ( ! function_exists( 'sitestaffr_ws_brand_seed' ) ) {
-	function sitestaffr_ws_brand_seed( $settings, $prefix ) {
-		$is_neon = isset( $settings[ $prefix . '_preset' ] ) && 'neon' === $settings[ $prefix . '_preset' ];
-		$key     = $is_neon ? $prefix . '_glow_color' : $prefix . '_background_color';
-
-		if ( ! empty( $settings[ $key ] ) ) {
-			return $settings[ $key ];
-		}
-
-		return '#1FB6CC';
-	}
-}
-
-
 // Get current settings
 $settings = get_option( 'sitestaffr_widget_settings', array() );
 
@@ -84,6 +64,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 	<!-- Top-level page tabs: one surface per concern -->
 	<div class="sitestaffr-agent-tabs" role="tablist" data-tab-storage="sitestaffr_ws_page_tab" aria-label="<?php esc_attr_e( 'Widget settings sections', 'sitestaffr' ); ?>">
 		<button type="button" role="tab" class="sitestaffr-agent-tab is-active" aria-selected="true" aria-controls="ws-tab-fixed" id="ws-tab-btn-fixed"><?php esc_html_e( 'Fixed Widget', 'sitestaffr' ); ?></button>
+		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-chat" id="ws-tab-btn-chat" tabindex="-1"><?php esc_html_e( 'Chat Window', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-button" id="ws-tab-btn-button" tabindex="-1"><?php esc_html_e( 'Button', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-form" id="ws-tab-btn-form" tabindex="-1"><?php esc_html_e( 'Form', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-analytics" id="ws-tab-btn-analytics" tabindex="-1"><?php esc_html_e( 'Analytics', 'sitestaffr' ); ?></button>
@@ -152,7 +133,13 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					<div class="sitestaffr-ws-presets-side">
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_brand_color"><?php esc_html_e( 'Brand color', 'sitestaffr' ); ?></label>
-							<input type="text" id="fixed_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="fixed" data-default-color="#1FB6CC" value="<?php echo esc_attr( sitestaffr_ws_brand_seed( $settings, 'fixed' ) ); ?>" />
+							<input type="text" id="fixed_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="fixed" data-default-color="#1FB6CC" value="<?php echo esc_attr( SiteStaffr_Brand::section_color( $settings, 'fixed' ) ); ?>" />
+							<span class="sitestaffr-brand-chip"><span class="sitestaffr-brand-chip-swatch"></span><span class="sitestaffr-brand-chip-hex"></span></span>
+							<label class="sitestaffr-ws-brand-follow">
+								<input type="checkbox" id="fixed_brand_follow" name="sitestaffr_widget_settings[fixed_brand_follow]" value="1" data-brand-section="fixed" <?php checked( SiteStaffr_Brand::follows( $settings, 'fixed' ) ); ?> />
+								<?php esc_html_e( 'Use my brand color', 'sitestaffr' ); ?>
+							</label>
+							<a class="sitestaffr-ws-brand-follow-link" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-settings#sitestaffr-brand' ) ); ?>"><?php esc_html_e( 'Change it in Settings → Brand', 'sitestaffr' ); ?></a>
 						</div>
 						<button type="button" class="button sitestaffr-ws-reset-preset" data-preset-section="fixed" title="<?php esc_attr_e( 'Restore this preset\'s stock look — shape, style and the default brand color', 'sitestaffr' ); ?>" <?php disabled( '' === $fixed_preset ); ?>><?php esc_html_e( 'Reset to preset', 'sitestaffr' ); ?></button>
 					</div>
@@ -247,12 +234,23 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<input type="text" id="fixed_glow_color" name="sitestaffr_widget_settings[fixed_glow_color]" value="<?php echo esc_attr( isset( $settings['fixed_glow_color'] ) ? $settings['fixed_glow_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
-							<label for="fixed_glow_strength"><?php esc_html_e( 'Strength', 'sitestaffr' ); ?></label>
+							<label for="fixed_glow_strength"><?php esc_html_e( 'Outline glow', 'sitestaffr' ); ?></label>
 							<input type="range" id="fixed_glow_strength" name="sitestaffr_widget_settings[fixed_glow_strength]" value="<?php echo esc_attr( isset( $settings['fixed_glow_strength'] ) ? intval( $settings['fixed_glow_strength'] ) : 60 ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
 							<output class="sitestaffr-ws-range-value" for="fixed_glow_strength"><?php echo esc_html( isset( $settings['fixed_glow_strength'] ) ? intval( $settings['fixed_glow_strength'] ) : 60 ); ?></output>
 						</div>
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<?php $sitestaffr_icon_glow = SiteStaffr_Widget_Settings_Provider::get_icon_glow_strength( $settings, 'fixed' ); ?>
+							<label for="fixed_icon_glow_strength"><?php esc_html_e( 'Icon glow', 'sitestaffr' ); ?></label>
+							<?php
+							// Unset = linked to the outline glow. Left unposted (data-name, not name)
+							// until the owner moves it, or the first save of anything would pin it.
+							$sitestaffr_icon_glow_attr = ( ! isset( $settings['fixed_icon_glow_strength'] ) || '' === $settings['fixed_icon_glow_strength'] ) ? '' : ' name="sitestaffr_widget_settings[fixed_icon_glow_strength]"';
+							?>
+							<input type="range" id="fixed_icon_glow_strength" data-name="sitestaffr_widget_settings[fixed_icon_glow_strength]"<?php echo $sitestaffr_icon_glow_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed markup. ?> value="<?php echo esc_attr( $sitestaffr_icon_glow ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
+							<output class="sitestaffr-ws-range-value" for="fixed_icon_glow_strength"><?php echo esc_html( $sitestaffr_icon_glow ); ?></output>
+						</div>
 					</div>
-					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen.', 'sitestaffr' ); ?></p>
+					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen. Set Icon glow to 0 for a crisp icon inside a glowing outline.', 'sitestaffr' ); ?></p>
 				</div>
 
 				<!-- Border -->
@@ -390,6 +388,10 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 
 	</div><!-- /ws-tab-fixed -->
 
+	<div id="ws-tab-chat" role="tabpanel" class="sitestaffr-agent-tabpanel" aria-labelledby="ws-tab-btn-chat" hidden>
+		<?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/chat-window-settings.php'; ?>
+	</div><!-- /ws-tab-chat -->
+
 	<div id="ws-tab-button" role="tabpanel" class="sitestaffr-agent-tabpanel" aria-labelledby="ws-tab-btn-button" hidden>
 
 	<!-- ================================================================
@@ -450,7 +452,13 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					<div class="sitestaffr-ws-presets-side">
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="button_brand_color"><?php esc_html_e( 'Brand color', 'sitestaffr' ); ?></label>
-							<input type="text" id="button_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="button" data-default-color="#1FB6CC" value="<?php echo esc_attr( sitestaffr_ws_brand_seed( $settings, 'button' ) ); ?>" />
+							<input type="text" id="button_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="button" data-default-color="#1FB6CC" value="<?php echo esc_attr( SiteStaffr_Brand::section_color( $settings, 'button' ) ); ?>" />
+							<span class="sitestaffr-brand-chip"><span class="sitestaffr-brand-chip-swatch"></span><span class="sitestaffr-brand-chip-hex"></span></span>
+							<label class="sitestaffr-ws-brand-follow">
+								<input type="checkbox" id="button_brand_follow" name="sitestaffr_widget_settings[button_brand_follow]" value="1" data-brand-section="button" <?php checked( SiteStaffr_Brand::follows( $settings, 'button' ) ); ?> />
+								<?php esc_html_e( 'Use my brand color', 'sitestaffr' ); ?>
+							</label>
+							<a class="sitestaffr-ws-brand-follow-link" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-settings#sitestaffr-brand' ) ); ?>"><?php esc_html_e( 'Change it in Settings → Brand', 'sitestaffr' ); ?></a>
 						</div>
 						<button type="button" class="button sitestaffr-ws-reset-preset" data-preset-section="button" title="<?php esc_attr_e( 'Restore this preset\'s stock look — shape, style and the default brand color', 'sitestaffr' ); ?>" <?php disabled( '' === $button_preset ); ?>><?php esc_html_e( 'Reset to preset', 'sitestaffr' ); ?></button>
 					</div>
@@ -765,12 +773,23 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<input type="text" id="button_glow_color" name="sitestaffr_widget_settings[button_glow_color]" value="<?php echo esc_attr( isset( $settings['button_glow_color'] ) ? $settings['button_glow_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
-							<label for="button_glow_strength"><?php esc_html_e( 'Strength', 'sitestaffr' ); ?></label>
+							<label for="button_glow_strength"><?php esc_html_e( 'Outline glow', 'sitestaffr' ); ?></label>
 							<input type="range" id="button_glow_strength" name="sitestaffr_widget_settings[button_glow_strength]" value="<?php echo esc_attr( isset( $settings['button_glow_strength'] ) ? intval( $settings['button_glow_strength'] ) : 60 ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
 							<output class="sitestaffr-ws-range-value" for="button_glow_strength"><?php echo esc_html( isset( $settings['button_glow_strength'] ) ? intval( $settings['button_glow_strength'] ) : 60 ); ?></output>
 						</div>
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<?php $sitestaffr_icon_glow = SiteStaffr_Widget_Settings_Provider::get_icon_glow_strength( $settings, 'button' ); ?>
+							<label for="button_icon_glow_strength"><?php esc_html_e( 'Icon glow', 'sitestaffr' ); ?></label>
+							<?php
+							// Unset = linked to the outline glow. Left unposted (data-name, not name)
+							// until the owner moves it, or the first save of anything would pin it.
+							$sitestaffr_icon_glow_attr = ( ! isset( $settings['button_icon_glow_strength'] ) || '' === $settings['button_icon_glow_strength'] ) ? '' : ' name="sitestaffr_widget_settings[button_icon_glow_strength]"';
+							?>
+							<input type="range" id="button_icon_glow_strength" data-name="sitestaffr_widget_settings[button_icon_glow_strength]"<?php echo $sitestaffr_icon_glow_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed markup. ?> value="<?php echo esc_attr( $sitestaffr_icon_glow ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
+							<output class="sitestaffr-ws-range-value" for="button_icon_glow_strength"><?php echo esc_html( $sitestaffr_icon_glow ); ?></output>
+						</div>
 					</div>
-					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen.', 'sitestaffr' ); ?></p>
+					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen. Set Icon glow to 0 for a crisp icon inside a glowing outline.', 'sitestaffr' ); ?></p>
 				</div>
 
 				<!-- Icon -->

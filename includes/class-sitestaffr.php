@@ -167,6 +167,12 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-recipients.php';
 
         /**
+         * The brand (colors and logo), followed by the widget, the button and the
+         * Blog Agent's images.
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-brand.php';
+
+        /**
          * Email Notifications Handler
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
@@ -343,6 +349,10 @@ class SiteStaffr {
                 wp_schedule_event( time() + MINUTE_IN_SECONDS, 'sitestaffr_five_minutes', 'sitestaffr_blog_pickup_poll' );
             }
         } );
+
+        // Brand (Settings → Brand): store it once and record who follows it. On
+        // `init`, not admin_init, so a Blog Agent cron run sees the same answer.
+        add_action( 'init', array( 'SiteStaffr_Brand', 'maybe_migrate' ) );
 
         // Self-heal: deactivation clears the cron event; re-arm it on the next
         // admin visit if autopilot is enabled but no tick is scheduled.

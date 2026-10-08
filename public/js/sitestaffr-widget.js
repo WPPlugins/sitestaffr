@@ -320,6 +320,7 @@
 					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
 				</button>
 				<div class="sitestaffr-landing-card-header">
+					${window.SiteStaffrChatStyle.chooserEyebrowHtml(this.widget)}
 					<h3>How would you like to connect?</h3>
 					<p>Choose your preferred way to chat</p>
 				</div>
@@ -333,8 +334,11 @@
 								<line x1="8" y1="23" x2="16" y2="23"></line>
 							</svg>
 						</div>
-						<span class="sitestaffr-landing-tile-label">Voice</span>
-						<span class="sitestaffr-landing-tile-desc">Talk with our AI assistant</span>
+						<span class="sitestaffr-landing-tile-text">
+							<span class="sitestaffr-landing-tile-label">Voice</span>
+							<span class="sitestaffr-landing-tile-desc">Talk with our AI assistant</span>
+						</span>
+						${window.SiteStaffrChatStyle.chevronSvg}
 					</div>
 					<div class="sitestaffr-landing-tile" data-choice="text">
 						<div class="sitestaffr-landing-tile-icon">
@@ -342,8 +346,11 @@
 								<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
 							</svg>
 						</div>
-						<span class="sitestaffr-landing-tile-label">Text</span>
-						<span class="sitestaffr-landing-tile-desc">Type your questions</span>
+						<span class="sitestaffr-landing-tile-text">
+							<span class="sitestaffr-landing-tile-label">Text</span>
+							<span class="sitestaffr-landing-tile-desc">Type your questions</span>
+						</span>
+						${window.SiteStaffrChatStyle.chevronSvg}
 					</div>
 				</div>
 			`;
@@ -365,18 +372,8 @@
 				this.closeLandingCard();
 			});
 
-			// Propagate widget CSS variables to card (appended to body).
-			const widgetStyle = getComputedStyle(this.widget);
-			['--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
-				const val = widgetStyle.getPropertyValue(prop).trim();
-				if (val) card.style.setProperty(prop, val);
-			});
-
-			// Propagate the neon skin — the card is a sibling in <body>, not a child,
-			// so it cannot pick the class up from the widget through the cascade.
-			if (this.widget.classList.contains('sitestaffr-theme-neon')) {
-				card.classList.add('sitestaffr-theme-neon');
-			}
+			// The card is appended to <body>, so the owner's look is copied across by hand.
+			window.SiteStaffrChatStyle.apply(this.widget, card);
 
 			// Propagate tooltip-bottom class so panel can raise itself above the raised widget.
 			if (this.widget.classList.contains('sitestaffr-tooltip--bottom')) {
@@ -415,9 +412,6 @@
 		createChatPanel() {
 			if (this.panelEl) return this.panelEl;
 
-			const settings = window.sitestaffr_widget_data || {};
-			const businessName = 'AI Assistant';
-
 			const panel = document.createElement('div');
 			panel.className = `sitestaffr-chat-panel position-${this.position}`;
 
@@ -427,10 +421,7 @@
 
 			panel.innerHTML = `
 				<div class="sitestaffr-chat-header">
-					<div class="sitestaffr-chat-header-identity">
-						<span class="sitestaffr-chat-header-title">${this._escapeHtml(businessName)}</span>
-						<span class="sitestaffr-chat-header-subtitle">AI assistant</span>
-					</div>
+					${window.SiteStaffrChatStyle.headerIdentityHtml(this.widget)}
 					<div class="sitestaffr-chat-header-actions">
 						${this.soundsEnabled ? `<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-mute-btn" aria-label="Toggle sounds">${speakerOnSvg}</button>` : ''}
 						<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-close-btn" aria-label="Close chat">
@@ -492,19 +483,8 @@
 				});
 			}
 
-			// Propagate widget CSS variables to panel (panel is appended to body,
-			// so it can't inherit from #sitestaffr-widget via CSS cascade).
-			const widgetStyle = getComputedStyle(this.widget);
-			['--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color'].forEach(prop => {
-				const val = widgetStyle.getPropertyValue(prop).trim();
-				if (val) panel.style.setProperty(prop, val);
-			});
-
-			// Propagate the neon skin — the panel is a sibling in <body>, not a child,
-			// so it cannot pick the class up from the widget through the cascade.
-			if (this.widget.classList.contains('sitestaffr-theme-neon')) {
-				panel.classList.add('sitestaffr-theme-neon');
-			}
+			// The panel is appended to <body>, so the owner's look is copied across by hand.
+			window.SiteStaffrChatStyle.apply(this.widget, panel);
 
 			// Propagate tooltip-bottom class so panel can raise itself above the raised widget.
 			if (this.widget.classList.contains('sitestaffr-tooltip--bottom')) {
@@ -1037,6 +1017,8 @@
 					'<br>' +
 					'<button type="button" class="sitestaffr-mic-dismiss-btn">Dismiss</button>' +
 				'</div>';
+			// Body-appended too, so the retry button takes the brand color only if it is copied.
+			window.SiteStaffrChatStyle.apply(this.widget, recovery);
 
 			recovery.querySelector('.sitestaffr-mic-retry-btn').addEventListener('click', async () => {
 				recovery.remove();

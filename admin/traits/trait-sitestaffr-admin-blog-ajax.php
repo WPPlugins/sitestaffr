@@ -597,23 +597,24 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         $blog_settings['image_use_brand_colors'] = ! empty( $_POST['image_use_brand_colors'] );
 
-        // Anything that isn't a hex color is dropped rather than stored — a
-        // malformed swatch is prompt noise, not a color.
-        $brand_colors = array();
-        if ( isset( $_POST['image_brand_colors'] ) && is_array( $_POST['image_brand_colors'] ) ) {
-            foreach ( wp_unslash( $_POST['image_brand_colors'] ) as $raw_color ) {
-                // Lowercased before the dedupe below, or #ABC and #abc survive as
-                // two swatches and burn two of the five slots on one color.
-                $color = sanitize_hex_color( strtolower( sanitize_text_field( $raw_color ) ) );
-                if ( $color ) {
-                    $brand_colors[] = $color;
-                }
+        // Brand colors (Settings → Brand) or the blog's own. Only a posted choice is
+        // stored: unset, SiteStaffr_Brand::blog_colors_source() decides from whether
+        // the saved swatches already match the brand, so an old cached script that
+        // posts nothing cannot flip a site into either mode.
+        if ( isset( $_POST['image_colors_source'] ) ) {
+            $source = sanitize_key( wp_unslash( $_POST['image_colors_source'] ) );
+            if ( in_array( $source, array( 'brand', 'custom' ), true ) ) {
+                $blog_settings['image_colors_source'] = $source;
             }
         }
-        $blog_settings['image_brand_colors'] = array_slice(
-            array_values( array_unique( $brand_colors ) ),
-            0,
-            SiteStaffr_Blog_Manager::MAX_BRAND_COLORS
+
+        // Anything that isn't a hex color is dropped rather than stored — a
+        // malformed swatch is prompt noise, not a color. The brand's own sanitizer,
+        // so the same colors in both lists compare equal.
+        $blog_settings['image_brand_colors'] = SiteStaffr_Brand::sanitize_colors(
+            isset( $_POST['image_brand_colors'] ) && is_array( $_POST['image_brand_colors'] )
+                ? array_map( 'sanitize_text_field', wp_unslash( $_POST['image_brand_colors'] ) )
+                : array()
         );
 
         // Which swatch leads. Stored as the HEX, never an index, so adding or
@@ -635,9 +636,11 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             $blog_settings['image_brand_color_primary'] = ( 'balanced' === $primary_raw ) ? '' : $primary_raw;
         }
 
+        // Checked against the palette the images will actually use, or a Dominant
+        // brand color would be reset every save for not being one of the blog's own.
         $blog_settings['image_brand_color_primary'] = SiteStaffr_Blog_Manager::resolve_brand_color_primary(
             $blog_settings,
-            $blog_settings['image_brand_colors']
+            SiteStaffr_Blog_Manager::image_palette( $blog_settings )
         );
 
         $blog_settings['image_direction'] = isset( $_POST['image_direction'] )

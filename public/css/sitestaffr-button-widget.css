@@ -513,6 +513,28 @@
 }
 
 /*
+ * The Chat Window settings (#236) reach the modal through the container it lives in: the
+ * corner value is an inherited custom property, the rest are data-ss-* attributes on the
+ * container. Capped at 20px — a form is a dialog, and past that the corners start to crowd
+ * the first field. With no attributes (older markup) nothing below applies and the card keeps
+ * its original look.
+ */
+.sitestaffr-button-container .sitestaffr-onboarding-card {
+	border-radius: min(var(--ss-corners, 12px), 20px);
+}
+
+.sitestaffr-button-container:where([data-ss-font="standard"]) .sitestaffr-onboarding-card {
+	font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.sitestaffr-button-container:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-onboarding-card > h3 {
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.2em;
+	text-transform: uppercase;
+}
+
+/*
  * Text chat: the card docks BESIDE the chat panel instead of covering it (Mario, 2026-09-26:
  * it covered the box he was typing into). Left, top, width and max-height are set inline by
  * _dockCardBesidePanel() from the panel's position; this only undoes the modal centring.

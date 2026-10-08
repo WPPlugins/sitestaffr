@@ -1313,6 +1313,38 @@
 	margin-bottom: 0;
 }
 
+/* "Use my brand color": sits beside the swatch; while on, the swatch shows the
+   brand and is locked, and the link says where the brand is changed. */
+.sitestaffr-ws-brand-follow {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: 10px;
+	font-size: 13px;
+	white-space: nowrap;
+	vertical-align: middle;
+}
+
+.sitestaffr-ws-brand-follow[hidden],
+.sitestaffr-ws-brand-follow-link[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-brand-follow-link {
+	display: block;
+	margin-top: 4px;
+	font-size: 12px;
+}
+
+.sitestaffr-ws-field .sitestaffr-brand-chip,
+.sitestaffr-ws-field.is-brand-locked .wp-picker-container {
+	display: none;
+}
+
+.sitestaffr-ws-field.is-brand-locked .sitestaffr-brand-chip {
+	display: inline-flex;
+}
+
 .sitestaffr-ws-presets-side .sitestaffr-ws-reset-preset {
 	height: 32px;
 	min-height: 32px;
@@ -2130,4 +2162,212 @@
 
 .sitestaffr-modal--ci .sitestaffr-modal-body {
 	padding: 20px 24px;
+}
+
+/* =============================================================
+   CHAT WINDOW TAB (#236)
+   ============================================================= */
+
+/* The preview renders the real visitor markup with the real stylesheet; only the fixed
+   positioning and the closed-state animation are undone so it sits in the column. */
+.sitestaffr-ws-chat-preview {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	align-items: flex-start;
+	padding: 24px;
+	background: #eef0f3;
+	border-radius: var(--sitestaffr-radius-sm, 4px);
+}
+
+.sitestaffr-ws-chat-preview .sitestaffr-landing-card,
+.sitestaffr-ws-chat-preview .sitestaffr-chat-panel {
+	position: relative !important;
+	inset: auto !important;
+	opacity: 1;
+	transform: none;
+	pointer-events: none;
+	max-width: 100%;
+}
+
+.sitestaffr-ws-chat-preview .sitestaffr-chat-panel {
+	--chat-panel-height: 440px;
+	max-height: none;
+}
+
+.sitestaffr-ws-chat-preview-placeholder {
+	display: block;
+	padding: 9px 8px;
+	font-size: 14.5px;
+	color: #9ca3af;
+}
+
+.sitestaffr-ws-chat-neon-notice[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-chat-preset-cards {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 10px;
+	margin-bottom: 8px;
+}
+
+.sitestaffr-ws-chat-preset {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	padding: 12px;
+	background: #fff;
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	border-radius: var(--sitestaffr-radius-sm, 4px);
+	text-align: left;
+	cursor: pointer;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sitestaffr-ws-chat-preset:hover {
+	border-color: var(--sitestaffr-teal, #1FB6CC);
+}
+
+.sitestaffr-ws-chat-preset.is-active {
+	border-color: var(--sitestaffr-teal, #1FB6CC);
+	box-shadow: 0 0 0 1px var(--sitestaffr-teal, #1FB6CC);
+	background: var(--sitestaffr-teal-light, #E0F7FA);
+}
+
+.sitestaffr-ws-chat-preset-name {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--sitestaffr-text, #1D2327);
+}
+
+.sitestaffr-ws-chat-preset-desc {
+	font-size: 12px;
+	color: #646970;
+	line-height: 1.35;
+}
+
+/* A tiny drawing of each preset: header band, an AI line, a visitor line. */
+.sitestaffr-ws-chat-preset-swatch {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 100%;
+	height: 46px;
+	padding: 0 0 6px;
+	margin-bottom: 4px;
+	background: #f6f7f9;
+	border: 1px solid #e2e5ea;
+	overflow: hidden;
+}
+
+.sitestaffr-ws-chat-preset-swatch i {
+	display: block;
+	height: 6px;
+	margin: 0 8px;
+	background: #d7dbe0;
+}
+
+.sitestaffr-ws-chat-preset-swatch i:first-child {
+	height: 14px;
+	margin: 0 0 2px;
+	background: #1FB6CC;
+}
+
+.sitestaffr-ws-chat-preset-swatch i:last-child {
+	width: 45%;
+	margin-left: auto;
+	background: #1FB6CC;
+}
+
+.sitestaffr-ws-chat-preset-swatch--signature { border-radius: 8px; }
+.sitestaffr-ws-chat-preset-swatch--signature i:not(:first-child) { border-radius: 3px; }
+
+.sitestaffr-ws-chat-preset-swatch--refined { border-radius: 0; background: #fbf9f7; }
+.sitestaffr-ws-chat-preset-swatch--refined i:first-child { background: transparent; border-bottom: 1px solid #1FB6CC; }
+.sitestaffr-ws-chat-preset-swatch--refined i:nth-child(2) { background: transparent; border-left: 2px solid #1FB6CC; }
+.sitestaffr-ws-chat-preset-swatch--refined i:last-child { background: #fff; border: 1px solid #d7dbe0; }
+
+.sitestaffr-ws-chat-preset-swatch--wash { border-radius: 8px; background: #dcf2f5; }
+.sitestaffr-ws-chat-preset-swatch--wash i:nth-child(2) { background: #fff; border-radius: 3px; }
+.sitestaffr-ws-chat-preset-swatch--wash i:last-child { border-radius: 3px; }
+
+/* An owner's own color: its picker sits under its choice, only while "Custom color" is chosen. */
+.sitestaffr-ws-chat-custom {
+	display: block;
+	margin-top: 6px;
+}
+
+.sitestaffr-ws-chat-custom[hidden] {
+	display: none;
+}
+
+/* A color control its shape cannot show (a light header, an outlined or plain bubble) is hidden. */
+.sitestaffr-ws-field[data-chat-field][hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-chat-preset-swatch--airy { border-radius: 10px; background: #fff; }
+.sitestaffr-ws-chat-preset-swatch--airy i:first-child { background: #fff; border-bottom: 1px solid #e2e5ea; }
+.sitestaffr-ws-chat-preset-swatch--airy i:not(:first-child) { border-radius: 4px; }
+
+.sitestaffr-ws-chat-preset-swatch--bold { border-radius: 9px; }
+.sitestaffr-ws-chat-preset-swatch--bold i:first-child { height: 20px; background: linear-gradient(160deg, #1FB6CC, #127584); }
+.sitestaffr-ws-chat-preset-swatch--bold i:not(:first-child) { border-radius: 3px; }
+
+/* The preview is the real 384px visitor panel, so this tab gives it room instead of
+   squeezing it into the 260px column the launcher previews use. */
+.sitestaffr-ws-section[data-section="chat"] .sitestaffr-ws-two-col {
+	grid-template-columns: 432px minmax(0, 1fr);
+}
+
+.sitestaffr-ws-chat-controls .sitestaffr-ws-field-row {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px 24px;
+	max-width: 640px;
+}
+
+.sitestaffr-ws-chat-controls .sitestaffr-ws-field {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
+
+.sitestaffr-ws-chat-controls .sitestaffr-ws-field select {
+	width: 100%;
+	max-width: none;
+}
+
+.sitestaffr-ws-chat-controls .sitestaffr-ws-field .sitestaffr-ws-toggle-label {
+	margin-top: 22px;
+}
+
+.sitestaffr-ws-chat-controls .sitestaffr-ws-range-value {
+	font-size: 12px;
+	color: #646970;
+}
+
+@media (max-width: 1280px) {
+	.sitestaffr-ws-section[data-section="chat"] .sitestaffr-ws-two-col {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.sitestaffr-ws-section[data-section="chat"] .sitestaffr-ws-preview-col--sticky {
+		position: static;
+	}
+
+	.sitestaffr-ws-chat-preview {
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+}
+
+@media (max-width: 1100px) {
+	.sitestaffr-ws-chat-preset-cards {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }

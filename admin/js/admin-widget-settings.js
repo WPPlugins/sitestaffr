@@ -43,6 +43,9 @@
 		// Presets row + brand color + reset-to-preset
 		initPresets();
 
+		// "Use my brand color" (Settings → Brand)
+		initBrandFollow();
+
 		// Preview backdrop toggle (light / dark / custom)
 		initPreviewBackdrops();
 
@@ -73,7 +76,214 @@
 		// another screen.
 		initBusinessInstructionsModal();
 
+		// Chat Window tab: presets that pre-fill eight controls, and a live preview.
+		initChatWindow();
+
 	});
+
+	// =========================================================================
+	// CHAT WINDOW (#236) — what a visitor sees once they open the widget.
+	//
+	// Same contract as the launcher presets: a preset click WRITES the controls and the
+	// controls are the truth afterwards. The preset table comes from the server
+	// (SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS via data-chat-presets) so there is
+	// one copy of it, not a PHP one and a JS one that drift.
+	// =========================================================================
+
+	function initChatWindow() {
+		var $section = $('.sitestaffr-ws-section[data-section="chat"]');
+		if (!$section.length) {
+			return;
+		}
+
+		var presets = $section.data('chatPresets') || {};
+		var $preview = $('#sitestaffr-chat-window-preview');
+		var $targets = $preview.find('.sitestaffr-landing-card, .sitestaffr-chat-panel');
+		var $presetInput = $('#chat_preset');
+		var applying = false;
+
+		function control(key) {
+			return $section.find('[data-chat-control="' + key + '"]');
+		}
+
+		function readControls() {
+			return {
+				chat_header: control('chat_header').val(),
+				chat_avatar: control('chat_avatar').val(),
+				chat_visitor: control('chat_visitor').val(),
+				chat_assistant: control('chat_assistant').val(),
+				chat_background: control('chat_background').val(),
+				chat_corners: parseInt(control('chat_corners').val(), 10) || 0,
+				chat_font: control('chat_font').val(),
+				chat_labels: control('chat_labels').val(),
+				chat_header_color: control('chat_header_color').val(),
+				chat_visitor_color: control('chat_visitor_color').val(),
+				chat_assistant_color: control('chat_assistant_color').val()
+			};
+		}
+
+		// The owner's own colors (#314): which choice each belongs to, and the name its
+		// custom properties carry — CHAT_CUSTOM_COLORS, sent by the server.
+		var CUSTOMS = $section.data('chatCustoms') || {};
+
+		// A color control that its shape cannot show is hidden rather than left inert: the
+		// light header has no fill, an outlined visitor bubble and a plain AI message none.
+		var COLOR_APPLIES = {
+			chat_header_color: function(c) { return c.chat_header !== 'light'; },
+			chat_visitor_color: function(c) { return c.chat_visitor !== 'outlined'; },
+			chat_assistant_color: function(c) { return c.chat_assistant !== 'plain'; }
+		};
+
+		function rgbOf(hex) {
+			var h = String(hex || '').replace('#', '');
+			if (h.length === 3) {
+				h = h.replace(/(.)/g, '$1$1');
+			}
+			return [0, 2, 4].map(function(i) { return parseInt(h.substr(i, 2), 16); });
+		}
+
+		function luminance(hex) {
+			var ch = rgbOf(hex).map(function(c) { return Math.pow(c / 255, 2.2); });
+			return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+		}
+
+		// Pure black or white by WCAG luminance, crossing at 0.179 — the server's wcag_ink().
+		function wcagInk(hex) {
+			return luminance(hex) > 0.179 ? '#000000' : '#ffffff';
+		}
+
+		// A mid-tone deepened to take white ink — the server's text_safe_fill().
+		function textSafeFill(hex) {
+			var lum = luminance(hex);
+			var k = (lum > 0.179 && lum < 0.30) ? Math.pow(0.175 / lum, 0.4545) : 1;
+			return '#' + rgbOf(hex).map(function(c) { return ('0' + Math.round(c * k).toString(16)).slice(-2); }).join('');
+		}
+
+		function customColor(key) {
+			var val = control(key).val();
+			return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(val || '') ? val : '';
+		}
+
+		// The preview takes the brand color the owner picked on the Fixed Widget tab, so
+		// it is re-read on every render rather than captured once.
+		function brandColor() {
+			var val = $('#fixed_brand_color').val();
+			return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(val || '') ? val : '#1FB6CC';
+		}
+
+		// sRGB luminance, the same test the provider uses for ink on a colored surface.
+		function isLight(hex) {
+			var h = hex.replace('#', '');
+			if (h.length === 3) {
+				h = h.replace(/(.)/g, '$1$1');
+			}
+			var r = parseInt(h.substr(0, 2), 16);
+			var g = parseInt(h.substr(2, 2), 16);
+			var b = parseInt(h.substr(4, 2), 16);
+			return ((0.2126 * r) + (0.7152 * g) + (0.0722 * b)) / 255 > 0.55;
+		}
+
+		function renderPreview() {
+			var c = readControls();
+			var brand = brandColor();
+			var logo = $section.data('chatLogo') || '';
+
+			// Each "Custom color" picker shows only while its choice is Custom; a Custom
+			// with no valid color renders as the brand, as chat_style() does.
+			$.each(CUSTOMS, function(key, spec) {
+				$section.find('[data-chat-custom-for="' + spec[0] + '"]').prop('hidden', c[spec[0]] !== 'custom');
+				if (c[spec[0]] === 'custom' && !customColor(key)) {
+					c[spec[0]] = (presets.signature || {})[spec[0]];
+				}
+			});
+			$.each(COLOR_APPLIES, function(key, applies) {
+				$section.find('[data-chat-field="' + key + '"]').prop('hidden', !applies(c));
+			});
+			var surfaceDark = c.chat_background === 'deep' ||
+				(c.chat_background === 'custom' && wcagInk(textSafeFill(customColor('chat_background_custom'))) === '#ffffff');
+
+			$targets.each(function() {
+				var el = this;
+				el.setAttribute('data-ss-header', c.chat_header);
+				el.setAttribute('data-ss-avatar', c.chat_avatar === 'logo' && !logo ? 'on' : c.chat_avatar);
+				el.setAttribute('data-ss-header-color', c.chat_header_color);
+				el.setAttribute('data-ss-visitor-color', c.chat_visitor_color);
+				el.setAttribute('data-ss-ai-color', c.chat_assistant_color);
+				el.setAttribute('data-ss-surface', surfaceDark ? 'dark' : 'light');
+				$.each(CUSTOMS, function(key, spec) {
+					var hex = customColor(key) ? textSafeFill(customColor(key)) : '';
+					if (c[spec[0]] === 'custom' && hex) {
+						var ink = wcagInk(hex);
+						el.style.setProperty('--ss-' + spec[1] + '-custom', hex);
+						el.style.setProperty('--ss-' + spec[1] + '-ink', ink);
+						el.style.setProperty('--ss-' + spec[1] + '-counter', ink === '#000000' ? '#ffffff' : '#000000');
+					} else {
+						el.style.removeProperty('--ss-' + spec[1] + '-custom');
+					}
+				});
+				if (logo) {
+					el.style.setProperty('--ss-logo', 'url("' + logo + '")');
+				}
+				this.setAttribute('data-ss-visitor', c.chat_visitor);
+				this.setAttribute('data-ss-assistant', c.chat_assistant);
+				this.setAttribute('data-ss-background', c.chat_background);
+				this.setAttribute('data-ss-font', c.chat_font);
+				this.setAttribute('data-ss-labels', c.chat_labels);
+				this.style.setProperty('--ss-corners', c.chat_corners + 'px');
+				this.style.setProperty('--widget-bg-color', brand);
+				this.style.setProperty('--widget-icon-color', isLight(brand) ? '#1D2327' : '#FFFFFF');
+				// Mirrors accent_style_vars(): a light brand gets a darker step for lines and icons.
+				if (isLight(brand)) {
+					this.style.setProperty('--widget-accent-text', 'color-mix(in srgb, ' + brand + ' 50%, #000000)');
+				} else {
+					this.style.removeProperty('--widget-accent-text');
+				}
+			});
+			control('chat_corners').siblings('.sitestaffr-ws-range-value').text(c.chat_corners + 'px');
+		}
+
+		function markPreset(name) {
+			$section.find('.sitestaffr-ws-chat-preset').each(function() {
+				var on = $(this).data('chatPreset') === name;
+				$(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+			});
+		}
+
+		$section.on('click', '.sitestaffr-ws-chat-preset', function() {
+			var name = $(this).data('chatPreset');
+			var values = presets[name];
+			if (!values) {
+				return;
+			}
+			applying = true;
+			$.each(values, function(key, value) {
+				control(key).val(String(value)).trigger('change');
+			});
+			applying = false;
+			$presetInput.val(name).trigger('change');
+			markPreset(name);
+			renderPreview();
+		});
+
+		// Any hand edit after a preset makes the look the owner's own.
+		$section.on('input change ss-color-change', '[data-chat-control]', function() {
+			renderPreview();
+			if (!applying && $presetInput.val() !== 'custom') {
+				$presetInput.val('custom').trigger('change');
+				markPreset('custom');
+			}
+		});
+
+		// The brand color lives on another tab; refresh when the owner comes back here.
+		$('#ws-tab-btn-chat').on('click', renderPreview);
+
+		// Neon restyles the floating widget's chat window itself, so say so while it is chosen.
+		$('.sitestaffr-ws-presets[data-preset-section="fixed"]').on('click', '.sitestaffr-ws-preset-card', function() {
+			$section.find('.sitestaffr-ws-chat-neon-notice').prop('hidden', $(this).data('preset') !== 'neon');
+		});
+
+		renderPreview();
+	}
 
 	// =========================================================================
 	// BUTTONS — the Button section is a list, not a single widget.
@@ -875,6 +1085,18 @@
 			}
 		});
 
+		// An empty icon glow means "follow the outline glow" (#317): relink it, or the
+		// last button's explicit value (or a range's midpoint, 50, for '') would show and
+		// be posted. syncIconGlow() mirrors the outline while linked.
+		var iconGlow = record.style && record.style.icon_glow_strength;
+		var $iconGlow = $('#button_icon_glow_strength');
+		if (undefined === iconGlow || '' === iconGlow) {
+			$iconGlow.removeAttr('name');
+		} else {
+			$iconGlow.attr('name', $iconGlow.attr('data-name'));
+		}
+		syncIconGlow('button');
+
 		if (record.mode) {
 			$('#button_mode').val(record.mode);
 		}
@@ -908,6 +1130,7 @@
 		renderInstructions();
 		loadFormIntoFields();
 		updateButtonFormRow();
+		syncBrandFollow('button');
 		toggleBorderDependents('button');
 		updateButtonWidgetPreview();
 		} finally {
@@ -2090,9 +2313,9 @@
 	}
 
 	// =========================================================================
-	// STYLE PRESETS — one click sets shape/style fields; brand color drives the
-	// palette. Presets pre-fill the Advanced fields; values stay the source of
-	// truth (saving works exactly as before).
+	// STYLE PRESETS — one click sets shape/style fields and never a color (#316);
+	// the brand color picker drives the palette. Presets pre-fill the Advanced
+	// fields; values stay the source of truth (saving works exactly as before).
 	// =========================================================================
 
 	var WS_PRESETS = {
@@ -2102,7 +2325,7 @@
 			rounded: { outline: false, fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 16, fixed_border_radius_right: 16, fixed_border_radius_bottom: 16, fixed_border_radius_left: 16, fixed_border_style: 'none', fixed_border_width: 0 } },
 			square:  { outline: false, fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 4, fixed_border_radius_right: 4, fixed_border_radius_bottom: 4, fixed_border_radius_left: 4, fixed_border_style: 'none', fixed_border_width: 0 } },
 			outline: { outline: true,  fields: { fixed_border_radius_locked: true, fixed_border_radius_top: 200, fixed_border_radius_right: 200, fixed_border_radius_bottom: 200, fixed_border_radius_left: 200, fixed_border_style: 'solid', fixed_border_width: 2 } },
-			neon:    { outline: false, neon: true, fields: { fixed_border_radius_locked: false, fixed_border_radius_top: 20, fixed_border_radius_right: 20, fixed_border_radius_bottom: 20, fixed_border_radius_left: 0, fixed_border_style: 'solid', fixed_border_width: 2, fixed_glow_strength: 60 } }
+			neon:    { outline: false, neon: true, fields: { fixed_border_radius_locked: false, fixed_border_radius_top: 20, fixed_border_radius_right: 20, fixed_border_radius_bottom: 20, fixed_border_radius_left: 0, fixed_border_style: 'solid', fixed_border_width: 2, fixed_glow_strength: 60, fixed_icon_glow_strength: 60 } }
 		},
 		button: {
 			pill:     { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 80, button_border_radius_right: 80, button_border_radius_bottom: 80, button_border_radius_left: 80, button_border_style: 'none', button_border_width: 0, button_gradient: false, button_box_shadow: true } },
@@ -2110,7 +2333,7 @@
 			rounded:  { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 12, button_border_radius_right: 12, button_border_radius_bottom: 12, button_border_radius_left: 12, button_border_style: 'none', button_border_width: 0, button_gradient: false, button_box_shadow: true } },
 			square:   { outline: false, fields: { button_border_radius_locked: true, button_border_radius_top: 4, button_border_radius_right: 4, button_border_radius_bottom: 4, button_border_radius_left: 4, button_border_style: 'none', button_border_width: 0, button_gradient: false, button_box_shadow: false } },
 			outline:  { outline: true,  fields: { button_border_radius_locked: true, button_border_radius_top: 12, button_border_radius_right: 12, button_border_radius_bottom: 12, button_border_radius_left: 12, button_border_style: 'solid', button_border_width: 2, button_gradient: false, button_box_shadow: false } },
-			neon:     { outline: false, neon: true, fields: { button_border_radius_locked: true, button_border_radius_top: 80, button_border_radius_right: 80, button_border_radius_bottom: 80, button_border_radius_left: 80, button_border_style: 'solid', button_border_width: 2, button_gradient: false, button_box_shadow: false, button_glow_strength: 60 } }
+			neon:     { outline: false, neon: true, fields: { button_border_radius_locked: true, button_border_radius_top: 80, button_border_radius_right: 80, button_border_radius_bottom: 80, button_border_radius_left: 80, button_border_style: 'solid', button_border_width: 2, button_gradient: false, button_box_shadow: false, button_glow_strength: 60, button_icon_glow_strength: 60 } }
 		}
 	};
 
@@ -2120,21 +2343,62 @@
 		return !!(preset && preset.neon);
 	}
 
-	/* The surface Neon pre-fills as a background. It is a PRE-FILL, not a rule —
-	   the background color picker still owns the value afterwards, which is the
-	   whole point of neon being a preset rather than a mode that forces a dark box. */
-	var WS_NEON_SURFACE = '#0B1A24';
-	/* One step up from the surface for hover. A literal rather than darkenHex()
-	   with a negative amount: that helper multiplies each channel by (1 - amount),
-	   so a negative value can push a channel past 255 and the bit-shifted hex it
-	   rebuilds then carries the overflow into the neighbouring channel. */
-	var WS_NEON_SURFACE_HOVER = '#122432';
-
 	var WS_DEFAULT_PRESET = { fixed: 'soft', button: 'pill' };
 
-	/** The stock brand color, declared once in the markup (data-default-color). */
+	/**
+	 * The color Reset returns a section to: the brand's while the section follows
+	 * it, otherwise the stock color declared once in the markup (data-default-color).
+	 */
 	function defaultBrandColor(section) {
+		if (isFollowingBrand(section)) {
+			return sitestaffr_admin_data.brand_primary;
+		}
 		return $('#' + section + '_brand_color').data('default-color');
+	}
+
+	// =========================================================================
+	// BRAND FOLLOW — while a section follows the brand (Settings → Brand), its
+	// picker shows the brand primary and is locked; a brand change is carried to
+	// the section by the Brand save, server-side (SiteStaffr_Brand::save()).
+	// =========================================================================
+
+	/**
+	 * Only the launcher and the Default button follow. A named button is a
+	 * deliberate one-off (a red "Emergency" button), so it keeps its own color.
+	 */
+	function brandFollowApplies(section) {
+		return 'fixed' === section || null === currentButtonKey || currentButtonKey === defaultButtonKey();
+	}
+
+	function isFollowingBrand(section) {
+		return brandFollowApplies(section) && $('#' + section + '_brand_follow').is(':checked');
+	}
+
+	function syncBrandFollow(section) {
+		var $field = $('#' + section + '_brand_color').closest('.sitestaffr-ws-field');
+		var following = isFollowingBrand(section);
+		// Following shows the brand color itself, full strength, in place of the
+		// picker — hidden rather than dimmed, so it cannot be edited here either.
+		$field.toggleClass('is-brand-locked', following);
+		$field.find('.sitestaffr-brand-chip-swatch').css('background', sitestaffr_admin_data.brand_primary);
+		$field.find('.sitestaffr-brand-chip-hex').text(sitestaffr_admin_data.brand_primary);
+		$field.find('.sitestaffr-ws-brand-follow').prop('hidden', !brandFollowApplies(section));
+		$field.find('.sitestaffr-ws-brand-follow-link').prop('hidden', !following);
+	}
+
+	function initBrandFollow() {
+		$('.sitestaffr-ws-brand-follow input').on('change', function() {
+			var section = $(this).data('brand-section');
+			// Switching ON repaints the section in the brand, exactly as picking that
+			// color by hand would. Switching OFF keeps what is showing, now editable.
+			if (isFollowingBrand(section)) {
+				setColorField(section + '_brand_color', sitestaffr_admin_data.brand_primary);
+			}
+			syncBrandFollow(section);
+			markSectionDirty(this);
+		});
+		syncBrandFollow('fixed');
+		syncBrandFollow('button');
 	}
 
 	/** Darken a #rrggbb color by a 0-1 amount (returns input when not hex). */
@@ -2162,104 +2426,84 @@
 	/**
 	 * Apply the brand color across a section's color fields (preset-aware).
 	 *
-	 * EVERY branch below writes EVERY field for its section. That is not
-	 * repetition for its own sake — it is the fix for a real bug. Outline used to
-	 * be the only branch that set a hover ICON color, so switching Outline → Round
-	 * left Outline's `#0e9d6e` behind while Round set the hover BACKGROUND to the
-	 * same `#0e9d6e`, and the icon vanished into the button on hover. A branch that
-	 * writes only the fields it cares about inherits whatever the last preset left.
-	 *
-	 * If you add a color field to a section, add it to all of that section's
-	 * branches — an omission here is invisible until two specific presets are
-	 * clicked in one specific order.
+	 * Which field takes which color is not decided here: it is
+	 * SiteStaffr_Brand::color_field_templates(), sent as brand_color_fields, so this
+	 * page and a brand change saved on Settings → Brand cannot disagree. This only
+	 * fills in the tokens.
 	 */
 	function applyBrandColor(section, color) {
-		var presetName = $('#' + section + '_preset').val();
-		var preset = (WS_PRESETS[section] || {})[presetName];
-		var isOutline = !!(preset && preset.outline);
-		var isNeon = !!(preset && preset.neon);
-		var hover = darkenHex(color, 0.15);
-		var values;
+		var preset = (WS_PRESETS[section] || {})[$('#' + section + '_preset').val()];
+		var kind = preset && preset.neon ? 'neon' : (preset && preset.outline ? 'outline' : 'plain');
+		var template = ((sitestaffr_admin_data.brand_color_fields || {})[section] || {})[kind] || {};
+		var tokens = { brand: color, hover: darkenHex(color, 0.15), deep: darkenHex(color, 0.3) };
 
-		if (section === 'fixed') {
-			if (isNeon) {
-				// Neon puts the brand color in the GLOW and the icon, and gives the
-				// surface a dark DEFAULT to sit behind them. Every one of these is an
-				// ordinary field the owner can change afterwards — the background most
-				// of all, which is what lets a light-page site use this preset.
-				values = {
-					fixed_background_color: WS_NEON_SURFACE,
-					fixed_hover_background_color: WS_NEON_SURFACE_HOVER,
-					fixed_icon_color: color,
-					fixed_hover_icon_color: '#ffffff',
-					fixed_border_color: color,
-					fixed_glow_color: color
-				};
-			} else if (isOutline) {
-				values = {
-					fixed_background_color: '#ffffff',
-					fixed_hover_background_color: '#f2f2f2',
-					fixed_icon_color: color,
-					fixed_hover_icon_color: hover,
-					fixed_border_color: color,
-					fixed_glow_color: color
-				};
-			} else {
-				values = {
-					fixed_background_color: color,
-					fixed_hover_background_color: hover,
-					fixed_icon_color: '#ffffff',
-					fixed_hover_icon_color: '#ffffff',
-					fixed_border_color: color,
-					fixed_glow_color: color
-				};
-			}
-		} else if (isNeon) {
-			values = {
-				button_background_color: WS_NEON_SURFACE,
-				button_hover_background: WS_NEON_SURFACE_HOVER,
-				button_text_color: color,
-				button_icon_color: color,
-				button_hover_icon_color: '#ffffff',
-				button_border_color: color,
-				button_gradient_end: darkenHex(WS_NEON_SURFACE, 0.3),
-				button_glow_color: color
-			};
-		} else if (isOutline) {
-			values = {
-				button_background_color: '#ffffff',
-				button_hover_background: '#f2f2f2',
-				button_text_color: color,
-				button_icon_color: color,
-				button_hover_icon_color: hover,
-				button_border_color: color,
-				button_gradient_end: darkenHex(color, 0.3),
-				button_glow_color: color
-			};
-		} else {
-			values = {
-				button_background_color: color,
-				button_hover_background: hover,
-				button_text_color: '#ffffff',
-				button_icon_color: '#ffffff',
-				button_hover_icon_color: '#ffffff',
-				button_border_color: color,
-				button_gradient_end: darkenHex(color, 0.3),
-				button_glow_color: color
-			};
-		}
-
-		Object.keys(values).forEach(function(id) {
-			setColorField(id, values[id]);
+		Object.keys(template).forEach(function(id) {
+			setColorField(id, tokens.hasOwnProperty(template[id]) ? tokens[template[id]] : template[id]);
 		});
 	}
 
-	/** Apply a preset's fields, recolor from the brand picker, and pulse the preview. */
+	/** The section's three colors whose meaning changes between Neon and the rest. */
+	var NEON_SWAP_FIELDS = {
+		fixed:  { background: 'fixed_background_color', hover: 'fixed_hover_background_color', glow: 'fixed_glow_color', border: 'fixed_border_color' },
+		button: { background: 'button_background_color', hover: 'button_hover_background', glow: 'button_glow_color', border: 'button_border_color' }
+	};
+
+	/**
+	 * Carry the owner's colors across the Neon boundary instead of replacing them
+	 * (Mario, 2026-09-27: "why can't neon just take on the current colors and turn
+	 * them into the glow effect").
+	 *
+	 * The Background field means two things: the fill in every other style, the dark
+	 * inside of the tube in Neon. So the brand MOVES rather than being lost or reset:
+	 * into Neon, the color the widget is showing (the fill, or the outline under
+	 * Outline) becomes the glow and the inside goes dark; out of Neon, the glow
+	 * becomes the fill again, with its usual darker hover. Icon, hover icon and border
+	 * colors are never touched (#316).
+	 *
+	 * A fill that is already near-black is a surface, not a brand: it stays the inside
+	 * and the glow keeps its own color, or Neon would glow black.
+	 */
+	function translateAcrossNeon(section, fromName, toName) {
+		var presets = WS_PRESETS[section] || {};
+		var from = presets[fromName] || {};
+		var to = presets[toName] || {};
+		if (!!from.neon === !!to.neon) return;
+
+		var f = NEON_SWAP_FIELDS[section];
+		var val = function(key) { return String($('#' + f[key]).val() || '').trim(); };
+		var neonTable = ((sitestaffr_admin_data.brand_color_fields || {})[section] || {}).neon || {};
+
+		if (to.neon) {
+			var shown = from.outline ? (val('border') || val('glow')) : val('background');
+			if (!shown || relativeLuminance(shown) < 0.03) return;
+			setColorField(f.glow, shown);
+			setColorField(f.background, neonTable[f.background] || '#0B1A24');
+			setColorField(f.hover, neonTable[f.hover] || '#122432');
+			return;
+		}
+
+		var brand = val('glow') || $('#' + section + '_brand_color').val();
+		if (!brand) return;
+		setColorField(f.background, brand);
+		setColorField(f.hover, darkenHex(brand, 0.15));
+	}
+
+	/**
+	 * Apply a preset's shape and style fields and pulse the preview.
+	 *
+	 * A preset never overwrites a color the owner chose (#316). It used to re-run
+	 * applyBrandColor(), so trying a style replaced the icon, hover and border colors,
+	 * and the section autosaves at once, so they were gone. The one exception moves
+	 * rather than replaces: see translateAcrossNeon(). "Reset to preset" is the way
+	 * back to the stock look.
+	 */
 	function applyPreset(section, name) {
 		var preset = (WS_PRESETS[section] || {})[name];
 		if (!preset) return;
 
+		var previous = $('#' + section + '_preset').val();
 		$('#' + section + '_preset').val(name);
+		translateAcrossNeon(section, previous, name);
 
 		Object.keys(preset.fields).forEach(function(fieldId) {
 			var value = preset.fields[fieldId];
@@ -2271,8 +2515,6 @@
 				$field.val(value).trigger('change');
 			}
 		});
-
-		applyBrandColor(section, $('#' + section + '_brand_color').val() || defaultBrandColor(section));
 
 		var $cards = $('.sitestaffr-ws-presets[data-preset-section="' + section + '"] .sitestaffr-ws-preset-card');
 		$cards.removeClass('is-active').filter('[data-preset="' + name + '"]').addClass('is-active');
@@ -2307,8 +2549,16 @@
 		$('.sitestaffr-ws-reset-preset').on('click', function() {
 			var section = $(this).data('preset-section');
 			var current = $('#' + section + '_preset').val() || WS_DEFAULT_PRESET[section];
-			setColorField(section + '_brand_color', defaultBrandColor(section));
+			var color = defaultBrandColor(section);
+			var $brand = $('#' + section + '_brand_color');
+			var unchanged = String($brand.val()).toLowerCase() === String(color).toLowerCase();
 			applyPreset(section, current);
+			// The preset first, so the fan-out reads the kind being reset to. A new color
+			// fans out through the picker's change; iris fires none for the same color.
+			setColorField(section + '_brand_color', color);
+			if (unchanged) {
+				applyBrandColor(section, color);
+			}
 		});
 	}
 
@@ -2395,6 +2645,9 @@
 						applyBrandColor($(event.target).data('brand-section'), ui.color.toString());
 					}
 					markSectionDirty(event.target);
+					// iris commits through .val(), which fires nothing the chat preview
+					// listens for; a Chat Window color picker needs its own nudge.
+					$(event.target).trigger('ss-color-change');
 					window.requestAnimationFrame(function() {
 						updateFixedWidgetPreview();
 						updateButtonWidgetPreview();
@@ -2402,6 +2655,7 @@
 				},
 				clear: function(event) {
 					markSectionDirty(event.target);
+					$(event.target).trigger('ss-color-change');
 					window.requestAnimationFrame(function() {
 						updateFixedWidgetPreview();
 						updateButtonWidgetPreview();
@@ -2510,8 +2764,8 @@
 
 		// Glow (read by the Neon preset)
 		$('#fixed_glow_color').on('change', updateFixedWidgetPreview);
-		$('#fixed_glow_strength').on('input change', function() {
-			$(this).siblings('.sitestaffr-ws-range-value').text($(this).val());
+		$('#fixed_glow_strength, #fixed_icon_glow_strength').on('input change', function(event) {
+			syncIconGlow('fixed', event);
 			updateFixedWidgetPreview();
 		});
 
@@ -2592,6 +2846,80 @@
 		return '0 0 ' + near + 'px 1px rgba(' + rgb + ', ' + (hot ? 0.5 : 0.35) + '),'
 			+ ' 0 0 ' + far + 'px ' + spread + 'px rgba(' + rgb + ', ' + (hot ? 0.3 : 0.22) + '),'
 			+ ' inset 0 0 ' + near + 'px rgba(' + rgb + ', ' + (hot ? 0.38 : 0.28) + ')';
+	}
+
+	/** WCAG relative luminance (gamma 2.2), 0 = black, 1 = white. */
+	function relativeLuminance(hex) {
+		var c = hexToRgbTriplet(hex).split(', ').map(function(v) { return Math.pow(v / 255, 2.2); });
+		return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+	}
+
+	/**
+	 * SiteStaffr_Widget_Settings_Provider::is_light_color(): sRGB coefficients on the
+	 * gamma-encoded channels, light above 0.55.
+	 */
+	function isLightHex(hex) {
+		var c = hexToRgbTriplet(hex).split(', ');
+		return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 > 0.55;
+	}
+
+	/**
+	 * The launcher tooltip's colors, as the front end paints them (#318): the brand
+	 * accent (the background, or under a light background the glow, then border) with
+	 * black or white text by WCAG luminance; under Neon, the surface and its ink.
+	 *
+	 * @param {boolean} neon       Neon preset.
+	 * @param {string}  background Background color field.
+	 * @param {string}  glow       Glow color field.
+	 * @param {string}  border     Border color field.
+	 * @return {{bg: string, ink: string, border: string}}
+	 */
+	function tooltipColors(neon, background, glow, border) {
+		var lum = relativeLuminance;
+		var light = isLightHex;
+
+		if (neon) {
+			return {
+				bg: background,
+				ink: light(background) ? '#0B1A24' : '#EEF7FA',
+				border: '1px solid rgba(' + hexToRgbTriplet(glow) + ', 0.35)'
+			};
+		}
+
+		var accent = light(background) ? (glow || border || background) : background;
+		return { bg: accent, ink: lum(accent) > 0.179 ? '#000000' : '#ffffff', border: '' };
+	}
+
+	/**
+	 * Icon glow is LINKED to the outline glow until the owner moves it (#317): linked,
+	 * it has no name, so it is not posted and the server keeps following the outline;
+	 * here it mirrors the outline slider so what shows is what the site does.
+	 */
+	function syncIconGlow(section, event) {
+		var $icon = $('#' + section + '_icon_glow_strength');
+		if (event && event.target === $icon[0] && 'input' === event.type) {
+			$icon.attr('name', $icon.attr('data-name'));
+		}
+		if (!$icon.attr('name')) {
+			$icon.val($('#' + section + '_glow_strength').val());
+		}
+		$('#' + section + '_glow_strength, #' + section + '_icon_glow_strength').each(function() {
+			$(this).siblings('.sitestaffr-ws-range-value').text($(this).val());
+		});
+	}
+
+	/**
+	 * The Neon icon glow, as the real skin computes it: 4px/10px at 60, and no filter
+	 * at all at 0 (#317). Mirrors --neon-icon-filter in sitestaffr-theme-neon.css.
+	 *
+	 * @param {string} rgb   "r, g, b" triplet.
+	 * @param {number} level 0-100; NaN falls back to the 60 default.
+	 */
+	function neonIconFilter(rgb, level) {
+		var s = isNaN(level) ? 60 : Math.max(0, Math.min(100, level));
+		if (0 === s) return 'none';
+		return 'drop-shadow(0 0 ' + (s / 15).toFixed(1) + 'px rgba(' + rgb + ', 0.9))'
+			+ ' drop-shadow(0 0 ' + (s / 6).toFixed(1) + 'px rgba(' + rgb + ', 0.55))';
 	}
 
 	/**
@@ -2710,8 +3038,7 @@
 		const neonStrength = parseInt($('#fixed_glow_strength').val(), 10);
 		const neonGlow = glowShadow(neonRgb, neonStrength, 1);
 		const neonGlowHover = glowShadow(neonRgb, neonStrength, 1.4);
-		const neonIconFilter = 'drop-shadow(0 0 4px rgba(' + neonRgb + ', 0.9))'
-			+ ' drop-shadow(0 0 10px rgba(' + neonRgb + ', 0.55))';
+		const neonIconGlow = neonIconFilter(neonRgb, parseInt($('#fixed_icon_glow_strength').val(), 10));
 
 		// The idle face of the button, reused by the mouseleave handler below.
 		// Neon no longer substitutes a surface of its own: the background field IS
@@ -2732,9 +3059,13 @@
 			'height': size,
 			'color': restIconColor,
 			'border-radius': borderRadius,
-			'border': (fixedBorderStyle !== 'none' && fixedBorderWidth !== '0px' && fixedBorderWidth !== '0')
-				? fixedBorderWidth + ' ' + fixedBorderStyle + ' ' + fixedBorderColor
-				: 'none',
+			// Neon's edge is the glow, 2px solid, whatever the Border fields say — the skin
+			// sets `border: 2px solid var(--neon)`. The preview drew the Border color.
+			'border': neon
+				? '2px solid rgb(' + neonRgb + ')'
+				: ((fixedBorderStyle !== 'none' && fixedBorderWidth !== '0px' && fixedBorderWidth !== '0')
+					? fixedBorderWidth + ' ' + fixedBorderStyle + ' ' + fixedBorderColor
+					: 'none'),
 			'box-shadow': neon ? neonGlow : 'none'
 		});
 
@@ -2744,13 +3075,15 @@
 			'height': iconSize
 		});
 
-		widget.find('.sitestaffr-widget-icon').css('filter', neon ? neonIconFilter : '');
+		widget.find('.sitestaffr-widget-icon').css('filter', neon ? neonIconGlow : '');
 
 		// Apply hover color preview (background + icon)
 		button.off('mouseenter.preview mouseleave.preview');
 		button.on('mouseenter.preview', function() {
 			$(this).css({
-				'background-color': neon ? 'rgba(18, 36, 50, 0.95)' : hoverBackgroundColor,
+				// The Hover background field under every style, Neon included (the skin reads
+				// --widget-hover-bg-color too). It used to be a fixed dark glass here.
+				'background-color': hoverBackgroundColor,
 				'color': hoverIconColor,
 				'box-shadow': neon ? neonGlowHover : ''
 			});
@@ -2775,6 +3108,8 @@
 			tooltipEl = widget.find('.sitestaffr-preview-tooltip');
 		}
 		tooltipEl.text(tooltipText);
+		const tip = tooltipColors(neon, backgroundColor, $('#fixed_glow_color').val(), $('#fixed_border_color').val());
+		tooltipEl.css({ 'background': tip.bg, 'color': tip.ink, 'border': tip.border });
 		tooltipEl.stop(true, true).css('opacity', '');
 		button.off('mouseenter.tooltip mouseleave.tooltip');
 
@@ -2822,8 +3157,8 @@
 
 		// Glow (read by the Neon preset)
 		$('#button_glow_color').on('change', updateButtonWidgetPreview);
-		$('#button_glow_strength').on('input change', function() {
-			$(this).siblings('.sitestaffr-ws-range-value').text($(this).val());
+		$('#button_glow_strength, #button_icon_glow_strength').on('input change', function(event) {
+			syncIconGlow('button', event);
 			updateButtonWidgetPreview();
 		});
 
@@ -2963,11 +3298,14 @@
 		// near-black tube and the Icon picker looked like it did nothing. The fixed widget
 		// had the same bug and was corrected; the inline button never was.
 		let neonInk = '';
+		let iconFilter = '';
 		if (neon) {
 			const glowColor = $('#button_glow_color').val() || '#1FB6CC';
 			const neonRgb = hexToRgbTriplet(glowColor);
 			neonInk = iconColor || glowColor;
-			background = 'rgba(11, 26, 36, 0.92)';
+			iconFilter = ' filter: ' + neonIconFilter(neonRgb, parseInt($('#button_icon_glow_strength').val(), 10)) + ';';
+			// The background field IS the surface (--btn-background: var(--neon-surface)).
+			background = backgroundColor;
 			border = '2px solid ' + glowColor;
 			shadow = glowShadow(neonRgb, parseInt($('#button_glow_strength').val(), 10), 1);
 		}
@@ -3001,13 +3339,13 @@
 			'">';
 
 		if (icon !== 'none' && iconPosition === 'left') {
-			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + (neon ? neonInk : iconColor) + ';">' + iconSVG + '</span>';
+			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + (neon ? neonInk : iconColor) + ';' + iconFilter + '">' + iconSVG + '</span>';
 		}
 
 		buttonHTML += '<span class="sitestaffr-button-text">' + text + '</span>';
 
 		if (icon !== 'none' && iconPosition === 'right') {
-			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + (neon ? neonInk : iconColor) + ';">' + iconSVG + '</span>';
+			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + (neon ? neonInk : iconColor) + ';' + iconFilter + '">' + iconSVG + '</span>';
 		}
 
 		buttonHTML += '</button>';
@@ -3024,9 +3362,8 @@
 			var $this = $(this);
 			$this.data('orig-bg', $this.css('background'));
 			// Apply hover background (use inline so gradient buttons get solid hover).
-			// The neon skin keeps its dark glass on hover — the brand color is the
-			// glow, so swapping the fill to it would erase the effect.
-			$this.css('background', neon ? 'rgba(18, 36, 50, 0.95)' : hoverBg);
+			// The Hover background field under every style, Neon included.
+			$this.css('background', hoverBg);
 			if (hoverAnimation === 'scale') {
 				$this.css('transform', 'scale(1.05)');
 			} else if (hoverAnimation === 'glow') {

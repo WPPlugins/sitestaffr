@@ -623,6 +623,7 @@
                 // 'balanced' is a sentinel, not a color: posting an empty string
                 // would be indistinguishable from this field never being sent.
                 var brandPrimary = 'balanced';
+                var colorsSource = $('input[name="sitestaffr_blog_colors_source"]:checked').val() || 'custom';
                 $('#sitestaffr-blog-swatches .sitestaffr-blog-swatch').each(function() {
                     var $swatch = $(this);
                     var value = ($swatch.find('.sitestaffr-blog-swatch-field').val() || '').trim();
@@ -651,7 +652,10 @@
                     image_use_logo: $('#sitestaffr-blog-image-use-logo').is(':checked') ? 1 : 0,
                     image_logo_id: $('#sitestaffr-blog-logo-id').val() || 0,
                     image_use_brand_colors: $('#sitestaffr-blog-image-use-colors').is(':checked') ? 1 : 0,
-                    'image_brand_colors[]': brandColors,
+                    image_colors_source: colorsSource,
+                    // The blog's OWN swatches. While the brand's are showing, the
+                    // editor holds those, so the blog's are posted from memory.
+                    'image_brand_colors[]': 'brand' === colorsSource ? (sitestaffrBlogData.customColors || []) : brandColors,
                     image_brand_color_primary: brandPrimary,
                     image_direction: $('#sitestaffr-blog-image-direction').val(),
                     'schedule_days[]': scheduleDays,
@@ -782,6 +786,7 @@
         $swatches.children('.sitestaffr-blog-swatch').each(function() {
             initPicker($(this).find('.sitestaffr-blog-swatch-field'));
         });
+
         syncAddButton();
 
         // The radio group must never end up with nothing selected — that state
@@ -799,12 +804,12 @@
             }
         }
 
-        $('#sitestaffr-blog-swatch-add').on('click', function() {
-            if ($swatches.children('.sitestaffr-blog-swatch').length >= maxColors) return;
+        function buildSwatch(value) {
             var $swatch = $(
                 '<span class="sitestaffr-blog-swatch">' +
+                '<span class="sitestaffr-brand-chip"><span class="sitestaffr-brand-chip-swatch"></span><span class="sitestaffr-brand-chip-hex"></span></span>' +
                 '<span class="sitestaffr-blog-swatch-row">' +
-                '<input type="text" class="sitestaffr-blog-swatch-field" value="#000000" />' +
+                '<input type="text" class="sitestaffr-blog-swatch-field" />' +
                 '<button type="button" class="sitestaffr-blog-swatch-remove" aria-label="' +
                 (sitestaffrBlogData.i18n.removeColor || 'Remove color') + '">&times;</button>' +
                 '</span>' +
@@ -814,6 +819,48 @@
                 '</label>' +
                 '</span>'
             );
+            $swatch.find('.sitestaffr-blog-swatch-field').val(value);
+            $swatch.find('.sitestaffr-brand-chip-swatch').css('background', value);
+            $swatch.find('.sitestaffr-brand-chip-hex').text(value);
+            return $swatch;
+        }
+
+        function currentSwatchColors() {
+            return $swatches.find('.sitestaffr-blog-swatch-field').map(function() {
+                return ($(this).val() || '').trim();
+            }).get().filter(Boolean);
+        }
+
+        // Brand colors (read-only here, edited in Settings → Brand) or the blog's
+        // own. Dominance carries across by hex when the color is in both lists;
+        // otherwise the first swatch leads, the same fallback the server applies.
+        $('input[name="sitestaffr_blog_colors_source"]').on('change', function() {
+            var toBrand = 'brand' === this.value;
+            var $checked = $swatches.find('.sitestaffr-blog-swatch-primary input:checked');
+            var dominant = $checked.length ? $checked.closest('.sitestaffr-blog-swatch').find('.sitestaffr-blog-swatch-field').val() : null;
+            var balanced = $('#sitestaffr-blog-brand-balanced').is(':checked');
+
+            if (toBrand) {
+                sitestaffrBlogData.customColors = currentSwatchColors();
+            }
+            $swatches.empty();
+            $.each(toBrand ? (sitestaffrBlogData.brandColors || []) : (sitestaffrBlogData.customColors || []), function(i, color) {
+                var $swatch = buildSwatch(color);
+                $swatches.append($swatch);
+                initPicker($swatch.find('.sitestaffr-blog-swatch-field'));
+                if (!balanced && dominant && color.toLowerCase() === String(dominant).toLowerCase()) {
+                    $swatch.find('.sitestaffr-blog-swatch-primary input').prop('checked', true);
+                }
+            });
+            $('#sitestaffr-blog-color-options').toggleClass('is-brand', toBrand);
+            syncAddButton();
+            syncPrimarySelection();
+            queueSave();
+        });
+
+        $('#sitestaffr-blog-swatch-add').on('click', function() {
+            if ($swatches.children('.sitestaffr-blog-swatch').length >= maxColors) return;
+            var $swatch = buildSwatch('#000000');
             $swatches.append($swatch);
             initPicker($swatch.find('.sitestaffr-blog-swatch-field'));
             syncAddButton();

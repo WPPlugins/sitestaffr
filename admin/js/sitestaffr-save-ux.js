@@ -275,7 +275,9 @@
 			run();
 		}
 
-		$( el ).on( 'input', 'input[type="text"], input[type="tel"], input[type="email"], input[type="number"], input[type="time"], textarea', queue );
+		// Sliders queue like typing: a drag fires input on every step, and the debounce makes
+		// it one save. They were missing, so a glow strength slid on its own never saved (#317).
+		$( el ).on( 'input', 'input[type="text"], input[type="tel"], input[type="email"], input[type="number"], input[type="time"], input[type="range"], textarea', queue );
 		$( el ).on( 'change', 'select, input[type="checkbox"], input[type="radio"], input[type="time"], input[type="color"]', flush );
 
 		$( window ).on( 'pagehide', function () {

@@ -1320,3 +1320,25 @@ button.sitestaffr-sidebar-button {
 		align-items: flex-start;
 	}
 }
+
+/* The brand color shown as itself: a swatch and its hex, full strength. Shared by the
+   Widget page's "Use my brand color" and the Blog Agent's "My brand colors". */
+.sitestaffr-brand-chip {
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 10px 0 4px;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    background: #fff;
+    font-size: 13px;
+    color: #1d2327;
+    vertical-align: middle;
+}
+
+.sitestaffr-brand-chip-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}

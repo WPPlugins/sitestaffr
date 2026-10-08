@@ -72,6 +72,22 @@ class SiteStaffr_Activator {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-visibility.php';
         SiteStaffr_Visibility::reschedule();
 
+        // Chat window: a fresh install gets Refined, the newer, quieter look. An
+        // upgrade must NOT take this path — add_option() is a no-op once the option
+        // exists, so a site that already has sitestaffr_widget_settings keeps reading
+        // Signature as its per-key fallback (SiteStaffr_Widget_Settings_Provider::chat_style()),
+        // exactly the look it has always rendered, with no migration required.
+        require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
+        if ( false === get_option( 'sitestaffr_widget_settings' ) ) {
+            add_option(
+                'sitestaffr_widget_settings',
+                array_merge(
+                    array( 'chat_preset' => 'refined' ),
+                    SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS['refined']
+                )
+            );
+        }
+
         // Flush rewrite rules
         flush_rewrite_rules();
     }

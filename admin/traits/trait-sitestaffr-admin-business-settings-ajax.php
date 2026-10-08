@@ -464,5 +464,69 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			)
 		);
 	}
+
+	/**
+	 * AJAX: save the Brand card (colors and logo).
+	 *
+	 * The whole card is posted every time, like Email Notifications: a delta would
+	 * read a removed color as "unchanged". The response names the widget sections a
+	 * new primary color repainted, so the card can say where the change went.
+	 *
+	 * @since 1.57.0
+	 * @return void
+	 */
+	public function ajax_save_brand() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$colors = isset( $_POST['colors'] ) && is_array( $_POST['colors'] )
+			? array_map( 'sanitize_text_field', wp_unslash( $_POST['colors'] ) )
+			: array();
+
+		// Every posted color must be a color. Sanitizing would drop a half-typed one,
+		// and dropping the only one falls back to the stock teal — which then repaints
+		// every section that follows the brand.
+		$invalid = array_filter(
+			$colors,
+			static function ( $color ) {
+				return ! sanitize_hex_color( trim( $color ) );
+			}
+		);
+		if ( ! $colors || $invalid ) {
+			wp_send_json_error( array( 'message' => __( 'Enter each color as a hex code, like #1a2b3c.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$result = SiteStaffr_Brand::save(
+			array(
+				'colors'  => $colors,
+				'logo_id' => isset( $_POST['logo_id'] ) ? absint( wp_unslash( $_POST['logo_id'] ) ) : 0,
+				'icon_id' => isset( $_POST['icon_id'] ) ? absint( wp_unslash( $_POST['icon_id'] ) ) : 0,
+			)
+		);
+
+		// The logo actually in use, which may be the WordPress one when none is chosen
+		// here. The card shows it rather than guessing.
+		$logo_id        = SiteStaffr_Brand::logo_id();
+		$result['logo'] = array(
+			'url'     => $logo_id ? (string) wp_get_attachment_image_url( $logo_id, 'medium' ) : '',
+			// Not "none chosen": a chosen logo that was deleted also falls back here.
+			'is_site' => $logo_id && $logo_id !== $result['brand']['logo_id'],
+		);
+
+		$icon_id        = SiteStaffr_Brand::icon_id();
+		$result['icon'] = array(
+			'url'     => $icon_id ? (string) wp_get_attachment_image_url( $icon_id, 'thumbnail' ) : '',
+			'is_site' => $icon_id && $icon_id !== $result['brand']['icon_id'],
+		);
+
+		wp_send_json_success( $result );
+	}
 }
 // phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized

@@ -442,6 +442,19 @@ class SiteStaffr_Site_Registration {
 			'cache_ttl'                        => 300,
 		);
 
+		// This is the SECOND writer of the billing cache, and the registration response does not
+		// carry exempt_from_usage_limits — only /api/billing/account-state does
+		// (SiteStaffr_Billing_State::update_cache_from_payload()). Rewriting the cache without it
+		// silently un-exempted an exempt site on every re-registration: on 2026-09-26 the 1.56.0
+		// deploy re-registered the sandbox, its unmetered voice counter read zero, and the widget
+		// dropped to text-only on the demo site. Registration is not an authority on exemption,
+		// so it keeps whatever the authoritative sync last recorded; that sync still overwrites
+		// it either way, which is why this cannot grant an exemption that was never there.
+		$existing_cache = get_option( 'sitestaffr_billing_cache', array() );
+		if ( is_array( $existing_cache ) && array_key_exists( 'exempt_from_usage_limits', $existing_cache ) ) {
+			$billing_cache['exempt_from_usage_limits'] = ( true === $existing_cache['exempt_from_usage_limits'] );
+		}
+
 		update_option( 'sitestaffr_billing_cache', $billing_cache, false );
 	}
 

@@ -193,6 +193,8 @@ class SiteStaffr_Buttons {
 			'preset'           => array( 'button_preset', '', 'str' ),
 			'glow_color'       => array( 'button_glow_color', '#1FB6CC', 'str' ),
 			'glow_strength'    => array( 'button_glow_strength', '60', 'str' ),
+			// Empty = follow glow_strength, which is what the icon did before it had its own.
+			'icon_glow_strength' => array( 'button_icon_glow_strength', '', 'str' ),
 		);
 	}
 
@@ -567,6 +569,7 @@ class SiteStaffr_Buttons {
 			'button_preset'        => isset( $style['preset'] ) ? $style['preset'] : '',
 			'button_glow_color'    => isset( $style['glow_color'] ) ? $style['glow_color'] : '',
 			'button_glow_strength' => isset( $style['glow_strength'] ) ? $style['glow_strength'] : '',
+			'button_icon_glow_strength' => isset( $style['icon_glow_strength'] ) ? $style['icon_glow_strength'] : '',
 		);
 	}
 

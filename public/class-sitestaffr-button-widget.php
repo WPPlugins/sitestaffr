@@ -350,6 +350,15 @@ class SiteStaffr_Button_Widget {
 		$neon_class    = $neon_enabled ? ' sitestaffr-theme-neon' : '';
 		$neon_vars     = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $neon_settings, 'button', $background_color );
 
+		// Chat window: unlike the skin above, this is NOT per-button — the chat
+		// panel and chooser are the same element regardless of which button opened
+		// them, so they read the global widget settings ($widget_settings, from
+		// line ~100 of this method), not this button's own style record.
+		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attrs( $widget_settings );
+		$chat_title       = SiteStaffr_Widget_Settings_Provider::chat_title();
+		$chat_accent_vars = SiteStaffr_Widget_Settings_Provider::accent_style_vars( $background_color, $text_color, $widget_settings, 'button' );
+		$chat_style_vars = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings );
+
 		// Build CSS class list
 		$classes = array( 'sitestaffr-button-widget' );
 		$classes[] = 'icon-position-' . $icon_position;
@@ -390,6 +399,8 @@ class SiteStaffr_Button_Widget {
 		     ?>
 		     data-greeting="<?php echo esc_attr( SiteStaffr_Buttons::resolved_greeting( $preset ) ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
+		     data-ss-title="<?php echo esc_attr( $chat_title ); ?>"
+		     <?php echo $chat_style_attrs; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- chat_style_attrs() already escapes each value with esc_attr(). ?>
 		     <?php
 		     // ⚠️ An EMPTY custom property is not the same as an absent one, and the difference
 		     // is invisible until something consumes it with a fallback. `sanitize_hex_color()`
@@ -413,6 +424,16 @@ class SiteStaffr_Button_Widget {
 		         $sitestaffr_style_attr .= ';';
 		     }
 		     $sitestaffr_style_attr .= $neon_vars;
+
+		     // Same "omit, don't emit empty" rule as above: accent_style_vars() already
+		     // returns '' when the background is empty, so only append what it and
+		     // chat_style_vars() actually produced.
+		     if ( '' !== $chat_accent_vars ) {
+		         $sitestaffr_style_attr .= $chat_accent_vars;
+		     }
+		     if ( '' !== $chat_style_vars ) {
+		         $sitestaffr_style_attr .= $chat_style_vars;
+		     }
 		     ?>
 		     style="<?php echo esc_attr( $sitestaffr_style_attr ); ?>">
 

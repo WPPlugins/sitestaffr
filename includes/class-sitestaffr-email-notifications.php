@@ -147,7 +147,14 @@ class SiteStaffr_Email_Notifications {
             // ordinary conversations get no pill. Flag is set at priority 5 by
             // SiteStaffr_Leads::maybe_flag_qualified_lead, before this notify (10).
             'qualified_lead' => ! empty( $call->is_qualified_lead ),
+            // The business's brand primary (Settings → Brand). The email's header and
+            // main button use it (middleware #290); the stock teal a site starts with
+            // reads there as "no brand set" and gets SiteStaffr's own colors.
+            'brand_color'    => class_exists( 'SiteStaffr_Brand' ) ? SiteStaffr_Brand::primary() : '',
         );
+
+        // The chat window's shape, so the email matches it (middleware #290).
+        $email_data = array_merge( $email_data, self::chat_look_fields() );
 
         // Structured lead contact for the actionable card in the email (name +
         // one-tap Call/Email). Only for qualified leads — these columns are
@@ -185,6 +192,42 @@ class SiteStaffr_Email_Notifications {
         $this->log_email_result( $call_id, $recipient_log, $result );
 
         return $result;
+    }
+
+    /**
+     * The Chat Window settings the lead email follows (middleware #290): the header
+     * style, the corners (a square chat window gets a square email) and the label style,
+     * plus the header's own color when the owner picked one. Only the shape: the email
+     * keeps its light background whatever the chat window's is (Mario, 2026-09-27).
+     *
+     * A Neon launcher draws its own chat window and ignores these controls, so a Neon
+     * site sends none and gets the standard email.
+     *
+     * @since 1.56.12
+     * @return array
+     */
+    private static function chat_look_fields() {
+        if ( ! class_exists( 'SiteStaffr_Widget_Settings_Provider' ) ) {
+            require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
+        }
+
+        $settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
+        $settings = is_array( $settings ) ? $settings : array();
+        if ( SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $settings, 'fixed' ) ) {
+            return array();
+        }
+
+        $style  = SiteStaffr_Widget_Settings_Provider::chat_style( $settings );
+        $fields = array(
+            'chat_header'  => (string) $style['chat_header'],
+            'chat_corners' => (int) $style['chat_corners'],
+            'chat_labels'  => (string) $style['chat_labels'],
+        );
+        if ( 'custom' === $style['chat_header_color'] && 'light' !== $style['chat_header'] ) {
+            $fields['header_color'] = (string) $style['chat_header_custom'];
+        }
+
+        return $fields;
     }
 
     /**

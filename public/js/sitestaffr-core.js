@@ -4551,4 +4551,77 @@
 	// Export to window
 	window.SiteStaffrCore = SiteStaffrCore;
 
+	/**
+	 * Chat window look — shared by the fixed widget and the in-page button.
+	 *
+	 * The landing card and the chat panel are appended to <body>, so they are siblings of the
+	 * element the server styled, not children: no custom property and no attribute reaches them
+	 * through the cascade. Everything the owner's settings decided has to be copied across by
+	 * hand, and it lives here once so the two widgets cannot drift apart. Before this existed
+	 * each widget kept its own list of four variables, and neither carried the neon ones — the
+	 * panel glowed the fallback teal on every Neon site whose glow was any other color.
+	 */
+	const CHAT_STYLE_PROPS = [
+		'--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color',
+		'--widget-accent', '--widget-accent-ink', '--widget-accent-text', '--ss-corners',
+		'--neon-rgb', '--neon-strength', '--neon-surface', '--neon-surface-2',
+		'--neon-ink', '--neon-ink-muted', '--neon-hairline',
+		// The owner's own colors (#314) and the ink for each, plus the logo avatar.
+		'--ss-bg-custom', '--ss-bg-ink', '--ss-bg-counter',
+		'--ss-header-custom', '--ss-header-ink', '--ss-header-counter',
+		'--ss-visitor-custom', '--ss-visitor-ink', '--ss-visitor-counter',
+		'--ss-ai-custom', '--ss-ai-ink', '--ss-ai-counter', '--ss-logo'
+	];
+
+	const escapeHtml = (text) => String(text)
+		.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+	window.SiteStaffrChatStyle = {
+		/** Copy the root's variables, data-ss-* attributes and neon skin onto a body-appended element. */
+		apply(root, el) {
+			if (!root || !el) return;
+			const style = getComputedStyle(root);
+			CHAT_STYLE_PROPS.forEach((prop) => {
+				const val = style.getPropertyValue(prop).trim();
+				if (val) el.style.setProperty(prop, val);
+			});
+			Array.from(root.attributes).forEach((attr) => {
+				if (attr.name.indexOf('data-ss-') === 0) el.setAttribute(attr.name, attr.value);
+			});
+			if (root.classList.contains('sitestaffr-theme-neon')) {
+				el.classList.add('sitestaffr-theme-neon');
+			}
+		},
+
+		/** The business name the server resolved, never an owner-free-text AI label. */
+		title(root) {
+			const title = root && root.getAttribute('data-ss-title');
+			return title && title.trim() ? title.trim() : 'Chat';
+		},
+
+		/**
+		 * Header identity: initial, business name, and the AI disclosure.
+		 *
+		 * The disclosure is a literal, not a setting — the visitor has to be able to tell they
+		 * are talking to an AI (#250), so no owner control reaches this text. Styles may move it
+		 * above or below the name; none may hide it.
+		 */
+		headerIdentityHtml(root) {
+			const title = this.title(root);
+			return `<span class="sitestaffr-chat-avatar" aria-hidden="true">${escapeHtml(title.charAt(0).toUpperCase())}</span>
+				<div class="sitestaffr-chat-header-identity">
+					<span class="sitestaffr-chat-header-title">${escapeHtml(title)}</span>
+					<span class="sitestaffr-chat-header-subtitle">AI assistant</span>
+				</div>`;
+		},
+
+		/** The chooser's eyebrow (business name) above its question. */
+		chooserEyebrowHtml(root) {
+			return `<span class="sitestaffr-landing-card-eyebrow">${escapeHtml(this.title(root))}</span>`;
+		},
+
+		chevronSvg: '<svg class="sitestaffr-landing-tile-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>'
+	};
+
 })(window);

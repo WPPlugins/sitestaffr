@@ -74,6 +74,13 @@ class SiteStaffr_Admin {
     const BUSINESS_SUMMARY_MAX_LENGTH = 2000;
     const BUSINESS_PROFILE_BODY_MAX_LENGTH = 15000;
     const CUSTOM_GREETING_MAX_LENGTH = 250;
+
+    /**
+     * User meta set when an owner closes the "voice minutes used up" notice. Cleared
+     * whenever minutes are available again, so the notice returns only when they run
+     * out again.
+     */
+    const VOICE_NOTICE_DISMISSED_META = 'sitestaffr_voice_exhausted_notice_dismissed';
     const WEBSITE_SCAN_MAX_REQUESTS = 5;
     const CUSTOM_GREETING_TONE_DEFAULT = 'warm_neutral';
 
@@ -143,6 +150,9 @@ class SiteStaffr_Admin {
 
         // AJAX: dismiss low balance alert (stores user meta tied to billing cycle).
         add_action( 'wp_ajax_sitestaffr_dismiss_low_balance_alert', array( $this, 'ajax_dismiss_low_balance_alert' ) );
+
+        // AJAX: close the "voice minutes used up" notice until minutes come back.
+        add_action( 'wp_ajax_sitestaffr_dismiss_voice_exhausted_notice', array( $this, 'ajax_dismiss_voice_exhausted_notice' ) );
 
         // Billing actions (Usage page): create checkout + portal sessions.
         add_action( 'admin_post_sitestaffr_billing_checkout', array( $this, 'handle_billing_checkout_action' ) );
@@ -857,6 +867,9 @@ class SiteStaffr_Admin {
         // Register the update business phone handler
         add_action( 'wp_ajax_sitestaffr_update_business_phone', array( $this, 'ajax_update_business_phone' ) );
 
+        // The Brand card (Settings page): colors and logo, followed by the widget and blog.
+        add_action( 'wp_ajax_sitestaffr_save_brand', array( $this, 'ajax_save_brand' ) );
+
         // Register the save enhancement handler
         add_action( 'wp_ajax_sitestaffr_save_enhancement', array( $this, 'ajax_save_enhancement' ) );
 
@@ -1198,6 +1211,15 @@ class SiteStaffr_Admin {
             );
             // Enqueue WordPress color picker
             wp_enqueue_style( 'wp-color-picker' );
+            // The Chat Window tab previews the real chooser and panel, so it loads the
+            // visitor-facing stylesheet rather than an admin imitation of it.
+            wp_enqueue_style(
+                $this->plugin_name . '-chat-panel-preview',
+                SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css',
+                array(),
+                SITESTAFFR_VERSION,
+                'all'
+            );
         }
 
         // My AI Agent page styles (includes knowledge CSS).
@@ -1500,6 +1522,11 @@ class SiteStaffr_Admin {
                     // same section edits them, but they are owner-authored and admin-only.
                     'buttons'             => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::all() : array(),
                     'button_default_key'  => class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::DEFAULT_KEY : 'default',
+                    // The brand (Settings → Brand): the primary for "Use my brand color" and the
+                    // one table of which color field takes which color (applyBrandColor()). The
+                    // quick picks in every picker come from sitestaffrBrandSwatches.
+                    'brand_primary'       => SiteStaffr_Brand::primary(),
+                    'brand_color_fields'  => SiteStaffr_Brand::color_field_templates(),
                     // Guided Forms: every stored form, plus the type library the picker is built
                     // from. ⚠️ The library is sent as DATA rather than written out as <option>
                     // tags, because the same list has to drive the picker, the placeholder text
@@ -1585,10 +1612,13 @@ class SiteStaffr_Admin {
              'sitestaffr-settings' === $request_page_slug ) {
             // Enqueue settings page JS (copy, save, hours editor, generate description, etc.)
             $this->enqueue_modal_component();
+            // The Brand card: color pickers, and the media library for the logo.
+            wp_enqueue_media();
+            wp_enqueue_style( 'wp-color-picker' );
             wp_enqueue_script(
                 $this->plugin_name . '-settings-page',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-page.js',
-                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux' ),
+                array( 'jquery', $this->plugin_name . '-modal', 'sitestaffr-save-ux', 'wp-color-picker' ),
                 self::asset_version( 'admin/js/sitestaffr-settings-page.js' ),
                 true
             );
@@ -1629,6 +1659,12 @@ class SiteStaffr_Admin {
                     'invalidCcEmails'        => __( 'Please enter valid CC email addresses, separated by commas.', 'sitestaffr' ),
                     'tooManyCcEmails'        => __( 'You can add up to 5 CC email addresses.', 'sitestaffr' ),
                     'errorSavingSettings'    => __( 'Error saving settings.', 'sitestaffr' ),
+                    'brandPrimary'           => __( 'Primary', 'sitestaffr' ),
+                    'brandChooseLogo'        => __( 'Choose a logo', 'sitestaffr' ),
+                    'brandUseLogo'           => __( 'Use this logo', 'sitestaffr' ),
+                    'brandReplace'           => __( 'Replace', 'sitestaffr' ),
+                    'brandChooseIcon'        => __( 'Choose an icon', 'sitestaffr' ),
+                    'brandUseIcon'           => __( 'Use this icon', 'sitestaffr' ),
                     // dailyLimitReached / scanningWebsite / descriptionGenerated went
                     // with the second control they belonged to. The one update this
                     // screen has speaks through the knowledge* strings below.
@@ -1876,6 +1912,10 @@ class SiteStaffr_Admin {
             );
             $blog_settings = SiteStaffr_Blog_Manager::get_settings();
                 wp_localize_script( $this->plugin_name . '-admin-blog-agent', 'sitestaffrBlogData', array(
+                    // Image colors: the brand's (Settings → Brand) and the blog's own, so
+                    // switching between them needs no round trip and loses neither list.
+                    'brandColors'  => SiteStaffr_Brand::colors(),
+                    'customColors' => array_values( (array) $blog_settings['image_brand_colors'] ),
                     'nonces' => array(
                         'blog' => wp_create_nonce( 'sitestaffr_blog_nonce' ),
                         // Blog Agent → Profile runs the same identity job Settings does,
@@ -2052,6 +2092,41 @@ class SiteStaffr_Admin {
                 true
             );
         }
+
+        // Every color picker on a SiteStaffr screen shows the brand colors as one-click
+        // swatches (Mario, #315). Not iris's `palettes` option, which sizes each swatch to
+        // fill the picker's width: one brand color became a ~180px block. One script for every screen with a picker, so a picker
+        // added later gets them without remembering to. Not on Settings, where the only
+        // pickers ARE the brand colors being edited.
+        $is_brand_editor = false !== strpos( $screen_id, 'sitestaffr-settings' ) || 'sitestaffr-settings' === $page_slug;
+        if ( $is_sitestaffr_admin_page && ! $is_brand_editor && wp_script_is( 'wp-color-picker', 'enqueued' ) ) {
+            wp_enqueue_script(
+                $this->plugin_name . '-brand-swatches',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-brand-swatches.js',
+                array( 'jquery', 'wp-color-picker' ),
+                self::asset_version( 'admin/js/sitestaffr-brand-swatches.js' ),
+                true
+            );
+            wp_localize_script(
+                $this->plugin_name . '-brand-swatches',
+                'sitestaffrBrandSwatches',
+                array(
+                    'colors' => SiteStaffr_Brand::colors(),
+                    'label'  => __( 'Brand', 'sitestaffr' ),
+                    /* translators: %s: a hex color, e.g. #1fb6cc */
+                    'apply'  => __( 'Use brand color %s', 'sitestaffr' ),
+                )
+            );
+            wp_add_inline_style(
+                'wp-color-picker',
+                '.sitestaffr-brand-swatches{display:flex;flex-wrap:wrap;align-items:center;gap:6px;box-sizing:border-box;padding:8px 10px;background:#fff;border:1px solid #dcdcde;border-top:0}'
+                . '.wp-picker-container:not(.wp-picker-active) .sitestaffr-brand-swatches{display:none}'
+                . '.sitestaffr-brand-swatches-label{font-size:12px;color:#50575e;margin-right:2px}'
+                . '.sitestaffr-brand-swatches-pick{width:22px;height:22px;padding:0;border:1px solid rgba(0,0,0,.2);border-radius:50%;cursor:pointer;box-shadow:inset 0 0 0 2px #fff}'
+                . '.sitestaffr-brand-swatches-pick:hover,.sitestaffr-brand-swatches-pick:focus-visible{outline:2px solid #2271b1;outline-offset:1px}'
+            );
+        }
+
 
     }
 
@@ -2595,6 +2670,9 @@ class SiteStaffr_Admin {
      * Plan-aware messaging: "pro" users see add-on minutes CTA,
      * other plans see upgrade CTA.
      *
+     * Closing it is remembered per user until minutes are available again. It used to
+     * be `is-dismissible` with nothing behind the X, so it came back on every page.
+     *
      * @since 1.13.8
      */
     public function show_minutes_exhausted_notice() {
@@ -2606,8 +2684,21 @@ class SiteStaffr_Admin {
             return;
         }
 
-        $balance = SiteStaffr_Billing_State::get_minutes_balance();
-        if ( ! is_array( $balance ) || (int) $balance['total'] > 0 ) {
+        $user_id = get_current_user_id();
+
+        // voice_exhausted(), not the raw balance: a site exempt from usage limits keeps
+        // voice at a zero balance, and the widget decides by the same call. Reading the
+        // balance here told the sandbox's owner that visitors saw text-only chat while
+        // they were still getting voice.
+        if ( ! SiteStaffr_Billing_State::voice_exhausted() ) {
+            // Minutes are back: forget the dismissal, so running out again is news.
+            if ( get_user_meta( $user_id, self::VOICE_NOTICE_DISMISSED_META, true ) ) {
+                delete_user_meta( $user_id, self::VOICE_NOTICE_DISMISSED_META );
+            }
+            return;
+        }
+
+        if ( get_user_meta( $user_id, self::VOICE_NOTICE_DISMISSED_META, true ) ) {
             return;
         }
 
@@ -2629,7 +2720,7 @@ class SiteStaffr_Admin {
             $cta_text = __( 'Upgrade your plan', 'sitestaffr' );
         }
         ?>
-        <div class="notice notice-warning is-dismissible">
+        <div id="sitestaffr-voice-exhausted-notice" class="notice notice-warning is-dismissible">
             <p>
                 <strong><?php esc_html_e( 'SiteStaffr:', 'sitestaffr' ); ?></strong>
                 <?php esc_html_e( 'Your voice AI minutes have been used up — visitors are seeing text-only chat.', 'sitestaffr' ); ?>
@@ -2639,6 +2730,31 @@ class SiteStaffr_Admin {
             </p>
         </div>
         <?php
+        // Core adds the X (.notice-dismiss) after load and only hides the notice; this
+        // records the close. On `common`, which every admin page prints in the footer.
+        wp_add_inline_script(
+            'common',
+            'jQuery(document).on("click","#sitestaffr-voice-exhausted-notice .notice-dismiss",function(){jQuery.post(ajaxurl,{action:"sitestaffr_dismiss_voice_exhausted_notice",nonce:' . wp_json_encode( wp_create_nonce( 'sitestaffr_voice_notice_dismiss' ) ) . '});});'
+        );
+    }
+
+    /**
+     * AJAX: remember that this user closed the "voice minutes used up" notice.
+     * show_minutes_exhausted_notice() clears it once minutes are available again.
+     *
+     * @since 1.56.4
+     * @return void
+     */
+    public function ajax_dismiss_voice_exhausted_notice() {
+        check_ajax_referer( 'sitestaffr_voice_notice_dismiss', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+            return;
+        }
+
+        update_user_meta( get_current_user_id(), self::VOICE_NOTICE_DISMISSED_META, 1 );
+        wp_send_json_success();
     }
 
     /**
@@ -4629,6 +4745,12 @@ class SiteStaffr_Admin {
                 $sanitized[ $strength_key ] = max( 0, min( 100, intval( $input[ $strength_key ] ) ) );
             }
 
+            // The icon's own glow (#317); 0 is a real value, meaning no icon glow.
+            $icon_strength_key = $glow_section . '_icon_glow_strength';
+            if ( isset( $input[ $icon_strength_key ] ) ) {
+                $sanitized[ $icon_strength_key ] = max( 0, min( 100, intval( $input[ $icon_strength_key ] ) ) );
+            }
+
             // Neon moved from a standalone toggle to a style preset. The preset is
             // authoritative from the moment one is saved, so the legacy boolean is
             // retired here rather than left to linger — otherwise a site that had
@@ -4645,6 +4767,22 @@ class SiteStaffr_Admin {
                 $sanitized[ $preset_key ] = sanitize_key( $input[ $preset_key ] );
             }
         }
+
+        // "Use my brand color" per section (SiteStaffr_Brand). isset()-guarded like the
+        // glow: an unset key means "decide from whether it already matches the brand",
+        // so a save of the other section must not invent a value for this one.
+        foreach ( array( 'fixed_brand_follow', 'button_brand_follow' ) as $follow_key ) {
+            if ( isset( $input[ $follow_key ] ) ) {
+                $sanitized[ $follow_key ] = rest_sanitize_boolean( $input[ $follow_key ] );
+            }
+        }
+
+        // Chat window: one set of controls for the whole widget (panel + chooser),
+        // not per section, so it is sanitized by its own isset()-driven function
+        // rather than being spread across the fixed/button blocks below. A whole-form
+        // save must still keep these keys, so this runs here too, not only in the
+        // per-section AJAX path (see ajax_save_widget_section()).
+        $sanitized = array_merge( $sanitized, SiteStaffr_Widget_Settings_Provider::sanitize_chat_style( $input ) );
 
         // Fixed Widget Settings
         // 'phone', 'headset' and 'chat' are no longer offered in the dropdown but stay

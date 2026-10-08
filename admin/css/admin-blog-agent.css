@@ -1271,3 +1271,35 @@
 .sitestaffr-blog-topic-source { display: inline-block; font-size: 11px; line-height: 1.6; color: #1d6b3a; background: #e7f5ec; border-radius: 3px; padding: 0 6px; margin-top: 3px; }
 .sitestaffr-blog-for-filter { display: inline-flex; gap: 6px; align-items: center; margin: 0 0 8px; }
 .sitestaffr-blog-show-all { margin-top: 8px; }
+
+/* Image colors: the brand's (edited in Settings → Brand) or the blog's own.
+   While the brand's show, they are read-only here; Dominant still applies. */
+.sitestaffr-blog-colors-source {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 18px;
+	flex-basis: 100%;
+	margin-bottom: 12px;
+}
+
+.sitestaffr-blog-colors-brand-link {
+	display: none;
+	font-size: 12px;
+}
+
+.sitestaffr-blog-swatches-field.is-brand .sitestaffr-blog-colors-brand-link {
+	display: inline;
+}
+
+/* "My brand colors": the colors themselves, full strength, in place of the pickers
+   (.sitestaffr-brand-chip, sitestaffr-global.css). */
+.sitestaffr-blog-swatch .sitestaffr-brand-chip,
+.sitestaffr-blog-swatches-field.is-brand .sitestaffr-blog-swatch-row,
+.sitestaffr-blog-swatches-field.is-brand #sitestaffr-blog-swatch-add {
+	display: none;
+}
+
+.sitestaffr-blog-swatches-field.is-brand .sitestaffr-blog-swatch .sitestaffr-brand-chip {
+	display: inline-flex;
+}
