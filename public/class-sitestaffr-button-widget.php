@@ -249,8 +249,9 @@ class SiteStaffr_Button_Widget {
 			$mode = 'voice';
 		}
 
-		// Override to text-only when voice minutes are exhausted (never for an exempt site).
-		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::voice_exhausted() ) {
+		// Override to text-only when voice minutes are exhausted (never for an exempt site), or
+		// on the Free plan, where voice is a paid feature whatever the balance says.
+		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && ( SiteStaffr_Billing_State::voice_exhausted() || SiteStaffr_Billing_State::is_free_plan() ) ) {
 			$mode = 'text';
 		}
 

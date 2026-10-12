@@ -102,6 +102,113 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
+	 * Option holding the Unix time until which this Free site's business profile allowance is
+	 * used up. Written by the description generation path when the middleware refuses with
+	 * `free_profile_limit`; read by the unattended identity job so it stops spending refusals.
+	 *
+	 * @since 1.57.2
+	 */
+	const FREE_PROFILE_LIMIT_OPTION = 'sitestaffr_free_profile_limit_until';
+
+	/**
+	 * Is this site on the Free plan, as the middleware last reported it?
+	 *
+	 * The middleware derives Free (middleware #300) and enforces every limit; this only decides
+	 * what the plugin shows. Exempt sites are never Free.
+	 *
+	 * @since 1.57.2
+	 * @param array|null $cache Billing cache; null reads the stored one.
+	 * @return bool
+	 */
+	public static function is_free_plan( $cache = null ) {
+		if ( null === $cache ) {
+			$cache = self::get_cache();
+		}
+		if ( ! is_array( $cache ) || self::is_exempt( $cache ) ) {
+			return false;
+		}
+		return isset( $cache['subscription_status'] ) && 'free' === $cache['subscription_status'];
+	}
+
+	/**
+	 * The Free plan's monthly counts from the cache.
+	 *
+	 * @since 1.57.2
+	 * @param array|null $cache Billing cache; null reads the stored one.
+	 * @return array|null Null when the cache holds no Free counts.
+	 */
+	public static function free_usage( $cache = null ) {
+		if ( null === $cache ) {
+			$cache = self::get_cache();
+		}
+		if ( ! is_array( $cache ) || ! isset( $cache['free_conversations_limit'] ) ) {
+			return null;
+		}
+		$resets_at = isset( $cache['free_period_resets_at'] ) ? (string) $cache['free_period_resets_at'] : '';
+		$resets_ts = '' !== $resets_at ? strtotime( $resets_at ) : false;
+		return array(
+			'used'            => isset( $cache['free_conversations_used'] ) ? max( 0, (int) $cache['free_conversations_used'] ) : 0,
+			'limit'           => max( 0, (int) $cache['free_conversations_limit'] ),
+			'denied'          => isset( $cache['free_conversations_denied'] ) ? max( 0, (int) $cache['free_conversations_denied'] ) : 0,
+			'previous_denied' => isset( $cache['free_previous_month_denied'] ) ? max( 0, (int) $cache['free_previous_month_denied'] ) : 0,
+			'resets_at'       => $resets_at,
+			'resets_ts'       => false !== $resets_ts ? (int) $resets_ts : null,
+		);
+	}
+
+	/**
+	 * Remember that the middleware refused a business profile run because this Free site used
+	 * its monthly allowance. Lasts until the Free month resets, or a day when the reset is unknown.
+	 *
+	 * @since 1.57.2
+	 * @return void
+	 */
+	public static function record_free_profile_limit() {
+		$usage = self::free_usage();
+		$until = ( null !== $usage && null !== $usage['resets_ts'] && $usage['resets_ts'] > time() ) ? $usage['resets_ts'] : time() + 86400;
+		// Same bound as dismiss_until(): a bad reset date cannot park the limit for months.
+		$until = min( (int) $until, time() + 32 * 86400 );
+		update_option( self::FREE_PROFILE_LIMIT_OPTION, $until, false );
+	}
+
+	/**
+	 * Has this Free site used its monthly business profile allowance?
+	 *
+	 * @since 1.57.2
+	 * @return bool
+	 */
+	public static function free_profile_limit_reached() {
+		if ( ! self::is_free_plan() ) {
+			return false;
+		}
+		return (int) get_option( self::FREE_PROFILE_LIMIT_OPTION, 0 ) > time();
+	}
+
+	/**
+	 * The Free plan fields of a middleware payload, sanitized. Both cache writers merge this,
+	 * because the cache is a whitelist and drops anything not listed.
+	 *
+	 * @since 1.57.2
+	 * @param array $payload Middleware payload.
+	 * @return array Only the fields that are present and valid.
+	 */
+	public static function free_fields_from_payload( $payload ) {
+		$out = array();
+		if ( ! is_array( $payload ) ) {
+			return $out;
+		}
+		foreach ( array( 'free_conversations_used', 'free_conversations_limit', 'free_conversations_denied', 'free_previous_month_denied' ) as $key ) {
+			if ( isset( $payload[ $key ] ) && is_numeric( $payload[ $key ] ) ) {
+				$out[ $key ] = max( 0, (int) $payload[ $key ] );
+			}
+		}
+		if ( isset( $payload['free_period_resets_at'] ) && is_string( $payload['free_period_resets_at'] ) && false !== strtotime( $payload['free_period_resets_at'] ) ) {
+			$out['free_period_resets_at'] = sanitize_text_field( $payload['free_period_resets_at'] );
+		}
+		return $out;
+	}
+
+	/**
 	 * Check if subscription status indicates an inactive plan.
 	 *
 	 * @since 1.13.11
@@ -303,6 +410,8 @@ class SiteStaffr_Billing_State {
 			'source'                          => sanitize_text_field( $source ),
 		);
 
+		$cache = array_merge( $cache, self::free_fields_from_payload( $payload ) );
+
 		update_option( self::CACHE_OPTION, $cache, false );
 		self::maybe_record_cycle_snapshot( $cache );
 	}
@@ -349,6 +458,11 @@ class SiteStaffr_Billing_State {
 	 * @since 1.13.8
 	 */
 	private static function maybe_send_depletion_email() {
+		// Free has no voice minutes to deplete; the zero balance is how voice is turned off.
+		if ( self::is_free_plan() ) {
+			return;
+		}
+
 		$balance = self::get_minutes_balance();
 		if ( ! is_array( $balance ) ) {
 			return;

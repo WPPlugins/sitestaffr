@@ -390,7 +390,7 @@ if ( empty( $account_email ) ) {
 
                     <!-- Business Identity Section Header -->
                     <div class="sitestaffr-wizard-section-header">
-                        <?php esc_html_e( 'Business Identity', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
+                        <?php esc_html_e( 'Agent Summary', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
                     </div>
 
                     <!-- Business Identity -->

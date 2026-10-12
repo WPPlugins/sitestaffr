@@ -67,7 +67,9 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         // Check post budget.
         $post_budget = isset( $blog_settings['post_budget'] ) ? (int) $blog_settings['post_budget'] : 8;
         $post_used   = isset( $blog_settings['post_budget_used'] ) ? (int) $blog_settings['post_budget_used'] : 0;
-        if ( $post_used >= $post_budget && $post_budget > 0 ) {
+        // On Free the middleware refuses with its own Free message; a local "budget reached"
+        // would replace it with a reason that is not the real one.
+        if ( $post_used >= $post_budget && $post_budget > 0 && ! SiteStaffr_Billing_State::is_free_plan() ) {
             $reset_raw = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
             $reset_ts  = '' !== $reset_raw ? strtotime( $reset_raw ) : false;
             if ( false !== $reset_ts ) {

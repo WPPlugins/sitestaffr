@@ -1496,7 +1496,7 @@ class SiteStaffr_Admin {
             wp_enqueue_script(
                 $this->plugin_name . '-widget-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-widget-settings.js',
-                array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
+                array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'sitestaffr-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
                 SITESTAFFR_VERSION,
                 true
             );
@@ -1564,7 +1564,11 @@ class SiteStaffr_Admin {
                         'duplicate'      => __( 'Duplicate', 'sitestaffr' ),
                         'delete'         => __( 'Delete', 'sitestaffr' ),
                         'edit'           => __( 'Edit', 'sitestaffr' ),
-                        'name_prompt'    => __( 'What should this button be called?', 'sitestaffr' ),
+                        'name_title'       => __( 'Name your button', 'sitestaffr' ),
+                        'name_label'       => __( 'Button name', 'sitestaffr' ),
+                        /* translators: example name shown in the empty Button name field. */
+                        'name_placeholder' => __( 'Check engine light', 'sitestaffr' ),
+                        'name_ok'          => __( 'Add button', 'sitestaffr' ),
                         'delete_confirm' => __( 'Delete this button? Pages using it will show the Default button instead.', 'sitestaffr' ),
                         'failed'         => __( 'That did not work.', 'sitestaffr' ),
                         'off_everywhere' => __( 'off everywhere', 'sitestaffr' ),
@@ -2684,6 +2688,18 @@ class SiteStaffr_Admin {
             return;
         }
 
+        // SiteStaffr screens only (WordPress.org guideline 11): it was hooked on every admin page.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen check.
+        $request_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+        if ( 0 !== strpos( $request_page, 'sitestaffr' ) ) {
+            return;
+        }
+
+        // Free has no voice to run out of: the Free notice in the page header explains the plan.
+        if ( SiteStaffr_Billing_State::is_free_plan() ) {
+            return;
+        }
+
         $user_id = get_current_user_id();
 
         // voice_exhausted(), not the raw balance: a site exempt from usage limits keeps
@@ -3029,7 +3045,7 @@ class SiteStaffr_Admin {
         // Business Description
         add_settings_field(
             'business_context',
-            __( 'Business Identity', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'A brief identity for your business: what you do, who you serve, and what makes you different. Used in every AI conversation, so keep it concise. Detailed service info lives in your Knowledge Base.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
+            __( 'Agent Summary', 'sitestaffr' ) . ' <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="' . esc_attr__( 'Help', 'sitestaffr' ) . '" data-tooltip="' . esc_attr__( 'A brief summary of your business: what you do, who you serve, and what makes you different. Used in every AI conversation, so keep it concise. Detailed service info lives in your Knowledge Base.', 'sitestaffr' ) . '"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>',
             array( $this, 'render_textarea_field' ),
             'sitestaffr-settings',
             'sitestaffr_business_section',
@@ -5209,13 +5225,14 @@ class SiteStaffr_Admin {
             return;
         }
 
-        $user_id       = get_current_user_id();
-        $dismissed_until = time() + DAY_IN_SECONDS;
+        $user_id         = get_current_user_id();
         $alert_level_raw = isset( $_POST['alert_level'] ) ? sanitize_key( wp_unslash( $_POST['alert_level'] ) ) : '';
-        $allowed_levels = array( 'warning', 'low', 'critical', 'exhausted' );
+        $allowed_levels  = array( 'warning', 'low', 'critical', 'exhausted', SiteStaffr_Free_Plan::NOTICE_LEVEL, SiteStaffr_Free_Plan::NOTICE_LEVEL_CAP );
         $dismissed_level = in_array( $alert_level_raw, $allowed_levels, true ) ? $alert_level_raw : '';
+        // The balance alerts come back after a day; the Free notice stays closed until the month resets.
+        $dismissed_until = SiteStaffr_Free_Plan::dismiss_until( $dismissed_level, SiteStaffr_Billing_State::get_cache(), time() );
 
-        // Store expiry timestamp; banner reappears automatically after 24 hours.
+        // Store expiry timestamp.
         update_user_meta( $user_id, 'sitestaffr_alert_dismissed_until', $dismissed_until );
         if ( '' !== $dismissed_level ) {
             update_user_meta( $user_id, 'sitestaffr_alert_dismissed_level', $dismissed_level );

@@ -455,6 +455,18 @@ class SiteStaffr_Site_Registration {
 			$billing_cache['exempt_from_usage_limits'] = ( true === $existing_cache['exempt_from_usage_limits'] );
 		}
 
+		// The registration reply does not carry the renewal date either. Rebuilding the cache without
+		// it would, for about five minutes, make a former subscriber now on Free read as a trial that
+		// never converted ("Your free trial has ended"). The next account-state pull overwrites it.
+		if ( ! array_key_exists( 'subscription_current_period_end', $registration_data ) && is_array( $existing_cache ) && ! empty( $existing_cache['subscription_current_period_end'] ) ) {
+			$billing_cache['subscription_current_period_end'] = $existing_cache['subscription_current_period_end'];
+		}
+
+		// Second cache writer (middleware #300 v1 sends the Free counts in this reply too).
+		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::free_fields_from_payload( $registration_data ) );
+		}
+
 		update_option( 'sitestaffr_billing_cache', $billing_cache, false );
 	}
 

@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.57.0
+Stable tag: 1.58.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -14,7 +14,7 @@ An AI receptionist for your website. It answers visitors by chat or voice 24/7, 
 
 SiteStaffr is an AI receptionist for your WordPress website. Visitors can type their question or speak it, and your agent answers 24/7 using what it knows from your own website pages. Every conversation is saved with a full transcript, an AI summary, and suggested follow-up, so nothing gets lost.
 
-Text chat is unlimited on every paid plan, with no per-conversation fees. Voice is included on every plan too, so a visitor who would rather speak can do that on your website instead of calling. When a visitor leaves their name and their email or phone, the lead lands in your inbox.
+Text chat is unlimited on every paid plan, with no per-conversation fees. Voice is included on every paid plan too, so a visitor who would rather speak can do that on your website instead of calling. When a visitor leaves their name and their email or phone, the lead lands in your inbox.
 
 No phone lines. No code. Install in minutes. Free for 30 days.
 
@@ -47,7 +47,7 @@ No phone lines. No code. Install in minutes. Free for 30 days.
 * A usage dashboard showing conversations, leads, and voice minutes
 * Change how the widget looks: colors, position, border styles, and icon
 
-**Also Included**
+**Also Included on Paid Plans**
 
 * Blog Agent writes SEO blog posts for your site, grounded in your business, ready for you to review before they publish
 * AI Visibility checks whether ChatGPT, Perplexity, and Gemini mention your business when people ask about your field
@@ -184,6 +184,10 @@ Yes. Anyone with access to your WordPress admin can install and connect it in a 
 
 Yes. SiteStaffr includes a free 30-day trial, no credit card required, so you can test it on your site before committing to a plan. Visit [sitestaffr.com](https://sitestaffr.com) for pricing details.
 
+= What happens when the trial ends? =
+
+Your agent keeps answering. If you don't pick a paid plan, your site moves to the Free plan: AI text chat for up to 50 conversations a month, with no credit card. Voice, the Blog Agent and AI Visibility are on the paid plans. You can upgrade at any time from Usage & Billing.
+
 == Plans & Free Trial ==
 
 SiteStaffr includes a **30-day free trial**, no credit card required, so you can try it on your own site before you pick a plan.
@@ -191,11 +195,14 @@ SiteStaffr includes a **30-day free trial**, no credit card required, so you can
 After your trial, choose the plan that fits your site:
 
 * **Free Trial**: 30 days, no credit card required
+* **Free**: AI text chat for up to 50 conversations a month, no credit card required. A site moves to Free when its trial ends, or when its paid plan is canceled
 * **Starter**: unlimited text chat plus everyday voice, for smaller sites
 * **Business**: unlimited text chat plus more voice minutes, for growing sites
 * **Pro**: unlimited text chat plus our most voice minutes, for busy sites
 
 Every paid plan includes unlimited AI text chat with no per-conversation fees. What changes between plans is the voice minutes they include. Optional add-ons can add more voice minutes and more knowledge pages.
+
+The Free plan's limit is counted and enforced by the SiteStaffr service. Voice, the Blog Agent and AI Visibility are not part of Free. When a Free site reaches 50 conversations in a month, the widget shows your contact form instead of the AI until the next month starts, so visitors can still reach you. The Free plan is also covered by the fair use terms in our [Terms of Service](https://sitestaffr.com/terms).
 
 Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan details.
 
@@ -210,6 +217,18 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.58.0 - 2026-10-11 =
+
+* New: the Free plan. When a trial ends or a paid plan is canceled, your agent keeps answering by text, up to 50 AI conversations a month. Your SiteStaffr screens show a Free badge, this month's count and a Restore full access button, and you get one email a month if visitors were shown your contact form because the limit was reached.
+* Changed: you name a new button in a SiteStaffr dialog instead of the browser's prompt box.
+* Changed: the notice that voice minutes are used up shows on SiteStaffr screens only.
+* Fix: Blog Agent topic suggestions and AI Visibility explain why a request was refused instead of showing an error code.
+* Fix: the business profile no longer says authentication failed when the real reason was a plan limit.
+* Changed: Knowledge Mode options now describe what each mode does without recommending one.
+* Changed: the short business summary is called "Agent Summary" everywhere in the admin.
+* Fix: page titles with "&" show correctly on the Knowledge tab.
+* Fix: the warning about changed pages reads correctly when one page has changed.
 
 = 1.57.0 - 2026-09-27 =
 

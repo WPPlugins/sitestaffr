@@ -957,7 +957,12 @@ class SiteStaffr_AI_Client {
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( 200 !== $code || json_last_error() !== JSON_ERROR_NONE || empty( $data['success'] ) ) {
-			return new WP_Error( 'topic_suggest_error', 'Middleware error: HTTP ' . $code );
+			// Refusals carry a human-readable reason (the Free plan's among them); show it
+			// instead of a bare status code, as post generation already does.
+			$message = ( is_array( $data ) && ! empty( $data['error'] ) && is_string( $data['error'] ) )
+				? sanitize_text_field( $data['error'] )
+				: 'Middleware error: HTTP ' . $code;
+			return new WP_Error( 'topic_suggest_error', $message );
 		}
 
 		// Topics are server-authoritative: the middleware returns the topic budget

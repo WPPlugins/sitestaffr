@@ -338,6 +338,22 @@
 	color: var(--sitestaffr-text, #1D2327);
 }
 
+/* Prompt variant — one labeled text field, built by SiteStaffrModal.promptDialog(). */
+.sitestaffr-modal-prompt label {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--sitestaffr-text, #1D2327);
+}
+
+.sitestaffr-modal-prompt .sitestaffr-modal-prompt-input {
+	width: 100%;
+	max-width: none;
+	min-height: 36px;
+	font-size: 14px;
+}
+
 /* Destructive confirm action — red affordance, mirrors the global
    .button-link-delete skin. */
 .sitestaffr-modal-danger,

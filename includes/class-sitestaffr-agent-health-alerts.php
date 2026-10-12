@@ -73,6 +73,16 @@ class SiteStaffr_Agent_Health_Alerts {
 	const STATE_CANCELED = 'canceled';
 
 	/**
+	 * The middleware moved the site to the Free plan (middleware #300). Text chat still answers,
+	 * so this is not an outage, and arriving here from an expired trial is not a recovery either:
+	 * no alert and no all clear, ever.
+	 *
+	 * @since 1.57.2
+	 * @var string
+	 */
+	const STATE_FREE = 'free';
+
+	/**
 	 * Variant sent when the agent starts answering again.
 	 *
 	 * @var string
@@ -115,6 +125,10 @@ class SiteStaffr_Agent_Health_Alerts {
 		// not silence a REAL outage for a paying customer.
 		if ( isset( $cache['exempt_from_usage_limits'] ) && true === $cache['exempt_from_usage_limits'] ) {
 			return self::STATE_HEALTHY;
+		}
+
+		if ( 'free' === $status ) {
+			return self::STATE_FREE;
 		}
 
 		// A VOLUNTARY cancellation is not a payment failure. The middleware already draws this
@@ -178,6 +192,10 @@ class SiteStaffr_Agent_Health_Alerts {
 			return '';
 		}
 
+		if ( self::STATE_FREE === $current ) {
+			return '';
+		}
+
 		if ( self::STATE_HEALTHY === $current ) {
 			return ( '' !== $stored ) ? self::VARIANT_ALL_CLEAR : '';
 		}
@@ -201,6 +219,16 @@ class SiteStaffr_Agent_Health_Alerts {
 
 		$current = self::evaluate( SiteStaffr_Billing_State::get_cache() );
 		$stored  = (string) get_option( self::OPTION_LAST_CAUSE, '' );
+
+		// Free forgets the last cause without an email, so a later upgrade is not announced as
+		// "your agent is answering again" when it never stopped.
+		if ( self::STATE_FREE === $current ) {
+			if ( '' !== $stored ) {
+				delete_option( self::OPTION_LAST_CAUSE );
+			}
+			return;
+		}
+
 		$variant = self::decide( $current, $stored );
 
 		if ( '' === $variant ) {

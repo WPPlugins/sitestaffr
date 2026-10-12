@@ -475,7 +475,7 @@ class SiteStaffr_Visibility {
      * @param string $run_type 'auto' or 'manual'.
      * @return array|WP_Error Decoded `run` array (with `rate_limit` attached
      *                        when present) on success; WP_Error with code
-     *                        'rate_limited' | 'not_entitled' | 'http' on failure.
+     *                        'free_plan' | 'rate_limited' | 'not_entitled' | 'http' on failure.
      */
     public static function request_run( $run_type ) {
         $run_type = in_array( $run_type, array( 'auto', 'manual' ), true ) ? $run_type : 'manual';
@@ -582,6 +582,12 @@ class SiteStaffr_Visibility {
             $error_data['resets_at'] = $decoded_body['resets_at'];
         }
 
+        // Free plan (middleware #300): show the service's message, which says what to do.
+        if ( 'free_plan' === $reason ) {
+            $free_message = class_exists( 'SiteStaffr_Free_Plan' ) ? SiteStaffr_Free_Plan::refusal_message( $decoded_body ) : '';
+            return new WP_Error( 'free_plan', '' !== $free_message ? $free_message : __( 'AI Visibility is included on paid plans.', 'sitestaffr' ), $error_data );
+        }
+
         if ( 429 === $status_code || 'rate_limited' === $reason ) {
             return new WP_Error( 'rate_limited', __( 'Visibility check rate limit reached.', 'sitestaffr' ), $error_data );
         }
@@ -616,8 +622,9 @@ class SiteStaffr_Visibility {
      * is available to every Blog-Agent-enabled account, so gating this on
      * is_autopilot_allowed() would wrongly exclude starter/trial accounts.
      * We therefore schedule unconditionally and let the middleware's
-     * server-side entitlement check be the real gate: a non-entitled tick's
-     * request_run() comes back as WP_Error( 'not_entitled', ... ), which
+     * server-side entitlement check be the real gate: a refused tick's
+     * request_run() comes back as a WP_Error ('not_entitled', or 'free_plan'
+     * on the Free plan), which
      * run_tick() logs and quietly skips (no history write, no email) before
      * rescheduling itself for next month — a harmless no-op call.
      *

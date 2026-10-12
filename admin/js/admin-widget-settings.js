@@ -2236,13 +2236,21 @@
 			openButton(key);
 		});
 
+		// ⚠️ NOT window.prompt. The browser draws its prompt outside the page, so it looks foreign
+		// next to the rest of the admin and tutorial recordings can't capture the naming step.
 		$('#sitestaffr-button-add').on('click', function() {
-			var name = window.prompt(wsI18n('name_prompt'), '');
-			if (name === null || !$.trim(name)) {
-				return;
-			}
-			manageButton('create', { label: $.trim(name) }, function(data) {
-				openButton(data.key);
+			window.SiteStaffrModal.promptDialog({
+				title: wsI18n('name_title'),
+				label: wsI18n('name_label'),
+				placeholder: wsI18n('name_placeholder'),
+				okLabel: wsI18n('name_ok')
+			}).then(function(name) {
+				if (name === null || !$.trim(name)) {
+					return;
+				}
+				manageButton('create', { label: $.trim(name) }, function(data) {
+					openButton(data.key);
+				});
 			});
 		});
 

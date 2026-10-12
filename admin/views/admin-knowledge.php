@@ -56,7 +56,7 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 			<li class="sitestaffr-knows-source<?php echo $sitestaffr_has_identity ? '' : ' is-empty'; ?>">
 				<div class="sitestaffr-knows-source-main">
 					<h3>
-						<?php esc_html_e( 'Business identity', 'sitestaffr' ); ?>
+						<?php esc_html_e( 'Agent Summary', 'sitestaffr' ); ?>
 						<span class="sitestaffr-knows-dot" aria-hidden="true"></span>
 						<span class="sitestaffr-knows-state">
 							<?php echo $sitestaffr_has_identity ? esc_html__( 'Set', 'sitestaffr' ) : esc_html__( 'Not set', 'sitestaffr' ); ?>
@@ -70,7 +70,7 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 					<?php endif; ?>
 				</div>
 				<a class="button" href="<?php echo esc_url( $sitestaffr_settings_url ); ?>">
-					<?php echo $sitestaffr_has_identity ? esc_html__( 'Edit identity', 'sitestaffr' ) : esc_html__( 'Write identity', 'sitestaffr' ); ?>
+					<?php echo $sitestaffr_has_identity ? esc_html__( 'Edit summary', 'sitestaffr' ) : esc_html__( 'Write summary', 'sitestaffr' ); ?>
 				</a>
 			</li>
 
@@ -97,7 +97,7 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 					<?php if ( $sitestaffr_pages > 0 ) : ?>
 						<p class="sitestaffr-knows-desc"><?php esc_html_e( 'Searched in full whenever a visitor asks something specific. This is where the details live — services, prices, policies.', 'sitestaffr' ); ?></p>
 					<?php else : ?>
-						<p class="sitestaffr-knows-desc"><?php esc_html_e( 'Without synced pages your agent can only answer from its identity — it will not know your services, prices or policies.', 'sitestaffr' ); ?></p>
+						<p class="sitestaffr-knows-desc"><?php esc_html_e( 'Without synced pages your agent can only answer from its Agent Summary — it will not know your services, prices or policies.', 'sitestaffr' ); ?></p>
 					<?php endif; ?>
 				</div>
 				<button type="button" class="button" id="sitestaffr-knows-manage"><?php esc_html_e( 'Manage pages', 'sitestaffr' ); ?></button>
@@ -157,7 +157,7 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 		<details class="sitestaffr-knows-how">
 			<summary><?php esc_html_e( 'How your agent answers a question', 'sitestaffr' ); ?></summary>
 			<ol>
-				<li><?php esc_html_e( 'It reads your business identity, so it always knows who you are.', 'sitestaffr' ); ?></li>
+				<li><?php esc_html_e( 'It reads your Agent Summary, so it always knows who you are.', 'sitestaffr' ); ?></li>
 				<li><?php esc_html_e( 'It searches your synced pages and hand-added facts for the specific answer.', 'sitestaffr' ); ?></li>
 				<li><?php esc_html_e( 'If neither has it, it says so and offers to take a message — it does not guess.', 'sitestaffr' ); ?></li>
 			</ol>
@@ -184,12 +184,12 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 			<label class="sitestaffr-knowledge-mode-option">
 				<input type="radio" name="sitestaffr_knowledge_mode" value="search" <?php checked( $knowledge_mode, 'search' ); ?>>
 				<span><strong><?php esc_html_e( 'Search Mode', 'sitestaffr' ); ?></strong>
-				&mdash; <?php esc_html_e( 'Your AI can search across all synced pages to answer visitor questions. Best for sites with a few content pages.', 'sitestaffr' ); ?></span>
+				&mdash; <?php esc_html_e( 'Your AI searches all your synced pages to answer visitor questions.', 'sitestaffr' ); ?></span>
 			</label>
 			<label class="sitestaffr-knowledge-mode-option">
 				<input type="radio" name="sitestaffr_knowledge_mode" value="page_scoped" <?php checked( $knowledge_mode, 'page_scoped' ); ?>>
 				<span><strong><?php esc_html_e( 'Page Expert Mode', 'sitestaffr' ); ?></strong>
-				&mdash; <?php esc_html_e( 'Your AI becomes a specialist on each page the visitor is on. Best for sites with many detailed pages (procedures, products, services).', 'sitestaffr' ); ?></span>
+				&mdash; <?php esc_html_e( 'Your AI answers from the page the visitor is on and points them to other pages for other topics.', 'sitestaffr' ); ?></span>
 			</label>
 		</fieldset>
 	</div>

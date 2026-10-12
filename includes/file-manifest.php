@@ -70,6 +70,7 @@ return array(
 	'includes/class-sitestaffr-email-recipients.php',
 	'includes/class-sitestaffr-form-fields.php',
 	'includes/class-sitestaffr-forms.php',
+	'includes/class-sitestaffr-free-plan.php',
 	'includes/class-sitestaffr-google-searches.php',
 	'includes/class-sitestaffr-identity-job.php',
 	'includes/class-sitestaffr-knowledge-coverage.php',

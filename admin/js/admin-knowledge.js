@@ -16,6 +16,14 @@
 		}
 	}
 
+	// WordPress stores a page title as HTML ("About &amp; FAQ"). Everything below escapes
+	// what it prints, so the title has to become plain text first or the entity shows.
+	// DOMParser builds an inert document: nothing in it runs or loads.
+	function plainTitle(title) {
+		if (!title) return '';
+		return new DOMParser().parseFromString(title, 'text/html').documentElement.textContent;
+	}
+
 	function init() {
 		logDiagnostics();
 		loadContentList();
@@ -187,7 +195,7 @@
 							}
 							var $item = $('<div class="sitestaffr-manual-chunk-item">');
 							var $header = $('<div class="sitestaffr-chunk-item-header">');
-							$header.append('Section ' + i + ' (' + $('<span>').text(chunk.post_title).html() + ')' + badge + hitBadge + deleteBtn);
+							$header.append('Section ' + i + ' (' + $('<span>').text(plainTitle(chunk.post_title)).html() + ')' + badge + hitBadge + deleteBtn);
 							if (chunk.chunk_title) {
 								var $aiTitle = $('<div class="sitestaffr-chunk-ai-title">');
 								$aiTitle.text('AI title: ' + chunk.chunk_title);
@@ -328,7 +336,7 @@
 		}
 		$list.empty();
 		chunks.forEach(function(chunk) {
-			var title = chunk.chunk_title || chunk.post_title || '(untitled)';
+			var title = chunk.chunk_title || plainTitle(chunk.post_title) || '(untitled)';
 			var $li = $('<li>');
 			$li.append($('<span class="sitestaffr-top-chunk-title">').text(title));
 			$li.append($('<span class="sitestaffr-chunk-badge sitestaffr-chunk-hits">').text(chunk.hit_count + ' hit' + (chunk.hit_count !== 1 ? 's' : '')));
@@ -456,7 +464,7 @@
 							? ' <span class="sitestaffr-chunk-badge sitestaffr-chunk-hits" title="Search hits">' + chunk.hit_count + ' hit' + (chunk.hit_count !== 1 ? 's' : '') + '</span>'
 							: '';
 						var $title = $('<span class="title">').html(
-							$('<span>').text(chunk.post_title).html() +
+							$('<span>').text(plainTitle(chunk.post_title)).html() +
 							' <span class="sitestaffr-chunk-badge sitestaffr-chunk-manual">Manual</span>' + hitBadge
 						);
 						var $del = $('<button type="button" class="button-link sitestaffr-delete-manual-chunk">Delete</button>').data('chunk-id', chunk.id);
@@ -500,7 +508,7 @@
 				'<label>' +
 				'<input type="checkbox" value="' + item.id + '">' +
 				'<span class="sitestaffr-sync-dot ' + item.status + '" title="' + statusLabel + '"></span>' +
-				'<span class="title">' + $('<span>').text(item.title || '(no title)').html() + viewLink + staleBadge + '</span>' +
+				'<span class="title">' + $('<span>').text(plainTitle(item.title) || '(no title)').html() + viewLink + staleBadge + '</span>' +
 				'</label>' +
 				'<span class="modified">' + modified + '</span>' +
 				'<div class="chunk-preview" data-id="' + item.id + '" style="display:none;"></div>' +
@@ -531,8 +539,9 @@
 		var $alert = $('#knowledge-stale-alert');
 		if (staleCount > 0) {
 			$('#knowledge-stale-text').text(
-				staleCount + ' synced ' + (staleCount === 1 ? 'page has' : 'pages have') +
-				' changed since their last sync. Re-sync so the AI answers from the latest content.'
+				staleCount + ' synced ' +
+				(staleCount === 1 ? 'page has changed since its last sync' : 'pages have changed since their last sync') +
+				'. Re-sync so the AI answers from the latest content.'
 			);
 			$alert.show();
 		} else {

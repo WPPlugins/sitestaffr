@@ -49,6 +49,7 @@ $header_status_labels = array(
 	'canceled'      => __( 'Canceled', 'sitestaffr' ),
 	'trial_expired' => __( 'Expired', 'sitestaffr' ),
 	'unpaid'        => __( 'Payment Failed', 'sitestaffr' ),
+	'free'          => __( 'Free', 'sitestaffr' ),
 );
 
 // Map subscription status keys to badge modifier CSS classes.
@@ -59,6 +60,7 @@ $header_status_classes = array(
 	'canceled'      => 'status-canceled',
 	'trial_expired' => 'status-canceled',
 	'unpaid'        => 'status-warning',
+	'free'          => 'status-trial',
 );
 
 $header_label = isset( $header_status_labels[ $header_status_key ] )
@@ -130,10 +132,25 @@ if ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_
 	$_pe_suppress_alert = true;
 }
 
+/*
+ * Free plan (plugin #365): the site has no voice minutes to run low on and cannot buy add-ons,
+ * so the balance alert and the purchase modal would both be untrue. The Free notice takes the
+ * alert's place, with the same markup, the same close button and the same SiteStaffr-screens-only
+ * placement.
+ */
+$_pe_free_notice = null;
+if ( class_exists( 'SiteStaffr_Free_Plan' ) && class_exists( 'SiteStaffr_Billing_State' ) ) {
+	$_pe_free_notice = SiteStaffr_Free_Plan::notice( isset( $header_cache ) ? $header_cache : SiteStaffr_Billing_State::get_cache() );
+}
+$_pe_is_free = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan( isset( $header_cache ) ? $header_cache : null );
+
 // Allow focused onboarding pages to skip rendering unrelated purchase UI.
 $_pe_suppress_buy_modal = ! empty( $sitestaffr_suppress_buy_minutes_modal );
+if ( $_pe_is_free ) {
+	$_pe_suppress_buy_modal = true;
+}
 
-if ( ! $_pe_suppress_alert && class_exists( 'SiteStaffr_Usage_Manager' ) && class_exists( 'SiteStaffr_Billing_State' ) ) {
+if ( ! $_pe_suppress_alert && ! $_pe_is_free && class_exists( 'SiteStaffr_Usage_Manager' ) && class_exists( 'SiteStaffr_Billing_State' ) ) {
 	$_pe_usage   = SiteStaffr_Usage_Manager::get_instance();
 	$_pe_balance = $_pe_usage->get_minutes_balance();
 	$_pe_total_minutes = (int) $_pe_balance['total'];
@@ -211,23 +228,44 @@ if ( ! $_pe_suppress_alert && class_exists( 'SiteStaffr_Usage_Manager' ) && clas
 	}
 }
 
+if ( ! $_pe_suppress_alert && null !== $_pe_free_notice ) {
+	$_pe_alert_level       = 'warning';
+	$_pe_alert_dismiss_key = $_pe_free_notice['level'];
+	$_pe_alert_title       = '';
+	$_pe_alert_message     = $_pe_free_notice['message'];
+	$_pe_show_global_alert = true;
+
+	$_pe_user_id         = get_current_user_id();
+	$_pe_dismissed_until = get_user_meta( $_pe_user_id, 'sitestaffr_alert_dismissed_until', true );
+	$_pe_dismissed_level = get_user_meta( $_pe_user_id, 'sitestaffr_alert_dismissed_level', true );
+	if ( '' !== $_pe_dismissed_until && time() < (int) $_pe_dismissed_until && $_pe_dismissed_level === $_pe_alert_dismiss_key ) {
+		$_pe_show_global_alert = false;
+	}
+}
+
 if ( $_pe_show_global_alert ) : ?>
 <!-- Global Low Balance Alert (between header and content) -->
 <div class="sitestaffr-alert sitestaffr-alert-global sitestaffr-alert-<?php echo esc_attr( $_pe_alert_level ); ?>" id="sitestaffr-global-low-balance-alert" data-alert-level="<?php echo esc_attr( $_pe_alert_dismiss_key ); ?>">
 	<div class="sitestaffr-alert-content">
 		<span class="sitestaffr-alert-icon dashicons dashicons-warning"></span>
 		<div class="sitestaffr-alert-text">
-			<strong class="sitestaffr-alert-title"><?php echo esc_html( $_pe_alert_title ); ?></strong>
+			<?php if ( '' !== $_pe_alert_title ) : ?>
+				<strong class="sitestaffr-alert-title"><?php echo esc_html( $_pe_alert_title ); ?></strong>
+			<?php endif; ?>
 			<p class="sitestaffr-alert-message"><?php echo esc_html( $_pe_alert_message ); ?></p>
 		</div>
 		<div class="sitestaffr-alert-actions">
-			<button type="button" class="sitestaffr-alert-button" data-open-buy-modal>
-				<?php echo esc_html( $_pe_alert_button_text ); ?>
-			</button>
-			<?php if ( $_pe_show_upgrade_cta ) : ?>
-				<a href="<?php echo esc_url( $_pe_upgrade_url ); ?>" class="sitestaffr-alert-button sitestaffr-alert-button-secondary">
-					<?php esc_html_e( 'Upgrade Plan', 'sitestaffr' ); ?>
-				</a>
+			<?php if ( null !== $_pe_free_notice ) : ?>
+				<a href="<?php echo esc_url( $_pe_free_notice['cta_url'] ); ?>" class="sitestaffr-alert-button"><?php echo esc_html( $_pe_free_notice['cta_label'] ); ?></a>
+			<?php else : ?>
+				<button type="button" class="sitestaffr-alert-button" data-open-buy-modal>
+					<?php echo esc_html( $_pe_alert_button_text ); ?>
+				</button>
+				<?php if ( $_pe_show_upgrade_cta ) : ?>
+					<a href="<?php echo esc_url( $_pe_upgrade_url ); ?>" class="sitestaffr-alert-button sitestaffr-alert-button-secondary">
+						<?php esc_html_e( 'Upgrade Plan', 'sitestaffr' ); ?>
+					</a>
+				<?php endif; ?>
 			<?php endif; ?>
 		</div>
 		<button type="button" class="sitestaffr-alert-dismiss" title="<?php esc_attr_e( 'Dismiss', 'sitestaffr' ); ?>" aria-label="<?php esc_attr_e( 'Dismiss alert', 'sitestaffr' ); ?>">

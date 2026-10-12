@@ -193,6 +193,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-billing-state.php';
 
         /**
+         * Free plan presentation (plugin #365)
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-free-plan.php';
+
+        /**
          * Conversation Compressor - Compress transcripts to structured JSON (60-70% token reduction)
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-compressor.php';
@@ -316,6 +321,7 @@ class SiteStaffr {
         // cron: a paused agent is discovered inside the existing TTL, which is
         // ample for something a human takes hours to act on.
         add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Agent_Health_Alerts', 'maybe_alert' ) );
+        add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Free_Plan', 'maybe_send_denied_email' ) );
 
         // Pull-delivery poller: recovers posts whose middleware push was blocked
         // by host bot-protection (parked middleware-side, 24h TTL). Every 5 min.

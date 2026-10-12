@@ -63,6 +63,10 @@ $status_key = isset( $billing_cache['subscription_status'] ) ? sanitize_key( $bi
 $plan_key   = isset( $billing_cache['plan_name'] ) ? sanitize_key( $billing_cache['plan_name'] ) : 'starter';
 $scheduled_downgrade_plan = ! empty( $billing_cache['scheduled_downgrade_plan'] ) ? sanitize_key( $billing_cache['scheduled_downgrade_plan'] ) : null;
 
+// Free plan (plugin #365): the middleware's monthly counts; voice minutes do not apply.
+$usage_is_free    = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan( $billing_cache );
+$usage_free_usage = $usage_is_free ? SiteStaffr_Billing_State::free_usage( $billing_cache ) : null;
+
 $plan_labels = array(
 	'trial'    => __( 'Free Trial (30 voice mins)', 'sitestaffr' ),
 	'starter'  => __( 'Starter ($29/month)', 'sitestaffr' ),
@@ -117,6 +121,7 @@ $status_labels = array(
 	'canceled'      => __( 'Canceled', 'sitestaffr' ),
 	'trial_expired' => __( 'Trial Expired', 'sitestaffr' ),
 	'unpaid'        => __( 'Payment Failed', 'sitestaffr' ),
+	'free'          => __( 'Free', 'sitestaffr' ),
 );
 
 $status_colors = array(
@@ -126,6 +131,7 @@ $status_colors = array(
 	'canceled'      => '#999999',
 	'trial_expired' => '#f44336',
 	'unpaid'        => '#f44336',
+	'free'          => '#2271b1',
 );
 
 $plan_label            = isset( $plan_labels[ $plan_key ] ) ? $plan_labels[ $plan_key ] : ucfirst( $plan_key );
@@ -269,6 +275,13 @@ if ( $selected_cycle_offset > 0 && ! empty( $historical_cycle_snapshot ) ) {
 	$subscription_status = isset( $status_labels[ $status_key ] ) ? $status_labels[ $status_key ] : ucfirst( str_replace( '_', ' ', $status_key ) );
 	$subscription_color = isset( $status_colors[ $status_key ] ) ? $status_colors[ $status_key ] : '#4caf50';
 	$included_quota_minutes = isset( $plan_quotas[ $plan_key ] ) ? (int) $plan_quotas[ $plan_key ] : $included_quota_minutes;
+}
+
+// Free plan (plugin #365): the Free label and row describe the current month only. A past
+// cycle keeps its historical rows.
+$usage_free_current = $usage_is_free && 0 === $selected_cycle_offset;
+if ( $usage_free_current ) {
+	$plan_label = SiteStaffr_Free_Plan::plan_label( $usage_free_usage );
 }
 
 // Get usage statistics for current billing period (datetime-precise).
@@ -583,6 +596,11 @@ if ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_
 	$cycle_end_chip_label = __( 'Minutes:', 'sitestaffr' );
 	$cycle_end_chip_value = __( 'Unlimited', 'sitestaffr' );
 }
+// A Free month is not a billing cycle: say when the monthly count starts over.
+if ( $usage_free_current && null !== $usage_free_usage && null !== $usage_free_usage['resets_ts'] ) {
+	$cycle_end_chip_label = __( 'Free month resets:', 'sitestaffr' );
+	$cycle_end_chip_value = SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] );
+}
 $plan_chip_label = trim( (string) preg_replace( '/\s*\(.+\)$/', '', wp_strip_all_tags( $plan_label ) ) );
 if ( '' === $plan_chip_label ) {
 	$plan_chip_label = $plan_label;
@@ -609,6 +627,9 @@ if ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) {
 		(int) $cycle_capacity_minutes
 	);
 }
+if ( $usage_free_current && null !== $usage_free_usage ) {
+	$cycle_utilization_meta = SiteStaffr_Free_Plan::usage_line( $usage_free_usage );
+}
 
 // Burn-rate projection (current cycle only): at the current pace, how many
 // minutes will this cycle consume vs. its capacity?
@@ -629,6 +650,10 @@ if ( 0 === $selected_cycle_offset && null !== $cycle_capacity_minutes && $cycle_
 		$burn_pace_minutes,
 		(int) $cycle_capacity_minutes
 	);
+}
+// No minutes pace on Free, and so no prompt to buy more minutes.
+if ( $usage_free_current ) {
+	$burn_rate_display = '';
 }
 
 // Leads captured this cycle — the outcome metric, so it leads the strip.
@@ -767,7 +792,9 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 					<?php echo esc_html( $burn_rate_meta ); ?>
 				</span>
 				<?php if ( 'will-run-short' === $burn_rate_state ) : ?>
-					<button type="button" class="button button-primary button-small sitestaffr-burn-cta" data-open-buy-modal><?php esc_html_e( 'Buy more minutes', 'sitestaffr' ); ?></button>
+					<?php if ( ! $usage_is_free ) : ?>
+						<button type="button" class="button button-primary button-small sitestaffr-burn-cta" data-open-buy-modal><?php esc_html_e( 'Buy more minutes', 'sitestaffr' ); ?></button>
+					<?php endif; ?>
 				<?php endif; ?>
 			<?php endif; ?>
 			<span class="sitestaffr-cycle-chip-actions">
@@ -1071,6 +1098,7 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 						</form>
 					</div>
 				<?php endif; ?>
+				<?php if ( ! $usage_free_current ) : ?>
 				<div class="sitestaffr-plan-cycle">
 					<?php
 					echo esc_html(
@@ -1084,51 +1112,63 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 					);
 					?>
 				</div>
+				<?php endif; ?>
 				<div class="sitestaffr-plan-meta">
-					<?php if ( null !== $trial_starter_offer ) : ?>
-						<div class="sitestaffr-plan-meta-row sitestaffr-plan-meta-row-cta">
-							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" target="_blank">
-								<input type="hidden" name="action" value="sitestaffr_billing_checkout">
-								<input type="hidden" name="checkout_type" value="subscription">
-								<input type="hidden" name="plan_name" value="starter">
-								<?php wp_nonce_field( 'sitestaffr_billing_checkout' ); ?>
-								<button type="submit" class="button button-primary sitestaffr-starter-cta-button">
-									<?php
-									echo esc_html(
-										sprintf(
-											/* translators: %s starter plan price */
-											__( 'Upgrade to Starter Plan (%s)', 'sitestaffr' ),
-											$trial_starter_offer['price']
-										)
-									);
-									?>
-								</button>
-							</form>
+					<?php if ( $usage_free_current ) : ?>
+						<div class="sitestaffr-plan-meta-row">
+							<span><?php esc_html_e( 'Usage', 'sitestaffr' ); ?></span>
+							<strong><?php echo esc_html( null !== $usage_free_usage ? SiteStaffr_Free_Plan::usage_line( $usage_free_usage ) : __( 'N/A', 'sitestaffr' ) ); ?></strong>
 						</div>
 					<?php else : ?>
+						<?php if ( null !== $trial_starter_offer ) : ?>
+							<div class="sitestaffr-plan-meta-row sitestaffr-plan-meta-row-cta">
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" target="_blank">
+									<input type="hidden" name="action" value="sitestaffr_billing_checkout">
+									<input type="hidden" name="checkout_type" value="subscription">
+									<input type="hidden" name="plan_name" value="starter">
+									<?php wp_nonce_field( 'sitestaffr_billing_checkout' ); ?>
+									<button type="submit" class="button button-primary sitestaffr-starter-cta-button">
+										<?php
+										echo esc_html(
+											sprintf(
+												/* translators: %s starter plan price */
+												__( 'Upgrade to Starter Plan (%s)', 'sitestaffr' ),
+												$trial_starter_offer['price']
+											)
+										);
+										?>
+									</button>
+								</form>
+							</div>
+						<?php else : ?>
+							<div class="sitestaffr-plan-meta-row">
+								<span><?php echo esc_html( $next_billing_label ); ?></span>
+								<strong><?php echo esc_html( $next_billing_display ); ?></strong>
+							</div>
+						<?php endif; ?>
 						<div class="sitestaffr-plan-meta-row">
-							<span><?php echo esc_html( $next_billing_label ); ?></span>
-							<strong><?php echo esc_html( $next_billing_display ); ?></strong>
+							<span><?php esc_html_e( 'Included Minutes', 'sitestaffr' ); ?></span>
+							<strong><?php echo esc_html( null !== $included_quota_display ? $included_quota_display : __( 'N/A', 'sitestaffr' ) ); ?></strong>
+						</div>
+						<div class="sitestaffr-plan-meta-row">
+							<span><?php esc_html_e( 'Add-on Minutes Remaining', 'sitestaffr' ); ?></span>
+							<strong><?php echo esc_html( null !== $plan_meta_addon_remaining_display ? (int) $plan_meta_addon_remaining_display : __( 'N/A', 'sitestaffr' ) ); ?></strong>
 						</div>
 					<?php endif; ?>
-					<div class="sitestaffr-plan-meta-row">
-						<span><?php esc_html_e( 'Included Minutes', 'sitestaffr' ); ?></span>
-						<strong><?php echo esc_html( null !== $included_quota_display ? $included_quota_display : __( 'N/A', 'sitestaffr' ) ); ?></strong>
-					</div>
-					<div class="sitestaffr-plan-meta-row">
-						<span><?php esc_html_e( 'Add-on Minutes Remaining', 'sitestaffr' ); ?></span>
-						<strong><?php echo esc_html( null !== $plan_meta_addon_remaining_display ? (int) $plan_meta_addon_remaining_display : __( 'N/A', 'sitestaffr' ) ); ?></strong>
-					</div>
 				</div>
 			</div>
 
 			<div class="sitestaffr-plan-actions-card">
 				<div class="sitestaffr-actions-header">
 					<h3><span class="dashicons dashicons-admin-tools" aria-hidden="true"></span><?php esc_html_e( 'Actions', 'sitestaffr' ); ?></h3>
-					<button type="button" class="button sitestaffr-button-buy-more" id="sitestaffr-open-buy-modal" data-open-buy-modal><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></button>
+					<?php if ( ! $usage_is_free ) : ?>
+						<button type="button" class="button sitestaffr-button-buy-more" id="sitestaffr-open-buy-modal" data-open-buy-modal><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></button>
+					<?php endif; ?>
 				</div>
 
 				<?php if ( ! empty( $action_plan_cards ) ) : ?>
+					<?php // A Free site that never subscribed has no billing portal to open. ?>
+					<?php if ( ! ( $usage_is_free && empty( $billing_cache['subscription_current_period_end'] ) ) ) : ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" target="_blank" class="sitestaffr-billing-note-manage-form">
 						<input type="hidden" name="action" value="sitestaffr_billing_portal">
 						<?php wp_nonce_field( 'sitestaffr_billing_portal' ); ?>
@@ -1137,6 +1177,7 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 							<span class="sitestaffr-button-label"><?php esc_html_e( 'Manage Subscription', 'sitestaffr' ); ?></span>
 						</button>
 					</form>
+					<?php endif; ?>
 					<div class="sitestaffr-upgrade-cards-grid">
 						<?php foreach ( $action_plan_cards as $action_plan_key => $action_plan_data ) : ?>
 							<div class="sitestaffr-upgrade-plan-form">

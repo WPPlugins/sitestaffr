@@ -28,6 +28,13 @@ $blog_jobs             = SiteStaffr_Blog_Manager::get_all_jobs();
 $post_budget           = max( 0, (int) $blog_settings['post_budget'] );
 $post_remaining        = max( 0, $post_budget - (int) $blog_settings['post_budget_used'] );
 $has_post_credits      = $post_remaining > 0;
+// Free plan (plugin #365): the service has no post budget for a Free site, so the local credit
+// numbers are stale trial values. Never let them disable Generate; the service answers a click
+// with its own Free message.
+$blog_is_free = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan();
+if ( $blog_is_free ) {
+    $has_post_credits = true;
+}
 $usage_state_class     = $has_post_credits ? '' : 'is-zero';
 // Real billing-cycle reset date supplied by middleware (empty until the first
 // blog response syncs it — then UI copy falls back to generic "this month").
@@ -146,6 +153,8 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
 
 <div class="sitestaffr-blog-agent">
 
+    <?php // On Free the credits are stale trial values and a scheduled run would be refused, so the strip is left out. ?>
+    <?php if ( ! $blog_is_free ) : ?>
     <section class="sitestaffr-blog-usage sitestaffr-blog-usage-global <?php echo esc_attr( $usage_state_class ); ?>" aria-label="<?php esc_attr_e( 'Blog Agent monthly usage', 'sitestaffr' ); ?>">
         <div class="sitestaffr-blog-usage-primary">
             <span class="sitestaffr-blog-usage-label">
@@ -210,6 +219,7 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
             <p class="sitestaffr-blog-usage-warning"><?php esc_html_e( 'You have used all monthly Blog Agent post credits. New manual posts are paused until credits reset.', 'sitestaffr' ); ?></p>
         <?php endif; ?>
     </section>
+    <?php endif; ?>
 
     <?php
     // Autopilot era: land on what the agent is doing — Pipeline is the default tab.
@@ -996,8 +1006,8 @@ if ( $visibility_latest && isset( $visibility_latest['rate_limit']['remaining_on
                 // On-demand "Refresh" is disabled only when the monthly allowance is
                 // known to be exhausted; the remaining count rides a button tooltip
                 // rather than a persistent line of copy.
-                $v_run_disabled = ( 0 === $visibility_remaining_on_demand );
-                $v_run_title    = ( null !== $visibility_remaining_on_demand )
+                $v_run_disabled = ( 0 === $visibility_remaining_on_demand ) && ! SiteStaffr_Billing_State::is_free_plan();
+                $v_run_title    = ( null !== $visibility_remaining_on_demand && ! SiteStaffr_Billing_State::is_free_plan() )
                     ? sprintf(
                         /* translators: %d: number of on-demand visibility checks left this month. */
                         _n( '%d on-demand check left this month', '%d on-demand checks left this month', max( 0, (int) $visibility_remaining_on_demand ), 'sitestaffr' ),

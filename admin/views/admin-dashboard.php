@@ -56,6 +56,9 @@ if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 }
 
 $dashboard_status_key = isset( $dashboard_billing_cache['subscription_status'] ) ? sanitize_key( $dashboard_billing_cache['subscription_status'] ) : '';
+// Free plan (plugin #365): there is no add-on to buy.
+$dashboard_is_free = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan( $dashboard_billing_cache );
+$dashboard_free_usage = $dashboard_is_free ? SiteStaffr_Billing_State::free_usage( $dashboard_billing_cache ) : null;
 
 // -----------------------------------------------------------------------------
 // Row-1 strip: current cycle vs the same point last cycle.
@@ -261,6 +264,10 @@ $health_mode_labels     = array(
     'both'  => __( 'text + voice', 'sitestaffr' ),
 );
 $health_mode_label   = isset( $health_mode_labels[ $health_widget_mode ] ) ? $health_mode_labels[ $health_widget_mode ] : $health_mode_labels['both'];
+// Voice is off on Free whatever the widget setting says.
+if ( $dashboard_is_free ) {
+    $health_mode_label = $health_mode_labels['text'];
+}
 $health_agent_paused = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive();
 // "View live widget" only makes sense while the fixed widget renders on the site.
 $widget_auto_display = ! isset( $health_widget_settings['fixed_auto_display'] ) || $health_widget_settings['fixed_auto_display'];
@@ -662,6 +669,23 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
             <?php endif; ?>
         </a>
 
+        <?php if ( $dashboard_is_free && null === $dashboard_free_usage ) : ?>
+        <?php elseif ( $dashboard_is_free ) : ?>
+        <?php $dashboard_free_status = ( (int) $dashboard_free_usage['used'] < (int) $dashboard_free_usage['limit'] ) ? 'healthy' : 'critical'; ?>
+        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--minutes status-<?php echo esc_attr( $dashboard_free_status ); ?>"
+            href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>">
+            <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'AI Conversations', 'sitestaffr' ); ?></span>
+            <span class="sitestaffr-dash-tile-value">
+                <span class="sitestaffr-health-dot" aria-hidden="true"></span>
+                <?php echo esc_html( sprintf( /* translators: %1$d: conversations used this month, %2$d: monthly limit. */ __( '%1$d of %2$d', 'sitestaffr' ), (int) $dashboard_free_usage['used'], (int) $dashboard_free_usage['limit'] ) ); ?>
+            </span>
+            <?php if ( null !== $dashboard_free_usage['resets_ts'] ) : ?>
+            <span class="sitestaffr-dash-tile-sub">
+                <?php echo esc_html( sprintf( /* translators: %s: date the Free month resets, like November 1. */ __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $dashboard_free_usage['resets_ts'] ) ) ); ?>
+            </span>
+            <?php endif; ?>
+        </a>
+        <?php else : ?>
         <a class="sitestaffr-dash-tile sitestaffr-dash-tile--minutes status-<?php echo esc_attr( $status ); ?>"
             href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>">
             <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'AI Minutes', 'sitestaffr' ); ?></span>
@@ -686,6 +710,7 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
                 <text class="sitestaffr-minutes-ring-text" x="22" y="26"><?php echo esc_html( round( $percentage ) . '%' ); ?></text>
             </svg>
         </a>
+        <?php endif; ?>
     </div>
 
     <?php if ( $has_new_calls ) : ?>
@@ -977,16 +1002,18 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
                         <span class="dashicons dashicons-arrow-right-alt2"></span>
                     </a>
                     <?php endif; ?>
-                    <button type="button" class="sitestaffr-sidebar-button" data-open-buy-modal>
-                        <span class="sitestaffr-sidebar-icon">
-                            <span class="dashicons dashicons-plus-alt2"></span>
-                        </span>
-                        <div class="sitestaffr-sidebar-content">
-                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-action-desc"><?php esc_html_e( '60 min add-on for $20', 'sitestaffr' ); ?></div>
-                        </div>
-                        <span class="dashicons dashicons-arrow-right-alt2"></span>
-                    </button>
+                    <?php if ( ! $dashboard_is_free ) : ?>
+                        <button type="button" class="sitestaffr-sidebar-button" data-open-buy-modal>
+                            <span class="sitestaffr-sidebar-icon">
+                                <span class="dashicons dashicons-plus-alt2"></span>
+                            </span>
+                            <div class="sitestaffr-sidebar-content">
+                                <div class="sitestaffr-action-title"><?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?></div>
+                                <div class="sitestaffr-action-desc"><?php esc_html_e( '60 min add-on for $20', 'sitestaffr' ); ?></div>
+                            </div>
+                            <span class="dashicons dashicons-arrow-right-alt2"></span>
+                        </button>
+                    <?php endif; ?>
                 </div>
                 <div id="sitestaffr-action-status" class="sitestaffr-action-status"></div>
             </div>

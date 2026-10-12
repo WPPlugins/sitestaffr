@@ -15,6 +15,7 @@
  *   enhance(overlayEl, opts) -> { open(), close(), el }
  *   confirm({ title, message, confirmLabel, cancelLabel, danger }) -> Promise<boolean>
  *   alertDialog({ title, message, okLabel }) -> Promise<void>
+ *   promptDialog({ title, label, placeholder, value, okLabel, cancelLabel }) -> Promise<string|null>
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/admin/js
@@ -25,6 +26,7 @@
 
 	var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 	var openCount = 0;
+	var promptCount = 0;
 	var l10n = window.sitestaffrModalL10n || {};
 
 	function isVisible( el ) {
@@ -167,10 +169,11 @@
 	}
 
 	/**
-	 * Build a small dialog card on demand. Used by confirm()/alertDialog().
-	 * All text is inserted via textContent — safe for arbitrary strings.
+	 * Build a small dialog card on demand. Used by confirm()/alertDialog()/promptDialog().
+	 * All text is inserted via textContent — safe for arbitrary strings. `content` is a
+	 * message string, or a node placed in the body as is.
 	 */
-	function buildDialog( title, message, buttons ) {
+	function buildDialog( title, content, buttons ) {
 		var overlay = document.createElement( 'div' );
 		overlay.className = 'sitestaffr-modal-overlay';
 		overlay.style.display = 'none';
@@ -190,9 +193,13 @@
 
 		var body = document.createElement( 'div' );
 		body.className = 'sitestaffr-modal-body';
-		var p = document.createElement( 'p' );
-		p.textContent = message;
-		body.appendChild( p );
+		if ( 'string' === typeof content ) {
+			var p = document.createElement( 'p' );
+			p.textContent = content;
+			body.appendChild( p );
+		} else {
+			body.appendChild( content );
+		}
 
 		var footer = document.createElement( 'div' );
 		footer.className = 'sitestaffr-modal-footer';
@@ -282,6 +289,84 @@
 	}
 
 	/**
+	 * Promise-based replacement for window.prompt().
+	 * Resolves the trimmed text (OK, or Enter in the field) or null (cancel, Esc, backdrop, X).
+	 * OK stays disabled while the field is empty, so an empty name can't be submitted.
+	 */
+	function promptDialog( opts ) {
+		opts = opts || {};
+		return new Promise( function ( resolve ) {
+			var okBtn = makeButton( opts.okLabel || l10n.ok || 'OK', 'button button-primary' );
+			var cancelBtn = makeButton( opts.cancelLabel || l10n.cancel || 'Cancel', 'button' );
+			var fieldId = 'sitestaffr-modal-prompt-' + ( ++promptCount );
+
+			var field = document.createElement( 'div' );
+			field.className = 'sitestaffr-modal-prompt';
+			var label = document.createElement( 'label' );
+			label.setAttribute( 'for', fieldId );
+			label.textContent = opts.label || opts.title || '';
+			var input = document.createElement( 'input' );
+			input.type = 'text';
+			input.id = fieldId;
+			input.className = 'sitestaffr-modal-prompt-input';
+			input.setAttribute( 'autocomplete', 'off' );
+			if ( opts.placeholder ) {
+				input.placeholder = opts.placeholder;
+			}
+			input.value = opts.value || '';
+			field.appendChild( label );
+			field.appendChild( input );
+
+			var overlay = buildDialog( opts.title || l10n.notice || 'Notice', field, [ cancelBtn, okBtn ] );
+			document.body.appendChild( overlay );
+
+			function current() {
+				return input.value.trim();
+			}
+			function syncOk() {
+				okBtn.disabled = ! current();
+			}
+
+			var settled = false;
+			var controller = enhance( overlay, {
+				initialFocus: '.sitestaffr-modal-prompt-input',
+				onClose: function () {
+					if ( ! settled ) {
+						settled = true;
+						resolve( null );
+					}
+					if ( overlay.parentNode ) {
+						overlay.parentNode.removeChild( overlay );
+					}
+				}
+			} );
+			function submit() {
+				var text = current();
+				if ( ! text ) {
+					return;
+				}
+				settled = true;
+				resolve( text );
+				controller.close();
+			}
+			input.addEventListener( 'input', syncOk );
+			input.addEventListener( 'keydown', function ( e ) {
+				if ( 'Enter' === e.key && ! e.isComposing ) {
+					e.preventDefault();
+					submit();
+				}
+			} );
+			okBtn.addEventListener( 'click', submit );
+			cancelBtn.addEventListener( 'click', function () {
+				controller.close();
+			} );
+			syncOk();
+			controller.open();
+			input.select();
+		} );
+	}
+
+	/**
 	 * Declarative confirm for links/buttons: put the question in a
 	 * data-sitestaffr-confirm attribute (add data-sitestaffr-confirm-danger
 	 * for destructive styling) and the component intercepts the click,
@@ -314,6 +399,7 @@
 	window.SiteStaffrModal = {
 		enhance: enhance,
 		confirm: confirmDialog,
-		alertDialog: alertDialog
+		alertDialog: alertDialog,
+		promptDialog: promptDialog
 	};
 } )();

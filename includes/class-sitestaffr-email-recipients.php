@@ -62,7 +62,7 @@ class SiteStaffr_Email_Recipients {
 			),
 			self::EVENT_HEALTH         => array(
 				'label'       => __( 'Agent stopped answering', 'sitestaffr' ),
-				'description' => __( 'A failed payment, an expired trial, or no voice minutes left.', 'sitestaffr' ),
+				'description' => __( 'A failed payment, an expired trial, no voice minutes left, or the Free plan\'s monthly limit.', 'sitestaffr' ),
 				'group'       => 'agent',
 			),
 			self::EVENT_BLOG_READY     => array(

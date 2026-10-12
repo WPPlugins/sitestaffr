@@ -367,6 +367,12 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
+		// The Free plan's monthly profile allowance is used up: keep reading changed pages, but
+		// skip the profile rewrite until the month resets instead of collecting refusals.
+		if ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::free_profile_limit_reached() ) {
+			$target = 'none';
+		}
+
 		if ( self::is_running() ) {
 			return;
 		}

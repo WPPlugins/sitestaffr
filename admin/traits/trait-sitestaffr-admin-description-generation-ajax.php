@@ -419,7 +419,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         self::commit_identity_text( $description, $profile_body, $target );
 
         $success_data = array(
-            'message'      => __( 'Business identity generated successfully.', 'sitestaffr' ),
+            'message'      => __( 'Agent Summary generated successfully.', 'sitestaffr' ),
             'description'  => $description,
             'remaining'    => $this->get_remaining_description_generations(),
             'last_updated' => current_time( 'mysql' ),
@@ -497,6 +497,12 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
 
             if ( $summary_result['status'] < 200 || $summary_result['status'] >= 300 ) {
                 $last_error = $this->build_business_description_summary_http_error( $summary_result );
+                // Only an authentication failure is worth retrying with the other secret. Any other
+                // answer means the signature was accepted, and a retry signed with the wrong secret
+                // turned the Free plan's limit message into "authentication failed".
+                if ( 401 !== $summary_result['status'] && 403 !== $summary_result['status'] ) {
+                    return $last_error;
+                }
                 continue;
             }
 
@@ -518,6 +524,10 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
                     // features. Sanitized with a higher cap than the lean identity.
                     $profile_raw = isset( $summary_result['data']['business_profile'] ) ? (string) $summary_result['data']['business_profile'] : '';
                     $profile     = '' !== trim( $profile_raw ) ? $this->sanitize_generated_business_description_output( $profile_raw, 20000 ) : '';
+                    // A run that worked ends any recorded Free limit, so a raised allowance or a new month applies at once.
+                    if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+                        delete_option( SiteStaffr_Billing_State::FREE_PROFILE_LIMIT_OPTION );
+                    }
                     return array( 'description' => $description, 'business_profile' => $profile );
                 }
             }
@@ -628,6 +638,17 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             if ( ! empty( $trimmed_body ) && strlen( $trimmed_body ) <= 180 ) {
                 $remote_message = sanitize_text_field( $trimmed_body );
             }
+        }
+
+        // Free plan's monthly profile allowance (middleware #300): the service's sentence is the
+        // whole message; the generic "rate limited, try again in a minute" would be untrue.
+        $free_message = class_exists( 'SiteStaffr_Free_Plan' ) ? SiteStaffr_Free_Plan::refusal_message( $data ) : '';
+        if ( '' !== $free_message && is_array( $data ) && 'free_profile_limit' === $data['reason'] ) {
+            SiteStaffr_Billing_State::record_free_profile_limit();
+            if ( class_exists( 'SiteStaffr_Logger' ) ) {
+                SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Business Description: Free plan profile limit reached (status=%d, remote_message=%s)', $status, $free_message ) );
+            }
+            return new WP_Error( 'summary_free_profile_limit', $free_message );
         }
 
         if ( $status >= 500 ) {
