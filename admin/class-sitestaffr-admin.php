@@ -4745,12 +4745,17 @@ class SiteStaffr_Admin {
             $sanitized['fixed_auto_display'] = ! empty( $input['fixed_auto_display'] );
         }
 
-        // Glow, per widget type. Read by the Neon preset; harmless for the others.
+        // Glow, per widget type. The switch turns it on for any style (#377); Neon turns
+        // the switch on when picked.
         // Both are guarded by isset() so that saving one section cannot write a
         // value into the other — ajax_save_widget_section() posts only its own
         // fields and array_merge()s the result over the stored option, so a key
         // invented here for the untouched section overwrites what is saved.
         foreach ( array( 'fixed', 'button' ) as $glow_section ) {
+            if ( isset( $input[ $glow_section . '_glow' ] ) ) {
+                $sanitized[ $glow_section . '_glow' ] = (bool) $input[ $glow_section . '_glow' ];
+            }
+
             $color_key = $glow_section . '_glow_color';
             if ( isset( $input[ $color_key ] ) ) {
                 $sanitized[ $color_key ] = sanitize_hex_color( $input[ $color_key ] );
@@ -5014,6 +5019,11 @@ class SiteStaffr_Admin {
             $sanitized['button_text_transform'] = in_array( $input['button_text_transform'], $valid_transforms, true )
                 ? $input['button_text_transform']
                 : 'none';
+        }
+
+        // Fill Toggle (off = border-only, #367)
+        if ( isset( $input['button_fill'] ) ) {
+            $sanitized['button_fill'] = (bool) $input['button_fill'];
         }
 
         // Gradient Toggle

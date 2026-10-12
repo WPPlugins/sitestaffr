@@ -138,7 +138,8 @@ class SiteStaffr_Buttons {
 			'text_color'       => array( 'button_text_color', '#ffffff', 'str' ),
 			'text_transform'   => array( 'button_text_transform', 'none', 'str' ),
 
-			// Background.
+			// Background. `fill` off is a border-only button: Outline turns it off once (#367).
+			'fill'             => array( 'button_fill', 'on', 'bool' ),
 			'background_color' => array( 'button_background_color', '#1FB6CC', 'str' ),
 			'hover_background' => array( 'button_hover_background', '#17A2B8', 'str' ),
 			'gradient'         => array( 'button_gradient', 'on', 'bool' ),
@@ -191,6 +192,8 @@ class SiteStaffr_Buttons {
 			// button skinned EVERY button on the site, and a named button's own preset was
 			// dropped on save because it was not a style field.
 			'preset'           => array( 'button_preset', '', 'str' ),
+			// Glow on any style (#377). Empty = follow the preset: Neon glows, the rest do not.
+			'glow'             => array( 'button_glow', '', 'bool' ),
 			'glow_color'       => array( 'button_glow_color', '#1FB6CC', 'str' ),
 			'glow_strength'    => array( 'button_glow_strength', '60', 'str' ),
 			// Empty = follow glow_strength, which is what the icon did before it had its own.
@@ -204,6 +207,13 @@ class SiteStaffr_Buttons {
 	 * @var array
 	 */
 	const RADIUS_CORNERS = array( 'top', 'right', 'bottom', 'left' );
+
+	/**
+	 * Style attributes stored as a pixel length ("16px") and edited in a number box.
+	 *
+	 * @var array
+	 */
+	const PX_LENGTHS = array( 'font_size', 'icon_size', 'padding_x', 'padding_y', 'shadow_blur', 'shadow_offset', 'border_width' );
 
 	/**
 	 * A button's style, read out of the Button section's raw posted fields.
@@ -248,7 +258,16 @@ class SiteStaffr_Buttons {
 				continue;
 			}
 
-			$style[ $att ] = sanitize_text_field( (string) $value );
+			$value = sanitize_text_field( (string) $value );
+
+			// The size boxes are number inputs and post "18". Store "18px", as the site-wide
+			// settings always have (#367): a bare "18" is not a CSS length, so the button
+			// rendered with no font size at all.
+			if ( in_array( $att, self::PX_LENGTHS, true ) && is_numeric( $value ) ) {
+				$value = max( 0, intval( $value ) ) . 'px';
+			}
+
+			$style[ $att ] = $value;
 		}
 
 		$radius = self::radius_shorthand( $raw );
@@ -567,6 +586,7 @@ class SiteStaffr_Buttons {
 
 		return array(
 			'button_preset'        => isset( $style['preset'] ) ? $style['preset'] : '',
+			'button_glow'          => isset( $style['glow'] ) ? $style['glow'] : '',
 			'button_glow_color'    => isset( $style['glow_color'] ) ? $style['glow_color'] : '',
 			'button_glow_strength' => isset( $style['glow_strength'] ) ? $style['glow_strength'] : '',
 			'button_icon_glow_strength' => isset( $style['icon_glow_strength'] ) ? $style['icon_glow_strength'] : '',

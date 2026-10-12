@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.58.0
+Stable tag: 1.58.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -217,6 +217,22 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.58.3 - 2026-10-11 =
+
+* Fix: a long button label stays inside the page on phones.
+* Changed: the button preview is wider and shows a long label wrapping the way it does on your page.
+
+= 1.58.2 - 2026-10-11 =
+
+* New: the glow works with any button or chat bubble style, not only Neon. Turn it on with the Glow switch.
+* Changed: a button's Opening message box is full width and grows with the text.
+
+= 1.58.1 - 2026-10-11 =
+
+* Fix: a button placed with the shortcode lines up with the page text instead of the left edge of the window.
+* New: a Fill switch for buttons. Picking Outline turns it off and sets the label to the border color; you can change either afterward.
+* Fix: a named button's Size box shows the saved size, and sizes edited there reach the page.
 
 = 1.58.0 - 2026-10-11 =
 

@@ -1058,6 +1058,13 @@
 	/**
 	 * Load a button record into the editor fields and refresh everything reading them.
 	 */
+	/** Size a textarea to its text. Skipped while hidden, where everything measures 0. */
+	function growToFit(el) {
+		if (!el || !el.offsetParent) return;
+		el.style.height = 'auto';
+		el.style.height = (el.scrollHeight + 2) + 'px';
+	}
+
 	function loadButtonIntoFields(key) {
 		var record = buttonRecords[key];
 		if (!record) {
@@ -1080,10 +1087,27 @@
 				$field.prop('checked', value === 'on' || value === '1');
 			} else if ($field.hasClass('sitestaffr-color-field') && $.fn.wpColorPicker && $field.closest('.wp-picker-container').length) {
 				$field.wpColorPicker('color', value);
+			} else if ($field.attr('type') === 'number') {
+				// Stored as "16px"; a number box rejects that and shows empty (#367). The save
+				// adds the px back.
+				var number = parseFloat(value);
+				$field.val(isNaN(number) ? '' : number);
 			} else {
 				$field.val(value);
 			}
 		});
+
+		// Records saved before Fill existed carry no `fill`; they are filled. Without this the
+		// box keeps whatever the LAST button left in it, and the next edit saves it here.
+		if (!record.style || undefined === record.style.fill) {
+			$('#button_fill').prop('checked', true);
+		}
+
+		// No `glow` (saved before the switch, #377) follows the preset: Neon glows.
+		var glow = record.style && record.style.glow;
+		if (undefined === glow || '' === glow) {
+			$('#button_glow').prop('checked', 'neon' === ((record.style && record.style.preset) || ''));
+		}
 
 		// An empty icon glow means "follow the outline glow" (#317): relink it, or the
 		// last button's explicit value (or a range's midpoint, 50, for '') would show and
@@ -1125,6 +1149,7 @@
 		// its style to the other button" (1.49.1).
 		$('#sitestaffr_button_start_collecting').prop('checked', !!record.start_in_collection);
 		$('#sitestaffr_button_greeting').val(record.greeting || '');
+		growToFit(document.getElementById('sitestaffr_button_greeting'));
 
 		renderInherited();
 		renderInstructions();
@@ -2155,6 +2180,13 @@
 			markSectionDirty(this);
 		});
 
+		// Grow with the text (#370); `field-sizing: content` does this where supported. A
+		// collapsed section measures 0, so measure again when it opens.
+		$('#sitestaffr_button_greeting').on('input', function() { growToFit(this); });
+		$('details.sitestaffr-ws-behavior').on('toggle', function() {
+			growToFit(document.getElementById('sitestaffr_button_greeting'));
+		});
+
 		$('#sitestaffr_button_start_collecting, #sitestaffr_button_greeting').on('change input', function() {
 			var record = buttonRecords[currentButtonKey];
 			if (record) {
@@ -2410,6 +2442,17 @@
 	}
 
 	/** Darken a #rrggbb color by a 0-1 amount (returns input when not hex). */
+	/** Mix a hex color toward white by `amount` (0-1), as a hex the color pickers accept. */
+	function tintHex(hex, amount) {
+		var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+		if (!m) return hex;
+		var n = parseInt(m[1], 16);
+		return '#' + [16, 8, 0].map(function(shift) {
+			var c = (n >> shift) & 255;
+			return ('0' + Math.round(c + (255 - c) * amount).toString(16)).slice(-2);
+		}).join('');
+	}
+
 	function darkenHex(hex, amount) {
 		var m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
 		if (!m) return hex;
@@ -2477,6 +2520,10 @@
 		var to = presets[toName] || {};
 		if (!!from.neon === !!to.neon) return;
 
+		// Neon comes with its glow; leaving it takes the glow off. Either way it stays the
+		// owner's switch afterward (#377).
+		$('#' + section + '_glow').prop('checked', !!to.neon).trigger('change');
+
 		var f = NEON_SWAP_FIELDS[section];
 		var val = function(key) { return String($('#' + f[key]).val() || '').trim(); };
 		var neonTable = ((sitestaffr_admin_data.brand_color_fields || {})[section] || {}).neon || {};
@@ -2497,6 +2544,48 @@
 	}
 
 	/**
+	 * Fill in Outline's colors ONCE, when the owner picks it (#367; Mario, 2026-10-11: fill
+	 * in once, every color stays editable after).
+	 *
+	 * A preset otherwise never changes a color (#316), so a button switched from Pill kept
+	 * Pill's fill and white label and looked the same as Pill. Into Outline: Fill goes off,
+	 * and the label and icon take the border color, with a light tint of it on hover. Out of
+	 * Outline into a filled style: Fill comes back on, painted in that same color with a white
+	 * label — the plain brand look. Nothing here runs again until the style changes, so any
+	 * color the owner sets afterward is theirs. Neon handles its own colors.
+	 */
+	function translateAcrossOutline(section, fromName, toName) {
+		if ('button' !== section) return;
+		var presets = WS_PRESETS[section] || {};
+		var from = presets[fromName] || {};
+		var to = presets[toName] || {};
+		if (!!from.outline === !!to.outline) return;
+
+		var val = function(id) { return String($('#' + id).val() || '').trim(); };
+
+		if (to.outline) {
+			var ink = val('button_border_color') || val('button_background_color');
+			if (!ink) return;
+			$('#button_fill').prop('checked', false).trigger('change');
+			setColorField('button_text_color', ink);
+			setColorField('button_icon_color', ink);
+			setColorField('button_hover_icon_color', ink);
+			setColorField('button_hover_background', tintHex(ink, 0.88));
+			return;
+		}
+
+		$('#button_fill').prop('checked', true).trigger('change');
+		if (to.neon) return;
+		var brand = val('button_border_color') || val('button_text_color');
+		if (!brand) return;
+		setColorField('button_background_color', brand);
+		setColorField('button_hover_background', darkenHex(brand, 0.15));
+		setColorField('button_text_color', '#ffffff');
+		setColorField('button_icon_color', '#ffffff');
+		setColorField('button_hover_icon_color', '#ffffff');
+	}
+
+	/**
 	 * Apply a preset's shape and style fields and pulse the preview.
 	 *
 	 * A preset never overwrites a color the owner chose (#316). It used to re-run
@@ -2512,6 +2601,7 @@
 		var previous = $('#' + section + '_preset').val();
 		$('#' + section + '_preset').val(name);
 		translateAcrossNeon(section, previous, name);
+		translateAcrossOutline(section, previous, name);
 
 		Object.keys(preset.fields).forEach(function(fieldId) {
 			var value = preset.fields[fieldId];
@@ -2772,6 +2862,7 @@
 
 		// Glow (read by the Neon preset)
 		$('#fixed_glow_color').on('change', updateFixedWidgetPreview);
+		$('#fixed_glow').on('change', updateFixedWidgetPreview);
 		$('#fixed_glow_strength, #fixed_icon_glow_strength').on('input change', function(event) {
 			syncIconGlow('fixed', event);
 			updateFixedWidgetPreview();
@@ -3042,11 +3133,14 @@
 		// widget classes, so the skin is applied here instead of by the shipped
 		// stylesheet. Values mirror public/css/sitestaffr-theme-neon.css.
 		const neon = isNeonPreset('fixed');
+		// The Glow switch, on any style (#377). Neon with it off draws at strength 0.
+		const glowOn = $('#fixed_glow').length ? $('#fixed_glow').is(':checked') : neon;
+		const glows = neon || glowOn;
 		const neonRgb = hexToRgbTriplet($('#fixed_glow_color').val() || '#1FB6CC');
-		const neonStrength = parseInt($('#fixed_glow_strength').val(), 10);
+		const neonStrength = glowOn ? parseInt($('#fixed_glow_strength').val(), 10) : 0;
 		const neonGlow = glowShadow(neonRgb, neonStrength, 1);
 		const neonGlowHover = glowShadow(neonRgb, neonStrength, 1.4);
-		const neonIconGlow = neonIconFilter(neonRgb, parseInt($('#fixed_icon_glow_strength').val(), 10));
+		const neonIconGlow = glowOn ? neonIconFilter(neonRgb, parseInt($('#fixed_icon_glow_strength').val(), 10)) : 'none';
 
 		// The idle face of the button, reused by the mouseleave handler below.
 		// Neon no longer substitutes a surface of its own: the background field IS
@@ -3074,7 +3168,7 @@
 				: ((fixedBorderStyle !== 'none' && fixedBorderWidth !== '0px' && fixedBorderWidth !== '0')
 					? fixedBorderWidth + ' ' + fixedBorderStyle + ' ' + fixedBorderColor
 					: 'none'),
-			'box-shadow': neon ? neonGlow : 'none'
+			'box-shadow': glows ? neonGlow : 'none'
 		});
 
 		// Update icon size
@@ -3083,7 +3177,7 @@
 			'height': iconSize
 		});
 
-		widget.find('.sitestaffr-widget-icon').css('filter', neon ? neonIconGlow : '');
+		widget.find('.sitestaffr-widget-icon').css('filter', glows ? neonIconGlow : '');
 
 		// Apply hover color preview (background + icon)
 		button.off('mouseenter.preview mouseleave.preview');
@@ -3093,14 +3187,14 @@
 				// --widget-hover-bg-color too). It used to be a fixed dark glass here.
 				'background-color': hoverBackgroundColor,
 				'color': hoverIconColor,
-				'box-shadow': neon ? neonGlowHover : ''
+				'box-shadow': glows ? neonGlowHover : ''
 			});
 			$(this).find('.sitestaffr-widget-icon').css('color', hoverIconColor);
 		}).on('mouseleave.preview', function() {
 			$(this).css({
 				'background-color': restBackground,
 				'color': restIconColor,
-				'box-shadow': neon ? neonGlow : ''
+				'box-shadow': glows ? neonGlow : ''
 			});
 			$(this).find('.sitestaffr-widget-icon').css('color', restIconColor);
 		});
@@ -3165,6 +3259,7 @@
 
 		// Glow (read by the Neon preset)
 		$('#button_glow_color').on('change', updateButtonWidgetPreview);
+		$('#button_glow').on('change', updateButtonWidgetPreview);
 		$('#button_glow_strength, #button_icon_glow_strength').on('input change', function(event) {
 			syncIconGlow('button', event);
 			updateButtonWidgetPreview();
@@ -3174,6 +3269,7 @@
 		$('#button_background_color').on('change', updateButtonWidgetPreview);
 		$('#button_hover_background').on('change', updateButtonWidgetPreview);
 		$('#button_gradient').on('change', updateButtonWidgetPreview);
+		$('#button_fill').on('change', updateButtonWidgetPreview);
 		$('#button_gradient_end').on('change', updateButtonWidgetPreview);
 
 		// Border
@@ -3307,20 +3403,32 @@
 		// had the same bug and was corrected; the inline button never was.
 		let neonInk = '';
 		let iconFilter = '';
+		// The Glow switch, on any style (#377). Neon with it off draws at strength 0.
+		const glowOn = $('#button_glow').length ? $('#button_glow').is(':checked') : neon;
+		const glowColor = $('#button_glow_color').val() || '#1FB6CC';
+		const glowRgb = hexToRgbTriplet(glowColor);
+		if (neon || glowOn) {
+			iconFilter = ' filter: ' + (glowOn ? neonIconFilter(glowRgb, parseInt($('#button_icon_glow_strength').val(), 10)) : 'none') + ';';
+			shadow = glowShadow(glowRgb, glowOn ? parseInt($('#button_glow_strength').val(), 10) : 0, 1);
+		}
 		if (neon) {
-			const glowColor = $('#button_glow_color').val() || '#1FB6CC';
-			const neonRgb = hexToRgbTriplet(glowColor);
 			neonInk = iconColor || glowColor;
-			iconFilter = ' filter: ' + neonIconFilter(neonRgb, parseInt($('#button_icon_glow_strength').val(), 10)) + ';';
 			// The background field IS the surface (--btn-background: var(--neon-surface)).
 			background = backgroundColor;
 			border = '2px solid ' + glowColor;
-			shadow = glowShadow(neonRgb, parseInt($('#button_glow_strength').val(), 10), 1);
 		}
+
+		// Fill off — mirrors render_button(): nothing painted at rest (#367).
+		const fill = $('#button_fill').length === 0 || $('#button_fill').is(':checked');
+		if (!fill && !neon) {
+			background = 'transparent';
+		}
+		const ink = neon ? neonInk : textColor;
+		const glyphInk = neon ? neonInk : iconColor;
 
 		// Build button styles
 		const buttonStyles = {
-			'color': neon ? neonInk : textColor,
+			'color': ink,
 			'font-size': fontSize,
 			'font-weight': fontWeight,
 			'text-transform': textTransform,
@@ -3335,6 +3443,11 @@
 			'cursor': 'pointer',
 			'transition': 'all 0.3s ease',
 			'width': fullWidth ? '100%' : 'auto',
+			// The page's own limits (sitestaffr-button-widget.css), so a label wraps here
+			// exactly where it wraps on the page.
+			'min-width': '150px',
+			'max-width': '100%',
+			'box-sizing': 'border-box',
 			'justify-content': 'center'
 		};
 
@@ -3347,13 +3460,13 @@
 			'">';
 
 		if (icon !== 'none' && iconPosition === 'left') {
-			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + (neon ? neonInk : iconColor) + ';' + iconFilter + '">' + iconSVG + '</span>';
+			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + glyphInk + ';' + iconFilter + '">' + iconSVG + '</span>';
 		}
 
 		buttonHTML += '<span class="sitestaffr-button-text">' + text + '</span>';
 
 		if (icon !== 'none' && iconPosition === 'right') {
-			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + (neon ? neonInk : iconColor) + ';' + iconFilter + '">' + iconSVG + '</span>';
+			buttonHTML += '<span class="sitestaffr-button-icon" style="color: ' + glyphInk + ';' + iconFilter + '">' + iconSVG + '</span>';
 		}
 
 		buttonHTML += '</button>';
@@ -3369,6 +3482,7 @@
 		$btn.on('mouseenter', function() {
 			var $this = $(this);
 			$this.data('orig-bg', $this.css('background'));
+			$this.data('orig-shadow', $this.css('box-shadow'));
 			// Apply hover background (use inline so gradient buttons get solid hover).
 			// The Hover background field under every style, Neon included.
 			$this.css('background', hoverBg);
@@ -3384,7 +3498,9 @@
 			$this.css({
 				'background': $this.data('orig-bg'),
 				'transform': '',
-				'box-shadow': boxShadow ? '0 ' + shadowOffset + ' ' + shadowBlur + ' ' + shadowColor : 'none'
+				// What it had before the hover, glow included; this used to rebuild the plain
+				// drop shadow and lose the glow.
+				'box-shadow': $this.data('orig-shadow')
 			}).removeClass('sitestaffr-ws-preview-pulse');
 		});
 	}

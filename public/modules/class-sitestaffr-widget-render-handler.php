@@ -150,7 +150,7 @@ class SiteStaffr_Widget_Render_Handler {
 		// settings and emitted here, so the stylesheet holds the design and the
 		// settings hold the palette.
 		$neon_enabled = SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $widget_settings, 'fixed' );
-		$neon_class   = $neon_enabled ? ' sitestaffr-theme-neon' : '';
+		$neon_class   = ( $neon_enabled ? ' sitestaffr-theme-neon' : '' ) . SiteStaffr_Widget_Settings_Provider::get_glow_class( $widget_settings, 'fixed' );
 		$neon_vars    = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $widget_settings, 'fixed', $background_color );
 
 		// Chat window: one set of controls for the whole widget (panel + chooser),

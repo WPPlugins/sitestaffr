@@ -546,6 +546,16 @@
 	line-height: 1.4;
 }
 
+/* The button at its real size, never scaled, following the page's rules: one line where
+   it fits, an even wrap where it does not, Full width fills the box (#370). Mirrors
+   public/css/sitestaffr-button-widget.css. */
+.sitestaffr-button-preview .sitestaffr-button-text {
+	min-width: 0;
+	text-align: center;
+	text-wrap: balance;
+	overflow-wrap: break-word;
+}
+
 .sitestaffr-button-preview:hover {
 	opacity: 0.9;
 }
@@ -1812,6 +1822,36 @@
 	min-width: 220px;
 }
 
+/* Label above, control across the full width: the Opening message is a sentence or
+   two, and a one-line box showed only its tail (#370). */
+.sitestaffr-ws-field--stacked {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
+
+.sitestaffr-ws-label-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	font-weight: 500;
+	color: #1d2327;
+}
+
+.sitestaffr-ws-field--stacked textarea {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 56px;
+	padding: 6px 8px;
+	font-size: 13px;
+	line-height: 1.5;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	resize: vertical;
+	field-sizing: content;
+}
+
 /* ---------------------------------------------------------------------------
    Business instructions, in a dialog.
 
@@ -2316,6 +2356,14 @@
 .sitestaffr-ws-chat-preset-swatch--bold { border-radius: 9px; }
 .sitestaffr-ws-chat-preset-swatch--bold i:first-child { height: 20px; background: linear-gradient(160deg, #1FB6CC, #127584); }
 .sitestaffr-ws-chat-preset-swatch--bold i:not(:first-child) { border-radius: 3px; }
+
+/* The button preview shows the button at its real size, so it gets the same room as the
+   chat preview below rather than the 260px launcher column: a long label wraps less (#370). */
+@media (min-width: 1281px) {
+	#sitestaffr-button-editor.sitestaffr-ws-two-col {
+		grid-template-columns: 432px minmax(0, 1fr);
+	}
+}
 
 /* The preview is the real 384px visitor panel, so this tab gives it room instead of
    squeezing it into the 260px column the launcher previews use. */

@@ -137,6 +137,9 @@ class SiteStaffr_Button_Widget {
 				: $fallback;
 		};
 
+		// Kept for the fill rule below: an inline background is the author's and still wins.
+		$inline_atts = is_array( $atts ) ? $atts : array();
+
 		// Parse attributes with defaults (preset styling, else saved settings)
 		$atts = shortcode_atts(
 			array(
@@ -151,6 +154,7 @@ class SiteStaffr_Button_Widget {
 				'text_transform'   => $from_preset( 'text_transform', 'none' ),
 
 				// Background
+				'fill'             => $from_preset( 'fill', 'on' ),
 				'background_color' => $from_preset( 'background_color', '#1FB6CC' ),
 				'hover_background' => $from_preset( 'hover_background', '#17A2B8' ),
 				'gradient'         => $from_preset( 'gradient', 'on' ),
@@ -214,6 +218,10 @@ class SiteStaffr_Button_Widget {
 		$background_color = sanitize_hex_color( $atts['background_color'] );
 		$hover_background = sanitize_hex_color( $atts['hover_background'] );
 		$gradient         = sanitize_text_field( $atts['gradient'] );
+		// Fill off is a border-only button (#367); picking Outline turns it off once and the owner
+		// can turn it back on. A background passed on the shortcode itself still paints, unless
+		// the shortcode also says fill="off".
+		$fill             = ( 'off' === sanitize_key( $atts['fill'] ) && ( ! isset( $inline_atts['background_color'] ) || isset( $inline_atts['fill'] ) ) ) ? 'off' : 'on';
 		$gradient_end     = sanitize_hex_color( $atts['gradient_end'] );
 		$border_radius    = $this->normalize_border_radius_shorthand( sanitize_text_field( $atts['border_radius'] ), $default_button_border_radius );
 		$border_width     = $this->normalize_css_length( sanitize_text_field( $atts['border_width'] ) );
@@ -322,8 +330,12 @@ class SiteStaffr_Button_Widget {
 			$style_vars[] = '--btn-hover-icon-color: ' . esc_attr( $hover_icon_color );
 		}
 
-		// Background color or gradient
-		if ( 'on' === $gradient && ! empty( $gradient_end ) ) {
+		// Background color or gradient. No fill paints nothing at rest; hover still uses the
+		// owner's Hover color.
+		if ( 'off' === $fill ) {
+			$style_vars[] = '--btn-background: transparent';
+			$style_vars[] = '--btn-hover-background: ' . esc_attr( $hover_background );
+		} elseif ( 'on' === $gradient && ! empty( $gradient_end ) ) {
 			$style_vars[] = '--btn-background: linear-gradient(135deg, ' . esc_attr( $background_color ) . ' 0%, ' . esc_attr( $gradient_end ) . ' 100%)';
 			$style_vars[] = '--btn-hover-background: linear-gradient(135deg, ' . esc_attr( $hover_background ) . ' 0%, ' . esc_attr( $gradient_end ) . ' 100%)';
 		} else {
@@ -348,7 +360,7 @@ class SiteStaffr_Button_Widget {
 		// and a named button set to Neon rendered without its skin at all.
 		$neon_settings = SiteStaffr_Buttons::widget_settings_shape( $preset );
 		$neon_enabled  = SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $neon_settings, 'button' );
-		$neon_class    = $neon_enabled ? ' sitestaffr-theme-neon' : '';
+		$neon_class    = ( $neon_enabled ? ' sitestaffr-theme-neon' : '' ) . SiteStaffr_Widget_Settings_Provider::get_glow_class( $neon_settings, 'button' );
 		$neon_vars     = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $neon_settings, 'button', $background_color );
 
 		// Chat window: unlike the skin above, this is NOT per-button — the chat
@@ -369,6 +381,9 @@ class SiteStaffr_Button_Widget {
 		}
 		if ( 'hero' === $variant ) {
 			$classes[] = 'sitestaffr-button--hero';
+		}
+		if ( 'off' === $fill ) {
+			$classes[] = 'sitestaffr-button--no-fill';
 		}
 
 		// ⚠️ Resolved through the ONE resolver, not read off the record. A button may be on a

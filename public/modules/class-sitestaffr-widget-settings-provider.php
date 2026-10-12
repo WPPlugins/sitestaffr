@@ -127,6 +127,44 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
+	 * Is the glow switched on for one of the two widget types?
+	 *
+	 * The glow used to come only with Neon (#377). It is now its own switch, so any style
+	 * can glow. Unset follows Neon, so a site saved before the switch existed looks the
+	 * same: Neon glows, nothing else does. Site-wide settings store a bool, a named
+	 * button's style stores 'on'/'off'.
+	 *
+	 * @since 1.58.2
+	 * @param array  $settings Widget settings.
+	 * @param string $prefix   'fixed' or 'button'.
+	 * @return bool
+	 */
+	public static function is_glow_enabled( $settings, $prefix ) {
+		$key = $prefix . '_glow';
+
+		if ( ! isset( $settings[ $key ] ) || '' === $settings[ $key ] ) {
+			return self::is_neon_enabled( $settings, $prefix );
+		}
+
+		return true === $settings[ $key ] || in_array( (string) $settings[ $key ], array( '1', 'on' ), true );
+	}
+
+	/**
+	 * The class that draws the glow on a style other than Neon, or ''.
+	 *
+	 * Neon draws its own glow in its own stylesheet; this one is drawn by the base
+	 * stylesheet, which every page with a button already loads.
+	 *
+	 * @since 1.58.2
+	 * @param array  $settings Widget settings.
+	 * @param string $prefix   'fixed' or 'button'.
+	 * @return string Leading space included, for appending to a class attribute.
+	 */
+	public static function get_glow_class( $settings, $prefix ) {
+		return ( ! self::is_neon_enabled( $settings, $prefix ) && self::is_glow_enabled( $settings, $prefix ) ) ? ' sitestaffr-glow' : '';
+	}
+
+	/**
 	 * The glow color for a section, as a "r, g, b" triplet.
 	 *
 	 * The glow is its OWN control rather than being derived from the background,
@@ -239,12 +277,13 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
-	 * The CSS custom properties the neon skin reads, as a "--k: v; --k: v;" string.
+	 * The CSS custom properties the neon skin and the glow read, as a "--k: v; --k: v;" string.
 	 *
 	 * Everything the skin used to hardcode is resolved here from the owner's own
 	 * settings, so the stylesheet carries the design and the settings carry the
-	 * palette. Returns '' when neon is off, so nothing is emitted for a widget that
-	 * will never read it.
+	 * palette. Returns '' when neither Neon nor the glow is on, so nothing is emitted
+	 * for a widget that will never read it. Neon with the glow switched off keeps its
+	 * surface and ink and draws at strength 0 (#377).
 	 *
 	 * @since 1.44.0
 	 * @param array  $settings         Widget settings.
@@ -253,24 +292,31 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * @return string
 	 */
 	public static function get_neon_style_vars( $settings, $prefix, $background_color ) {
-		if ( ! self::is_neon_enabled( $settings, $prefix ) ) {
+		$neon = self::is_neon_enabled( $settings, $prefix );
+		$glow = self::is_glow_enabled( $settings, $prefix );
+
+		if ( ! $neon && ! $glow ) {
 			return '';
 		}
 
-		$surface       = '' !== (string) $background_color ? $background_color : '#0B1A24';
-		$light         = self::is_light_color( $surface );
-		$icon_strength = self::get_icon_glow_strength( $settings, $prefix );
+		$icon_strength = $glow ? self::get_icon_glow_strength( $settings, $prefix ) : 0;
 
 		$vars = array(
 			'--neon-rgb'         => self::get_glow_rgb( $settings, $prefix ),
-			'--neon-strength'    => (string) self::get_glow_strength( $settings, $prefix ),
+			'--neon-strength'    => $glow ? (string) self::get_glow_strength( $settings, $prefix ) : '0',
 			'--neon-icon-strength' => (string) $icon_strength,
-			'--neon-surface'     => $surface,
-			'--neon-surface-2'   => self::shade_hex( $surface, 0.10 ),
-			'--neon-ink'         => $light ? '#0B1A24' : '#EEF7FA',
-			'--neon-ink-muted'   => $light ? '#3D5561' : '#9DB3BD',
-			'--neon-hairline'    => $light ? 'rgba(11, 26, 36, 0.16)' : 'rgba(238, 247, 250, 0.14)',
 		);
+
+		if ( $neon ) {
+			$surface = '' !== (string) $background_color ? $background_color : '#0B1A24';
+			$light   = self::is_light_color( $surface );
+
+			$vars['--neon-surface']   = $surface;
+			$vars['--neon-surface-2'] = self::shade_hex( $surface, 0.10 );
+			$vars['--neon-ink']       = $light ? '#0B1A24' : '#EEF7FA';
+			$vars['--neon-ink-muted'] = $light ? '#3D5561' : '#9DB3BD';
+			$vars['--neon-hairline']  = $light ? 'rgba(11, 26, 36, 0.16)' : 'rgba(238, 247, 250, 0.14)';
+		}
 
 		// A drop-shadow with no blur still paints a hard colored fringe around the
 		// glyph, so "off" has to remove the filter, not shrink it to zero.

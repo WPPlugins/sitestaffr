@@ -225,10 +225,16 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					</div>
 				</div>
 
-				<!-- Glow (Neon preset) -->
+				<!-- Glow (any style, #377) -->
 				<div class="sitestaffr-ws-group">
 					<h4><?php esc_html_e( 'Glow', 'sitestaffr' ); ?></h4>
 					<div class="sitestaffr-ws-field-row">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label>
+								<input type="checkbox" id="fixed_glow" name="sitestaffr_widget_settings[fixed_glow]" value="1" <?php checked( SiteStaffr_Widget_Settings_Provider::is_glow_enabled( $settings, 'fixed' ) ); ?> />
+								<?php esc_html_e( 'Glow', 'sitestaffr' ); ?>
+							</label>
+						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_glow_color"><?php esc_html_e( 'Color', 'sitestaffr' ); ?></label>
 							<input type="text" id="fixed_glow_color" name="sitestaffr_widget_settings[fixed_glow_color]" value="<?php echo esc_attr( isset( $settings['fixed_glow_color'] ) ? $settings['fixed_glow_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
@@ -250,7 +256,6 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<output class="sitestaffr-ws-range-value" for="fixed_icon_glow_strength"><?php echo esc_html( $sitestaffr_icon_glow ); ?></output>
 						</div>
 					</div>
-					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen. Set Icon glow to 0 for a crisp icon inside a glowing outline.', 'sitestaffr' ); ?></p>
 				</div>
 
 				<!-- Border -->
@@ -697,13 +702,14 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							// Per button, because the site-wide greeting is localized once per PAGE
 							// and so cannot differ between two buttons sitting on the same page.
 							?>
-							<div class="sitestaffr-ws-field">
-								<label for="sitestaffr_button_greeting"><?php esc_html_e( 'Opening message', 'sitestaffr' ); ?></label>
-								<input type="text" id="sitestaffr_button_greeting" maxlength="200"
-									placeholder="<?php esc_attr_e( 'Leave empty and it opens with your first question', 'sitestaffr' ); ?>" />
-								<p class="description">
-									<?php esc_html_e( 'The first thing the visitor reads when this button opens. Leave it empty and a button that collects details opens with the line above, while any other button uses your site greeting. Worth writing your own: naming what the form is for reads far better than a generic hello.', 'sitestaffr' ); ?>
-								</p>
+							<div class="sitestaffr-ws-field sitestaffr-ws-field--stacked">
+								<span class="sitestaffr-ws-label-row">
+									<label for="sitestaffr_button_greeting"><?php esc_html_e( 'Opening message', 'sitestaffr' ); ?></label>
+									<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'The first thing visitors read when this button opens. Leave it empty to start with the first question (if this button collects details) or your site greeting.', 'sitestaffr' ); ?>"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>
+								</span>
+								<?php // Full width and growing with the text, so the whole message reads at once (#370). ?>
+								<textarea id="sitestaffr_button_greeting" rows="2" maxlength="200"
+									placeholder="<?php esc_attr_e( 'Leave empty to start with the first question or your site greeting', 'sitestaffr' ); ?>"></textarea>
 							</div>
 						</div>
 
@@ -761,13 +767,25 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<label for="button_hover_background"><?php esc_html_e( 'Hover', 'sitestaffr' ); ?></label>
 							<input type="text" id="button_hover_background" name="sitestaffr_widget_settings[button_hover_background]" value="<?php echo esc_attr( isset( $settings['button_hover_background'] ) ? $settings['button_hover_background'] : '#17A2B8' ); ?>" class="sitestaffr-color-field" data-default-color="#17A2B8" />
 						</div>
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label>
+								<input type="checkbox" id="button_fill" name="sitestaffr_widget_settings[button_fill]" value="1" <?php checked( isset( $settings['button_fill'] ) ? $settings['button_fill'] : true, true ); ?> />
+								<?php esc_html_e( 'Fill', 'sitestaffr' ); ?>
+							</label>
+						</div>
 					</div>
 				</div>
 
-				<!-- Glow (Neon preset) -->
+				<!-- Glow (any style, #377) -->
 				<div class="sitestaffr-ws-group">
 					<h4><?php esc_html_e( 'Glow', 'sitestaffr' ); ?></h4>
 					<div class="sitestaffr-ws-field-row">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+							<label>
+								<input type="checkbox" id="button_glow" name="sitestaffr_widget_settings[button_glow]" value="1" <?php checked( SiteStaffr_Widget_Settings_Provider::is_glow_enabled( $settings, 'button' ) ); ?> />
+								<?php esc_html_e( 'Glow', 'sitestaffr' ); ?>
+							</label>
+						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="button_glow_color"><?php esc_html_e( 'Color', 'sitestaffr' ); ?></label>
 							<input type="text" id="button_glow_color" name="sitestaffr_widget_settings[button_glow_color]" value="<?php echo esc_attr( isset( $settings['button_glow_color'] ) ? $settings['button_glow_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
@@ -789,7 +807,6 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<output class="sitestaffr-ws-range-value" for="button_icon_glow_strength"><?php echo esc_html( $sitestaffr_icon_glow ); ?></output>
 						</div>
 					</div>
-					<p class="sitestaffr-ws-group-note"><?php esc_html_e( 'Used by the Neon preset. The glow is a separate color from the background on purpose — a glow the same color as what it sits on cannot be seen. Set Icon glow to 0 for a crisp icon inside a glowing outline.', 'sitestaffr' ); ?></p>
 				</div>
 
 				<!-- Icon -->
