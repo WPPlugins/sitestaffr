@@ -182,7 +182,7 @@ if ( ! defined( 'WPINC' ) ) {
 											<div class="sitestaffr-ws-field">
 												<label for="sitestaffr-form-done-message"><?php esc_html_e( 'When they finish — message', 'sitestaffr' ); ?></label>
 												<input type="text" id="sitestaffr-form-done-message" maxlength="200"
-													placeholder="<?php esc_attr_e( "Thanks — we've got your details and someone will be in touch soon.", 'sitestaffr' ); ?>" />
+													placeholder="<?php esc_attr_e( "Thanks, we've got your details and someone will be in touch soon.", 'sitestaffr' ); ?>" />
 												<?php
 												// ⚠️ The DEFAULT here may never mention SiteStaffr. It used to read
 												// "Our team will reach out soon to get your voice agent live" in

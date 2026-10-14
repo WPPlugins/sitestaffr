@@ -273,4 +273,26 @@ trait SiteStaffr_Admin_Call_Ajax_Trait {
 			wp_send_json_error( array( 'message' => __( 'Failed to delete conversation. Please try again.', 'sitestaffr' ) ) );
 		}
 	}
+
+	/**
+	 * Record a button press on the dashboard's WordPress.org review ask (#352).
+	 */
+	public function ajax_review_ask_respond() {
+		if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$choice = isset( $_POST['choice'] ) ? sanitize_key( wp_unslash( $_POST['choice'] ) ) : '';
+		if ( ! SiteStaffr_Review_Ask::respond( $choice, (int) current_time( 'timestamp' ) ) ) {
+			wp_send_json_error( array( 'message' => __( 'Unknown choice.', 'sitestaffr' ) ) );
+			return;
+		}
+		wp_send_json_success();
+	}
 }

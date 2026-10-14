@@ -13,8 +13,8 @@
  * only describe departures from it.
  *
  * Specificity is deliberate throughout:
- *   - attribute rules sit inside :where(), and exclude .sitestaffr-theme-neon there, so
- *     Neon (loaded after this file, at equal specificity) keeps owning its whole skin;
+ *   - attribute rules sit inside :where(), so they add nothing over the base rules they
+ *     replace. Neon never reaches the chat window: it styles the launcher only (#331);
  *   - every control rule is scoped under its root (.sitestaffr-chat-panel …), because
  *     page builders style bare elements globally — Elementor's `.elementor-kit-N button`
  *     is (0,1,1) and beat a lone (0,1,0) class, turning the header buttons into gray
@@ -128,16 +128,16 @@
 }
 
 /* Background */
-.sitestaffr-chat-panel:where([data-ss-background="white"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-background="white"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-background="white"]),
+.sitestaffr-landing-card:where([data-ss-background="white"]) {
 	--ss-surface: #ffffff;
 	--chat-assistant-bg: var(--ss-soft);
 }
 
 /* A 3% wash of the brand reads as warm paper against copper and cool paper against navy,
    and ties the ink and rules to the same hue so nothing looks pasted on. */
-.sitestaffr-chat-panel:where([data-ss-background="tint"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-background="tint"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-background="tint"]),
+.sitestaffr-landing-card:where([data-ss-background="tint"]) {
 	--ss-surface: color-mix(in srgb, var(--ss-accent) 3%, #ffffff);
 	--ss-ink: color-mix(in srgb, var(--ss-accent) 12%, #1d2327);
 	--ss-ink-muted: color-mix(in srgb, var(--ss-accent) 8%, #5c6166);
@@ -148,8 +148,8 @@
 /* Brand wash (#314): the brand carries the whole panel at 11%, not only the header. Ink,
    rules and muted text take the same hue so nothing looks pasted on. Light at any brand,
    which is why it, not Deep, is the colorful preset. */
-.sitestaffr-chat-panel:where([data-ss-background="wash"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-background="wash"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-background="wash"]),
+.sitestaffr-landing-card:where([data-ss-background="wash"]) {
 	--ss-surface: color-mix(in srgb, var(--ss-accent) 11%, #ffffff);
 	--ss-ink: color-mix(in srgb, var(--ss-accent) 14%, #14181c);
 	--ss-ink-muted: color-mix(in srgb, var(--ss-accent) 18%, #454b51);
@@ -161,8 +161,8 @@
 /* On the wash the page behind a brand label is darker than near-white, so the label's
    luminance ceiling drops from 0.16 to 0.11 (the contrast audit measured 4.2:1 on rose). */
 @supports (color: rgb(from red calc(pow(r, 1)) g b)) {
-	.sitestaffr-chat-panel:where([data-ss-background="wash"]:not(.sitestaffr-theme-neon)),
-	.sitestaffr-landing-card:where([data-ss-background="wash"]:not(.sitestaffr-theme-neon)) {
+	.sitestaffr-chat-panel:where([data-ss-background="wash"]),
+	.sitestaffr-landing-card:where([data-ss-background="wash"]) {
 		--ss-accent-text: rgb(from var(--ss-accent)
 			calc(r * pow(min(1, 0.11 / max((0.2126 * pow(r / 255, 2.2) + 0.7152 * pow(g / 255, 2.2) + 0.0722 * pow(b / 255, 2.2)), 0.0001)), 0.4545))
 			calc(g * pow(min(1, 0.11 / max((0.2126 * pow(r / 255, 2.2) + 0.7152 * pow(g / 255, 2.2) + 0.0722 * pow(b / 255, 2.2)), 0.0001)), 0.4545))
@@ -171,15 +171,15 @@
 }
 
 /* Deep (#314): a night version of the brand. The dark-surface rules below do the rest. */
-.sitestaffr-chat-panel:where([data-ss-background="deep"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-background="deep"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-background="deep"]),
+.sitestaffr-landing-card:where([data-ss-background="deep"]) {
 	--ss-surface: color-mix(in srgb, var(--ss-accent) 26%, #101317);
 }
 
 /* The owner's own background (#314). Ink comes from the server (wcag_ink()); this rule
    covers a light color, and a dark one also gets the dark-surface rules below. */
-.sitestaffr-chat-panel:where([data-ss-background="custom"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-background="custom"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-background="custom"]),
+.sitestaffr-landing-card:where([data-ss-background="custom"]) {
 	--ss-surface: var(--ss-bg-custom);
 	--ss-ink: color-mix(in srgb, var(--ss-bg-ink) 90%, var(--ss-bg-custom));
 	--ss-ink-muted: color-mix(in srgb, var(--ss-bg-ink) 66%, var(--ss-bg-custom));
@@ -190,8 +190,8 @@
 /* Any dark surface: light ink, and every fill that sits on the surface becomes a lift of
    it rather than white. The brand as a line or label is pulled toward white, because the
    near-white-tuned --ss-accent-text disappears on dark. */
-.sitestaffr-chat-panel:where([data-ss-surface="dark"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-surface="dark"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-surface="dark"]),
+.sitestaffr-landing-card:where([data-ss-surface="dark"]) {
 	--ss-ink: #f5f3f0;
 	/* 85%, not less: small muted text on a lifted card over a light brand's night surface
 	   measured 3.8:1 at 72% (off-white, gold, yellow). */
@@ -210,14 +210,14 @@
 	--chat-input-border: color-mix(in srgb, #ffffff 20%, var(--ss-surface));
 }
 
-.sitestaffr-chat-panel:where([data-ss-surface="dark"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-textarea::placeholder {
+.sitestaffr-chat-panel:where([data-ss-surface="dark"]) .sitestaffr-chat-textarea::placeholder {
 	color: var(--ss-ink-muted);
 }
 
 
 /* Font: "Match my website" is the page's own cascade, never a detected font. */
-.sitestaffr-chat-panel:where([data-ss-font="site"]:not(.sitestaffr-theme-neon)),
-.sitestaffr-landing-card:where([data-ss-font="site"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-font="site"]),
+.sitestaffr-landing-card:where([data-ss-font="site"]) {
 	--chat-font: inherit;
 }
 
@@ -580,29 +580,29 @@
 }
 
 /* Header: light — the panel's own surface, dark ink, a hairline below. */
-.sitestaffr-chat-panel:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header {
+.sitestaffr-chat-panel:where([data-ss-header="light"]) .sitestaffr-chat-header {
 	background: var(--chat-bg);
 	color: var(--chat-text);
 	border-bottom: 1px solid var(--chat-border);
 	padding: 18px 14px 16px 20px;
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-avatar {
+.sitestaffr-chat-panel:where([data-ss-header="light"]) .sitestaffr-chat-avatar {
 	background: var(--ss-accent);
 	color: var(--ss-on-accent);
 	box-shadow: 0 0 0 3px var(--ss-accent-soft);
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-subtitle {
+.sitestaffr-chat-panel:where([data-ss-header="light"]) .sitestaffr-chat-header-subtitle {
 	color: var(--chat-text-muted);
 	opacity: 1;
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-btn {
+.sitestaffr-chat-panel:where([data-ss-header="light"]) .sitestaffr-chat-header-btn {
 	color: var(--chat-text-muted);
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-btn:hover {
+.sitestaffr-chat-panel:where([data-ss-header="light"]) .sitestaffr-chat-header-btn:hover {
 	background: var(--chat-border);
 	color: var(--chat-text);
 }
@@ -611,18 +611,18 @@
    panel itself is the sheet's color (#327): with the brand behind it, the input pill's
    margin showed the brand and the pill sat on the colored bottom edge. The header paints
    behind the sheet's rounded top corners, so they still show the brand. */
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) {
 	background: var(--ss-surface);
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header {
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) .sitestaffr-chat-header {
 	padding: 20px 14px 34px 18px;
 	background:
 		radial-gradient(90% 160% at 100% 0%, var(--ss-accent-lift) 0%, transparent 60%),
 		linear-gradient(160deg, var(--ss-accent) 0%, var(--ss-accent-deep) 100%);
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-avatar {
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) .sitestaffr-chat-avatar {
 	width: 42px;
 	height: 42px;
 	background: #ffffff;
@@ -633,25 +633,25 @@
 /* The large header's white initial disc used the brand-as-text color, which a dark surface
    pulls toward white: the initial vanished. On dark it becomes a surface disc with ink.
    After the hero avatar rule, which it overrides at equal specificity. */
-.sitestaffr-chat-panel:where([data-ss-surface="dark"][data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-avatar {
+.sitestaffr-chat-panel:where([data-ss-surface="dark"][data-ss-header="hero"]) .sitestaffr-chat-avatar {
 	background: var(--ss-surface);
 	color: var(--ss-ink);
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-title {
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) .sitestaffr-chat-header-title {
 	font-size: 17px;
 	font-weight: 700;
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-messages {
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) .sitestaffr-chat-messages {
 	position: relative;
 	margin-top: -18px;
 	background: var(--ss-surface);
 	border-radius: var(--ss-r) var(--ss-r) 0 0;
 }
 
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-char-count,
-.sitestaffr-chat-panel:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-contact-form {
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) .sitestaffr-chat-char-count,
+.sitestaffr-chat-panel:where([data-ss-header="hero"]) .sitestaffr-contact-form {
 	background: var(--ss-surface);
 }
 
@@ -659,8 +659,8 @@
 /* Header color (#314): the brand header and the large header in the owner's own color. The
    brand tokens are redefined on the header itself, so its gradient, ink and depth all come
    from the custom color; the light header has no fill for a color to go in. */
-.sitestaffr-chat-panel:where([data-ss-header-color="custom"]:not([data-ss-header="light"]):not(.sitestaffr-theme-neon)) .sitestaffr-chat-header,
-.sitestaffr-landing-card:where([data-ss-header-color="custom"]:not([data-ss-header="light"]):not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-header {
+.sitestaffr-chat-panel:where([data-ss-header-color="custom"]:not([data-ss-header="light"])) .sitestaffr-chat-header,
+.sitestaffr-landing-card:where([data-ss-header-color="custom"]:not([data-ss-header="light"])) .sitestaffr-landing-card-header {
 	--ss-accent: var(--ss-header-custom);
 	--ss-on-accent: var(--ss-header-ink);
 	--ss-accent-deep: color-mix(in srgb, var(--ss-header-custom) 84%, var(--ss-header-counter));
@@ -670,7 +670,7 @@
 }
 
 /* Avatar: the business's square icon (Settings → Brand → Icon) instead of its initial. */
-.sitestaffr-chat-panel:where([data-ss-avatar="logo"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-avatar {
+.sitestaffr-chat-panel:where([data-ss-avatar="logo"]) .sitestaffr-chat-avatar {
 	background: #ffffff var(--ss-logo) center / 76% no-repeat;
 	color: transparent;
 	font-size: 0;
@@ -683,12 +683,12 @@
 
 /* Labels: spaced capitals — the AI disclosure becomes a small label ABOVE the name.
    It moves; it never disappears. */
-.sitestaffr-chat-panel:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-identity {
+.sitestaffr-chat-panel:where([data-ss-labels="caps"]) .sitestaffr-chat-header-identity {
 	flex-direction: column-reverse;
 	gap: 6px;
 }
 
-.sitestaffr-chat-panel:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-subtitle {
+.sitestaffr-chat-panel:where([data-ss-labels="caps"]) .sitestaffr-chat-header-subtitle {
 	font-size: 10.5px;
 	font-weight: 600;
 	letter-spacing: 0.22em;
@@ -696,11 +696,11 @@
 	opacity: 1;
 }
 
-.sitestaffr-chat-panel:where([data-ss-labels="caps"][data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-subtitle {
+.sitestaffr-chat-panel:where([data-ss-labels="caps"][data-ss-header="light"]) .sitestaffr-chat-header-subtitle {
 	color: var(--ss-accent-text);
 }
 
-.sitestaffr-chat-panel:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-header-title {
+.sitestaffr-chat-panel:where([data-ss-labels="caps"]) .sitestaffr-chat-header-title {
 	font-size: 19px;
 	font-weight: 500;
 	letter-spacing: 0.01em;
@@ -767,20 +767,20 @@
 }
 
 /* Visitor messages: outlined */
-.sitestaffr-chat-panel:where([data-ss-visitor="outlined"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-message--visitor {
+.sitestaffr-chat-panel:where([data-ss-visitor="outlined"]) .sitestaffr-chat-message--visitor {
 	background: var(--ss-card);
 	color: var(--chat-text);
 	box-shadow: 0 0 0 1px var(--ss-rule), 0 1px 0 1px var(--ss-rule);
 }
 
 /* AI messages: soft gray, no card edge */
-.sitestaffr-chat-panel:where([data-ss-assistant="soft"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-message--assistant {
+.sitestaffr-chat-panel:where([data-ss-assistant="soft"]) .sitestaffr-chat-message--assistant {
 	background: var(--ss-soft);
 	box-shadow: none;
 }
 
 /* AI messages: plain — text on the page with a hairline of brand beside it. */
-.sitestaffr-chat-panel:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-message--assistant {
+.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-message--assistant {
 	background: transparent;
 	box-shadow: none;
 	border-radius: 0;
@@ -789,7 +789,7 @@
 	max-width: 88%;
 }
 
-.sitestaffr-chat-panel:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-messages {
+.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-messages {
 	padding: 22px 20px;
 	gap: 16px;
 }
@@ -798,24 +798,24 @@
    Visitor: the brand, or the owner's own color. AI: neutral (the shape's own fill), a
    tint of the brand, or the owner's own color. A plain AI message has no bubble to fill,
    so the AI color leaves it alone. */
-.sitestaffr-chat-panel:where([data-ss-visitor-color="custom"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-visitor-color="custom"]) {
 	--chat-visitor-bg: var(--ss-visitor-custom);
 	--chat-visitor-text: var(--ss-visitor-ink);
 }
 
-.sitestaffr-chat-panel:where([data-ss-ai-color="brand"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-ai-color="brand"]:not([data-ss-assistant="plain"])) {
 	--chat-assistant-bg: color-mix(in srgb, var(--ss-accent) 14%, #ffffff);
 	--ss-soft: var(--chat-assistant-bg);
 	--chat-assistant-text: #14181c;
 }
 
-.sitestaffr-chat-panel:where([data-ss-ai-color="brand"][data-ss-surface="dark"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-ai-color="brand"][data-ss-surface="dark"]:not([data-ss-assistant="plain"])) {
 	--chat-assistant-bg: color-mix(in srgb, var(--ss-accent) 30%, #15181c);
 	--ss-soft: var(--chat-assistant-bg);
 	--chat-assistant-text: #f5f3f0;
 }
 
-.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) {
+.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]:not([data-ss-assistant="plain"])) {
 	--chat-assistant-bg: var(--ss-ai-custom);
 	--ss-soft: var(--ss-ai-custom);
 	--chat-assistant-text: var(--ss-ai-ink);
@@ -823,14 +823,80 @@
 
 /* On a filled AI bubble, the link underline and the typing dots take the bubble's own ink,
    not the brand: a bubble filled with a brand-like color hid both. */
-.sitestaffr-chat-panel:where([data-ss-ai-color="brand"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) .sitestaffr-chat-message--assistant a,
-.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) .sitestaffr-chat-message--assistant a {
+.sitestaffr-chat-panel:where([data-ss-ai-color="brand"]:not([data-ss-assistant="plain"])) .sitestaffr-chat-message--assistant a,
+.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]:not([data-ss-assistant="plain"])) .sitestaffr-chat-message--assistant a {
 	text-decoration-color: currentColor;
 }
 
-.sitestaffr-chat-panel:where([data-ss-ai-color="brand"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) .sitestaffr-chat-typing-dot,
-.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]:not([data-ss-assistant="plain"]):not(.sitestaffr-theme-neon)) .sitestaffr-chat-typing-dot {
+.sitestaffr-chat-panel:where([data-ss-ai-color="brand"]:not([data-ss-assistant="plain"])) .sitestaffr-chat-typing-dot,
+.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]:not([data-ss-assistant="plain"])) .sitestaffr-chat-typing-dot {
 	background: var(--chat-assistant-text);
+}
+
+/* Every color control does something with every shape (#332). Where a shape has no fill —
+   a light header, an outlined visitor bubble, a plain AI message — its color is the line.
+   --ss-<name>-text is the server's text-safe step of an owner color (text_step()); on a
+   dark surface the color is lifted toward white instead, as --ss-accent-text is. */
+.sitestaffr-chat-panel,
+.sitestaffr-landing-card {
+	--ss-header-line: var(--ss-accent-text);
+	--ss-visitor-line: var(--ss-accent-text);
+	--ss-ai-line: var(--ss-accent-text);
+}
+
+.sitestaffr-chat-panel:where([data-ss-ai-color="neutral"]) {
+	--ss-ai-line: var(--ss-ink-muted);
+}
+
+.sitestaffr-chat-panel:where([data-ss-header-color="custom"]),
+.sitestaffr-landing-card:where([data-ss-header-color="custom"]) {
+	--ss-header-line: var(--ss-header-text);
+}
+
+.sitestaffr-chat-panel:where([data-ss-visitor-color="custom"]) {
+	--ss-visitor-line: var(--ss-visitor-text);
+}
+
+.sitestaffr-chat-panel:where([data-ss-ai-color="custom"]) {
+	--ss-ai-line: var(--ss-ai-text);
+}
+
+.sitestaffr-chat-panel:where([data-ss-header-color="custom"][data-ss-surface="dark"]),
+.sitestaffr-landing-card:where([data-ss-header-color="custom"][data-ss-surface="dark"]) {
+	--ss-header-line: color-mix(in srgb, var(--ss-header-custom) 32%, #ffffff);
+}
+
+.sitestaffr-chat-panel:where([data-ss-visitor-color="custom"][data-ss-surface="dark"]) {
+	--ss-visitor-line: color-mix(in srgb, var(--ss-visitor-custom) 32%, #ffffff);
+}
+
+.sitestaffr-chat-panel:where([data-ss-ai-color="custom"][data-ss-surface="dark"]) {
+	--ss-ai-line: color-mix(in srgb, var(--ss-ai-custom) 32%, #ffffff);
+}
+
+/* Light header: the line under it, and the initial, wear the header color. */
+.sitestaffr-chat-panel:where([data-ss-header="light"]) .sitestaffr-chat-header {
+	border-bottom: 2px solid var(--ss-header-line);
+}
+
+.sitestaffr-chat-panel:where([data-ss-header="light"][data-ss-header-color="custom"]) .sitestaffr-chat-avatar {
+	background: var(--ss-header-custom);
+	color: var(--ss-header-ink);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ss-header-custom) 22%, transparent);
+}
+
+.sitestaffr-chat-panel:where([data-ss-labels="caps"][data-ss-header="light"]) .sitestaffr-chat-header-subtitle {
+	color: var(--ss-header-line);
+}
+
+/* Outlined visitor bubble: the outline is the visitor color. */
+.sitestaffr-chat-panel:where([data-ss-visitor="outlined"]) .sitestaffr-chat-message--visitor {
+	box-shadow: 0 0 0 1px var(--ss-visitor-line), 0 1px 0 1px var(--ss-visitor-line);
+}
+
+/* Plain AI message: the line beside it is the AI color — gray for Neutral. */
+.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-message--assistant {
+	border-left-color: var(--ss-ai-line);
 }
 
 /* Markdown rendering inside assistant bubbles */
@@ -919,12 +985,12 @@
 	animation-delay: 0.3s;
 }
 
-.sitestaffr-chat-panel:where([data-ss-assistant="soft"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-typing {
+.sitestaffr-chat-panel:where([data-ss-assistant="soft"]) .sitestaffr-chat-typing {
 	background: var(--ss-soft);
 	box-shadow: none;
 }
 
-.sitestaffr-chat-panel:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-typing {
+.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-typing {
 	background: transparent;
 	box-shadow: none;
 	border-radius: 0;
@@ -970,6 +1036,9 @@
 
 /* One field with the send button inside it, rather than a box beside a button. */
 .sitestaffr-chat-input-area {
+	/* Positioned so it paints after the message list (itself positioned, with a background),
+	   which otherwise covered the top of the focus ring. */
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -1066,7 +1135,7 @@
 
 /* Under a plain, editorial look the input is a ruled line across the foot of the
    panel, not a floating pill. */
-.sitestaffr-chat-panel:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-input-area {
+.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-input-area {
 	margin: 0;
 	padding: 12px 12px 12px 18px;
 	border: none;
@@ -1076,7 +1145,7 @@
 	box-shadow: none;
 }
 
-.sitestaffr-chat-panel:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-chat-send-btn {
+.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-send-btn {
 	width: 42px;
 	height: 42px;
 	box-shadow: none;
@@ -1087,69 +1156,69 @@
    =========================== */
 
 /* Light / Airy chooser: the panel's surface, the question in ink. */
-.sitestaffr-landing-card:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-header {
+.sitestaffr-landing-card:where([data-ss-header="light"]) .sitestaffr-landing-card-header {
 	background: transparent;
 	color: var(--chat-text);
 	padding-bottom: 8px;
 }
 
-.sitestaffr-landing-card:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-eyebrow {
-	color: var(--chat-text);
+.sitestaffr-landing-card:where([data-ss-header="light"]) .sitestaffr-landing-card-eyebrow {
+	color: var(--ss-header-line);
 	opacity: 1;
 }
 
-.sitestaffr-landing-card:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-header p {
+.sitestaffr-landing-card:where([data-ss-header="light"]) .sitestaffr-landing-card-header p {
 	color: var(--chat-text-muted);
 	opacity: 1;
 }
 
 /* The close button's own rule comes later in this file, so the light header hands it a
    color through a variable rather than competing with it on specificity. */
-.sitestaffr-landing-card:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) {
+.sitestaffr-landing-card:where([data-ss-header="light"]) {
 	--ss-close-color: var(--chat-text-muted);
 	--ss-close-hover: var(--chat-border);
 }
 
-.sitestaffr-landing-card:where([data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-tiles {
+.sitestaffr-landing-card:where([data-ss-header="light"]) .sitestaffr-landing-card-tiles {
 	padding-top: 12px;
 }
 
 /* Hero chooser: a large brand area with the choices lifted over its edge. */
-.sitestaffr-landing-card:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-header {
+.sitestaffr-landing-card:where([data-ss-header="hero"]) .sitestaffr-landing-card-header {
 	padding: 24px 56px 58px 22px;
 	background:
 		radial-gradient(90% 160% at 100% 0%, var(--ss-accent-lift) 0%, transparent 60%),
 		linear-gradient(160deg, var(--ss-accent) 0%, var(--ss-accent-deep) 100%);
 }
 
-.sitestaffr-landing-card:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-header h3 {
+.sitestaffr-landing-card:where([data-ss-header="hero"]) .sitestaffr-landing-card-header h3 {
 	font-size: 24px;
 	letter-spacing: -0.02em;
 }
 
-.sitestaffr-landing-card:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-tiles {
+.sitestaffr-landing-card:where([data-ss-header="hero"]) .sitestaffr-landing-card-tiles {
 	position: relative;
 	margin-top: -38px;
 	padding-top: 0;
 }
 
-.sitestaffr-landing-card:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile {
+.sitestaffr-landing-card:where([data-ss-header="hero"]) .sitestaffr-landing-tile {
 	border-color: transparent;
 	box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(15, 23, 42, 0.05);
 }
 
-.sitestaffr-landing-card:where([data-ss-header="hero"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-icon {
+.sitestaffr-landing-card:where([data-ss-header="hero"]) .sitestaffr-landing-tile-icon {
 	background: var(--ss-accent);
 	color: var(--ss-on-accent);
 }
 
 /* Plain assistant = an index of choices ruled with hairlines, not two cards. */
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-tiles {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-card-tiles {
 	gap: 0;
 	padding: 4px 0 8px;
 }
 
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-tile {
 	background: transparent;
 	border: none;
 	border-top: 1px solid var(--chat-border);
@@ -1161,31 +1230,31 @@
 
 /* Without its card, the caption sits on the panel's gray, where the muted ink measured
    4.44:1 (#327 audit). A step toward the main ink clears AA on light and dark alike. */
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-desc {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-tile-desc {
 	color: color-mix(in srgb, var(--chat-text-muted) 80%, var(--chat-text));
 }
 
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile:hover {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-tile:hover {
 	background: color-mix(in srgb, var(--ss-accent) 6%, transparent);
 }
 
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-icon {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-tile-icon {
 	width: 28px;
 	height: 28px;
 	background: transparent;
 	color: var(--ss-accent-text);
 }
 
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-icon svg {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-tile-icon svg {
 	stroke-width: 1.5;
 }
 
-.sitestaffr-landing-card:where([data-ss-assistant="plain"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-chevron {
+.sitestaffr-landing-card:where([data-ss-assistant="plain"]) .sitestaffr-landing-tile-chevron {
 	color: var(--ss-accent-text);
 }
 
 /* Labels: spaced capitals on the chooser */
-.sitestaffr-landing-card:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-eyebrow {
+.sitestaffr-landing-card:where([data-ss-labels="caps"]) .sitestaffr-landing-card-eyebrow {
 	font-size: 10.5px;
 	font-weight: 600;
 	letter-spacing: 0.22em;
@@ -1193,24 +1262,24 @@
 	margin-bottom: 12px;
 }
 
-.sitestaffr-landing-card:where([data-ss-labels="caps"][data-ss-header="light"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-eyebrow {
-	color: var(--ss-accent-text);
+.sitestaffr-landing-card:where([data-ss-labels="caps"][data-ss-header="light"]) .sitestaffr-landing-card-eyebrow {
+	color: var(--ss-header-line);
 }
 
-.sitestaffr-landing-card:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-card-header h3 {
+.sitestaffr-landing-card:where([data-ss-labels="caps"]) .sitestaffr-landing-card-header h3 {
 	font-size: 22px;
 	font-weight: 400;
 	letter-spacing: 0.005em;
 }
 
-.sitestaffr-landing-card:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-label {
+.sitestaffr-landing-card:where([data-ss-labels="caps"]) .sitestaffr-landing-tile-label {
 	font-size: 12px;
 	font-weight: 600;
 	letter-spacing: 0.2em;
 	text-transform: uppercase;
 }
 
-.sitestaffr-landing-card:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-landing-tile-desc {
+.sitestaffr-landing-card:where([data-ss-labels="caps"]) .sitestaffr-landing-tile-desc {
 	font-size: 14px;
 }
 
@@ -1290,6 +1359,12 @@
 	 * --ss-vv-height / --ss-vv-top are published by VisualViewportSync in
 	 * sitestaffr-widget.js. The fallbacks reproduce the old full-height behavior
 	 * exactly, so a browser without visualViewport is no worse off than before.
+	 *
+	 * The chooser is full screen, like the chat window, and only its close button closes it
+	 * (Mario, 2026-10-10: on a phone everything chat-related is full view). Its content used
+	 * to be centered in that full height, so the brand band floated mid-page under an empty
+	 * top with the close button stranded above it. Now the band fills the top of the screen
+	 * with its words at its foot, and the choices sit right under them.
 	 */
 	.sitestaffr-chat-panel,
 	.sitestaffr-landing-card {
@@ -1303,10 +1378,63 @@
 		border-radius: 0;
 	}
 
+	/*
+	 * With the keyboard up the page behind showed through below the panel (Mario's phone,
+	 * 2026-10-11). The browser pans and resizes the visible area in steps the viewport sync
+	 * can only follow a frame late, and some phones keep a strip it never reports. Two guards
+	 * make that strip invisible whatever its cause: the page stops scrolling under an open
+	 * panel, and the panel paints its own background past every edge.
+	 */
+	html:has(.sitestaffr-chat-panel.is-open),
+	html:has(.sitestaffr-landing-card.is-open),
+	html:has(.sitestaffr-chat-panel.is-open) body,
+	html:has(.sitestaffr-landing-card.is-open) body {
+		overflow: hidden !important;
+		overscroll-behavior: none;
+	}
+
+	.sitestaffr-chat-panel.is-open,
+	.sitestaffr-landing-card.is-open {
+		box-shadow: 0 0 0 100vmax var(--chat-bg);
+	}
+
 	.sitestaffr-landing-card {
 		display: flex;
 		flex-direction: column;
-		justify-content: center;
+		overflow-y: auto;
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+	}
+
+	/* A light header has no band to fill the top with, so it keeps its own height. */
+	.sitestaffr-landing-card:not([data-ss-header="light"]) .sitestaffr-landing-card-header {
+		flex: 0 0 auto;
+		min-height: 38%;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		box-sizing: border-box;
+	}
+
+	/* 16px or more: iOS Safari zooms the whole page into any smaller field the moment it is
+	   tapped, and leaves it zoomed after the keyboard closes. */
+	.sitestaffr-chat-panel .sitestaffr-chat-textarea {
+		font-size: 16px;
+	}
+
+	/* Clear the home indicator on a site that draws under it (viewport-fit=cover). */
+	.sitestaffr-chat-input-area {
+		margin-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+	}
+
+	/* With the keyboard up the home indicator is under the keyboard, but iOS still reports its
+	   inset, which left a band of empty space between the field and the keyboard. */
+	html[data-ss-keyboard] .sitestaffr-chat-input-area {
+		margin-bottom: 10px;
+	}
+
+	/* Scrolling to the end of the conversation must not carry on into the page behind. */
+	.sitestaffr-chat-messages {
+		overscroll-behavior: contain;
 	}
 }
 

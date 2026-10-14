@@ -581,13 +581,17 @@
  */
 .sitestaffr-button-container .sitestaffr-onboarding-card {
 	border-radius: min(var(--ss-corners, 12px), 20px);
+	/* The form is part of the chat window, so its accent is Settings → Brand (#331), not the
+	   button's own background: a dark Neon button made every accent in it navy. Every
+	   --widget-bg-color read in this file is inside the card. */
+	--widget-bg-color: var(--ss-brand, #1FB6CC);
 }
 
 .sitestaffr-button-container:where([data-ss-font="standard"]) .sitestaffr-onboarding-card {
 	font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-.sitestaffr-button-container:where([data-ss-labels="caps"]:not(.sitestaffr-theme-neon)) .sitestaffr-onboarding-card > h3 {
+.sitestaffr-button-container:where([data-ss-labels="caps"]) .sitestaffr-onboarding-card > h3 {
 	font-size: 12px;
 	font-weight: 600;
 	letter-spacing: 0.2em;

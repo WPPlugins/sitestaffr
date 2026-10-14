@@ -1,11 +1,11 @@
 /**
  * SiteStaffr Neon Style
  *
- * A skin for the widget launcher and chat panel: a lit edge over a flat surface,
+ * A skin for the widget launcher and the in-page button: a lit edge over a flat surface,
  * with a halo outside and in. Selected as a STYLE PRESET, and every color in it
  * belongs to the owner.
  *
- * Layered on top of sitestaffr-widget.css + sitestaffr-chat-panel.css. It only
+ * Layered on top of sitestaffr-widget.css + sitestaffr-button-widget.css. It only
  * re-declares design tokens those files already read, and adds glow. No markup
  * changes, no JS behavior changes.
  *
@@ -19,9 +19,10 @@
  * be dark, only its own surface to be darker than its own glow — and both of those
  * are now the owner's to set.
  *
- * Scope: `sitestaffr-theme-neon` is applied to each widget root. The launcher,
- * the landing card and the chat panel are three separate fixed elements appended
- * to <body>, so each is classed independently rather than inheriting.
+ * Scope: `sitestaffr-theme-neon` is applied to each widget root, and to nothing
+ * else. The chat window (chooser, panel, contact form, guided form) is styled by
+ * the Chat Window settings alone (#331): it used to take this skin, and with it
+ * the launcher's glow, so a black glow made a black chat.
  *
  * @package    SiteStaffr
  * @since      1.43.0
@@ -191,284 +192,13 @@
 }
 
 /* ===========================
-   PANEL + LANDING CARD TOKENS
-   =========================== */
-
-/* Everything below is a token override — the panel CSS already reads these.
-   --ss-r is pinned too: Neon owns its whole skin, so the Chat Window corner setting
-   (#236, carried as --ss-corners) must not square off or over-round a Neon panel. */
-.sitestaffr-theme-neon.sitestaffr-chat-panel,
-.sitestaffr-theme-neon.sitestaffr-landing-card {
-	--ss-r: 14px;
-	--chat-primary: var(--neon);
-	--chat-primary-hover: var(--neon);
-	--chat-text-on-primary: #06222b;
-	--chat-bg: var(--neon-surface);
-	--chat-border: rgba(var(--neon-rgb), 0.22);
-	--chat-text: var(--neon-ink);
-	--chat-text-muted: var(--neon-ink-muted);
-	--chat-visitor-bg: rgba(var(--neon-rgb), 0.16);
-	--chat-visitor-text: var(--neon-ink);
-	--chat-assistant-bg: var(--neon-surface-2);
-	--chat-assistant-text: var(--neon-ink);
-	--chat-input-bg: var(--neon-surface-2);
-	--chat-input-border: rgba(var(--neon-rgb), 0.3);
-
-	border: 1px solid var(--neon-line);
-	box-shadow:
-		0 0 0 1px rgba(var(--neon-rgb), 0.18),
-		0 0 14px rgba(var(--neon-rgb), 0.4),
-		0 0 48px 6px rgba(var(--neon-rgb), 0.2),
-		0 20px 60px rgba(0, 0, 0, 0.6);
-}
-
-/* A glowing rule reads as neon; a solid bar of brand color reads as a toy. */
-.sitestaffr-theme-neon .sitestaffr-chat-header {
-	background: linear-gradient(180deg, rgba(var(--neon-rgb), 0.14), rgba(var(--neon-rgb), 0.03));
-	color: var(--neon-ink);
-	border-bottom: 1px solid rgba(var(--neon-rgb), 0.35);
-	box-shadow: 0 1px 12px rgba(var(--neon-rgb), 0.25);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-header-title {
-	text-shadow: 0 0 10px rgba(var(--neon-rgb), 0.55);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-header-btn {
-	color: var(--neon-ink);
-}
-
-/* Message bubbles */
-.sitestaffr-theme-neon .sitestaffr-chat-message--visitor {
-	border: 1px solid var(--neon-line);
-	box-shadow:
-		0 0 10px rgba(var(--neon-rgb), 0.22),
-		inset 0 0 var(--neon-blur-inset) rgba(var(--neon-rgb), 0.08);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-message--assistant {
-	border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-message--assistant code {
-	background: rgba(var(--neon-rgb), 0.14);
-	color: var(--neon-text);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-message--assistant a {
-	color: var(--neon-text);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-messages::-webkit-scrollbar-thumb {
-	background: rgba(var(--neon-rgb), 0.3);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-typing {
-	border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-typing-dot {
-	background: var(--neon);
-	box-shadow: 0 0 6px rgba(var(--neon-rgb), 0.7);
-}
-
-/* Input */
-.sitestaffr-theme-neon .sitestaffr-chat-input-area {
-	background: rgba(8, 20, 28, 0.9);
-	border-top: 1px solid rgba(var(--neon-rgb), 0.22);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-textarea {
-	color: var(--neon-ink);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-textarea::placeholder {
-	color: var(--neon-ink-muted);
-}
-
-.sitestaffr-theme-neon .sitestaffr-chat-textarea:focus {
-	border-color: var(--neon);
-	box-shadow: 0 0 0 1px var(--neon-dim), 0 0 14px rgba(var(--neon-rgb), 0.28);
-}
-
-.sitestaffr-theme-neon.sitestaffr-chat-panel .sitestaffr-chat-send-btn {
-	background: var(--neon);
-	color: #06222b;
-	box-shadow: 0 0 14px rgba(var(--neon-rgb), 0.55);
-}
-
-.sitestaffr-theme-neon.sitestaffr-chat-panel .sitestaffr-chat-send-btn:hover {
-	box-shadow: 0 0 20px rgba(var(--neon-rgb), 0.75);
-}
-
-/* ===========================
-   LANDING CARD HEADER
-   =========================== */
-
-/* The base chooser (#236) paints its question on a band of the brand color with
-   text-on-brand ink. Under Neon both halves of that are wrong at once: the "brand"
-   here is the dark surface, and --chat-text-on-primary is the dark ink meant for the
-   lit send button — dark on dark, found by Mario on the live sandbox. The header gets
-   the same lit-rule treatment as the chat header instead, in the surface's own ink. */
-.sitestaffr-theme-neon .sitestaffr-landing-card-header {
-	background: linear-gradient(180deg, rgba(var(--neon-rgb), 0.12), rgba(var(--neon-rgb), 0.02));
-	color: var(--neon-ink);
-	border-bottom: 1px solid rgba(var(--neon-rgb), 0.25);
-}
-
-.sitestaffr-theme-neon .sitestaffr-landing-card-header h3 {
-	color: var(--neon-ink);
-	text-shadow: 0 0 10px rgba(var(--neon-rgb), 0.45);
-}
-
-.sitestaffr-theme-neon .sitestaffr-landing-card-header p {
-	color: var(--neon-ink-muted);
-	opacity: 1;
-}
-
-.sitestaffr-theme-neon .sitestaffr-landing-card-eyebrow {
-	color: var(--neon-text);
-	opacity: 1;
-}
-
-/* ===========================
-   LANDING CARD TILES
-   =========================== */
-
-.sitestaffr-theme-neon .sitestaffr-landing-tile {
-	background: var(--neon-surface-2);
-	border: 1px solid rgba(var(--neon-rgb), 0.25);
-}
-
-.sitestaffr-theme-neon .sitestaffr-landing-tile:hover {
-	background: rgba(var(--neon-rgb), 0.1);
-	border-color: var(--neon);
-	box-shadow: 0 0 18px rgba(var(--neon-rgb), 0.3);
-}
-
-.sitestaffr-theme-neon .sitestaffr-landing-tile-icon {
-	background: rgba(var(--neon-rgb), 0.14);
-	border: 1px solid var(--neon-line);
-	color: var(--neon);
-	box-shadow: inset 0 0 var(--neon-blur-inset) rgba(var(--neon-rgb), 0.2);
-}
-
-.sitestaffr-theme-neon .sitestaffr-landing-card-close {
-	color: var(--neon-ink-muted);
-}
-
-/* ===========================
-   GUIDED FORM MODAL (#249)
-   ===========================
-
-   Neon is the one preset that survives to render time, so it is the one that has to reach the
-   form modal. Everything here is a token read — no new colour is decided in this file.
-
-   ⚠️ A DESCENDANT selector, unlike the panel and landing card above, which carry
-   `.sitestaffr-theme-neon` on themselves. The class sits on `.sitestaffr-button-container` and
-   the modal is its child (it stays nested so it keeps inheriting the button's inline
-   custom properties — see public/css/sitestaffr-button-widget.css). */
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-card {
-	background: var(--neon-surface);
-	border: 1px solid var(--neon-line);
-	color: var(--neon-ink);
-	/* ⚠️ No scrim here. The backdrop was briefly a `0 0 0 100vmax` spread shadow on the card,
-	   and this rule still carried its own copy after the base stylesheet moved to a real
-	   backdrop element — which stacked BOTH under Neon and dimmed the page twice. */
-	box-shadow:
-		0 18px 50px rgba(0, 0, 0, 0.45),
-		inset 0 0 var(--neon-blur-inset) rgba(var(--neon-rgb), 0.28);
-}
-
-/* The backdrop element itself. Without this a dark Neon widget is dimmed with the neutral
-   grey scrim, which is the "reads as a bug" case the old rule existed to avoid. */
-.sitestaffr-theme-neon .sitestaffr-onboarding-backdrop {
-	background: rgba(3, 12, 17, 0.62);
-	backdrop-filter: blur(2px);
-}
-
-/* The dismiss control is near-black by default — invisible on Neon's dark surface. */
-.sitestaffr-theme-neon .sitestaffr-onboarding-close {
-	color: var(--neon-ink-muted);
-}
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-close:hover,
-.sitestaffr-theme-neon .sitestaffr-onboarding-close:focus-visible {
-	background: rgba(var(--neon-rgb), 0.14);
-	color: var(--neon-ink);
-}
-
-/* `> h3` for the same reason as the base stylesheet: the completion title is an `h3` inside the
-   panel, and matching it by descent would outrank its own rule. Here it happens to want the same
-   colour and is named on the next line anyway — scoped so it stays that way by intent rather
-   than by luck. */
-.sitestaffr-theme-neon .sitestaffr-onboarding-card > h3,
-.sitestaffr-theme-neon .sitestaffr-onboarding-success__title {
-	color: var(--neon-text);
-}
-
-/* The live-state strip (#287). Its default surface is a light grey wash, which on Neon's dark
-   modal reads as a hole punched in the card. The graphic takes the glow rather than the flat
-   `--widget-bg-color`, for the same reason the heading does: on Neon the glow IS the brand
-   colour, and the raw accent beside it looks like a second, wrong one. */
-.sitestaffr-theme-neon .sitestaffr-onboarding-status {
-	background: var(--neon-surface-2);
-}
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-status__label {
-	color: var(--neon-ink);
-}
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-status__wave span,
-.sitestaffr-theme-neon .sitestaffr-onboarding-status__dots span {
-	background: var(--neon);
-}
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-field {
-	border-bottom-color: var(--neon-hairline);
-}
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-label {
-	color: var(--neon-ink);
-}
-
-.sitestaffr-theme-neon .sitestaffr-onboarding-value {
-	color: var(--neon-ink-muted);
-}
-
-/* ===========================
-   CONTACT FORM
-   =========================== */
-
-.sitestaffr-theme-neon .sitestaffr-contact-input,
-.sitestaffr-theme-neon .sitestaffr-contact-textarea {
-	background: var(--neon-surface-2);
-	border-color: rgba(var(--neon-rgb), 0.3);
-	color: var(--neon-ink);
-}
-
-.sitestaffr-theme-neon .sitestaffr-contact-input::placeholder,
-.sitestaffr-theme-neon .sitestaffr-contact-textarea::placeholder {
-	color: var(--neon-ink-muted);
-}
-
-.sitestaffr-theme-neon .sitestaffr-contact-input:focus,
-.sitestaffr-theme-neon .sitestaffr-contact-textarea:focus {
-	border-color: var(--neon);
-	box-shadow: 0 0 var(--neon-blur-near) rgba(var(--neon-rgb), 0.25);
-}
-
-/* ===========================
    ACCESSIBILITY
    =========================== */
 
 /* Glow is decoration. Drop it when the reader has asked for firmer edges, and
    lift the muted text so it still clears contrast without the halo. */
 @media (prefers-contrast: more) {
-	.sitestaffr-theme-neon .sitestaffr-widget-button,
-	.sitestaffr-theme-neon.sitestaffr-chat-panel,
-	.sitestaffr-theme-neon.sitestaffr-landing-card {
+	.sitestaffr-theme-neon .sitestaffr-widget-button {
 		box-shadow: none;
 	}
 

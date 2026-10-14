@@ -211,8 +211,20 @@ class SiteStaffr_Billing_State {
 	/**
 	 * Check if subscription status indicates an inactive plan.
 	 *
+	 * This answers one question: has the customer lost the subscription that text chat and the
+	 * widget hang off? It does NOT answer "are the voice minutes spent?" — that is
+	 * voice_exhausted(). The two are independent gates (middleware billing-entitlement-model,
+	 * "Product gates are independent"): `checkEntitlement()` applies the seconds pool to the
+	 * voice channel only and keeps text entitled on a zero balance (`non_voice_channel`).
+	 * Reading "active with 0 seconds" as inactive turned a paying site's widget into a bare
+	 * contact form (plugin #362).
+	 *
+	 * Mirrors `checkEntitlement()` for the text channel, as far as the cache can tell. One known
+	 * gap, deliberately conservative: `past_due` is entitled inside a plan-specific grace window
+	 * the cache does not carry, so it reads inactive here.
+	 *
 	 * @since 1.13.11
-	 * @return bool True if plan is inactive (trial expired, canceled, unpaid, past due).
+	 * @return bool True if plan is inactive (trial expired, canceled with no add-on minutes, unpaid, past due).
 	 */
 	public static function is_subscription_inactive() {
 		$cache = self::get_cache();
@@ -226,6 +238,12 @@ class SiteStaffr_Billing_State {
 
 		$status = isset( $cache['subscription_status'] ) ? $cache['subscription_status'] : '';
 
+		// A canceled plan that still holds purchased add-on minutes is entitled on every
+		// channel ("addon_minutes" in checkEntitlement()). Without any, it is inactive.
+		if ( 'canceled' === $status && isset( $cache['addon_seconds_remaining'] ) && (int) $cache['addon_seconds_remaining'] > 0 ) {
+			return false;
+		}
+
 		$inactive_statuses = array( 'trial_expired', 'canceled', 'unpaid', 'past_due' );
 		if ( in_array( $status, $inactive_statuses, true ) ) {
 			return true;
@@ -234,14 +252,6 @@ class SiteStaffr_Billing_State {
 		if ( 'trial_active' === $status && ! empty( $cache['trial_expires_at'] ) ) {
 			$expires = strtotime( $cache['trial_expires_at'] );
 			if ( false !== $expires && time() > $expires ) {
-				return true;
-			}
-		}
-
-		if ( 'active' === $status ) {
-			$included = isset( $cache['included_seconds_remaining'] ) ? (int) $cache['included_seconds_remaining'] : -1;
-			$addon    = isset( $cache['addon_seconds_remaining'] ) ? (int) $cache['addon_seconds_remaining'] : -1;
-			if ( $included >= 0 && $addon >= 0 && ( $included + $addon ) === 0 ) {
 				return true;
 			}
 		}

@@ -47,7 +47,9 @@ class SiteStaffr_Agent_Health_Alerts {
 	const STATE_TRIAL = 'trial';
 
 	/**
-	 * Subscription is fine; the minutes for this cycle are used up.
+	 * Retired in plugin #362: evaluate() no longer returns it, because spent voice minutes do not
+	 * stop the agent answering. The value stays so a site whose stored last cause is 'minutes'
+	 * resolves to one all-clear through decide(), after which the stored cause is cleared.
 	 *
 	 * @var string
 	 */
@@ -104,6 +106,9 @@ class SiteStaffr_Agent_Health_Alerts {
 	 * paused — it only splits that method's single "inactive" answer by cause,
 	 * because the remedy differs per cause.
 	 *
+	 * Spent voice minutes are healthy here too (plugin #362): text chat keeps answering, and the
+	 * voice depletion email already covers voice running out.
+	 *
 	 * Anything unreadable returns healthy. A false alert tells a paying customer
 	 * their agent is down when it is not, which costs more than a late one.
 	 *
@@ -156,15 +161,9 @@ class SiteStaffr_Agent_Health_Alerts {
 			}
 		}
 
-		if ( 'active' === $status ) {
-			// -1 means "not reported". Absent seconds must never be read as zero,
-			// or a cache that simply omits the field reports a false outage.
-			$included = isset( $cache['included_seconds_remaining'] ) ? (int) $cache['included_seconds_remaining'] : -1;
-			$addon    = isset( $cache['addon_seconds_remaining'] ) ? (int) $cache['addon_seconds_remaining'] : -1;
-			if ( $included >= 0 && $addon >= 0 && 0 === ( $included + $addon ) ) {
-				return self::STATE_MINUTES;
-			}
-		}
+		// An active plan at zero voice seconds is healthy here (plugin #362). Text chat keeps
+		// answering, so "your agent has stopped answering" would be false. The voice depletion
+		// email, the header banner and the dashboard row already tell the owner voice ran out.
 
 		return self::STATE_HEALTHY;
 	}

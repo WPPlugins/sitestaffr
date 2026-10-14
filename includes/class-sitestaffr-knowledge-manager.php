@@ -585,8 +585,13 @@ class SiteStaffr_Knowledge_Manager {
         $tokens = array_slice( array_values( array_unique( $tokens ) ), 0, 6 );
         if ( empty( $tokens ) ) return array();
 
+        // ⚠️ Values go in the order the placeholders appear in the SQL: the LIKE terms (in the
+        // SELECT), then the table, then the WHERE values, then the limit. They were collected as
+        // table, source, terms, so the table name was bound to the first LIKE and a search term
+        // became the table ("Table '%tek%' doesn't exist", sandbox 2026-10-13). Every search
+        // that fell back here came back empty from 1.42.0 on.
         $score_sql = array();
-        $params    = array( $table );
+        $params    = array();
         foreach ( $tokens as $t ) {
             $like = '%' . $wpdb->esc_like( $t ) . '%';
             $score_sql[] = '(CASE WHEN LOWER(CONCAT_WS(" ", chunk_title, chunk_text)) LIKE %s THEN 1 ELSE 0 END)';
@@ -594,13 +599,14 @@ class SiteStaffr_Knowledge_Manager {
         }
         $score_expr = '(' . implode( ' + ', $score_sql ) . ')';
 
+        $params[] = $table;
         if ( $post_id ) {
             $where_clause = 'WHERE post_id = %d AND source != %s HAVING hits > 0';
-            array_splice( $params, 1, 0, array( $post_id, self::SOURCE_PAGE_CARD ) );
+            $params[]     = $post_id;
         } else {
             $where_clause = 'WHERE source != %s HAVING hits > 0';
-            array_splice( $params, 1, 0, array( self::SOURCE_PAGE_CARD ) );
         }
+        $params[] = self::SOURCE_PAGE_CARD;
         $params[] = $limit;
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber

@@ -26,10 +26,11 @@ if ( ! class_exists( 'SiteStaffr_Widget_Settings_Provider' ) ) {
 }
 
 $sitestaffr_chat        = SiteStaffr_Widget_Settings_Provider::chat_style( $settings );
-$sitestaffr_chat_preset = isset( $settings['chat_preset'] ) ? sanitize_key( $settings['chat_preset'] ) : 'signature';
+// The preset the owner started from and what they changed since (#332).
+$sitestaffr_chat_state  = SiteStaffr_Widget_Settings_Provider::chat_preset_state( $settings );
+$sitestaffr_chat_preset = $sitestaffr_chat_state['preset'];
 $sitestaffr_chat_title  = SiteStaffr_Widget_Settings_Provider::chat_title();
-$sitestaffr_chat_brand  = SiteStaffr_Brand::section_color( $settings, 'fixed' );
-$sitestaffr_chat_neon   = isset( $settings['fixed_preset'] ) && 'neon' === $settings['fixed_preset'];
+$sitestaffr_chat_brand  = SiteStaffr_Widget_Settings_Provider::chat_brand();
 
 $sitestaffr_chat_presets = array(
 	'refined'   => array( __( 'Refined', 'sitestaffr' ), __( 'Quiet. Fits upscale sites.', 'sitestaffr' ) ),
@@ -44,9 +45,10 @@ $sitestaffr_chat_selects = array(
 	'chat_header'     => array(
 		__( 'Header', 'sitestaffr' ),
 		array(
-			'brand' => __( 'Brand color', 'sitestaffr' ),
+			// Shapes only: the color is its own control beside it (#332).
+			'brand' => __( 'Colored band', 'sitestaffr' ),
 			'light' => __( 'Light', 'sitestaffr' ),
-			'hero'  => __( 'Large brand header', 'sitestaffr' ),
+			'hero'  => __( 'Large colored header', 'sitestaffr' ),
 		),
 	),
 	'chat_header_color' => array(
@@ -59,7 +61,7 @@ $sitestaffr_chat_selects = array(
 	'chat_visitor'    => array(
 		__( 'Visitor messages', 'sitestaffr' ),
 		array(
-			'filled'   => __( 'Filled with brand color', 'sitestaffr' ),
+			'filled'   => __( 'Filled', 'sitestaffr' ),
 			'outlined' => __( 'Outlined', 'sitestaffr' ),
 		),
 	),
@@ -73,9 +75,9 @@ $sitestaffr_chat_selects = array(
 	'chat_assistant'  => array(
 		__( 'AI messages', 'sitestaffr' ),
 		array(
-			'card'  => __( 'White card', 'sitestaffr' ),
-			'soft'  => __( 'Soft gray', 'sitestaffr' ),
-			'plain' => __( 'Plain, with a brand line', 'sitestaffr' ),
+			'card'  => __( 'Card', 'sitestaffr' ),
+			'soft'  => __( 'Soft, no edge', 'sitestaffr' ),
+			'plain' => __( 'Plain, with a line', 'sitestaffr' ),
 		),
 	),
 	'chat_assistant_color' => array(
@@ -125,12 +127,17 @@ $sitestaffr_chat_selects = array(
 $sitestaffr_chat_customs = wp_list_pluck( SiteStaffr_Widget_Settings_Provider::CHAT_CUSTOM_COLORS, 0 );
 
 $sitestaffr_chat_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attrs( $settings );
-$sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --widget-icon-color: ' . ( SiteStaffr_Widget_Settings_Provider::is_light_color( $sitestaffr_chat_brand ) ? '#1D2327' : '#FFFFFF' ) . ';' . SiteStaffr_Widget_Settings_Provider::chat_style_vars( $settings );
+// The preview is not body-appended, so it is handed the brand the way SiteStaffrChatStyle.apply()
+// hands it to the live chat: as the --widget-* variables the stylesheet reads.
+$sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --widget-bg-rgb: ' . SiteStaffr_Widget_Settings_Provider::hex_to_rgb_triplet( $sitestaffr_chat_brand ) . ';'
+	. ( SiteStaffr_Widget_Settings_Provider::is_light_color( $sitestaffr_chat_brand ) ? ' --widget-accent-text: ' . SiteStaffr_Widget_Settings_Provider::shade_hex( $sitestaffr_chat_brand, 0.5 ) . ';' : '' )
+	. SiteStaffr_Widget_Settings_Provider::chat_style_vars( $settings );
 ?>
 <div class="sitestaffr-ws-section" data-section="chat"
 	data-chat-presets="<?php echo esc_attr( wp_json_encode( SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS ) ); ?>"
 	data-chat-customs="<?php echo esc_attr( wp_json_encode( SiteStaffr_Widget_Settings_Provider::CHAT_CUSTOM_COLORS ) ); ?>"
-	data-chat-logo="<?php echo esc_url( SiteStaffr_Widget_Settings_Provider::chat_logo_url() ); ?>">
+	data-chat-logo="<?php echo esc_url( SiteStaffr_Widget_Settings_Provider::chat_logo_url() ); ?>"
+	data-chat-brand="<?php echo esc_attr( $sitestaffr_chat_brand ); ?>">
 	<div class="sitestaffr-ws-section-header">
 		<div class="sitestaffr-ws-section-title">
 			<h3><?php esc_html_e( 'Chat Window', 'sitestaffr' ); ?></h3>
@@ -188,10 +195,6 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 		</div>
 
 		<div class="sitestaffr-ws-fields-col">
-			<p class="sitestaffr-ws-chat-neon-notice notice notice-info inline"<?php echo $sitestaffr_chat_neon ? '' : ' hidden'; ?>>
-				<?php esc_html_e( 'Your floating widget uses the Neon style, which styles its own chat window. These settings apply to buttons, and to the floating widget when it uses any other style.', 'sitestaffr' ); ?>
-			</p>
-
 			<div class="sitestaffr-ws-presets sitestaffr-ws-chat-presets">
 				<h4 class="sitestaffr-ws-presets-title"><?php esc_html_e( 'Style presets', 'sitestaffr' ); ?></h4>
 				<div class="sitestaffr-ws-chat-preset-cards" role="group" aria-label="<?php esc_attr_e( 'Chat window presets', 'sitestaffr' ); ?>">
@@ -200,11 +203,16 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 							<span class="sitestaffr-ws-chat-preset-swatch sitestaffr-ws-chat-preset-swatch--<?php echo esc_attr( $sitestaffr_key ); ?>" aria-hidden="true"><i></i><i></i><i></i></span>
 							<span class="sitestaffr-ws-chat-preset-name"><?php echo esc_html( $sitestaffr_label[0] ); ?></span>
 							<span class="sitestaffr-ws-chat-preset-desc"><?php echo esc_html( $sitestaffr_label[1] ); ?></span>
+							<span class="sitestaffr-ws-chat-preset-customized" <?php echo $sitestaffr_key === $sitestaffr_chat_preset && $sitestaffr_chat_state['overrides'] ? '' : 'hidden'; ?>><?php esc_html_e( 'Customized', 'sitestaffr' ); ?></span>
 						</button>
 					<?php endforeach; ?>
 				</div>
-				<p class="description"><?php esc_html_e( 'A preset fills in the settings below. Change any of them afterwards. Brand colors come from Settings → Brand.', 'sitestaffr' ); ?></p>
+				<p class="description">
+					<?php esc_html_e( 'A preset fills in the settings below. Your own changes stay yours when you switch presets. Brand colors come from Settings → Brand.', 'sitestaffr' ); ?>
+					<button type="button" class="button-link sitestaffr-ws-chat-reset" <?php disabled( ! $sitestaffr_chat_state['overrides'] ); ?>><?php esc_html_e( 'Reset to preset', 'sitestaffr' ); ?></button>
+				</p>
 				<input type="hidden" id="chat_preset" name="sitestaffr_widget_settings[chat_preset]" value="<?php echo esc_attr( $sitestaffr_chat_preset ); ?>" />
+				<input type="hidden" id="chat_overrides" name="sitestaffr_widget_settings[chat_overrides]" value="<?php echo esc_attr( implode( ',', $sitestaffr_chat_state['overrides'] ) ); ?>" />
 			</div>
 
 			<div class="sitestaffr-ws-group sitestaffr-ws-chat-controls">

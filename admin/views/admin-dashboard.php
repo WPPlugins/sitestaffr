@@ -269,6 +269,13 @@ if ( $dashboard_is_free ) {
     $health_mode_label = $health_mode_labels['text'];
 }
 $health_agent_paused = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive();
+// Paused means the SUBSCRIPTION is inactive. Spent voice minutes are a separate, voice-only warning:
+// text chat keeps answering on a zero balance (plugin #362). Never on Free (no voice to run out of)
+// and never for an exempt site (voice_exhausted() handles that).
+$health_voice_exhausted = ! $dashboard_is_free && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::voice_exhausted();
+if ( $health_voice_exhausted ) {
+    $health_mode_label = $health_mode_labels['text'];
+}
 // "View live widget" only makes sense while the fixed widget renders on the site.
 $widget_auto_display = ! isset( $health_widget_settings['fixed_auto_display'] ) || $health_widget_settings['fixed_auto_display'];
 
@@ -299,7 +306,11 @@ if ( ! empty( $recent_calls ) ) {
 
 // First-run: until the site has a single real conversation, the metrics make
 // no sense — show the getting-started checklist instead.
-$has_real_conversations = ( SiteStaffr_Call_Manager::get_calls_count( array( 'is_test_call' => 0 ) ) > 0 );
+$real_conversation_count = SiteStaffr_Call_Manager::get_calls_count( array( 'is_test_call' => 0 ) );
+$has_real_conversations  = ( $real_conversation_count > 0 );
+
+// WordPress.org review ask (#352): '' or which success moment to celebrate.
+$review_ask = SiteStaffr_Review_Ask::for_dashboard( $dashboard_billing_cache, $real_conversation_count );
 
 // Stale knowledge count powers the conditional "Re-sync knowledge" quick action.
 $stale_knowledge_count = $sitestaffr_admin_view_query_service->get_stale_knowledge_count();
@@ -540,7 +551,12 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
         if ( 'canceled' === $dashboard_status_key ) :
             $sitestaffr_alert_class  = 'sitestaffr-plan-alert-danger';
             $sitestaffr_alert_title  = __( 'Subscription Canceled', 'sitestaffr' );
-            $sitestaffr_alert_body   = __( 'Your subscription has been canceled. Your AI voice agent is no longer active.', 'sitestaffr' );
+            if ( $addon_seconds_remaining > 0 ) :
+                // Add-on minutes are entitled on every channel until they run out.
+                $sitestaffr_alert_body = __( 'Your subscription has been canceled. Your AI agent keeps answering until your add-on minutes run out.', 'sitestaffr' );
+            else :
+                $sitestaffr_alert_body = __( 'Your subscription has been canceled. Your AI voice agent is no longer active.', 'sitestaffr' );
+            endif;
             $sitestaffr_alert_cta    = __( 'Resubscribe', 'sitestaffr' );
         elseif ( 'trial_expired' === $dashboard_status_key ) :
             $sitestaffr_alert_class  = 'sitestaffr-plan-alert-warning';
@@ -586,6 +602,33 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
         }
     }
     ?>
+
+    <?php if ( '' !== $review_ask ) : ?>
+    <div class="sitestaffr-review-ask" id="sitestaffr-review-ask" role="region" aria-labelledby="sitestaffr-review-ask-title">
+        <span class="sitestaffr-review-ask-icon dashicons dashicons-star-filled" aria-hidden="true"></span>
+        <div class="sitestaffr-review-ask-body">
+            <h2 id="sitestaffr-review-ask-title">
+                <?php
+                if ( 'lead' === $review_ask ) {
+                    esc_html_e( 'Your AI receptionist captured its first lead', 'sitestaffr' );
+                } else {
+                    echo esc_html( sprintf(
+                        /* translators: %s: number of conversations (10 or more) */
+                        __( 'Your AI receptionist has answered %s conversations', 'sitestaffr' ),
+                        number_format_i18n( $real_conversation_count )
+                    ) );
+                }
+                ?>
+            </h2>
+            <p><?php esc_html_e( 'If SiteStaffr is helping your site, a short review on WordPress.org helps other site owners find it. It takes about a minute.', 'sitestaffr' ); ?></p>
+            <div class="sitestaffr-review-ask-actions">
+                <a href="<?php echo esc_url( SiteStaffr_Review_Ask::REVIEW_URL ); ?>" class="button button-primary sitestaffr-review-ask-choice" data-choice="review" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Leave a review', 'sitestaffr' ); ?></a>
+                <button type="button" class="button sitestaffr-review-ask-choice" data-choice="later"><?php esc_html_e( 'Maybe later', 'sitestaffr' ); ?></button>
+                <button type="button" class="button-link sitestaffr-review-ask-choice" data-choice="never"><?php esc_html_e( "Don't ask again", 'sitestaffr' ); ?></button>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <?php if ( ! $has_real_conversations ) : ?>
 
@@ -848,6 +891,17 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
                             </div>
                         </div>
                     </div>
+                    <?php endif; ?>
+
+                    <?php if ( $health_voice_exhausted && ! $health_agent_paused ) : ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>" class="sitestaffr-health-row is-warn">
+                        <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-microphone"></span></span>
+                        <div class="sitestaffr-sidebar-content">
+                            <div class="sitestaffr-action-title"><?php esc_html_e( 'Voice minutes used up', 'sitestaffr' ); ?></div>
+                            <div class="sitestaffr-action-desc"><?php esc_html_e( 'Text chat is still answering — add minutes to bring voice back', 'sitestaffr' ); ?></div>
+                        </div>
+                        <span class="dashicons dashicons-arrow-right-alt2"></span>
+                    </a>
                     <?php endif; ?>
 
                     <?php if ( $widget_auto_display ) : ?>

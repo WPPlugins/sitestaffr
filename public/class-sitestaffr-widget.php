@@ -253,17 +253,12 @@ class SiteStaffr_Widget {
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
-		// Neon skin last — it overrides tokens declared in both stylesheets above,
-		// so it has to load after whichever of them are present. Only shipped when
-		// the site has actually turned it on; a light-background site never pays
-		// for the bytes.
+		// Neon skin after the launcher stylesheet, whose tokens it overrides. It styles
+		// the launcher only, never the chat window (#331). Only shipped when the site
+		// has actually turned it on; a light-background site never pays for the bytes.
 		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
 		if ( SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $widget_settings, 'fixed' ) ) {
-			$neon_deps = array( 'sitestaffr-widget' );
-			if ( $needs_chat_assets ) {
-				$neon_deps[] = 'sitestaffr-chat-panel';
-			}
-			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', $neon_deps, SITESTAFFR_VERSION );
+			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', array( 'sitestaffr-widget' ), SITESTAFFR_VERSION );
 		}
 	}
 

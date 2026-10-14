@@ -1230,6 +1230,53 @@ button.sitestaffr-sidebar-button {
 	opacity: 1;
 }
 
+/* WordPress.org review ask (#352): a calm success card, not an alert. */
+.sitestaffr-review-ask {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 14px 18px;
+	margin-bottom: 16px;
+	background: var(--sitestaffr-teal-light);
+	border: 1px solid var(--sitestaffr-teal-soft);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-text);
+	font-size: 14px;
+	line-height: 1.5;
+}
+.sitestaffr-review-ask-icon {
+	flex-shrink: 0;
+	color: var(--sitestaffr-teal-dark);
+	font-size: 20px;
+	line-height: 1;
+	margin-top: 2px;
+}
+.sitestaffr-review-ask-body {
+	flex: 1;
+	min-width: 0;
+}
+.sitestaffr-review-ask-body h2 {
+	margin: 0 0 2px;
+	padding: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--sitestaffr-teal-ink);
+}
+.sitestaffr-review-ask-body p {
+	margin: 0;
+	font-size: 14px;
+}
+.sitestaffr-review-ask-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin-top: 10px;
+}
+.sitestaffr-review-ask-actions .button-link {
+	color: var(--sitestaffr-text-muted);
+}
+
 /* ─── Toggle switch ─────────────────────────────────────────────────────────
    Shared component. Lived only in admin-my-agent.css until Settings needed
    the same control for "keep my profile updated automatically" — a toggle

@@ -346,6 +346,25 @@
 
 		log('stream event', chunk.type, chunk);
 
+		// ⚠️ An exception from a widget callback must not end the turn. It used to escape to the
+		// fetch chain's catch, which reported it as "Something went wrong" and dropped the rest of
+		// the stream: on the sandbox, 2026-10-13, the middleware answered normally, the business
+		// name was saved, and the reply was never shown or recorded. Log it with its event instead.
+		try {
+			accumulatedText = this._dispatchEvent(chunk, accumulatedText);
+		} catch (err) {
+			console.error('SiteStaffrTextChat: widget error while handling a "' + chunk.type + '" event', err);
+		}
+		return accumulatedText;
+	};
+
+	/**
+	 * Act on one parsed stream event.
+	 * @param {object} chunk
+	 * @param {string} accumulatedText
+	 * @returns {string} Updated accumulated text
+	 */
+	SiteStaffrTextChat.prototype._dispatchEvent = function (chunk, accumulatedText) {
 		if (chunk.type === 'text_delta') {
 			accumulatedText += chunk.delta;
 			this.callbacks.onTextDelta(chunk.delta);
@@ -390,7 +409,11 @@
 	SiteStaffrTextChat.prototype._onStreamComplete = function (fullText) {
 		this._clearResponseWatchdog();
 		this.sending = false;
-		this.callbacks.onStreamEnd();
+		try {
+			this.callbacks.onStreamEnd();
+		} catch (err) {
+			console.error('SiteStaffrTextChat: widget error at the end of the turn', err);
+		}
 
 		if (fullText) {
 			this.transcript.push({
@@ -443,6 +466,17 @@
 			var field = String(args.field);
 			var value = String(args.value);
 			if (this.contactMemory.hasOwnProperty(field)) {
+				// ⚠️ The same value again is not an update. Mario's text retest, 2026-10-13: the model
+				// re-saved the phone with the same number and the card animated the row for nothing.
+				// Emails ignore case, phones compare digits; a change of capitals elsewhere is real.
+				var held = String(this.contactMemory[field] || '').trim();
+				var digits = function (s) { return String(s).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); };
+				var unchanged = held !== '' && (field === 'email'
+					? held.toLowerCase() === value.trim().toLowerCase()
+					: field === 'phone' ? digits(held) === digits(value) : held === value.trim());
+				if (unchanged) {
+					return;
+				}
 				this.contactMemory[field] = value;
 				this.callbacks.onFieldUpdate(field, value);
 

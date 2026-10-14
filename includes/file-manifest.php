@@ -82,6 +82,7 @@ return array(
 	'includes/class-sitestaffr-notification-scope.php',
 	'includes/class-sitestaffr-page-cards.php',
 	'includes/class-sitestaffr-rest-api.php',
+	'includes/class-sitestaffr-review-ask.php',
 	'includes/class-sitestaffr-salesforce.php',
 	'includes/class-sitestaffr-setup-api.php',
 	'includes/class-sitestaffr-site-registration.php',

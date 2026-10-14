@@ -39,6 +39,14 @@ if ( empty( $account_email ) && ! empty( $settings['notification_email'] ) ) {
 if ( empty( $account_email ) ) {
     $account_email = get_option( 'admin_email' );
 }
+
+// Support link for a site that was connected before and cannot be re-registered on its own (#302).
+$setup_site_url    = sitestaffr_canonical_site_url();
+$setup_support_url = 'mailto:support@sitestaffr.com?subject=' . rawurlencode( 'Reconnect my site' ) . '&body=' . rawurlencode( 'Please reconnect this site: ' . $setup_site_url );
+
+// Setup video on the SiteStaffr channel (#339). Opened in a new tab from steps 1 and 3 and from
+// the connect failure message.
+$setup_video_url = 'https://www.youtube.com/watch?v=X6_9uRTu6GI';
 ?>
 
 <div class="wrap sitestaffr-wrap sitestaffr-setup-wizard">
@@ -66,6 +74,24 @@ if ( empty( $account_email ) ) {
             </p>
         </div>
 
+        <!-- Shown by setup-wizard.js when connecting the site fails -->
+        <div class="sitestaffr-wizard-inline-error" id="wizard-connect-error" style="display: none;" role="alert">
+            <span id="wizard-connect-error-text"></span>
+            <a href="<?php echo esc_url( $setup_video_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Watch the setup (under 3 minutes)', 'sitestaffr' ); ?></a>
+        </div>
+
+        <!-- Shown by setup-wizard.js when the site was connected before and needs support (#302). The wizard stops here. -->
+        <div class="sitestaffr-wizard-inline-error" id="wizard-already-connected" style="display: none;" role="alert">
+            <?php
+            printf(
+                /* translators: 1: support email link, 2: this site's address */
+                esc_html__( 'This site was connected to SiteStaffr before, so we need to reconnect it on our side. Contact %1$s and we will fix it within one business day. Your site address: %2$s', 'sitestaffr' ),
+                '<a href="' . esc_url( $setup_support_url ) . '">support@sitestaffr.com</a>',
+                '<strong>' . esc_html( $setup_site_url ) . '</strong>'
+            );
+            ?>
+        </div>
+
         <!-- Wizard Form -->
         <form id="sitestaffr-setup-form" method="post">
             <?php wp_nonce_field( 'sitestaffr_setup_wizard', 'sitestaffr_wizard_nonce' ); ?>
@@ -76,6 +102,10 @@ if ( empty( $account_email ) ) {
                     <h2><?php esc_html_e( 'Welcome to SiteStaffr', 'sitestaffr' ); ?></h2>
                     <p class="sitestaffr-step-description">
                         <?php esc_html_e( "Let's get your AI agent set up. Tell us about your business.", 'sitestaffr' ); ?>
+                    </p>
+
+                    <p class="sitestaffr-wizard-help">
+                        <a href="<?php echo esc_url( $setup_video_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Watch the setup (under 3 minutes)', 'sitestaffr' ); ?></a>
                     </p>
 
                     <div class="sitestaffr-field-group">
@@ -159,7 +189,7 @@ if ( empty( $account_email ) ) {
                             <div class="sitestaffr-plan-minutes"><?php esc_html_e( '30 minutes included', 'sitestaffr' ); ?></div>
                             <ul class="sitestaffr-plan-features">
                                 <li><?php esc_html_e( 'No credit card required', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Every feature unlocked', 'sitestaffr' ); ?></li>
+                                <li><?php esc_html_e( 'Try voice and text on your own site', 'sitestaffr' ); ?></li>
                                 <li><?php esc_html_e( 'Upgrade whenever you are ready', 'sitestaffr' ); ?></li>
                             </ul>
                             <button type="button" class="sitestaffr-plan-select-btn" id="start-free-trial" data-plan="free">
@@ -234,6 +264,10 @@ if ( empty( $account_email ) ) {
                     <h2><?php esc_html_e( 'Train Your AI Agent', 'sitestaffr' ); ?></h2>
                     <p class="sitestaffr-step-description">
                         <?php esc_html_e( 'Set your hours and generate a business description so your AI can answer visitor questions accurately.', 'sitestaffr' ); ?>
+                    </p>
+
+                    <p class="sitestaffr-wizard-help">
+                        <a href="<?php echo esc_url( $setup_video_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Watch the setup (under 3 minutes)', 'sitestaffr' ); ?></a>
                     </p>
 
                     <!-- Business Hours Section Header -->

@@ -1463,9 +1463,13 @@
 			});
 
 			if (this.sessionModes) {
-				// Lifecycle-modes path: transition to Answering Mode so next AI response
-				// uses full answering rules.
-				this.transitionToMode('answering');
+				// Lifecycle-modes path: leave Greeting Mode for Answering Mode so the next AI
+				// response uses full answering rules. ⚠️ ONLY from 'greeting'. A collection
+				// button's session opens in 'collecting' (server start_mode), and moving it to
+				// 'answering' here dropped the form right after the greeting (#346).
+				if (this.conversationMode === 'greeting') {
+					this.transitionToMode('answering');
+				}
 			} else {
 				// Fallback: strip the greeting from session instructions so it can
 				// NEVER trigger again — context recovery, nuclear cleanup, and reconnect
@@ -1635,9 +1639,18 @@
 			// A note for the team goes into the form's own free-text question. Mario, staging voice,
 			// 2026-09-26: "Can you let the team know that I'm in Russia?" got "I'll let the team
 			// know", and nothing was saved anywhere the team would see it.
-			var notesField = (this.config.contactFields || []).filter(function (f) {
-				return f && f.type === 'text' && f.key;
-			})[0];
+			//
+			// ⚠️ Never an identity question. `name` and `business_name` validate as text, and a
+			// custom text question can be keyed `contact_name`, so the first text field on the form
+			// was often the visitor's name and the note was tacked onto it (#347). Identity keys
+			// are skipped; among the rest a note-shaped key wins. With no safe field there is no
+			// rule at all, which beats a note in the wrong place.
+			var identityKey = /(^|_)(name|names|email|phone|mobile|telephone|company|business|website|url)(_|$)/i;
+			var noteKey = /note|comment|message|detail|know|anything|other/i;
+			var textFields = (this.config.contactFields || []).filter(function (f) {
+				return f && f.type === 'text' && f.key && !identityKey.test(f.key);
+			});
+			var notesField = textFields.filter(function (f) { return noteKey.test(f.key); })[0] || textFields[0];
 			var notesRule = notesField
 				? '- **When the visitor asks you to pass something on to the team**, or adds a detail the '
 					+ 'team should know, save it with update_contact_field as `' + notesField.key + '`, added '
@@ -1755,6 +1768,16 @@
 			var tail = (justSaved === 'phone' || justSaved === 'email')
 				? ' Confirm it the way your instructions say before moving on; do not ask again for any other captured field.'
 				: ' Do not re-ask for captured fields.';
+			// ⚠️ The save that COMPLETES a form must end on the card check. Mario's 1.59.1 retest,
+			// 2026-10-13: the last question was the phone, so these were the last words before the
+			// model spoke; it confirmed that one number ("The number you provided is saved") and
+			// went to "anything else?" without the card check (4 of 4 harness calls on
+			// gpt-realtime-2.1-mini). Only with a card: a button that declared no fields has none.
+			var hasCard = Array.isArray(this.config.contactFields) && this.config.contactFields.length > 0;
+			if (justSaved && hasCard && this.isCollectionClosed()) {
+				tail = ' The form is complete: do not read anything back and do not ask for anything else. '
+					+ 'Now ask the visitor to check the card on their screen, as COLLECTION IS CLOSED says, and wait for their answer.';
+			}
 			return 'Visitor info: ' + parts.join(' | ') + '.' + tail;
 		}
 
@@ -2947,6 +2970,63 @@
 		 * @param {string} field Contact field key.
 		 * @return {boolean}
 		 */
+		isProperNameField(field) {
+			if (field === 'name' || field === 'business_name') return true;
+			var declared = (this.config.contactFields || []).filter(function (f) {
+				return f && f.key === field;
+			})[0];
+			return !!declared && (declared.type === 'name' || declared.type === 'business_name');
+		}
+
+		/**
+		 * A name or business name the model sent with no capital at all, as a proper name.
+		 *
+		 * ⚠️ Mario's 1.59.1 retest, 2026-10-13: "Tech support, it's spelled T-E-K" was saved as
+		 * "tek support", and in harness calls as "teksupport": the model wrote the letters the way
+		 * they were spelled. Mario's rule: a business name is saved capitalized ("Tek Support")
+		 * unless the visitor says otherwise. Any capital the model chose is kept ("TEK Support"),
+		 * so this only ever fixes an all-lower-case value. The spacing comes from the visitor's
+		 * own words when they say the same letters ("tek" + "support"), and small joining words
+		 * after the first stay lower case ("Maria de la Cruz").
+		 *
+		 * @param {string} value
+		 * @return {string}
+		 */
+		properNameCase(value) {
+			var text = String(value || '').trim();
+			if (!text || /[A-Z]/.test(text) || !/[a-z]/.test(text)) return value;
+
+			var turns = (this.conversationTranscript || []).filter(function (t) {
+				return t && t.role === 'user' && t.text;
+			});
+			var said = turns.map(function (t) { return String(t.text); }).join(' ');
+			if (/\b(lower ?case|small letters|no capitals?|all lower)\b/i.test(said)) return value;
+
+			// The visitor's own spacing, when the value is their words run together.
+			if (!/\s/.test(text)) {
+				var words = this.applyVisitorSpellings(turns, said).split(/[^a-z0-9'&-]+/).filter(Boolean);
+				for (var i = 0; i < words.length; i++) {
+					var joined = '';
+					for (var j = i; j < words.length && j < i + 5; j++) {
+						joined += words[j];
+						if (j > i && joined === text) {
+							text = words.slice(i, j + 1).join(' ');
+							break;
+						}
+						if (joined.length >= text.length) break;
+					}
+					if (/\s/.test(text)) break;
+				}
+			}
+
+			var small = { a: 1, an: 1, and: 1, at: 1, da: 1, de: 1, del: 1, di: 1, du: 1, e: 1, la: 1, las: 1, le: 1, los: 1, of: 1, the: 1, van: 1, von: 1, y: 1 };
+			return text.split(/(\s+)/).map(function (part, idx) {
+				if (/^\s+$/.test(part) || !part) return part;
+				if (idx > 0 && small[part]) return part;
+				return part.charAt(0).toUpperCase() + part.slice(1);
+			}).join('');
+		}
+
 		isSpellableField(field) {
 			if (field === 'name' || field === 'business_name' || field === 'email') return true;
 			if (this.isUrlField(field)) return true;
@@ -3095,6 +3175,15 @@
 								logCapture('respelled-to-visitor', withSpelling);
 								respelled = withSpelling;
 								stringValue = withSpelling;
+							}
+						}
+
+						// A name is a proper name. See properNameCase().
+						if (this.isProperNameField(field)) {
+							var proper = this.properNameCase(stringValue);
+							if (proper !== stringValue) {
+								logCapture('proper-name-case', proper);
+								stringValue = proper;
 							}
 						}
 
@@ -3387,7 +3476,13 @@
 									if (this.sessionModes) {
 										this.refreshVisitorContext();
 									}
-									this.sendFunctionCallOutput(callId, {
+									// ⚠️ Emails are case-insensitive in practice, so a value that differs from
+									// the transcript only in capitals (or stray spaces) is the SAME address.
+									// Telling the model it was overridden made the new voice model re-send it
+									// again and again (#345: 4 calls in a row, a 10 s reply gap). What gets
+									// saved is unchanged; only the message is.
+									var sameAddress = String(heard).trim().toLowerCase() === stringValue.trim().toLowerCase();
+									this.sendFunctionCallOutput(callId, sameAddress ? { success: true, message: 'Saved.' } : {
 										success: true,
 										message: 'Saved "' + heard + '" — what the transcript heard — NOT the value '
 											+ 'you sent, because nothing the visitor said supports yours. It is on the '
@@ -4558,27 +4653,38 @@
 	 * element the server styled, not children: no custom property and no attribute reaches them
 	 * through the cascade. Everything the owner's settings decided has to be copied across by
 	 * hand, and it lives here once so the two widgets cannot drift apart. Before this existed
-	 * each widget kept its own list of four variables, and neither carried the neon ones — the
-	 * panel glowed the fallback teal on every Neon site whose glow was any other color.
+	 * each widget kept its own list of four variables.
+	 *
+	 * Only the Chat Window's own settings cross (#331, #332). The launcher's colors and its
+	 * Neon skin stay on the launcher: the chat window took both, so a Neon launcher with a
+	 * black glow gave the chat black edges, and the Chat Window controls did nothing.
 	 */
 	const CHAT_STYLE_PROPS = [
-		'--widget-bg-color', '--widget-bg-rgb', '--widget-hover-bg-color', '--widget-icon-color',
-		'--widget-accent', '--widget-accent-ink', '--widget-accent-text', '--ss-corners',
-		'--neon-rgb', '--neon-strength', '--neon-surface', '--neon-surface-2',
-		'--neon-ink', '--neon-ink-muted', '--neon-hairline',
-		// The owner's own colors (#314) and the ink for each, plus the logo avatar.
-		'--ss-bg-custom', '--ss-bg-ink', '--ss-bg-counter',
-		'--ss-header-custom', '--ss-header-ink', '--ss-header-counter',
-		'--ss-visitor-custom', '--ss-visitor-ink', '--ss-visitor-counter',
-		'--ss-ai-custom', '--ss-ai-ink', '--ss-ai-counter', '--ss-logo'
+		'--ss-corners',
+		// The owner's own colors (#314), the ink and text step for each, plus the logo avatar.
+		'--ss-bg-custom', '--ss-bg-ink', '--ss-bg-counter', '--ss-bg-text',
+		'--ss-header-custom', '--ss-header-ink', '--ss-header-counter', '--ss-header-text',
+		'--ss-visitor-custom', '--ss-visitor-ink', '--ss-visitor-counter', '--ss-visitor-text',
+		'--ss-ai-custom', '--ss-ai-ink', '--ss-ai-counter', '--ss-ai-text', '--ss-logo'
 	];
+
+	/**
+	 * Settings → Brand, written into the variables the chat stylesheet reads. Kept as
+	 * --widget-* there because the proposal builder (sitestaffr-sales, capture_widget.py)
+	 * repaints a prospect's brand by setting exactly those on the panel and the chooser.
+	 */
+	const CHAT_BRAND_PROPS = {
+		'--ss-brand': '--widget-bg-color',
+		'--ss-brand-rgb': '--widget-bg-rgb',
+		'--ss-brand-text': '--widget-accent-text'
+	};
 
 	const escapeHtml = (text) => String(text)
 		.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 		.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 	window.SiteStaffrChatStyle = {
-		/** Copy the root's variables, data-ss-* attributes and neon skin onto a body-appended element. */
+		/** Copy the root's chat variables, brand and data-ss-* attributes onto a body-appended element. */
 		apply(root, el) {
 			if (!root || !el) return;
 			const style = getComputedStyle(root);
@@ -4586,12 +4692,13 @@
 				const val = style.getPropertyValue(prop).trim();
 				if (val) el.style.setProperty(prop, val);
 			});
+			Object.keys(CHAT_BRAND_PROPS).forEach((prop) => {
+				const val = style.getPropertyValue(prop).trim();
+				if (val) el.style.setProperty(CHAT_BRAND_PROPS[prop], val);
+			});
 			Array.from(root.attributes).forEach((attr) => {
 				if (attr.name.indexOf('data-ss-') === 0) el.setAttribute(attr.name, attr.value);
 			});
-			if (root.classList.contains('sitestaffr-theme-neon')) {
-				el.classList.add('sitestaffr-theme-neon');
-			}
 		},
 
 		/** The business name the server resolved, never an owner-free-text AI label. */

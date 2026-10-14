@@ -30,9 +30,25 @@
         var selectedPlan = null;
 
         /**
+         * Show or clear the connect failure notice above the wizard steps (#339).
+         * The text is set with textContent, so a server message can never inject markup.
+         */
+        function showConnectError(message) {
+            var box  = document.getElementById('wizard-connect-error');
+            var text = document.getElementById('wizard-connect-error-text');
+            if (!box || !text) return;
+            if (message) {
+                text.textContent = message;
+                box.style.display = 'block';
+            } else {
+                box.style.display = 'none';
+            }
+        }
+
+        /**
          * Ensure the site is registered with the middleware before proceeding.
-         * On failure, still invokes the callback so the user can advance
-         * (description gen will show its own error).
+         * On failure, shows why and still invokes the callback so the user can
+         * advance (description gen will show its own error).
          */
         function ensureSiteRegistered(callback) {
             var formData = new FormData();
@@ -46,17 +62,38 @@
                     try {
                         var response = JSON.parse(xhr.responseText);
                         if (response.success) {
+                            showConnectError('');
+                            var connectedBox = document.getElementById('wizard-already-connected');
+                            if (connectedBox) connectedBox.style.display = 'none';
                             callback();
                             return;
+                        }
+                        if (response.data && response.data.reason === 'already_connected') {
+                            // Stop here (#302): the site is not connected, so the wizard must not
+                            // move on or ever say it is. Support has to reconnect it first.
+                            showConnectError('');
+                            var alreadyBox = document.getElementById('wizard-already-connected');
+                            if (alreadyBox) {
+                                alreadyBox.style.display = 'block';
+                                return;
+                            }
+                        }
+                        if (response.data && response.data.message) {
+                            showConnectError(response.data.message);
                         }
                     } catch (e) {}
                 }
                 // Registration failed — still advance but description gen may fail with a clear error
                 console.warn('SiteStaffr: Site registration failed, advancing anyway');
+                var connectBox = document.getElementById('wizard-connect-error');
+                if (connectBox && connectBox.style.display === 'none') {
+                    showConnectError(d.i18n.connectionError);
+                }
                 callback();
             };
             xhr.onerror = function() {
                 console.warn('SiteStaffr: Site registration request failed');
+                showConnectError(d.i18n.connectionError);
                 callback();
             };
             xhr.send(formData);

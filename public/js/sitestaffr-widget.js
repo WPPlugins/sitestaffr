@@ -45,15 +45,70 @@
 			if (!window.matchMedia('(max-width: 480px)').matches) {
 				root.style.removeProperty('--ss-vv-height');
 				root.style.removeProperty('--ss-vv-top');
+				root.removeAttribute('data-ss-keyboard');
 				return;
 			}
 			root.style.setProperty('--ss-vv-height', vv.height + 'px');
 			root.style.setProperty('--ss-vv-top', vv.offsetTop + 'px');
+			// On a phone a focused message field means the keyboard is up; the stylesheet then
+			// drops the home-indicator space, which iOS keeps reporting under the keyboard.
+			root.toggleAttribute('data-ss-keyboard', isChatField(document.activeElement));
 		}
 
 		function schedule() {
 			if (frame !== null) return;
 			frame = requestAnimationFrame(apply);
+		}
+
+		const CHAT_FIELD = '.sitestaffr-chat-textarea';
+
+		function isChatField(el) {
+			return !!(el && el.matches && el.matches(CHAT_FIELD));
+		}
+
+		/**
+		 * While the message field is focused, ask the browser to shrink the page to the
+		 * space above the keyboard (interactive-widget=resizes-content), then put the
+		 * site's own viewport tag back.
+		 *
+		 * Android Chromium can report a visual viewport shorter than what is on screen: on
+		 * Mario's phone (Brave, 2026-10-11) it said 330px with 378px visible, the height of
+		 * the bottom toolbar that hides when the keyboard opens, so the field sat that far
+		 * above the keyboard. Resizing the page leaves the measuring to the browser, which
+		 * knows its own toolbars. Safari ignores the setting and keeps the visual-viewport
+		 * sizing above, which it reports correctly. A site that already sets
+		 * interactive-widget keeps its own choice.
+		 */
+		let siteViewport = null;
+
+		function resizeWithKeyboard(on) {
+			const meta = document.querySelector('meta[name="viewport"]');
+			if (!meta) return;
+			if (on) {
+				const content = meta.getAttribute('content') || '';
+				if (siteViewport !== null || content.indexOf('interactive-widget') !== -1) return;
+				siteViewport = content;
+				meta.setAttribute('content', (content ? content + ', ' : '') + 'interactive-widget=resizes-content');
+			} else if (siteViewport !== null) {
+				meta.setAttribute('content', siteViewport);
+				siteViewport = null;
+			}
+		}
+
+		function onFocusIn(e) {
+			if (!isChatField(e.target) || !window.matchMedia('(max-width: 480px)').matches) return;
+			resizeWithKeyboard(true);
+			schedule();
+		}
+
+		function onFocusOut(e) {
+			if (!isChatField(e.target)) return;
+			// Sending a message can blur and refocus the field; restore only if focus stays away.
+			setTimeout(() => {
+				if (isChatField(document.activeElement)) return;
+				resizeWithKeyboard(false);
+				schedule();
+			}, 300);
 		}
 
 		/**
@@ -70,6 +125,8 @@
 			vv.addEventListener('resize', schedule);
 			vv.addEventListener('scroll', schedule);
 			window.addEventListener('orientationchange', schedule);
+			document.addEventListener('focusin', onFocusIn);
+			document.addEventListener('focusout', onFocusOut);
 			apply();
 		}
 

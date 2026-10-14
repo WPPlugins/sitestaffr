@@ -262,6 +262,7 @@ class SiteStaffr {
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-coverage.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-review-ask.php';
 
         /**
          * Page Cards - a one-line, linkable directory entry per published page, so
@@ -359,6 +360,12 @@ class SiteStaffr {
         // Brand (Settings → Brand): store it once and record who follows it. On
         // `init`, not admin_init, so a Blog Agent cron run sees the same answer.
         add_action( 'init', array( 'SiteStaffr_Brand', 'maybe_migrate' ) );
+
+        // Chat window: a one-time rewrite when a stored value changes meaning (#332).
+        add_action( 'init', function () {
+            require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
+            SiteStaffr_Widget_Settings_Provider::maybe_migrate_chat_style();
+        } );
 
         // Self-heal: deactivation clears the cron event; re-arm it on the next
         // admin visit if autopilot is enabled but no tick is scheduled.

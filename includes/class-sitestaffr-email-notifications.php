@@ -200,8 +200,8 @@ class SiteStaffr_Email_Notifications {
      * plus the header's own color when the owner picked one. Only the shape: the email
      * keeps its light background whatever the chat window's is (Mario, 2026-09-27).
      *
-     * A Neon launcher draws its own chat window and ignores these controls, so a Neon
-     * site sends none and gets the standard email.
+     * A Neon launcher included: Neon styles the launcher only, never the chat window
+     * (#331), so a Neon site's chat follows these controls like any other.
      *
      * @since 1.56.12
      * @return array
@@ -213,10 +213,6 @@ class SiteStaffr_Email_Notifications {
 
         $settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
         $settings = is_array( $settings ) ? $settings : array();
-        if ( SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $settings, 'fixed' ) ) {
-            return array();
-        }
-
         $style  = SiteStaffr_Widget_Settings_Provider::chat_style( $settings );
         $fields = array(
             'chat_header'  => (string) $style['chat_header'],

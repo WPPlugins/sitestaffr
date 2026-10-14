@@ -72,7 +72,9 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * @var array<string,array<string,mixed>>
 	 */
 	const CHAT_PRESETS = array(
-		'refined'   => array( 'chat_header' => 'light', 'chat_avatar' => 'off', 'chat_visitor' => 'outlined', 'chat_assistant' => 'plain', 'chat_background' => 'tint', 'chat_corners' => 0, 'chat_font' => 'site', 'chat_labels' => 'caps', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'neutral' ),
+		// Tint of the brand: a plain AI message shows its color as the line beside it
+		// (#332), and Refined's line has always been the brand.
+		'refined'   => array( 'chat_header' => 'light', 'chat_avatar' => 'off', 'chat_visitor' => 'outlined', 'chat_assistant' => 'plain', 'chat_background' => 'tint', 'chat_corners' => 0, 'chat_font' => 'site', 'chat_labels' => 'caps', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'brand' ),
 		'signature' => array( 'chat_header' => 'brand', 'chat_avatar' => 'on', 'chat_visitor' => 'filled', 'chat_assistant' => 'card', 'chat_background' => 'gray', 'chat_corners' => 20, 'chat_font' => 'standard', 'chat_labels' => 'regular', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'neutral' ),
 		// Brand wash (#314): Mario's pick for "more color" — the brand carries the whole
 		// panel, not only the header, while staying light enough for any brand.
@@ -82,13 +84,23 @@ class SiteStaffr_Widget_Settings_Provider {
 	);
 
 	/**
-	 * Valid values for the `chat_preset` UI-state field: the four preset names plus
-	 * `custom`, written the moment an owner edits a control by hand.
+	 * Valid values for the `chat_preset` UI-state field: the preset the owner started from.
+	 *
+	 * `custom` was a sixth value until 1.58.0, written the moment an owner edited a control,
+	 * which made the screen forget the preset (#332). What the owner changed is now
+	 * `chat_overrides`, and the preset name stays; see chat_preset_state().
 	 *
 	 * @since 1.56.0
 	 * @var string[]
 	 */
-	const CHAT_PRESET_NAMES = array( 'refined', 'signature', 'wash', 'airy', 'bold', 'custom' );
+	const CHAT_PRESET_NAMES = array( 'refined', 'signature', 'wash', 'airy', 'bold' );
+
+	/**
+	 * Bumped when stored chat settings need a one-time rewrite; see migrate_chat_style().
+	 *
+	 * @since 1.58.0
+	 */
+	const CHAT_STYLE_VERSION = 2;
 
 	/**
 	 * Get fixed widget settings from options.
@@ -416,15 +428,145 @@ class SiteStaffr_Widget_Settings_Provider {
 			}
 		}
 
-		// UI state only — it never drives rendering, so an unrecognized value (a
-		// preset renamed or removed out from under a saved site) is not an error,
-		// it just means "no longer matches a preset."
-		if ( isset( $input['chat_preset'] ) ) {
-			$preset                    = sanitize_key( $input['chat_preset'] );
-			$sanitized['chat_preset']  = in_array( $preset, self::CHAT_PRESET_NAMES, true ) ? $preset : 'custom';
+		// UI state only — it never drives rendering. An unrecognized value (a legacy
+		// 'custom', a preset renamed out from under a saved site) is not stored, and
+		// chat_preset_state() derives the nearest preset instead.
+		if ( isset( $input['chat_preset'] ) && in_array( sanitize_key( $input['chat_preset'] ), self::CHAT_PRESET_NAMES, true ) ) {
+			$sanitized['chat_preset'] = sanitize_key( $input['chat_preset'] );
+		}
+
+		// The controls the owner changed by hand, as a comma-separated list. A scalar on
+		// purpose: the section save posts flat fields.
+		if ( isset( $input['chat_overrides'] ) ) {
+			$allowed                     = array_merge( self::CHAT_KEYS, array_keys( self::CHAT_CUSTOM_COLORS ) );
+			$keys                        = array_map( 'trim', explode( ',', (string) $input['chat_overrides'] ) );
+			$sanitized['chat_overrides'] = implode( ',', array_values( array_unique( array_intersect( $keys, $allowed ) ) ) );
 		}
 
 		return $sanitized;
+	}
+
+	/**
+	 * Which preset the owner started from, and which controls they have changed since
+	 * (#332). A preset is a set of starting values: clicking one fills every control
+	 * that is not an override, and Reset to preset clears the overrides.
+	 *
+	 * Stored overrides are read as stored. Without them (sites saved before 1.58.0) they
+	 * are derived: the keys whose values differ from the preset, where the preset is the
+	 * stored one or, for a legacy `custom`, the one with the fewest differences. Nothing
+	 * is written here; the next save stores both.
+	 *
+	 * @since 1.58.0
+	 * @param array $settings Saved widget settings.
+	 * @return array{preset:string,overrides:string[]}
+	 */
+	public static function chat_preset_state( array $settings ) {
+		$style  = self::chat_style( $settings );
+		$stored = isset( $settings['chat_preset'] ) ? sanitize_key( (string) $settings['chat_preset'] ) : '';
+		$diff   = static function ( $preset ) use ( $style ) {
+			$keys = array();
+			foreach ( self::CHAT_PRESETS[ $preset ] as $key => $value ) {
+				if ( (string) $value !== (string) $style[ $key ] ) {
+					$keys[] = $key;
+				}
+			}
+			return $keys;
+		};
+
+		if ( in_array( $stored, self::CHAT_PRESET_NAMES, true ) ) {
+			$preset = $stored;
+		} else {
+			// Signature first, so a tie lands on the read-time default.
+			$preset = 'signature';
+			foreach ( self::CHAT_PRESET_NAMES as $name ) {
+				if ( count( $diff( $name ) ) < count( $diff( $preset ) ) ) {
+					$preset = $name;
+				}
+			}
+		}
+
+		if ( isset( $settings['chat_overrides'] ) ) {
+			$sanitized = self::sanitize_chat_style( array( 'chat_overrides' => $settings['chat_overrides'] ) );
+			$overrides = '' === $sanitized['chat_overrides'] ? array() : explode( ',', $sanitized['chat_overrides'] );
+		} else {
+			$overrides = $diff( $preset );
+		}
+
+		return array(
+			'preset'    => $preset,
+			'overrides' => $overrides,
+		);
+	}
+
+	/**
+	 * One-time rewrite of stored chat settings, for a change of meaning (1.58.0, #332).
+	 *
+	 * A plain AI message ignored its color and always showed a brand line. Its color is
+	 * now the line's color and Neutral is gray, so a stored plain + Neutral becomes Tint
+	 * of the brand: the look it had.
+	 *
+	 * @since 1.58.0
+	 * @param array $settings Saved widget settings.
+	 * @return array The settings, rewritten where needed.
+	 */
+	public static function migrate_chat_style( array $settings ) {
+		if ( isset( $settings['chat_assistant'], $settings['chat_assistant_color'] )
+			&& 'plain' === $settings['chat_assistant'] && 'neutral' === $settings['chat_assistant_color'] ) {
+			$settings['chat_assistant_color'] = 'brand';
+		}
+
+		return $settings;
+	}
+
+	/**
+	 * Run migrate_chat_style() once per CHAT_STYLE_VERSION. Hooked to `init`.
+	 *
+	 * @since 1.58.0
+	 * @return void
+	 */
+	public static function maybe_migrate_chat_style() {
+		if ( (int) get_option( 'sitestaffr_chat_style_version', 0 ) >= self::CHAT_STYLE_VERSION ) {
+			return;
+		}
+
+		$settings = get_option( 'sitestaffr_widget_settings', array() );
+		if ( is_array( $settings ) && $settings ) {
+			update_option( 'sitestaffr_widget_settings', self::migrate_chat_style( $settings ) );
+		}
+		update_option( 'sitestaffr_chat_style_version', self::CHAT_STYLE_VERSION );
+	}
+
+	/**
+	 * The chat window's brand: Settings → Brand's primary color (#331).
+	 *
+	 * Never the launcher's colors. Under Neon the launcher's background is the dark
+	 * inside of the tube and its glow can be anything, and the chat window took both.
+	 *
+	 * @since 1.58.0
+	 * @return string Hex color.
+	 */
+	public static function chat_brand() {
+		$brand = class_exists( 'SiteStaffr_Brand' ) ? sanitize_hex_color( (string) SiteStaffr_Brand::primary() ) : '';
+
+		return $brand ? $brand : '#1fb6cc';
+	}
+
+	/**
+	 * A color as a line, icon or label on the light surface: each channel scaled so its
+	 * luminance is at most 0.16 (4.5:1 on near-white). A color already that dark is
+	 * returned unchanged. The server copy of the stylesheet's --ss-accent-text rule, for
+	 * the owner's own fixed colors.
+	 *
+	 * @since 1.58.0
+	 * @param string $hex Hex color.
+	 * @return string Lowercase six-digit hex.
+	 */
+	public static function text_step( $hex ) {
+		$rgb = array_map( 'intval', explode( ', ', self::hex_to_rgb_triplet( $hex ) ) );
+		$lum = self::luminance( $hex );
+		$k   = $lum > 0.16 ? pow( 0.16 / $lum, 0.4545 ) : 1;
+
+		return sprintf( '#%02x%02x%02x', (int) floor( $rgb[0] * $k ), (int) floor( $rgb[1] * $k ), (int) floor( $rgb[2] * $k ) );
 	}
 
 	/**
@@ -563,7 +705,15 @@ class SiteStaffr_Widget_Settings_Provider {
 	 */
 	public static function chat_style_vars( array $settings ) {
 		$style = self::chat_style( $settings );
-		$out   = ' --ss-corners: ' . intval( $style['chat_corners'] ) . 'px;';
+		$brand = self::chat_brand();
+		$out   = ' --ss-corners: ' . intval( $style['chat_corners'] ) . 'px;'
+			. ' --ss-brand: ' . $brand . ';'
+			. ' --ss-brand-rgb: ' . self::hex_to_rgb_triplet( $brand ) . ';';
+
+		// A light brand is fine as a fill but not as a line or an icon on the light surface.
+		if ( self::is_light_color( $brand ) ) {
+			$out .= ' --ss-brand-text: ' . self::shade_hex( $brand, 0.5 ) . ';';
+		}
 
 		foreach ( self::CHAT_CUSTOM_COLORS as $color_key => $spec ) {
 			if ( 'custom' !== $style[ $spec[0] ] ) {
@@ -573,7 +723,10 @@ class SiteStaffr_Widget_Settings_Provider {
 			$ink  = self::wcag_ink( $hex );
 			$out .= ' --ss-' . $spec[1] . '-custom: ' . $hex . ';'
 				. ' --ss-' . $spec[1] . '-ink: ' . $ink . ';'
-				. ' --ss-' . $spec[1] . '-counter: ' . ( '#000000' === $ink ? '#ffffff' : '#000000' ) . ';';
+				. ' --ss-' . $spec[1] . '-counter: ' . ( '#000000' === $ink ? '#ffffff' : '#000000' ) . ';'
+				// The color as a line or text on the light surface: a light header's rule,
+				// an outlined bubble's edge, a plain message's line (#332).
+				. ' --ss-' . $spec[1] . '-text: ' . self::text_step( $hex ) . ';';
 		}
 
 		$logo = 'logo' === $style['chat_avatar'] ? self::chat_logo_url() : '';

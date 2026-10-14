@@ -525,9 +525,15 @@ class SiteStaffr_AI_Summary_Generator {
             }
         }
 
-        // Nothing missing means nothing this can do — it only ever fills blanks. Returning here
+        // ⚠️ A button's recap is built from its fields alone, with no AI summary, so a note the
+        // visitor asked to pass on to the team reached the business nowhere (Mario's 1.59.1
+        // retest, 2026-10-13: "let the team know I'm calling from abroad"). Recovery reads the
+        // finished transcript anyway, so for a button it also asks for that note.
+        $want_note = ! empty( $declared_fields );
+
+        // Nothing missing and no note to look for means nothing this can do. Returning here
         // also saves the middleware round trip and the extraction call behind it.
-        if ( empty( $missing ) ) {
+        if ( empty( $missing ) && ! $want_note ) {
             return $contact_fields;
         }
 
@@ -589,6 +595,9 @@ class SiteStaffr_AI_Summary_Generator {
             'declared_fields' => SiteStaffr_Form_Fields::wire( $declared_fields ),
             'contact_fields'  => $contact_fields,
         );
+        if ( $want_note ) {
+            $body['want_team_note'] = true;
+        }
 
         $response = wp_remote_post(
             rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/v1/summary/recover-fields',
@@ -621,9 +630,10 @@ class SiteStaffr_AI_Summary_Generator {
             return $contact_fields;
         }
 
+        $decoded = json_decode( wp_remote_retrieve_body( $response ), true );
         $applied = self::apply_recovery_response(
             $contact_fields,
-            json_decode( wp_remote_retrieve_body( $response ), true ),
+            $decoded,
             $missing,
             $allowed
         );
@@ -632,7 +642,44 @@ class SiteStaffr_AI_Summary_Generator {
             SiteStaffr_Logger::legacy( 'SiteStaffr recovery: filled ' . implode( ', ', $applied['filled'] ) . ' for call ' . $call_id );
         }
 
-        return $applied['contact_fields'];
+        return $want_note ? self::apply_team_note( $applied['contact_fields'], $decoded ) : $applied['contact_fields'];
+    }
+
+    /**
+     * Keep the note for the team that recovery found, as `team_note`.
+     *
+     * Not a form field and never asked for: it rides on the captured fields only so the recap can
+     * show it. Plain text, capped. An older middleware sends no `team_note`, which adds nothing.
+     *
+     * @param array $contact_fields Captured fields.
+     * @param mixed $decoded        The recovery response, decoded.
+     * @return array
+     */
+    public static function apply_team_note( $contact_fields, $decoded ) {
+        $contact_fields = is_array( $contact_fields ) ? $contact_fields : array();
+        $note           = ( is_array( $decoded ) && isset( $decoded['team_note'] ) && is_string( $decoded['team_note'] ) )
+            ? sanitize_text_field( function_exists( 'wp_strip_all_tags' ) ? wp_strip_all_tags( $decoded['team_note'] ) : strip_tags( $decoded['team_note'] ) ) // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags
+            : '';
+        $note = function_exists( 'mb_substr' ) ? mb_substr( $note, 0, 300 ) : substr( $note, 0, 300 );
+        if ( '' !== $note ) {
+            $contact_fields['team_note'] = $note;
+        }
+        return $contact_fields;
+    }
+
+    /**
+     * The recap's "Note for the team" row, or '' with no note.
+     *
+     * @param array $contact_fields Captured fields, possibly with `team_note`.
+     * @return string
+     */
+    public static function recap_note_row( $contact_fields ) {
+        $note = ( is_array( $contact_fields ) && isset( $contact_fields['team_note'] ) ) ? trim( (string) $contact_fields['team_note'] ) : '';
+        if ( '' === $note ) {
+            return '';
+        }
+        return '<tr><td style="padding:6px 12px 6px 0;font-weight:600;vertical-align:top;">' . esc_html__( 'Note for the team', 'sitestaffr' ) . '</td>'
+            . '<td style="padding:6px 0;">' . esc_html( $note ) . '</td></tr>';
     }
 
     /**
@@ -1473,6 +1520,9 @@ class SiteStaffr_AI_Summary_Generator {
             $rows .= '<tr><td style="padding:6px 12px 6px 0;font-weight:600;vertical-align:top;">' . esc_html( $label ) . '</td>';
             $rows .= '<td style="padding:6px 0;">' . $value_html . '</td></tr>';
         }
+
+        // A note the visitor asked to pass on, on its own line (see apply_team_note()).
+        $rows .= self::recap_note_row( $contact_fields );
 
         if ( '' === $rows ) {
             return '<p>' . esc_html__( 'Onboarding conversation — no fields captured.', 'sitestaffr' ) . '</p>';

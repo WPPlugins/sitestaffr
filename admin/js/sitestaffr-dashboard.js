@@ -74,6 +74,17 @@
             });
         });
 
+        // WordPress.org review ask (#352). The review link opens WP.org in a new tab
+        // by itself; every choice hides the card and is stored server-side.
+        $('.sitestaffr-review-ask-choice').on('click', function() {
+            $('#sitestaffr-review-ask').hide();
+            $.post(ajaxurl, {
+                action: 'sitestaffr_review_ask_respond',
+                choice: $(this).data('choice'),
+                nonce: d.nonces.ajax
+            });
+        });
+
         // ====================================================================
         // CONVERSATION ROWS - click navigates to detail
         // ====================================================================

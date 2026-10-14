@@ -898,6 +898,7 @@ class SiteStaffr_Admin {
 
         // Dashboard "Followed up" — the deliberate handled flag (not read/unread).
         add_action( 'wp_ajax_sitestaffr_mark_call_handled', array( $this, 'ajax_mark_call_handled' ) );
+        add_action( 'wp_ajax_sitestaffr_review_ask_respond', array( $this, 'ajax_review_ask_respond' ) );
 
         add_action( 'wp_ajax_sitestaffr_delete_call', array( $this, 'ajax_delete_call' ) );
         add_action( 'wp_ajax_sitestaffr_restore_call', array( $this, 'ajax_restore_call' ) );
@@ -1032,7 +1033,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-wizard-fonts',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-fonts.css',
                 array(),
-                SITESTAFFR_VERSION
+                self::asset_version( 'admin/css/sitestaffr-fonts.css' )
             );
             // Load global CSS (provides background, header, base styles)
             wp_enqueue_style(
@@ -1047,7 +1048,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-wizard',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-wizard.css',
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-wizard.css' ),
                 'all'
             );
             return;
@@ -1096,7 +1097,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-calls',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-calls.css',
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-calls.css' ),
                 'all'
             );
 
@@ -1135,7 +1136,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-calls',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-calls.css',
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-calls.css' ),
                 'all'
             );
         }
@@ -1169,7 +1170,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-usage-dashboard',
                 $usage_css_url,
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-usage-dashboard.css' ),
                 'all'
             );
         }
@@ -1192,7 +1193,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-modal',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-modal.css',
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/sitestaffr-modal.css' ),
                 'all'
             );
         }
@@ -1206,7 +1207,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-widget-settings',
                 $widget_settings_css_url,
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/admin-widget-settings.css' ),
                 'all'
             );
             // Enqueue WordPress color picker
@@ -1217,7 +1218,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-chat-panel-preview',
                 SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css',
                 array(),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'public/css/sitestaffr-chat-panel.css' ),
                 'all'
             );
         }
@@ -1229,14 +1230,14 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-admin-knowledge',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/admin-knowledge.css',
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/admin-knowledge.css' ),
                 'all'
             );
             wp_enqueue_style(
                 $this->plugin_name . '-admin-my-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/admin-my-agent.css',
                 array( $this->plugin_name . '-global' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/admin-my-agent.css' ),
                 'all'
             );
             // Blog Agent CSS (GA — always loaded on the My AI Agent page).
@@ -1244,7 +1245,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-admin-blog-agent',
                 SITESTAFFR_PLUGIN_URL . 'admin/css/admin-blog-agent.css',
                 array( $this->plugin_name . '-admin-my-agent' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/css/admin-blog-agent.css' ),
                 'all'
             );
             // AI Visibility Tracker CSS (Task 16/B6 — the "AI Visibility" tab
@@ -1329,7 +1330,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-setup-wizard',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/setup-wizard.js',
                 array(),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/setup-wizard.js' ),
                 true
             );
             wp_localize_script( $this->plugin_name . '-setup-wizard', 'sitestaffrWizardData', array(
@@ -1398,7 +1399,7 @@ class SiteStaffr_Admin {
             $this->plugin_name . '-tooltips',
             SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-tooltips.js',
             array( 'jquery' ),
-            SITESTAFFR_VERSION,
+            self::asset_version( 'admin/js/sitestaffr-tooltips.js' ),
             false  // Load in header to ensure tooltips work immediately
         );
 
@@ -1420,7 +1421,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-diagnostics',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-diagnostics.js',
                 array( 'jquery' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/sitestaffr-diagnostics.js' ),
                 true // Load in footer
             );
 
@@ -1497,7 +1498,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-widget-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-widget-settings.js',
                 array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'sitestaffr-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/admin-widget-settings.js' ),
                 true
             );
 
@@ -1688,7 +1689,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-settings-voice',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-voice.js',
                 array( 'jquery', 'sitestaffr-save-ux' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/sitestaffr-settings-voice.js' ),
                 true
             );
 
@@ -1793,7 +1794,7 @@ class SiteStaffr_Admin {
                     $this->plugin_name . '-calls-list-controls',
                     SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-calls-list-controls.js',
                     array(),
-                    SITESTAFFR_VERSION,
+                    self::asset_version( 'admin/js/sitestaffr-calls-list-controls.js' ),
                     true
                 );
                 wp_localize_script( $this->plugin_name . '-calls-list-controls', 'sitestaffrCallsListData', array(
@@ -1828,7 +1829,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-admin-knowledge-mode',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-knowledge-mode.js',
                 array( $this->plugin_name . '-admin-knowledge' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/admin-knowledge-mode.js' ),
                 true
             );
 
@@ -1837,7 +1838,7 @@ class SiteStaffr_Admin {
                 $this->plugin_name . '-settings-voice',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-settings-voice.js',
                 array( 'jquery', 'sitestaffr-save-ux' ),
-                SITESTAFFR_VERSION,
+                self::asset_version( 'admin/js/sitestaffr-settings-voice.js' ),
                 true
             );
 
@@ -5482,7 +5483,20 @@ class SiteStaffr_Admin {
         $result = SiteStaffr_Site_Registration::register_site();
 
         if ( ! $result ) {
-            wp_send_json_error( array( 'message' => 'Site registration failed. Please try again.' ) );
+            // Say why, in plain words (#339): a site SiteStaffr cannot reach needs a different fix
+            // from a server that cannot reach SiteStaffr.
+            $failure = SiteStaffr_Site_Registration::get_last_failure();
+            if ( SiteStaffr_Site_Registration::FAILURE_ALREADY_CONNECTED === $failure ) {
+                // Plain text fallback. The wizard shows the full notice, with the support link and site address (#302).
+                $message = __( 'This site was connected to SiteStaffr before, so we need to reconnect it on our side. Contact support@sitestaffr.com and we will fix it within one business day.', 'sitestaffr' );
+            } elseif ( SiteStaffr_Site_Registration::FAILURE_SITE_UNREACHABLE === $failure ) {
+                $message = __( 'SiteStaffr could not reach your site to confirm it is yours. To connect, your site must be open to the public. Local sites, staging sites behind a password, sites in maintenance mode, and sites behind a firewall that blocks bots cannot connect. Make your site public, then reload this page and try again.', 'sitestaffr' );
+            } elseif ( SiteStaffr_Site_Registration::FAILURE_CONNECTION === $failure ) {
+                $message = __( 'Your site could not reach SiteStaffr. Ask your host to allow outgoing connections from your site, then reload this page and try again.', 'sitestaffr' );
+            } else {
+                $message = __( 'We could not connect your site. Please reload this page and try again.', 'sitestaffr' );
+            }
+            wp_send_json_error( array( 'message' => $message, 'reason' => $failure ) );
         }
 
         wp_send_json_success( array( 'registered' => true ) );

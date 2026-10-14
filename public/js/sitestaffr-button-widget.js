@@ -49,6 +49,24 @@
 	}
 	window.SiteStaffrAskedField = pickAskedField;
 
+	/**
+	 * Whether a row already shows this value, compared the way it is stored: emails ignore case,
+	 * phones compare digits, anything else must match exactly. Used so a re-save of the same value
+	 * does not run the "updated" animation (Mario's text retest, 2026-10-13: the phone row flashed).
+	 */
+	function sameShownValue(field, shown, value) {
+		var a = String(shown || '').trim();
+		var b = String(value || '').trim();
+		if (!a) return false;
+		if (field === 'email') return a.toLowerCase() === b.toLowerCase();
+		if (field === 'phone') {
+			var digits = function (s) { return s.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); };
+			return digits(a) === digits(b);
+		}
+		return a === b;
+	}
+	window.SiteStaffrSameShownValue = sameShownValue;
+
 	// Listen for other widgets (including floating widget) opening panels
 	document.addEventListener('sitestaffr:panel-opening', () => {
 		if (activePanel) {
@@ -774,6 +792,8 @@
 
 			if (!this.chatInstance || this.chatInstance.ended) {
 				this._clearMessages();
+				// A new conversation starts on an empty card (see _resetOnboardingCard).
+				this._resetOnboardingCard();
 
 				this.chatInstance = new SiteStaffrTextChat({
 					ajaxUrl: this.config.ajaxUrl,
@@ -1168,11 +1188,10 @@
 		}
 
 		/**
-		 * Copy widget CSS custom properties and skin to a body-appended element.
+		 * Copy the chat window's custom properties to a body-appended element.
 		 *
 		 * Body-appended panels are siblings of the widget, not children, so nothing
-		 * reaches them through the cascade — both the variables and the neon class
-		 * have to be carried over by hand.
+		 * reaches them through the cascade; the variables have to be carried over by hand.
 		 */
 		_propagateCssVars(el) {
 			window.SiteStaffrChatStyle.apply(this.container, el);
@@ -1357,6 +1376,20 @@
 			// Show onboarding card.
 			if (this.onboardingCard) {
 				this.setOnboardingCardOpen(true);
+				this._resetOnboardingCard();
+			}
+		}
+
+		/**
+		 * Put the card back to an empty form: every row shown and blank, no finish screen.
+		 *
+		 * ⚠️ Every new conversation needs this, not only a voice one. Sandbox, 2026-10-13: a voice
+		 * form finished ("You're all set"), the visitor opened Text on the same button, and the
+		 * first saved answer re-opened the card still on the finish screen, beside the chat at
+		 * question 2. Only the voice start reset the card; the text start never did.
+		 */
+		_resetOnboardingCard() {
+			if (this.onboardingCard) {
 				var fields = this.onboardingCard.querySelectorAll('.sitestaffr-onboarding-field');
 				for (var j = 0; j < fields.length; j++) {
 					fields[j].classList.remove('is-filled', 'is-filling');
@@ -1447,6 +1480,14 @@
 		 */
 		handleFieldUpdate(field, value) {
 			if (!this.onboardingCard) return;
+
+			// The same value again is not an update: no animation, and no re-opening the card.
+			var shownRow = this.onboardingCard.querySelector('[data-field="' + field + '"]');
+			var shownValue = shownRow && shownRow.querySelector('.sitestaffr-onboarding-value');
+			if (shownRow && shownValue && shownRow.classList.contains('is-filled')
+				&& sameShownValue(field, shownValue.textContent, value)) {
+				return;
+			}
 
 			// ⚠️ Re-open if it was dismissed. Closing the card does not end the conversation,
 			// and nothing else could bring it back — the button ends the call rather than

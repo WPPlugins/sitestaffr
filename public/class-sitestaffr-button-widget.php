@@ -514,12 +514,11 @@ class SiteStaffr_Button_Widget {
 		//
 		// ⚠️ It renders INSIDE `.sitestaffr-button-container`, and that is load-bearing, not
 		// tidiness. The container is the only element carrying the button's resolved style as
-		// inline custom properties (`--widget-bg-color` and the `--neon-*` set) and the
-		// `sitestaffr-theme-neon` class. Custom properties and descendant selectors both work
+		// inline custom properties (`--widget-bg-color`, the chat style). Custom properties work
 		// down the DOM only, so as a SIBLING — which is what it was until #249 — the card could
-		// never read either: its accent silently fell back to the old hardcoded teal and the
-		// whole neon block was dead CSS. Both failures are invisible on a site whose button
-		// happens to be teal, which is ours.
+		// never read them: its accent silently fell back to the old hardcoded teal, invisible on
+		// a site whose button happens to be teal, which is ours. (Neon no longer reaches the
+		// card at all, #331.)
 		//
 		// Moving it does not change where it appears, because it is `position: fixed`. The JS
 		// still finds it: `container.parentElement.querySelector()` searches that subtree, which
@@ -663,7 +662,7 @@ class SiteStaffr_Button_Widget {
 		$defaults = array(
 			'heading' => __( 'Your details', 'sitestaffr' ),
 			'title'   => __( "You're all set", 'sitestaffr' ),
-			'message' => __( "Thanks — we've got your details and someone will be in touch soon.", 'sitestaffr' ),
+			'message' => __( "Thanks, we've got your details and someone will be in touch soon.", 'sitestaffr' ),
 		);
 
 		$form   = SiteStaffr_Buttons::resolve_form( $preset );
@@ -964,16 +963,11 @@ class SiteStaffr_Button_Widget {
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
-		// Neon skin last — it overrides tokens declared in both stylesheets above,
-		// so it has to load after whichever of them are present.
-		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
-		// Any neon button on the site needs the stylesheet, not just a neon GLOBAL setting.
+		// Neon skin after the button stylesheet, whose tokens it overrides. It styles
+		// the button only, never the chat window (#331). Any neon button on the site
+		// needs the stylesheet, not just a neon GLOBAL setting.
 		if ( SiteStaffr_Buttons::any_neon() ) {
-			$neon_deps = array( 'sitestaffr-button-widget' );
-			if ( $needs_chat_assets ) {
-				$neon_deps[] = 'sitestaffr-chat-panel';
-			}
-			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', $neon_deps, SITESTAFFR_VERSION );
+			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', array( 'sitestaffr-button-widget' ), SITESTAFFR_VERSION );
 		}
 	}
 

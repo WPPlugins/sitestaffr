@@ -2242,9 +2242,6 @@
 	color: #9ca3af;
 }
 
-.sitestaffr-ws-chat-neon-notice[hidden] {
-	display: none;
-}
 
 .sitestaffr-ws-chat-preset-cards {
 	display: grid;
@@ -2287,6 +2284,29 @@
 	font-size: 12px;
 	color: #646970;
 	line-height: 1.35;
+}
+
+/* The active preset, once the owner has changed something of their own (#332). */
+.sitestaffr-ws-chat-preset-customized {
+	margin-top: 2px;
+	padding: 1px 6px;
+	font-size: 11px;
+	font-weight: 600;
+	color: #1d2327;
+	background: #f0f0f1;
+	border-radius: 3px;
+}
+
+.sitestaffr-ws-chat-preset-customized[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-chat-reset {
+	margin-left: 4px;
+}
+
+.sitestaffr-ws-chat-reset:disabled {
+	display: none;
 }
 
 /* A tiny drawing of each preset: header band, an AI line, a visitor line. */

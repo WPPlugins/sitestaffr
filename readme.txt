@@ -1,22 +1,24 @@
-=== SiteStaffr – AI Receptionist, Chat and Voice Agent for WordPress ===
+=== SiteStaffr: AI Receptionist with Free AI Chat for WordPress ===
 Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.58.3
+Stable tag: 1.59.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-An AI receptionist for your website. It answers visitors by chat or voice 24/7, using your own pages, and emails you each lead.
+An AI receptionist for your website. Answers visitors by chat or voice 24/7. Free plan: AI chat for up to 50 conversations a month.
 
 == Description ==
 
-SiteStaffr is an AI receptionist for your WordPress website. Visitors can type their question or speak it, and your agent answers 24/7 using what it knows from your own website pages. Every conversation is saved with a full transcript, an AI summary, and suggested follow-up, so nothing gets lost.
+SiteStaffr is an AI receptionist for your WordPress website. Visitors type or speak their question, and your agent answers 24/7 from your own website pages. When a visitor leaves their name and their email or phone, the lead lands in your inbox with a recap of the conversation.
 
-Text chat is unlimited on every paid plan, with no per-conversation fees. Voice is included on every paid plan too, so a visitor who would rather speak can do that on your website instead of calling. When a visitor leaves their name and their email or phone, the lead lands in your inbox.
+**Start free. Keep your AI chat free.** Every new site gets a 30 day free trial, no credit card required, with voice, the Blog Agent and AI Visibility included so you can try them on your own site. When the trial ends, your site moves to the Free plan on its own: AI text chat for up to 50 conversations a month, still with no credit card. Upgrade whenever you want voice, the Blog Agent and AI Visibility back.
 
-No phone lines. No code. Install in minutes. Free for 30 days.
+Paid plans are $29, $69 and $129 a month. Every paid plan includes unlimited AI text chat with no per conversation fees, and only the voice minutes change between them.
+
+No phone lines. No code. Set up in minutes.
 
 **AI Text Chat**
 
@@ -136,6 +138,26 @@ If Google's Site Kit plugin is connected on your site, the Blog Agent can plan t
 
 Visitors click the widget on your site and start a text or voice conversation. SiteStaffr's AI uses your synced website content to answer their questions. After each conversation, you get a transcript, a summary, and suggested follow-up in your WordPress admin.
 
+= Is SiteStaffr free? =
+
+Yes. Every new site starts with a 30 day free trial, no credit card required. After the trial, your site moves to the Free plan: AI text chat for up to 50 conversations a month, still with no credit card. Voice, the Blog Agent and AI Visibility are on paid plans from $29 a month.
+
+= What happens when the trial ends? =
+
+Your agent keeps answering by text. If you don't pick a paid plan, your site moves to the Free plan on its own. Your settings, what the AI has learned about your business and your conversation history all stay. You can upgrade at any time from Usage & Billing in the plugin.
+
+= What counts as a conversation on the Free plan? =
+
+Each new visitor chat counts as a conversation. The count starts again at the beginning of every month, and the Usage & Billing page in the plugin shows how many you have used.
+
+= What do visitors see when the Free plan's monthly limit is reached? =
+
+Your contact form. New visitors can still leave their name, their email or phone and a message, and it reaches you like any other lead. They never see an upgrade message. If that happens in a month, you get one email about it after the month ends, and upgrading turns the AI answers back on.
+
+= Can my web designer or agency set it up for my clients for free? =
+
+Yes. A partner can install SiteStaffr on a client's site and start them free: the 30 day trial, then the Free plan. When the client moves to a paid plan, partners earn 30% of what that client pays for the client's first 12 months. Details: https://sitestaffr.com/for/agencies/#partner
+
 = Is this a chatbot or a voice agent? =
 
 Both, in one widget. Most visitors type, so text chat is unlimited on every paid plan with no per-conversation fees. Anyone who would rather talk can do that on your site, using the voice minutes your plan includes.
@@ -176,35 +198,23 @@ No. SiteStaffr works on your website. Visitors type or speak to it in the widget
 
 It is the person at the front desk, for your website: it greets visitors, answers their questions about your services, hours and pricing from your own pages, and takes down their details so you can follow up. SiteStaffr does this by chat and by voice, 24/7, including nights and weekends when nobody is in the office.
 
-= Can my web designer or agency set it up for me? =
+== Plans: Free, Free Trial and Paid ==
 
-Yes. Anyone with access to your WordPress admin can install and connect it in a few minutes. Web designers and agencies who set it up for their clients can earn 30% through the SiteStaffr Partner Program: https://sitestaffr.com/for/agencies/#partner
+**Free trial.** 30 days, no credit card required. It includes voice, the Blog Agent and AI Visibility, so you can see the paid features working on your own site before you choose.
 
-= Is there a free trial? =
+**Free.** AI text chat for up to 50 conversations a month, no credit card required. Your site moves to Free on its own when the trial ends, or when a paid plan ends. Free includes everything that runs on text chat: answers from your own pages, lead capture, chat buttons, guided forms, transcripts and lead emails. Voice, the Blog Agent and AI Visibility are on paid plans.
 
-Yes. SiteStaffr includes a free 30-day trial, no credit card required, so you can test it on your site before committing to a plan. Visit [sitestaffr.com](https://sitestaffr.com) for pricing details.
+**Starter, $29 a month.** Unlimited AI text chat and 100 voice minutes, for smaller sites.
 
-= What happens when the trial ends? =
+**Business, $69 a month.** Unlimited AI text chat and 300 voice minutes, for growing sites.
 
-Your agent keeps answering. If you don't pick a paid plan, your site moves to the Free plan: AI text chat for up to 50 conversations a month, with no credit card. Voice, the Blog Agent and AI Visibility are on the paid plans. You can upgrade at any time from Usage & Billing.
+**Pro, $129 a month.** Unlimited AI text chat and 600 voice minutes, for busy sites.
 
-== Plans & Free Trial ==
+Optional add ons can add more voice minutes to a paid plan.
 
-SiteStaffr includes a **30-day free trial**, no credit card required, so you can try it on your own site before you pick a plan.
+The Free plan's monthly limit is counted and enforced by the SiteStaffr service, not by the plugin. When a Free site has used its 50 conversations a month, the widget shows your contact form instead of the AI until the next month starts. Visitors can still leave their details, and those still reach you. Visitors never see an upgrade message. The Free plan is covered by our Terms of Service: https://sitestaffr.com/terms
 
-After your trial, choose the plan that fits your site:
-
-* **Free Trial**: 30 days, no credit card required
-* **Free**: AI text chat for up to 50 conversations a month, no credit card required. A site moves to Free when its trial ends, or when its paid plan is canceled
-* **Starter**: unlimited text chat plus everyday voice, for smaller sites
-* **Business**: unlimited text chat plus more voice minutes, for growing sites
-* **Pro**: unlimited text chat plus our most voice minutes, for busy sites
-
-Every paid plan includes unlimited AI text chat with no per-conversation fees. What changes between plans is the voice minutes they include. Optional add-ons can add more voice minutes and more knowledge pages.
-
-The Free plan's limit is counted and enforced by the SiteStaffr service. Voice, the Blog Agent and AI Visibility are not part of Free. When a Free site reaches 50 conversations in a month, the widget shows your contact form instead of the AI until the next month starts, so visitors can still reach you. The Free plan is also covered by the fair use terms in our [Terms of Service](https://sitestaffr.com/terms).
-
-Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan details.
+Visit [sitestaffr.com](https://sitestaffr.com/#pricing) for current pricing and plan details.
 
 == Screenshots ==
 
@@ -217,6 +227,37 @@ Visit [sitestaffr.com](https://sitestaffr.com) for current pricing and plan deta
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.59.4 - 2026-10-13 =
+
+* New: after your first lead, the SiteStaffr Dashboard asks once if you'd review us on WordPress.org.
+* Fix: Reset to Fresh Install keeps a staging site connected to staging.
+* Fix: voice forms ask the visitor to check their details before finishing.
+* Fix: business names are saved with capital letters.
+* Fix: a note for your team now appears in the lead email and recap.
+* Fix: text chat after a finished voice form starts with an empty details card.
+* Fix: the details card only highlights a field when its value actually changes.
+
+= 1.59.1 - 2026-10-13 =
+
+* Fix: the assistant finds your pages again when a question's exact words are not on them.
+* Fix: text chat keeps showing the assistant's reply if something on the page goes wrong.
+
+= 1.59.0 - 2026-10-12 =
+
+* Fix: voice form buttons keep collecting details after the greeting.
+* Fix: a note for your team no longer gets saved into the visitor's name.
+* Fix: the voice assistant saves an email once, even with capital letters.
+* Fix: paid sites keep text chat when voice minutes run out.
+* Fix: copying a button's shortcode copies the whole shortcode.
+* Fix: on phones the chat window fills the screen, stays above the keyboard, and closes only from its close button.
+* Changed: clearer setup messages when connecting fails, with a link to the setup video.
+* Changed: the Chat Window settings are the same for every preset. A preset fills in starting
+  values, your own changes stay yours when you switch presets, and "Reset to preset" brings back
+  the preset's look.
+* Changed: every color setting in the chat window now shows, whatever style you pick.
+* Fixed: the chat window always uses your brand color from Settings > Brand. With the Neon style
+  on the chat button, the chat window could take the button's glow color instead, even black.
 
 = 1.58.3 - 2026-10-11 =
 

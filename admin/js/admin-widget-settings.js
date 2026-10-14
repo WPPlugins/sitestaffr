@@ -84,8 +84,10 @@
 	// =========================================================================
 	// CHAT WINDOW (#236) — what a visitor sees once they open the widget.
 	//
-	// Same contract as the launcher presets: a preset click WRITES the controls and the
-	// controls are the truth afterwards. The preset table comes from the server
+	// A preset is a set of starting values (#332): a preset click WRITES every control the
+	// owner has not changed by hand, and the controls are the truth afterwards. What the owner
+	// changed is #chat_overrides; Reset to preset clears it. The option set never changes with
+	// the preset. The preset table comes from the server
 	// (SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS via data-chat-presets) so there is
 	// one copy of it, not a PHP one and a JS one that drift.
 	// =========================================================================
@@ -100,6 +102,7 @@
 		var $preview = $('#sitestaffr-chat-window-preview');
 		var $targets = $preview.find('.sitestaffr-landing-card, .sitestaffr-chat-panel');
 		var $presetInput = $('#chat_preset');
+		var $overridesInput = $('#chat_overrides');
 		var applying = false;
 
 		function control(key) {
@@ -125,14 +128,6 @@
 		// The owner's own colors (#314): which choice each belongs to, and the name its
 		// custom properties carry — CHAT_CUSTOM_COLORS, sent by the server.
 		var CUSTOMS = $section.data('chatCustoms') || {};
-
-		// A color control that its shape cannot show is hidden rather than left inert: the
-		// light header has no fill, an outlined visitor bubble and a plain AI message none.
-		var COLOR_APPLIES = {
-			chat_header_color: function(c) { return c.chat_header !== 'light'; },
-			chat_visitor_color: function(c) { return c.chat_visitor !== 'outlined'; },
-			chat_assistant_color: function(c) { return c.chat_assistant !== 'plain'; }
-		};
 
 		function rgbOf(hex) {
 			var h = String(hex || '').replace('#', '');
@@ -164,11 +159,19 @@
 			return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(val || '') ? val : '';
 		}
 
-		// The preview takes the brand color the owner picked on the Fixed Widget tab, so
-		// it is re-read on every render rather than captured once.
+		// The chat window's brand is Settings → Brand (#331), never the launcher's colors.
 		function brandColor() {
-			var val = $('#fixed_brand_color').val();
+			var val = $section.data('chatBrand');
 			return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(val || '') ? val : '#1FB6CC';
+		}
+
+		// The server's text_step(): a color as a line on the light surface, L at most 0.16.
+		function textStep(hex) {
+			var lum = luminance(hex);
+			var k = lum > 0.16 ? Math.pow(0.16 / lum, 0.4545) : 1;
+			return '#' + rgbOf(hex).map(function(c) {
+				return ('0' + Math.floor(c * k).toString(16)).slice(-2);
+			}).join('');
 		}
 
 		// sRGB luminance, the same test the provider uses for ink on a colored surface.
@@ -196,9 +199,6 @@
 					c[spec[0]] = (presets.signature || {})[spec[0]];
 				}
 			});
-			$.each(COLOR_APPLIES, function(key, applies) {
-				$section.find('[data-chat-field="' + key + '"]').prop('hidden', !applies(c));
-			});
 			var surfaceDark = c.chat_background === 'deep' ||
 				(c.chat_background === 'custom' && wcagInk(textSafeFill(customColor('chat_background_custom'))) === '#ffffff');
 
@@ -217,6 +217,7 @@
 						el.style.setProperty('--ss-' + spec[1] + '-custom', hex);
 						el.style.setProperty('--ss-' + spec[1] + '-ink', ink);
 						el.style.setProperty('--ss-' + spec[1] + '-counter', ink === '#000000' ? '#ffffff' : '#000000');
+						el.style.setProperty('--ss-' + spec[1] + '-text', textStep(hex));
 					} else {
 						el.style.removeProperty('--ss-' + spec[1] + '-custom');
 					}
@@ -231,7 +232,6 @@
 				this.setAttribute('data-ss-labels', c.chat_labels);
 				this.style.setProperty('--ss-corners', c.chat_corners + 'px');
 				this.style.setProperty('--widget-bg-color', brand);
-				this.style.setProperty('--widget-icon-color', isLight(brand) ? '#1D2327' : '#FFFFFF');
 				// Mirrors accent_style_vars(): a light brand gets a darker step for lines and icons.
 				if (isLight(brand)) {
 					this.style.setProperty('--widget-accent-text', 'color-mix(in srgb, ' + brand + ' 50%, #000000)');
@@ -242,44 +242,75 @@
 			control('chat_corners').siblings('.sitestaffr-ws-range-value').text(c.chat_corners + 'px');
 		}
 
+		function overrides() {
+			var val = $overridesInput.val();
+			return val ? val.split(',') : [];
+		}
+
+		function setOverrides(list) {
+			$overridesInput.val(list.join(',')).trigger('change');
+			markPreset($presetInput.val());
+		}
+
 		function markPreset(name) {
+			var customized = overrides().length > 0;
 			$section.find('.sitestaffr-ws-chat-preset').each(function() {
 				var on = $(this).data('chatPreset') === name;
 				$(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+				$(this).find('.sitestaffr-ws-chat-preset-customized').prop('hidden', !(on && customized));
 			});
+			$section.find('.sitestaffr-ws-chat-reset').prop('disabled', !customized);
 		}
 
-		$section.on('click', '.sitestaffr-ws-chat-preset', function() {
-			var name = $(this).data('chatPreset');
-			var values = presets[name];
-			if (!values) {
-				return;
-			}
+		// Fill the controls from a preset, skipping the ones in `keep`.
+		function fill(name, keep) {
 			applying = true;
-			$.each(values, function(key, value) {
-				control(key).val(String(value)).trigger('change');
+			$.each(presets[name], function(key, value) {
+				if (keep.indexOf(key) === -1) {
+					control(key).val(String(value)).trigger('change');
+				}
 			});
 			applying = false;
 			$presetInput.val(name).trigger('change');
 			markPreset(name);
 			renderPreview();
-		});
+		}
 
-		// Any hand edit after a preset makes the look the owner's own.
-		$section.on('input change ss-color-change', '[data-chat-control]', function() {
-			renderPreview();
-			if (!applying && $presetInput.val() !== 'custom') {
-				$presetInput.val('custom').trigger('change');
-				markPreset('custom');
+		$section.on('click', '.sitestaffr-ws-chat-preset', function() {
+			var name = $(this).data('chatPreset');
+			if (presets[name]) {
+				fill(name, overrides());
 			}
 		});
 
-		// The brand color lives on another tab; refresh when the owner comes back here.
-		$('#ws-tab-btn-chat').on('click', renderPreview);
+		$section.on('click', '.sitestaffr-ws-chat-reset', function() {
+			var name = $presetInput.val();
+			if (presets[name]) {
+				setOverrides([]);
+				fill(name, []);
+			}
+		});
 
-		// Neon restyles the floating widget's chat window itself, so say so while it is chosen.
-		$('.sitestaffr-ws-presets[data-preset-section="fixed"]').on('click', '.sitestaffr-ws-preset-card', function() {
-			$section.find('.sitestaffr-ws-chat-neon-notice').prop('hidden', $(this).data('preset') !== 'neon');
+		// A hand edit is the owner's own and survives switching presets. Edited back to the
+		// preset's own value, it is not an override any more. A custom color has no preset
+		// value, so picking one always is.
+		$section.on('input change ss-color-change', '[data-chat-control]', function() {
+			renderPreview();
+			if (applying) {
+				return;
+			}
+			var key = $(this).data('chatControl');
+			var preset = presets[$presetInput.val()] || {};
+			var list = overrides().filter(function(k) { return k !== key; });
+			if (!preset.hasOwnProperty(key) || String(preset[key]) !== String(control(key).val())) {
+				list.push(key);
+			}
+			// A picked color counts only while its choice is Custom: set back to the brand, it
+			// shows nothing, and the look matches the preset again.
+			list = list.filter(function(k) {
+				return !CUSTOMS[k] || control(CUSTOMS[k][0]).val() === 'custom';
+			});
+			setOverrides(list);
 		});
 
 		renderPreview();
@@ -360,8 +391,16 @@
 			: '[sitestaffr_button preset="' + key + '"]';
 	}
 
+	// Escapes for both text and attribute values. Quotes matter: a preset shortcode carries
+	// double quotes, and without &quot; its data-shortcode attribute ended at the first one,
+	// so Copy gave "[sitestaffr_button preset=".
 	function esc(text) {
-		return $('<div></div>').text(text == null ? '' : String(text)).html();
+		return String(text == null ? '' : text)
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#39;');
 	}
 
 	/**
@@ -3509,7 +3548,9 @@
 	 * Initialize click-to-copy shortcodes in section headers.
 	 */
 	function initCopyButtons() {
-		$('.sitestaffr-ws-shortcode-click').on('click', function() {
+		// Delegated and namespaced: the Buttons list re-renders and calls this again, and a
+		// direct .on() stacked one more handler per render on the elements that survive it.
+		$(document).off('click.sitestaffrCopy').on('click.sitestaffrCopy', '.sitestaffr-ws-shortcode-click', function() {
 			var $code = $(this);
 			var shortcode = $code.data('shortcode');
 			var originalText = $code.text();

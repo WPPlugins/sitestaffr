@@ -47,6 +47,36 @@ class SiteStaffr_Site_Registration {
 	 */
 	const BILLING_REGISTRATION_ENDPOINT = '/api/billing/site-registration';
 
+	/** register_site() failed because SiteStaffr could not fetch this site (refused ownership check or rejected address). */
+	const FAILURE_SITE_UNREACHABLE = 'site_unreachable';
+
+	/** register_site() failed because this site's server could not reach SiteStaffr. */
+	const FAILURE_CONNECTION = 'connection';
+
+	/** register_site() was refused because this site is already registered and this install holds no proof (#302). Support must reconnect it. */
+	const FAILURE_ALREADY_CONNECTED = 'already_connected';
+
+	/** register_site() failed for any other reason. */
+	const FAILURE_OTHER = 'other';
+
+	/**
+	 * Why the last register_site() call failed (#339), or '' if it did not fail. Lets the
+	 * setup wizard tell an owner whose site SiteStaffr cannot reach (local, password
+	 * protected, firewalled) apart from one whose server cannot reach SiteStaffr.
+	 *
+	 * @var string
+	 */
+	private static $last_failure = '';
+
+	/**
+	 * Reason the last register_site() call failed, or '' if it did not fail.
+	 *
+	 * @return string
+	 */
+	public static function get_last_failure() {
+		return self::$last_failure;
+	}
+
 	/**
 	 * Register this WordPress site with SiteStaffr middleware.
 	 *
@@ -58,6 +88,8 @@ class SiteStaffr_Site_Registration {
 	 * @return   bool    True on success, false on failure.
 	 */
 	public static function register_site() {
+		self::$last_failure = '';
+
 		// Get site URL and secret
 		$site_url    = sitestaffr_canonical_site_url();
 		$site_secret = self::get_or_create_secret();
@@ -87,6 +119,7 @@ class SiteStaffr_Site_Registration {
 		// Check for HTTP errors
 		if ( is_wp_error( $response ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr: Site registration failed - ' . $response->get_error_message() );
+			self::$last_failure = self::FAILURE_CONNECTION;
 			return false;
 		}
 
@@ -173,12 +206,16 @@ class SiteStaffr_Site_Registration {
 
 			if ( is_wp_error( $verify ) ) {
 				SiteStaffr_Logger::legacy( 'SiteStaffr: Domain verification call failed - ' . $verify->get_error_message() );
+				self::$last_failure = self::FAILURE_CONNECTION;
 				return false;
 			}
 
 			$vcode = wp_remote_retrieve_response_code( $verify );
 			if ( 200 !== $vcode && 201 !== $vcode ) {
 				SiteStaffr_Logger::legacy( "SiteStaffr: Domain verification refused (HTTP {$vcode})" );
+				// The middleware answers 403 when it could not fetch the token back from this
+				// site's root, which is what a local, password protected or firewalled site gets.
+				self::$last_failure = ( 403 === $vcode ) ? self::FAILURE_SITE_UNREACHABLE : self::FAILURE_OTHER;
 				return false;
 			}
 
@@ -215,6 +252,18 @@ class SiteStaffr_Site_Registration {
 		// Registration failed
 		$body = wp_remote_retrieve_body( $response );
 		SiteStaffr_Logger::legacy( "SiteStaffr: Site registration failed with code {$code} (body_length=" . strlen( $body ) . ')' );
+		// 400 is the middleware rejecting the address itself (local, private or not HTTPS).
+		// 403 here is "existing registration, no per-site auth, no matching secret" (#302): the
+		// domain was verified on an earlier install and this install generated a new secret.
+		// The middleware wrote nothing, so nothing is stored here either and the site stays
+		// unregistered until support re-issues it.
+		if ( 403 === $code ) {
+			self::$last_failure = self::FAILURE_ALREADY_CONNECTED;
+		} elseif ( 400 === $code ) {
+			self::$last_failure = self::FAILURE_SITE_UNREACHABLE;
+		} else {
+			self::$last_failure = self::FAILURE_OTHER;
+		}
 		return false;
 	}
 
