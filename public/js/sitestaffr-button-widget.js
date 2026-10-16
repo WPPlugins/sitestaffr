@@ -816,6 +816,7 @@
 						this._markAskedField(said);
 					},
 					onFieldUpdate: (field, value) => this.handleFieldUpdate(field, value),
+					onFarewell: () => this._showTextFinish(),
 					onEndSession: (reason) => {
 						if (reason === 'inactivity') {
 							this.appendNotice('This conversation has ended due to inactivity.');
@@ -1423,18 +1424,104 @@
 
 				if (detail && detail.endSessionCalled) {
 					// AI completed the flow — show success state.
-					var h3 = this.onboardingCard.querySelector('h3');
-					if (h3) h3.style.display = 'none';
-					for (var k = 0; k < fields.length; k++) {
-						fields[k].style.display = 'none';
-					}
-					var successEl = this.onboardingCard.querySelector('.sitestaffr-onboarding-success');
-					if (successEl) successEl.hidden = false;
+					this._showCardFinish(true);
 				} else {
 					// Early hangup — hide the card so the button is reusable.
 					this.setOnboardingCardOpen(false);
 				}
 			}
+		}
+
+		/**
+		 * Swap the card between its question rows and its finish screen. Values are kept either
+		 * way, so a text visitor who corrects a detail after the goodbye gets their rows back.
+		 */
+		_showCardFinish(on) {
+			if (!this.onboardingCard) return;
+			var h3 = this.onboardingCard.querySelector('h3');
+			if (h3) h3.style.display = on ? 'none' : '';
+			var fields = this.onboardingCard.querySelectorAll('.sitestaffr-onboarding-field');
+			for (var k = 0; k < fields.length; k++) {
+				fields[k].style.display = on ? 'none' : '';
+			}
+			var successEl = this.onboardingCard.querySelector('.sitestaffr-onboarding-success');
+			if (successEl) successEl.hidden = !on;
+		}
+
+		/**
+		 * Did the visitor answer anything on the form?
+		 *
+		 * The text goodbye (begin_farewell) also follows "what are your hours? thanks, bye" on a
+		 * form button, and "You're all set, we've got your details" would be false there. It is
+		 * deliberately NOT "every required row": the middleware already decides when collection
+		 * is over (its premature-close guard, and a visitor declining a question), and a visitor
+		 * who declined their phone and was wrapped up correctly must still see the finish screen.
+		 */
+		_cardAnswered() {
+			if (!this.onboardingCard) return false;
+			var rows = this.onboardingCard.querySelectorAll('.sitestaffr-onboarding-field');
+			for (var i = 0; i < rows.length; i++) {
+				var valueEl = rows[i].querySelector('.sitestaffr-onboarding-value');
+				if (rows[i].classList.contains('is-filled') || rows[i].classList.contains('is-filling')
+					|| (valueEl && valueEl.textContent.trim())) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * The agent said goodbye in a text chat: show the form's finish screen.
+		 *
+		 * ⚠️ #369. Voice shows the finish screen when the call ends on end_session; text has no
+		 * end_session (it stays open until the visitor closes it), so a visitor who finished a
+		 * form by text never saw "You're all set" or the owner's own finish message. Mario's text
+		 * test, 2026-10-13: "after the visitor's farewell the text chat ends with no thank you".
+		 *
+		 * Where it shows: on the card when the card is on screen beside the chat, otherwise in the
+		 * chat itself. On a phone the card never docks, so the chat is the only place it can go.
+		 * The copy is read off the card's own finish screen, which the server already filled with
+		 * the form's finish heading and message (or the defaults).
+		 */
+		_showTextFinish() {
+			if (!this.onboardingCard || !this._cardAnswered()) return;
+			// A card that is not on screen is left alone, so it can never later open on a finish
+			// screen the visitor did not see arrive.
+			if (!this.onboardingCard.hidden) {
+				this._showCardFinish(true);
+				return;
+			}
+			if (!this.panelEl) return;
+
+			var messagesEl = this.panelEl.querySelector('.sitestaffr-chat-messages');
+			if (!messagesEl) return;
+			// A second goodbye moves the finish screen under it rather than leaving it mid-history.
+			var earlier = messagesEl.querySelector('.sitestaffr-chat-finish');
+			if (earlier) earlier.remove();
+			var titleEl = this.onboardingCard.querySelector('.sitestaffr-onboarding-success__title');
+			var textEl = this.onboardingCard.querySelector('.sitestaffr-onboarding-success__text');
+			var finish = document.createElement('div');
+			finish.className = 'sitestaffr-chat-finish';
+			finish.setAttribute('role', 'status');
+			finish.innerHTML =
+				'<svg class="sitestaffr-chat-finish__icon" width="32" height="32" viewBox="0 0 48 48" fill="none" aria-hidden="true">' +
+					'<circle cx="24" cy="24" r="22" stroke="currentColor" stroke-width="3"/>' +
+					'<path d="M14 24l7 7 13-13" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+				'</svg>' +
+				'<p class="sitestaffr-chat-finish__title"></p>' +
+				'<p class="sitestaffr-chat-finish__text"></p>';
+			finish.querySelector('.sitestaffr-chat-finish__title').textContent = titleEl ? titleEl.textContent.trim() : '';
+			finish.querySelector('.sitestaffr-chat-finish__text').textContent = textEl ? textEl.textContent.trim() : '';
+			messagesEl.insertBefore(finish, messagesEl.querySelector('.sitestaffr-chat-typing'));
+			this.scrollToBottom();
+		}
+
+		/** The visitor carried on after the goodbye and changed a detail: back to the rows. */
+		_leaveTextFinish() {
+			var successEl = this.onboardingCard && this.onboardingCard.querySelector('.sitestaffr-onboarding-success');
+			if (successEl && !successEl.hidden) this._showCardFinish(false);
+			var finish = this.panelEl && this.panelEl.querySelector('.sitestaffr-chat-finish');
+			if (finish) finish.remove();
 		}
 
 		showSearchIndicator(query) {
@@ -1504,6 +1591,10 @@
 
 			var valueEl = fieldEl.querySelector('.sitestaffr-onboarding-value');
 			if (!valueEl) return;
+
+			// A changed detail after a TEXT goodbye reopens the form (see _showTextFinish()). Only
+			// text, and only for a row the card has: a late voice update must not undo end_session's.
+			if (this._textChatIsOpen()) this._leaveTextFinish();
 
 			if (fieldEl._typewriterTimer) {
 				clearInterval(fieldEl._typewriterTimer);

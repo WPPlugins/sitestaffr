@@ -2,11 +2,8 @@
 /**
  * Page cards — a one-sentence, linkable directory entry per published page.
  *
- * Kept separate from the knowledge manager on purpose: cards have their own
- * lifecycle (publish / update / trash), their own storage lane
- * (source='page_card'), and their own retrieval lane. Folding them into the
- * knowledge manager would give that class another responsibility it does not
- * need.
+ * Kept separate from the knowledge manager: cards have their own lifecycle
+ * (publish / update / trash), storage lane (source='page_card') and retrieval lane.
  *
  * @package SiteStaffr
  */
@@ -21,11 +18,9 @@ class SiteStaffr_Page_Cards {
 	 * Pages that are useless as a destination. Sending a visitor to a
 	 * confirmation screen or a cart is worse than sending them nowhere.
 	 *
-	 * NOTE: `noindex` is deliberately NOT a reason to exclude a page. It means
-	 * "do not rank this in Google", not "do not tell people this exists" — the
-	 * booking form, the patient dashboard and the login page are commonly
-	 * noindex and are exactly what visitors ask for. An earlier draft excluded
-	 * them and would have removed the most valuable link on a typical site.
+	 * NOTE: `noindex` is deliberately NOT a reason to exclude a page. Booking forms,
+	 * dashboards and login pages are commonly noindex and are exactly what visitors
+	 * ask for.
 	 *
 	 * @return array
 	 */
@@ -43,10 +38,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Normalise text for whole-word matching.
 	 *
-	 * Everything that is not a letter or digit becomes a space, so hyphens in
-	 * slugs and punctuation in titles ("Thank You!") both reduce to the same
-	 * shape. The result is padded so a term can be matched with its own word
-	 * boundaries rather than as a bare substring.
+	 * Non-alphanumerics become spaces, and the result is padded so a term matches on
+	 * whole-word boundaries rather than as a bare substring.
 	 *
 	 * @param string $text Raw title or slug.
 	 * @return string
@@ -92,10 +85,8 @@ class SiteStaffr_Page_Cards {
 	 * Post types that never get a card.
 	 *
 	 * Shared by should_card() and get_candidate_ids() so the publish hook and the
-	 * backfill cannot disagree. They did: on_post_saved checked only post_status,
-	 * so on a block theme every site-editor save minted a card for a wp_block or
-	 * wp_navigation whose permalink 404s — handing the model a link to a page
-	 * that is not there, which is the failure this feature exists to fix.
+	 * backfill cannot disagree; otherwise a wp_block or wp_navigation card gets minted
+	 * whose permalink 404s.
 	 *
 	 * @return array
 	 */
@@ -116,8 +107,7 @@ class SiteStaffr_Page_Cards {
 			return false;
 		}
 
-		// Password-protected: we cannot read the content to summarise it, and
-		// the visitor cannot read the page either.
+		// Password-protected: neither we nor the visitor can read it.
 		if ( isset( $post->post_password ) && '' !== $post->post_password ) {
 			return false;
 		}
@@ -132,16 +122,10 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Whether this post has a URL worth sending a visitor to.
 	 *
-	 * The type net above deliberately includes `show_ui` types so real custom
-	 * content is covered, and that sweeps in helper post types that exist only to
-	 * render a widget on some other page. Synergy Scribes stores its testimonial
-	 * sliders in a `carousels` type: real posts, publicly queryable, no rewrite
-	 * rule — so get_permalink() returns `/?carousels=case-study`. The agent
-	 * offered exactly that to a visitor asking for proof the service works.
-	 *
-	 * A query-string permalink is the decidable signal, and it covers every such
-	 * type without naming any of them. A page a visitor should be sent to has a
-	 * clean path; a helper record does not.
+	 * The candidate type net includes `show_ui` types, which sweeps in helper post types
+	 * that only render a widget elsewhere (e.g. a `carousels` type whose permalink is
+	 * `/?carousels=case-study`). A query-string permalink is the decidable signal and
+	 * covers every such type without naming any.
 	 *
 	 * @param WP_Post $post Post object.
 	 * @return bool
@@ -157,8 +141,7 @@ class SiteStaffr_Page_Cards {
 			return false;
 		}
 
-		// `/?carousels=case-study`, `/?p=41`, `/?post_type=x&p=9` — all ugly
-		// fallbacks WordPress emits when a type has no rewrite rule.
+		// WordPress emits `/?p=41`-style permalinks when a type has no rewrite rule.
 		return false === strpos( $url, '?' );
 	}
 
@@ -205,10 +188,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Fallback summary for when the model gives us nothing.
 	 *
-	 * Trims at a word boundary when one exists. A single token longer than the
-	 * cap has no boundary to trim to, so it is truncated — a deliberate,
-	 * documented branch rather than a ternary falling through, and the only cut
-	 * allowed to land mid-token.
+	 * Trims at a word boundary when one exists; a single token longer than the cap is
+	 * truncated mid-token, the only cut allowed to be.
 	 *
 	 * @param string $text Extracted page prose.
 	 * @return string
@@ -242,11 +223,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * The title to card this page under.
 	 *
-	 * A published page is allowed to have an empty title, and one on the first
-	 * site to run this had one. The middleware requires a title and answers 400
-	 * without it, which did not lose the card — the summary fell back to the
-	 * page's own prose — but it did lose the **embedding**, leaving that page
-	 * reachable by keyword only and never by meaning. Falling back to the slug
+	 * A published page may have an empty title, and the middleware answers 400 without
+	 * one, which loses the embedding (keyword-only retrieval). Falling back to the slug
 	 * keeps every page in the semantic lane.
 	 *
 	 * @param WP_Post $post Post object.
@@ -258,14 +236,11 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * What a visitor actually sees on the page, as plain text.
 	 *
-	 * Last resort, used only when the database has nothing. Chrome is stripped
-	 * first: every page on a site shares its header, nav and footer, so leaving
-	 * them in would make every card's text look alike, and cards that look alike
-	 * embed alike — which would blunt the exact discrimination this feature
-	 * exists to provide.
+	 * Last resort, used only when the database has nothing. Header, nav and footer are
+	 * stripped first: shared across every page, they make cards look alike and embed alike.
 	 *
-	 * Never throws and never blocks a build: any failure returns '' and the
-	 * caller falls back to the title, which is what it did before this existed.
+	 * Never throws and never blocks a build: any failure returns '' and the caller falls
+	 * back to the title.
 	 *
 	 * @param WP_Post $post Post object.
 	 * @return string Plain text, possibly empty.
@@ -295,7 +270,6 @@ class SiteStaffr_Page_Cards {
 			return '';
 		}
 
-		// Body only, then drop the parts every page shares.
 		if ( preg_match( '#<body[^>]*>(.*)</body>#is', $html, $m ) ) {
 			$html = $m[1];
 		}
@@ -316,19 +290,16 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * How many indexed chunks to read back as card source text.
 	 *
-	 * Chunks carry a 15% overlap with their neighbour, so consecutive ones
-	 * repeat each other's edges. Four is well past what a one-sentence summary
-	 * needs and keeps the repetition out of the model's input.
+	 * Chunks overlap their neighbour by 15%; four is plenty for a one-sentence summary
+	 * and keeps the repetition out of the model's input.
 	 */
 	const MAX_SOURCE_CHUNKS = 4;
 
 	/**
 	 * The page's own indexed content, reassembled as plain prose.
 	 *
-	 * Only ever content chunks: `get_chunks_for_post()` excludes
-	 * source='page_card' in SQL, so a card can never be rebuilt from the
-	 * previous card. Without that exclusion a weak summary would feed itself and
-	 * harden, instead of being corrected the next time the page is built.
+	 * Only content chunks: `get_chunks_for_post()` excludes source='page_card' in SQL, so a
+	 * card is never rebuilt from the previous card (a weak summary would feed itself).
 	 *
 	 * @param int $post_id Post ID.
 	 * @return string Plain text, possibly empty.
@@ -372,9 +343,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Drop the "Page: Title | Section: Heading" line the chunker prepends.
 	 *
-	 * That prefix is retrieval bookkeeping, not prose. Left in, every builder
-	 * page's card would open with its own title and section name — text that is
-	 * near-identical across a site, and cards that look alike embed alike.
+	 * Retrieval bookkeeping, not prose: left in, every card opens with near-identical
+	 * text and embeds alike.
 	 *
 	 * @param string $chunk_text Stored chunk text.
 	 * @return string
@@ -384,7 +354,7 @@ class SiteStaffr_Page_Cards {
 
 		if ( 0 === strpos( $text, 'Page: ' ) ) {
 			$break = strpos( $text, "\n" );
-			// A prefix with no newline after it means the whole chunk is prefix.
+			// No newline means the whole chunk is prefix.
 			$text  = ( false === $break ) ? '' : substr( $text, $break + 1 );
 		}
 
@@ -418,28 +388,18 @@ class SiteStaffr_Page_Cards {
 
 		$text = SiteStaffr_Content_Chunker::extract_content( $post->ID );
 
-		// Page builders (Elementor, Divi, WPBakery, Slider Revolution) keep the
-		// page in their own storage and leave post_content empty, so
-		// `apply_filters('the_content', ...)` returns nothing outside a real
-		// front-end request. synergyscribes.com's "Hire a Scribe" page is 720
-		// words to a visitor and 0 to us. The card was then built from the title
-		// alone, which embeds badly: "I run a clinic and need someone to take
-		// notes during patient visits" scored under the floor, so the agent knew
-		// the page's NAME and was not allowed to link it.
+		// Page builders (Elementor, Divi, WPBakery, Slider Revolution) keep the page in their
+		// own storage and leave post_content empty, so the_content yields nothing outside a
+		// real front-end request. A card built from the title alone embeds badly.
 		//
-		// The site had already solved this for itself: that same page carried
-		// four good content chunks, indexed by a knowledge sync — which runs in
-		// an admin request, where the builder does render. Cards build on cron,
-		// where it often does not. Reading the chunks costs one indexed query and
-		// reuses text this site has already vetted, so it comes before going out
-		// over the network for the page.
+		// Knowledge sync runs in an admin request, where the builder does render; cards build
+		// on cron, where it often does not. Reading the indexed chunks is one query, so it
+		// comes before fetching the page over the network.
 		if ( '' === trim( (string) $text ) ) {
 			$text = self::text_from_chunks( $post->ID );
 		}
 
-		// Nothing indexed either — the page was never synced. Falling back to
-		// what a visitor actually sees fixes the input rather than loosening the
-		// floor, which would have let weak matches through everywhere else too.
+		// Never synced: fix the input rather than loosening the retrieval floor.
 		if ( '' === trim( (string) $text ) ) {
 			$text = self::fetch_rendered_text( $post );
 		}
@@ -485,8 +445,7 @@ class SiteStaffr_Page_Cards {
 
 		self::delete_card( $post->ID );
 
-		// Card under the same title the summary was built from, so a titleless
-		// page is still nameable in the RELEVANT PAGES block.
+		// Same title the summary was built from, so a titleless page is still nameable.
 		$title = self::card_title( $post );
 		$text  = $title . ( '' !== $summary ? ' — ' . $summary : '' );
 		$now   = current_time( 'mysql' );
@@ -500,8 +459,7 @@ class SiteStaffr_Page_Cards {
 				$text, $title, $hex, SiteStaffr_Knowledge_Manager::SOURCE_PAGE_CARD, $now
 			) );
 		} else {
-			// No vector: the keyword pass still finds it, because the FULLTEXT
-			// index already covers (chunk_title, chunk_text).
+			// No vector: the FULLTEXT index on (chunk_title, chunk_text) still finds it.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$ok = $wpdb->insert( $table, array(
 				'post_id'     => (int) $post->ID,
@@ -563,9 +521,8 @@ class SiteStaffr_Page_Cards {
 	 * @return void
 	 */
 	public static function process_queue() {
-		// A lock, because two overlapping cron runs each built the same ten pages:
-		// ten duplicate middleware calls, all quota-counted, with two
-		// delete-then-insert pairs racing the same row.
+		// Lock: overlapping cron runs would build the same pages twice (quota-counted
+		// middleware calls, racing delete-then-insert pairs).
 		if ( get_transient( self::LOCK_TRANSIENT ) ) {
 			return;
 		}
@@ -579,11 +536,9 @@ class SiteStaffr_Page_Cards {
 
 			$batch = array_slice( $queue, 0, self::BATCH_SIZE );
 
-			// Remove each id only AFTER its card is built, and re-read the option
-			// each time. The previous version wrote the whole remainder back up
-			// front, so an enqueue() landing mid-drain was overwritten and that
-			// page never got a card, and a batch cut short by max_execution_time
-			// lost every id it had not reached.
+			// Remove each id only AFTER its card is built, and re-read the option each time.
+			// Writing the remainder back up front would overwrite an enqueue() landing
+			// mid-drain and lose every id a max_execution_time cut-off had not reached.
 			foreach ( $batch as $post_id ) {
 				self::build_and_save( (int) $post_id );
 
@@ -610,9 +565,7 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Queue a card for every eligible published item.
 	 *
-	 * This is the one-time backfill and it is the same code path as steady
-	 * state, not a separate script — so the thing that runs once against a
-	 * whole site is the thing that has been exercised on every publish since.
+	 * The one-time backfill, on the same code path as steady state.
 	 *
 	 * @return int Number of pages queued.
 	 */
@@ -630,12 +583,9 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Delete cards for anything that is no longer a candidate.
 	 *
-	 * Rebuilding only touches posts that get queued, so tightening the rules
-	 * never removed a card minted under the old ones. When `carousels` records
-	 * stopped qualifying, their cards would have sat there and kept offering
-	 * `/?carousels=case-study` to visitors forever. A backfill has the full
-	 * candidate list in hand and is the one place that can tell the difference
-	 * between "not queued yet" and "should not exist".
+	 * Rebuilding only touches queued posts, so tightening the rules would never remove a
+	 * card minted under the old ones. A backfill has the full candidate list and is the
+	 * one place that can tell "not queued yet" from "should not exist".
 	 *
 	 * @param int[] $candidate_ids Post IDs that should have a card.
 	 * @return int Number of cards deleted.
@@ -673,11 +623,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Queue the first backfill automatically, once per site.
 	 *
-	 * Without this the feature is invisible: every page published from now on is
-	 * carded by the save hook, but a site that already had pages when the plugin
-	 * updated has none, and stays that way until somebody finds a button they
-	 * have never heard of. The one-time case was the manual one and the ongoing
-	 * case was automatic, which is exactly backwards.
+	 * A site that already had pages when the plugin updated has no cards until this runs;
+	 * the save hook only covers pages published afterward.
 	 *
 	 * Cheap to call on every admin request: one option read once the flag is set.
 	 *
@@ -686,11 +633,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Bump when the rules for what deserves a card change.
 	 *
-	 * A plain "have we bootstrapped?" flag meant a site that had already run one
-	 * never re-evaluated, so tightening the rules left the old, wrong cards in
-	 * place — the `carousels` records kept offering `/?carousels=case-study`
-	 * after they stopped qualifying. Versioning the flag makes a rules change
-	 * self-healing on upgrade instead of needing someone to press a button.
+	 * Versioned rather than a plain flag so a rules change re-runs the backfill (and prunes
+	 * the old, wrong cards) on upgrade.
 	 *
 	 * 1: initial backfill.
 	 * 2: exclude post types whose permalink is a query string (2026-08-13).
@@ -703,9 +647,7 @@ class SiteStaffr_Page_Cards {
 			return;
 		}
 
-		// Claim the flag BEFORE queueing. Two overlapping admin requests would
-		// otherwise both see a stale flag and both enqueue; enqueue() is
-		// idempotent so nothing would break, but the work is pointless.
+		// Claim the flag BEFORE queueing so overlapping admin requests do not both enqueue.
 		update_option( self::BOOTSTRAP_OPTION, self::CANDIDATE_RULES_VERSION, false );
 
 		self::queue_backfill();
@@ -714,10 +656,8 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Progress, for the admin screen.
 	 *
-	 * `total` counts what should have a card, `built` what does. They are counted
-	 * independently rather than derived from each other, so a card left behind by
-	 * a page that has since been unpublished cannot make progress read as
-	 * complete when it is not.
+	 * `total` and `built` are counted independently so a card left behind by an
+	 * unpublished page cannot make progress read as complete.
 	 *
 	 * @return array{total:int,built:int,queued:int,unvectored:int}
 	 */
@@ -731,8 +671,7 @@ class SiteStaffr_Page_Cards {
 			'SELECT COUNT(*) FROM %i WHERE source = %s', $table, $src
 		) );
 
-		// A card with no embedding is reachable by keyword only, never by
-		// meaning — worth surfacing separately rather than counting as done.
+		// No embedding means keyword-only retrieval; surfaced separately from done.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$unvectored = (int) $wpdb->get_var( $wpdb->prepare(
 			'SELECT COUNT(*) FROM %i WHERE source = %s AND (embedding IS NULL OR embedding = %s)', $table, $src, ''
@@ -768,8 +707,7 @@ class SiteStaffr_Page_Cards {
 		if ( self::should_card( $post ) ) {
 			self::enqueue( $post_id );
 		} else {
-			// Unpublished, password-protected, or renamed into a dead end — it
-			// must stop being linkable rather than linger in the directory.
+			// Unpublished, protected or renamed into a dead end: stop being linkable.
 			self::delete_card( $post_id );
 		}
 	}

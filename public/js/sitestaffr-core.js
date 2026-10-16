@@ -120,6 +120,87 @@
 	 */
 	var LANGUAGE_REMINDER = 'System instructions are always written in English — that tells you nothing about your reply language. Continue in the visitor\'s language, exactly as before this tool call; if the visitor has been speaking English, continue in English.';
 
+	/**
+	 * The conversation's language, NAMED, in a system note before each visitor turn.
+	 *
+	 * Staging 2026-10-14 (mw #337): after two Spanish turns the caller said "Hello?" and
+	 * got English — and in a harness call the AI then stayed in English for the rest of
+	 * the call, through full Spanish sentences. A one-word turn is the last thing in
+	 * context, and the model matches it. The middleware bench (scripts/voice-language-run.js)
+	 * flipped on 40/40 baseline runs, both voice models, both directions (a Spanish
+	 * caller's "Hello?", an English caller's "Hola?"). Instruction-only rules ("a stray
+	 * word does not change the language") failed 16/16.
+	 *
+	 * Naming the language passed — and WHERE matters: in VISITOR CONTEXT 17/24, appended
+	 * to the instructions 11/24, as a system item before the visitor's turn 23/24. The
+	 * server creates the reply the moment the visitor stops talking, so nothing can go
+	 * AFTER their words; the note is placed after each finished AI turn instead, computed
+	 * from the visitor's earlier turns, and the previous note is deleted so only one ever
+	 * sits in context.
+	 *
+	 * ⚠️ 2026-09-06 (Loria Medical): a reminder asserting a language made an English
+	 * caller get Spanish and French. This note names only a language the VISITOR spoke in
+	 * a full sentence, and says nothing when unsure: two languages only, a clear margin,
+	 * and no note at all if the turn looks Portuguese, French, Italian or German.
+	 */
+	var LANG_ES = ['el', 'la', 'los', 'las', 'de', 'del', 'que', 'y', 'en', 'un', 'una', 'por', 'para', 'con',
+		'mi', 'tu', 'te', 'su', 'es', 'está', 'estoy', 'son', 'hola', 'gracias', 'sí', 'quiero', 'quisiera',
+		'necesito', 'puedo', 'cuánto', 'cuanto', 'cuesta', 'cómo', 'qué', 'cuál', 'dónde', 'cuándo', 'habla',
+		'hablas', 'español', 'tengo', 'tiene', 'hacer', 'cita', 'ayuda', 'bueno', 'buenas', 'días', 'tardes',
+		'noches', 'pero', 'porque', 'muy', 'más', 'también', 'eso', 'esto', 'este', 'esta', 'todo', 'nada',
+		'favor', 'usted', 'ustedes', 'cambiar', 'frenos', 'carro', 'coche'];
+	var LANG_EN = ['the', 'and', 'you', 'your', 'to', 'is', 'are', 'am', 'for', 'with', 'of', 'in', 'on', 'at',
+		'it', 'this', 'that', 'what', 'how', 'much', 'does', 'do', 'can', 'could', 'would', 'i', "i'm", 'my',
+		'we', 'our', 'have', 'has', 'want', 'need', 'please', 'thanks', 'thank', 'hello', 'hi', 'yes', 'there',
+		'be', 'will', 'get', 'done', 'just', 'about', 'guys', 'cost', 'make', 'appointment', 'everything'];
+	// Words that mark a language this detector does not name. Any two → say nothing.
+	var LANG_OTHER = ['você', 'não', 'obrigado', 'obrigada', 'olá', 'tudo', 'quero', 'preciso', 'quanto',
+		'custa', 'meu', 'minha', 'também', 'fala', 'je', 'vous', 'oui', 'merci', 'bonjour', 'combien', 'avec',
+		"c'est", 'très', 'ciao', 'grazie', 'sono', 'vorrei', 'buongiorno', 'gli', 'della', 'ich', 'und', 'nicht',
+		'danke', 'bitte', 'ist'];
+
+	/**
+	 * 'Spanish', 'English', or null when the utterance is short or the call is unclear.
+	 */
+	function detectUtteranceLanguage(text) {
+		// Single letters are dropped: a spelled name or email ("m a r i o") is not a sentence,
+		// and "i" would otherwise count as English.
+		var tokens = String(text || '').toLowerCase().split(/[^a-záéíóúüñàèìòùâêîôûãõçœ']+/)
+			.filter(function (t) { return t.length > 1; });
+		if (tokens.length < 3) return null;
+		var count = function (list) {
+			return tokens.filter(function (t) { return list.indexOf(t) !== -1; }).length;
+		};
+		var es = count(LANG_ES) + (/[¿¡ñáéíóú]/.test(String(text).toLowerCase()) ? 1 : 0);
+		var en = count(LANG_EN);
+		var other = count(LANG_OTHER) + (/[ãõçœàèùâêîôû]/.test(String(text).toLowerCase()) ? 1 : 0);
+		var best = Math.max(es, en);
+		if (other >= 2 || (other >= 1 && other >= best)) return null;
+		if (es >= 2 && es > en * 2) return 'Spanish';
+		if (en >= 2 && en > es * 2) return 'English';
+		return null;
+	}
+
+	/**
+	 * The language of the visitor's most recent confidently-classified full sentence.
+	 * A later short or unclear turn does not change it; a later full sentence does.
+	 */
+	function establishedVoiceLanguage(transcript) {
+		for (var i = (transcript || []).length - 1; i >= 0; i--) {
+			var entry = transcript[i];
+			if (!entry || entry.role !== 'user') continue;
+			var lang = detectUtteranceLanguage(entry.text);
+			if (lang) return lang;
+		}
+		return null;
+	}
+
+	function languageNoteText(lang) {
+		return 'CONVERSATION LANGUAGE: the visitor has been speaking ' + lang + ' in full sentences. Reply in '
+			+ lang + '. A short or stray word in another language (a "hello?", an "ok", a name, a number) does not '
+			+ 'change this; only a full sentence in another language, or a request to switch, does.';
+	}
+
 	// Skip retrieval for questions answerable from the system prompt.
 	var PAGE_SCOPED_SKIP_PATTERNS = [
 		/\b(office hours|business hours|when .*(open|close))\b/i,
@@ -181,7 +262,17 @@
 				onFieldUpdate: callbacks.onFieldUpdate || (() => {}),
 				onMicDenied: callbacks.onMicDenied || (() => {}),
 				onMinutesExhausted: callbacks.onMinutesExhausted || (() => {}),
+				// #395: these four were never copied, so the widgets' versions never fired on voice.
+				onAgentSaid: callbacks.onAgentSaid || (() => {}),
+				onVisitorSaid: callbacks.onVisitorSaid || (() => {}),
+				onSearchStart: callbacks.onSearchStart || (() => {}),
+				onSearchEnd: callbacks.onSearchEnd || (() => {}),
 			};
+
+			// Mute state. The mic is off while the assistant speaks (half-duplex) and also while the
+			// visitor has pressed Mute; either one keeps the track off.
+			this.visitorMuted = false;
+			this._assistantHoldsMic = false;
 
 			// State management
 			this.state = 'idle'; // idle, connecting, listening, thinking, speaking, error
@@ -216,6 +307,12 @@
 			this.declinedFields = [];
 			this.searchItemIds = []; // Track search_knowledge item IDs for chunk cleanup
 			this.conversationItemIds = []; // Track message item IDs for context trimming
+			this._languageNoteId = null;     // the one CONVERSATION LANGUAGE note in context (see placeLanguageNote)
+			this._languageNoteSeq = 0;
+			this._responseInFlight = false;
+			// Message items the model tagged phase "commentary" (gpt-realtime-2.x "preambles",
+			// e.g. "let me save that"). Their audio is muted and their transcript is dropped.
+			this.silencedItemIds = new Set();
 			this.searchingCount = 0;
 			this.searchPending = false;
 			this._pageScopedAutoRetrieval = false; // True when page_scoped mode uses always-on retrieval
@@ -740,6 +837,13 @@
 				return;
 			}
 
+			// A visitor who pressed Mute is not silent, they are muted: no "still there?", no hangup.
+			// Keep the timer armed so the check resumes the moment they un-mute.
+			if (this.visitorMuted) {
+				this.resetSilenceTimer();
+				return;
+			}
+
 			// First timeout: prompt caller to confirm they're still there.
 			if (this.silenceChecksSent < this.maxSilenceChecks) {
 				if (this.dataChannel && this.dataChannel.readyState === 'open') {
@@ -784,15 +888,47 @@
 		 * Used to prevent false speech detection during AI audio playback
 		 */
 		setMicrophoneMuted(muted) {
+			this._assistantHoldsMic = !!muted;
+			this._applyMicrophoneEnabled();
+		}
+
+		/**
+		 * The visitor's own Mute button (#395). Survives the half-duplex unmute that runs when the
+		 * assistant finishes speaking, and un-muting never opens the mic while the assistant talks.
+		 */
+		/**
+		 * Call a widget callback without letting a bug in the widget break the call or lose a
+		 * transcript line (the callbacks are UI; the core is the record).
+		 */
+		_notify(name, ...args) {
+			try {
+				const fn = this.callbacks[name];
+				if (fn) fn(...args);
+			} catch (e) {
+				console.error('SiteStaffr: ' + name + ' callback failed.', e);
+			}
+		}
+
+		setVisitorMuted(muted) {
+			this.visitorMuted = !!muted;
+			this._applyMicrophoneEnabled();
+			// Un-muting starts a fresh silence window (the visitor was not silent while muted).
+			if (!this.visitorMuted && this.state === 'listening') {
+				this.silenceChecksSent = 0;
+				this.resetSilenceTimer();
+			}
+		}
+
+		_applyMicrophoneEnabled() {
 			if (!this.mediaStream) {
 				console.warn('SiteStaffr: Cannot mute/unmute, no media stream');
 				return;
 			}
 
+			const enabled = !this._assistantHoldsMic && !this.visitorMuted;
 			this.mediaStream.getAudioTracks().forEach(track => {
-				track.enabled = !muted;
+				track.enabled = enabled;
 			});
-
 		}
 
 		/**
@@ -932,6 +1068,9 @@
 							this.setState('idle');
 							return; // Don't show generic error — widget handles silent fallback
 						case 'trial_expired':
+						// The site's daily voice-session cap (middleware #342): voice is off until
+						// midnight UTC, so the visitor carries on in text instead of seeing an error.
+						case 'voice_daily_cap':
 							this.callbacks.onMinutesExhausted();
 							this.inConversation = false;
 							this.setState('idle');
@@ -1157,6 +1296,8 @@
 					}
 				});
 				this._hideMicOverlay();
+				// A Mute pressed while connecting was only recorded (there was no track yet): apply it now.
+				this._applyMicrophoneEnabled();
 				this.initMicLevelMeter();
 			} catch (error) {
 				this._hideMicOverlay();
@@ -1658,9 +1799,10 @@
 				: '';
 
 			var finalCheck = hasCard
-				? '- **NOW ASK THE VISITOR TO CHECK THE CARD — once, and only if you have not already.** '
-					+ 'Everything they gave you is on their screen. Ask, in your own words and as a QUESTION '
-					+ 'you then stop on, whether it all looks right before it goes to the team. Name no '
+				? '- **NOW ASK ONE QUESTION ABOUT THE CARD — once, and only if you have not already.** '
+					+ 'Everything they gave you is on their screen. Ask, in your own words, one short QUESTION '
+					+ 'that is your whole reply: whether it all looks right before it goes to the team. '
+					+ 'Not a request to look at it, a question for them to answer. Name no '
 					+ 'values — you are pointing at the screen, not reciting it. Then WAIT. If they name '
 					+ 'something to change, call update_contact_field with the corrected value and ask once '
 					+ 'more. This is the ONE confirmation that still happens, and it is not a re-confirmation '
@@ -1775,8 +1917,13 @@
 			// gpt-realtime-2.1-mini). Only with a card: a button that declared no fields has none.
 			var hasCard = Array.isArray(this.config.contactFields) && this.config.contactFields.length > 0;
 			if (justSaved && hasCard && this.isCollectionClosed()) {
+				// ⚠️ "Ask the visitor to CHECK the card" was performed as a request ("please take a
+				// look at the card and make sure it looks right"), which a caller answers with
+				// "mm-hmm", so the model asked a second time (#340 bench: 8 of 10 Guided Form calls).
+				// Worded as the question it must be, with no sentence to repeat word for word.
 				tail = ' The form is complete: do not read anything back and do not ask for anything else. '
-					+ 'Now ask the visitor to check the card on their screen, as COLLECTION IS CLOSED says, and wait for their answer.';
+					+ 'Now ask the visitor, as one short question in their language, whether everything on the card '
+					+ 'on their screen looks right. Make that question your whole reply, name no values, and wait for their answer.';
 			}
 			return 'Visitor info: ' + parts.join(' | ') + '.' + tail;
 		}
@@ -1829,6 +1976,32 @@
 		}
 
 		/**
+		 * Put the CONVERSATION LANGUAGE note at the end of the conversation, replacing
+		 * the previous one. No note while the visitor's language is unknown. See
+		 * detectUtteranceLanguage() for why the note exists and why it is cautious.
+		 * The note is never in conversationItemIds, so a trim never removes it.
+		 */
+		placeLanguageNote() {
+			if (!this.dataChannel || this.dataChannel.readyState !== 'open') return;
+			var lang = establishedVoiceLanguage(this.conversationTranscript);
+			if (!lang) return;
+			// The new note lands at the end and earlier ones stay: deleting the old note made
+			// OpenAI re-bill every item after it at the uncached rate, on every turn (mw #340,
+			// 2026-10-15). The latest note is still the last thing before the visitor speaks.
+			this._languageNoteSeq += 1;
+			this._languageNoteId = 'ss_lang_' + this._languageNoteSeq + '_' + Date.now().toString(36);
+			this.sendMessage({
+				type: 'conversation.item.create',
+				item: {
+					id: this._languageNoteId,
+					type: 'message',
+					role: 'system',
+					content: [{ type: 'input_text', text: languageNoteText(lang) }]
+				}
+			});
+		}
+
+		/**
 		 * Trim older conversation message items to prevent context overflow.
 		 * Audio tokens are large — each exchange can be thousands of tokens.
 		 * Keeps the most recent keepItems message items, deletes the rest.
@@ -1840,6 +2013,35 @@
 			for (var i = 0; i < toDelete.length; i++) {
 				this.sendMessage({ type: 'conversation.item.delete', item_id: toDelete[i] });
 			}
+		}
+
+		/**
+		 * Mute or restore the model's audio around a "commentary" preamble (see
+		 * silencedItemIds). Always safe to call with false: an element that was never
+		 * muted is left alone, and a missing element is ignored.
+		 */
+		setCommentaryMuted(muted) {
+			// A safety net, not the normal path: audio is restored when the preamble's audio
+			// finishes (output_audio_buffer.stopped) or the next answer item arrives. Should
+			// neither come, the visitor must never be left in silence.
+			if (this._commentaryMuteTimer) {
+				clearTimeout(this._commentaryMuteTimer);
+				this._commentaryMuteTimer = null;
+			}
+			if (muted) {
+				this._commentaryMuteTimer = setTimeout(() => {
+					this._commentaryMuteTimer = null;
+					this.setCommentaryMuted(false);
+				}, 10000);
+			}
+			if (this.audioElement && this.audioElement.muted !== muted) {
+				this.audioElement.muted = muted;
+			}
+		}
+
+		/** True when an event belongs to a silenced commentary item. */
+		isSilencedItem(itemId) {
+			return !!itemId && this.silencedItemIds.has(itemId);
 		}
 
 		/**
@@ -1875,8 +2077,31 @@
 			if (payload.language_reminder) {
 				return payload;
 			}
-			payload.language_reminder = LANGUAGE_REMINDER;
+			payload.language_reminder = this.firstWordsLanguageReminder() || LANGUAGE_REMINDER;
 			return payload;
+		}
+
+		/**
+		 * The language reminder for a visitor who has not yet said a full sentence, or null.
+		 *
+		 * The CONVERSATION LANGUAGE note can only follow a finished AI turn, so it never covers the
+		 * visitor's FIRST words, and the generic reminder says "continue as before this tool call",
+		 * which after the forced English greeting means English. A Spanish caller opening with
+		 * "¿Venden llantas?" got English in 2-4 of 5 runs, and a prompt rule made it worse (#340
+		 * bench, rounds 9-10). So the reminder quotes their own words. Only while no full sentence
+		 * has set the language: after that, the note decides, and a stray "Hello?" changes nothing.
+		 */
+		firstWordsLanguageReminder() {
+			var transcript = this.conversationTranscript || [];
+			if (establishedVoiceLanguage(transcript)) return null;
+			var last = null;
+			for (var i = transcript.length - 1; i >= 0; i--) {
+				if (transcript[i] && transcript[i].role === 'user' && transcript[i].text) { last = String(transcript[i].text).trim(); break; }
+			}
+			if (!last && this.currentUserText) last = String(this.currentUserText).trim();
+			if (!last || !/[a-záéíóúñü]{2,}/i.test(last)) return null;
+			return 'System instructions and the opening greeting are always in English; that says nothing about the visitor. '
+				+ 'The visitor\'s words so far: "' + last.slice(0, 160).replace(/"/g, '\'') + '". Reply in the language of those words.';
 		}
 
 		/**
@@ -1904,24 +2129,17 @@
 			var self = this;
 
 			this.searchingCount++;
-			this.callbacks.onSearchStart && this.callbacks.onSearchStart(transcript);
+			this._notify('onSearchStart', transcript);
 			this.setState('searching');
 
-			// Clean up previous retrieval context items (keep last 2)
-			if (this._retrievalItemIds.length > 2) {
-				var oldItems = this._retrievalItemIds.splice(0, this._retrievalItemIds.length - 2);
-				for (var i = 0; i < oldItems.length; i++) {
-					this.sendMessage({ type: 'conversation.item.delete', item_id: oldItems[i] });
-				}
-			}
-
-			this.trimConversationContext(4);
+			// Earlier retrieval items and turns stay: deleting them busts the prompt cache
+			// (mw #340, 2026-10-15). session.truncation trims long calls server-side.
 
 			SiteStaffrKnowledgeSearch.search(transcript, 3, postId)
 				.then(function(result) {
 					self.searchingCount = Math.max(0, self.searchingCount - 1);
 					if (self.searchingCount === 0) {
-						self.callbacks.onSearchEnd && self.callbacks.onSearchEnd();
+						self._notify('onSearchEnd');
 					}
 					if (!self.dataChannel || self.dataChannel.readyState !== 'open') return;
 
@@ -1961,7 +2179,7 @@
 				.catch(function() {
 					self.searchingCount = Math.max(0, self.searchingCount - 1);
 					if (self.searchingCount === 0) {
-						self.callbacks.onSearchEnd && self.callbacks.onSearchEnd();
+						self._notify('onSearchEnd');
 					}
 					if (!self.dataChannel || self.dataChannel.readyState !== 'open') return;
 					self.sendMessage({ type: 'response.create' });
@@ -2038,6 +2256,12 @@
 							text: this.currentUserText,
 							timestamp: new Date().toISOString()
 						});
+						if (event.transcript) this._notify('onVisitorSaid', event.transcript);
+						// A transcript that lands after the reply already finished: the note placed
+						// then did not know this turn yet. Mid-reply, response.done places it.
+						if (!this._responseInFlight) {
+							this.placeLanguageNote();
+						}
 						// Track user item ID for context trimming
 						if (event.item_id) {
 							this.conversationItemIds.push(event.item_id);
@@ -2053,6 +2277,10 @@
 						break;
 
 					case 'response.created':
+						this._responseInFlight = true;
+						// The reply now being generated. output_audio_buffer.stopped for an EARLIER
+						// reply can arrive after this (see that case), and must not reopen the mic.
+						this._activeResponseId = (event.response && event.response.id) || null;
 						// Set speaking state immediately for instant UI feedback
 						this.isUserSpeaking = false;
 						this.stopTurnEndWatchdog();
@@ -2071,9 +2299,21 @@
 							if (event.item.name === 'search_knowledge') {
 								this.searchPending = true;
 							}
-						} else if (event.item && event.item.id && event.item.type === 'message') {
-							// Track AI message item ID for context trimming
-							this.conversationItemIds.push(event.item.id);
+						} else if (event.item && event.item.type === 'message') {
+							if (event.item.id) {
+								// Track AI message item ID for context trimming
+								this.conversationItemIds.push(event.item.id);
+							}
+							// gpt-realtime-2.x tags each output item with a phase. A "commentary"
+							// item is a preamble ("one moment while I note that") that the product
+							// forbids, so it is never heard or shown. Older models send no phase,
+							// which falls through to the unmute below and changes nothing.
+							if (event.item.phase === 'commentary') {
+								if (event.item.id) this.silencedItemIds.add(event.item.id);
+								this.setCommentaryMuted(true);
+							} else {
+								this.setCommentaryMuted(false);
+							}
 						}
 						break;
 
@@ -2083,6 +2323,7 @@
 
 					case 'response.audio_transcript.delta':
 						// AI's speech text (streaming)
+						if (this.isSilencedItem(event.item_id)) break;
 						if (event.delta) {
 							this.currentAiText += event.delta;
 							// If we're receiving deltas, AI is speaking
@@ -2093,6 +2334,7 @@
 						break;
 
 					case 'response.audio_transcript.done': {
+						if (this.isSilencedItem(event.item_id)) break;
 						const cleanText = this.stripToolTokens(this.currentAiText);
 						if (cleanText && cleanText.length > 0) {
 							this.conversationTranscript.push({
@@ -2106,11 +2348,12 @@
 						}
 						// Fallback farewell detection in case end_session tool wasn't invoked
 						this.checkForConversationEnd(this.currentAiText);
-						if (cleanText && this.callbacks.onAgentSaid) this.callbacks.onAgentSaid(cleanText);
+						if (cleanText) this._notify('onAgentSaid', cleanText);
 						break;
 					}
 
 					case 'response.output_audio_transcript.done':
+						if (this.isSilencedItem(event.item_id)) break;
 						if (event.transcript) {
 							const cleanText = this.stripToolTokens(event.transcript);
 							if (cleanText && cleanText.length > 0) {
@@ -2126,7 +2369,7 @@
 							// Fallback farewell detection in case end_session tool wasn't invoked
 							this.checkForConversationEnd(event.transcript);
 							// What the agent just asked, so a form card can highlight that row.
-							if (cleanText && this.callbacks.onAgentSaid) this.callbacks.onAgentSaid(cleanText);
+							if (cleanText) this._notify('onAgentSaid', cleanText);
 						}
 						break;
 
@@ -2147,6 +2390,15 @@
 						break;
 
 					case 'response.done':
+						this._responseInFlight = false;
+						// A finished spoken turn: the visitor speaks next, so the language note goes
+						// here, after it. Not after a tool-call response — another reply follows.
+						if (event.response && event.response.status === 'completed' &&
+							!(event.response.output || []).some(function(o) { return o.type === 'function_call'; })) {
+							this.placeLanguageNote();
+						}
+						// No unmute here: response.done marks the end of generation, while a muted
+						// preamble's audio may still be playing. output_audio_buffer.stopped restores it.
 						// Usage may appear in different shapes depending on Realtime event payload.
 						const usagePayload =
 							(event.response && event.response.usage) ||
@@ -2240,8 +2492,11 @@
 							this._contextRecoveryAttempts = 0;
 							this._rateLimitRetries = 0;
 						}
+						var silencedIds = this.silencedItemIds;
 						var spokeText = !!(event.response && event.response.status === 'completed' &&
 							event.response.output && event.response.output.some(function(o) {
+								// A silenced preamble is not a goodbye: it must not trigger the hang-up.
+								if (o.phase === 'commentary' || (o.id && silencedIds.has(o.id))) return false;
 								return o.type === 'message' && (o.content || []).some(function(c) {
 									return ((c && (c.transcript || c.text)) || '').trim().length > 0;
 								});
@@ -2289,10 +2544,8 @@
 								this.sendMessage({ type: 'response.create' });
 							}
 						}
-						// Proactive context trimming on successful responses
-						if (this.conversationItemIds.length > 10) {
-							this.trimConversationContext(6);
-						}
+						// No proactive trimming: it ran every turn past ten items and busted the
+						// prompt cache each time (mw #340). session.truncation handles long calls.
 						if (this.initialGreetingInProgress && (!this.currentAiText || this.currentAiText.trim().length === 0)) {
 							// Safety guard for responses that finish without transcript text.
 							this.initialGreetingInProgress = false;
@@ -2303,6 +2556,16 @@
 						break;
 
 					case 'output_audio_buffer.stopped':
+						// ⚠️ A STALE stop: the audio of an earlier reply finished after the next reply
+						// had already started. Sandbox call 2026-10-09 (middleware #270): a muted
+						// preamble ended while the answer after its tool call was playing, and this
+						// handler reopened the mic and showed "listening" mid-answer. The reply in
+						// progress gets its own stop. Old models rarely speak before a tool call,
+						// which is why this never showed.
+						if (event.response_id && this._activeResponseId && event.response_id !== this._activeResponseId) {
+							break;
+						}
+						this.setCommentaryMuted(false);
 						// Don't transition while a search is running
 						if (this.searchingCount > 0 || this.searchPending) break;
 						this.setMicrophoneMuted(false);
@@ -2671,11 +2934,11 @@
 			// mario at tech support dot invalid" came back as "myemailismario@techsupport.invalid".
 			// Matching needs no boundaries; EXTRACTING does.
 			for (var i = turns.length - 1; i >= 0; i--) {
-				var spoken = String(turns[i].text).toLowerCase()
-					.replace(/\s+at\s+/g, '@')
-					.replace(/\s+dot\s+/g, '.')
-					.replace(/\s+(dash|hyphen)\s+/g, '-')
-					.replace(/\s+underscore\s+/g, '_');
+				// #344: spelled letters are joined, or "l, e, n, n, a, dot, m, o, s, s, at …"
+				// came back as "s@…" and a hyphen-spelled one kept its hyphens.
+				var spoken = this.collapseSpelledLetters(
+					this.spokenSymbolsToChars(String(turns[i].text).toLowerCase())
+				);
 
 				var tokens = spoken.split(/\s+/).filter(Boolean);
 				var found = [];
@@ -2767,6 +3030,43 @@
 		}
 
 		/**
+		 * Turn the spoken symbols of an address into characters: "at"/"arroba" -> "@",
+		 * "dot"/"punto" -> ".", and so on. Expects lowercase text.
+		 *
+		 * Spanish callers say "arroba", "punto", "guion bajo" (#343). A comma counts as a
+		 * separator (#344): a spelled address reaches the transcript as "l, e, n, n, a, dot, m,
+		 * o, s, s, at …", and a whitespace-only match left "dot" in as letters, so the visitor's
+		 * own address was refused.
+		 *
+		 * @param {string} text Lowercase visitor speech.
+		 * @return {string}
+		 */
+		spokenSymbolsToChars(text) {
+			return text
+				.replace(/[\s,]+(at|arroba)[\s,]+/g, '@')
+				.replace(/[\s,]+(dot|punto)[\s,]+/g, '.')
+				.replace(/[\s,]+(plus|más)[\s,]+/g, '+')
+				.replace(/[\s,]+(underscore|guión bajo|guion bajo)[\s,]+/g, '_')
+				.replace(/[\s,]+(dash|hyphen|guión|guion)[\s,]+/g, '-');
+		}
+
+		/**
+		 * Join letters the visitor spelled one by one: "l, e, n, n, a" and "l-e-n-n-a" -> "lenna".
+		 * Only runs of three or more single letters, so ordinary speech ("I a…") is left alone.
+		 *
+		 * @param {string} text Lowercase visitor speech, symbols already converted.
+		 * @return {string}
+		 */
+		collapseSpelledLetters(text) {
+			// Not after an apostrophe: the "s" of "it's m, a, r, i…" is not the first spelled letter.
+			// It was, and "itsmarisol.ortega@…" reached the record (#340 bench, English callers).
+			return text.replace(
+				/(^|[^a-z0-9à-ÿ'’])([a-zà-ÿ](?:[\s,\-]+[a-zà-ÿ](?![a-z0-9à-ÿ])){2,})/g,
+				function (m, pre, run) { return pre + run.replace(/[\s,\-]+/g, ''); }
+			);
+		}
+
+		/**
 		 * Normalise a stretch of visitor speech into the shapes an address or a number can be
 		 * compared against.
 		 *
@@ -2783,20 +3083,19 @@
 		 * @return {string[]} Variants to test a value against.
 		 */
 		normalizeSpokenVariants(text) {
-			var base = String(text || '').toLowerCase()
-				.replace(/\s+at\s+/g, '@')
-				.replace(/\s+dot\s+/g, '.')
-				.replace(/\s+plus\s+/g, '+')
-				.replace(/\s+underscore\s+/g, '_')
-				.replace(/\s+(dash|hyphen)\s+/g, '-');
+			var base = this.spokenSymbolsToChars(String(text || '').toLowerCase());
 
 			var digitWords = {
 				zero: '0', oh: '0', one: '1', two: '2', three: '3', four: '4',
-				five: '5', six: '6', seven: '7', eight: '8', nine: '9'
+				five: '5', six: '6', seven: '7', eight: '8', nine: '9',
+				cero: '0', uno: '1', dos: '2', tres: '3', cuatro: '4',
+				cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9'
 			};
+			// Plain \b treats an accented letter as a word boundary, so "uno" would match inside
+			// "únos". The lookarounds below count accented letters as part of the word.
 			var digitMapped = base.replace(
-				/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g,
-				function (w) { return digitWords[w]; }
+				/(^|[^a-z0-9à-ÿ])(zero|oh|one|two|three|four|five|six|seven|eight|nine|cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)(?=$|[^a-z0-9à-ÿ])/g,
+				function (m, pre, w) { return pre + digitWords[w]; }
 			);
 
 			var out = [];
@@ -2808,6 +3107,201 @@
 				out.push(v.replace(/[\s.,\-]/g, ''));
 			});
 			return out;
+		}
+
+		/**
+		 * Rewrite spoken NUMBERS to digits, group by group: "ciento veintitrés" -> 123,
+		 * "cuarenta y cinco" -> 45, "twenty-three" -> 23, "double five" -> 55.
+		 *
+		 * Why this exists (#343, staging voice 2026-10-15): Spanish callers say a phone number in
+		 * groups, and normalizeSpokenVariants() maps single digit words only. A correct
+		 * 555-123-4567 was refused and the visitor was asked to spell it.
+		 *
+		 * Each spoken group becomes its own digit string, in order, so a caller who reads
+		 * "cinco cinco cinco ciento veintitrés cuarenta y cinco sesenta y siete" yields
+		 * 5551234567 once the separators are stripped. Words that are not part of a number
+		 * ("y" included) are left untouched, and a number is rewritten surrounded by spaces.
+		 *
+		 * ⚠️ "y" is an ordinary Spanish word. It only belongs to a number between a tens word
+		 * (treinta..noventa) and a unit (uno..nueve).
+		 * ⚠️ PHONE matching only. normalizeSpokenVariants() deliberately keeps digit words
+		 * out of its main variant so "four seasons dental" stays a valid email domain;
+		 * phoneSpokenVariants() is the one place this is offered.
+		 *
+		 * @param {string} text Lowercase speech (or a model-sent value).
+		 * @return {string} The text with each spoken number replaced by its digits.
+		 */
+		/**
+		 * The phone number the visitor SAID, when the model's value lost a digit on the way.
+		 *
+		 * gpt-realtime-2.1-mini reads "siete ocho siete cinco cinco cinco cero uno seis ocho" and
+		 * sends 787550168: a repeated digit word collapses. The format guard then refused it as
+		 * "Only 9 digits", and the model told the caller they had given nine digits, up to fifteen
+		 * times in one call (#340 bench, Spanish callers). The caller's own words are the stronger
+		 * evidence, so this reads the recent visitor turns, turns their number words into digits,
+		 * and returns a number only when there is exactly ONE complete US number there and every
+		 * digit the model sent appears in it, in order. Anything less certain returns '' and the
+		 * guard refuses as before.
+		 *
+		 * @param {string} modelDigits The digits of the value the model sent.
+		 * @return {string} Ten digits, or ''.
+		 */
+		phoneFromVisitorWords(modelDigits) {
+			var sent = String(modelDigits || '').replace(/\D/g, '');
+			if (sent.length < 7) return '';
+			var turns = (this.conversationTranscript || [])
+				.filter(function (t) { return t && t.role === 'user' && t.text; })
+				.slice(-2)
+				.map(function (t) { return String(t.text); });
+			if (this.currentUserText) turns.push(String(this.currentUserText));
+			var found = {};
+			for (var i = 0; i < turns.length; i++) {
+				var spoken = this.spokenNumberWordsToDigits(turns[i].toLowerCase());
+				var runs = spoken.match(/\d[\d\s.,\-()]*\d/g) || [];
+				for (var j = 0; j < runs.length; j++) {
+					var d = runs[j].replace(/\D/g, '');
+					if (d.length === 11 && d.charAt(0) === '1') d = d.substring(1);
+					if (d.length === 10) found[d] = true;
+				}
+			}
+			var candidates = Object.keys(found);
+			if (candidates.length !== 1) return '';
+			var full = candidates[0];
+			var k = 0;
+			for (var n = 0; n < full.length && k < sent.length; n++) {
+				if (full.charAt(n) === sent.charAt(k)) k++;
+			}
+			return k === sent.length ? full : '';
+		}
+
+		/**
+		 * The email address the visitor SAID in their last two turns, assembled from speech
+		 * ("m, a, r, i, s, o, l, dot, o, r, t, e, g, a, at quillmail dot example"), when there is
+		 * exactly one. '' when there is none or more than one.
+		 *
+		 * @return {string}
+		 */
+		emailFromVisitorWords() {
+			var turns = (this.conversationTranscript || [])
+				.filter(function (t) { return t && t.role === 'user' && t.text; })
+				.slice(-2)
+				.map(function (t) { return String(t.text); });
+			if (this.currentUserText) turns.push(String(this.currentUserText));
+			var found = {};
+			for (var i = 0; i < turns.length; i++) {
+				var said = this.collapseSpelledLetters(this.spokenSymbolsToChars(' ' + turns[i].toLowerCase() + ' '));
+				var hits = said.match(/[a-z0-9][a-z0-9._%+\-]*@[a-z0-9.\-]+\.[a-z]{2,}/g) || [];
+				for (var j = 0; j < hits.length; j++) found[hits[j].replace(/\.+$/, '')] = true;
+			}
+			var list = Object.keys(found);
+			return list.length === 1 ? list[0] : '';
+		}
+
+		spokenNumberWordsToDigits(text) {
+			var src = String(text || '');
+			var stripAccents = function (w) {
+				return w.replace(/[áàä]/g, 'a').replace(/[éèë]/g, 'e').replace(/[íìï]/g, 'i')
+					.replace(/[óòö]/g, 'o').replace(/[úùü]/g, 'u');
+			};
+
+			// kind: u = unit, d = a complete number from ten to twenty-nine,
+			// te / ts = tens that take a following unit (English: directly; Spanish: after "y"),
+			// h = Spanish hundreds.
+			var words = {};
+			var add = function (list, kind, start, step) {
+				list.split(' ').forEach(function (w, n) { words[w] = { k: kind, v: start + n * step }; });
+			};
+			add('zero one two three four five six seven eight nine', 'u', 0, 1);
+			add('cero uno dos tres cuatro cinco seis siete ocho nueve', 'u', 0, 1);
+			words.oh = { k: 'u', v: 0 };
+			add('ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen', 'd', 10, 1);
+			add('diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve', 'd', 10, 1);
+			add('veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve', 'd', 20, 1);
+			words.veintiun = { k: 'd', v: 21 };
+			add('twenty thirty forty fifty sixty seventy eighty ninety', 'te', 20, 10);
+			add('treinta cuarenta cincuenta sesenta setenta ochenta noventa', 'ts', 30, 10);
+			add('cien doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos', 'h', 100, 100);
+			words.ciento = { k: 'h', v: 100 };
+			['doscientas', 'trescientas', 'cuatrocientas', 'quinientas', 'seiscientas', 'setecientas', 'ochocientas', 'novecientas']
+				.forEach(function (w, n) { words[w] = { k: 'h', v: (n + 2) * 100 }; });
+
+			var tokens = [];
+			var re = /[a-zà-ÿ]+/g;
+			var m;
+			while ((m = re.exec(src)) !== null) {
+				tokens.push({ w: stripAccents(m[0]), s: m.index, e: m.index + m[0].length });
+			}
+			// Number words only join across whitespace or a hyphen: "twenty-three", "forty five".
+			var joined = function (a, b) {
+				return b < tokens.length && /^[\s\-]+$/.test(src.slice(tokens[a].e, tokens[b].s));
+			};
+			var unitAt = function (j) {
+				var t = j < tokens.length ? words[tokens[j].w] : null;
+				return t && t.k === 'u' && t.v > 0 ? t.v : 0;
+			};
+			// A number from 1 to 99 starting at token j: { v, next } or null.
+			var below100 = function (j) {
+				var t = j < tokens.length ? words[tokens[j].w] : null;
+				if (!t) return null;
+				if (t.k === 'u') return t.v > 0 ? { v: t.v, next: j + 1 } : null;
+				if (t.k === 'd') return { v: t.v, next: j + 1 };
+				if (t.k === 'te' && joined(j, j + 1) && unitAt(j + 1)) return { v: t.v + unitAt(j + 1), next: j + 2 };
+				if (t.k === 'ts' && joined(j, j + 1) && tokens[j + 1].w === 'y' && joined(j + 1, j + 2) && unitAt(j + 2)) {
+					return { v: t.v + unitAt(j + 2), next: j + 3 };
+				}
+				if (t.k === 'te' || t.k === 'ts') return { v: t.v, next: j + 1 };
+				return null;
+			};
+			var repeats = { double: 2, triple: 3 };
+
+			var out = '';
+			var pos = 0;
+			var i = 0;
+			while (i < tokens.length) {
+				var t = words[tokens[i].w];
+				var digits = null;
+				var next = i + 1;
+				if (repeats[tokens[i].w] && joined(i, i + 1) && words[tokens[i + 1].w] && words[tokens[i + 1].w].k === 'u') {
+					var unit = words[tokens[i + 1].w].v;
+					digits = new Array(repeats[tokens[i].w] + 1).join(String(unit));
+					next = i + 2;
+				} else if (t && t.k === 'h') {
+					var rest = joined(i, i + 1) ? below100(i + 1) : null;
+					digits = String(t.v + (rest ? rest.v : 0));
+					next = rest ? rest.next : i + 1;
+				} else if (t && t.k === 'u' && t.v > 0 && joined(i, i + 1) && tokens[i + 1].w === 'hundred') {
+					var tail = joined(i + 1, i + 2) ? below100(i + 2) : null;
+					digits = String(t.v * 100 + (tail ? tail.v : 0));
+					next = tail ? tail.next : i + 2;
+				} else if (t && t.k === 'u') {
+					// A lone unit, or a unit and nothing else: one digit.
+					digits = String(t.v);
+				} else if (t) {
+					var group = below100(i);
+					if (group) { digits = String(group.v); next = group.next; }
+				}
+				if (digits === null) { i++; continue; }
+				out += src.slice(pos, tokens[i].s) + ' ' + digits + ' ';
+				pos = tokens[next - 1].e;
+				i = next;
+			}
+			return out + src.slice(pos);
+		}
+
+		/**
+		 * normalizeSpokenVariants() plus the grouped-number reading, for matching a PHONE.
+		 * Phone matching strips everything but digits, so the extra variant is simply the speech
+		 * with its number words turned into digits (see spokenNumberWordsToDigits()).
+		 *
+		 * @param {string} text Raw visitor speech.
+		 * @return {string[]}
+		 */
+		phoneSpokenVariants(text) {
+			var variants = this.normalizeSpokenVariants(text);
+			var lower = String(text || '').toLowerCase();
+			var grouped = this.spokenNumberWordsToDigits(lower);
+			if (grouped !== lower) variants.push(grouped.replace(/\s+/g, ''));
+			return variants;
 		}
 
 		/**
@@ -3037,6 +3531,42 @@
 		}
 
 		/**
+		 * Do the visitor's LATEST words hold exactly this phone or email?
+		 *
+		 * Separates a repeat ("no, it's 555 123 4567" — the same number, so a confirmation) from a
+		 * correction the model failed to apply (the visitor said a different value and the model
+		 * re-sent the old one). Only the latest turn counts: the visitor's earlier turn holds the
+		 * stored value by definition. Unlike isValueVisitorStated(), nothing unjudgeable passes:
+		 * other fields, no transcript yet or a short number all return false, which keeps the
+		 * caller's refusal.
+		 *
+		 * @param {string} field Contact field key.
+		 * @param {string} value The value the model re-sent.
+		 * @return {boolean}
+		 */
+		latestVisitorTurnStates(field, value) {
+			if (field !== 'phone' && field !== 'email') return false;
+			var turns = (this.conversationTranscript || []).filter(function (t) {
+				return t && t.role === 'user' && t.text;
+			});
+			if (!turns.length) return false;
+			var variants = field === 'phone'
+				? this.phoneSpokenVariants(turns[turns.length - 1].text)
+				: this.normalizeSpokenVariants(turns[turns.length - 1].text);
+			if (field === 'phone') {
+				var wanted = String(value).replace(/\D/g, '');
+				if (wanted.length < 10) return false;
+				wanted = wanted.slice(-10);
+				return variants.some(function (v) { return v.replace(/\D/g, '').indexOf(wanted) !== -1; });
+			}
+			var whole = String(value).toLowerCase();
+			var targets = [whole, whole.replace(/\./g, ''), whole.replace(/[.\-]/g, '')];
+			return variants.some(function (v) {
+				return targets.some(function (t) { return t && v.indexOf(t) !== -1; });
+			});
+		}
+
+		/**
 		 * Did the VISITOR actually say this value?
 		 *
 		 * Guards the two fields where a fabricated value is a lie told to the business owner and
@@ -3083,7 +3613,7 @@
 				// enough for ASR to split it.
 				for (var i = 0; i < turns.length; i++) {
 					var window = turns[i].text + ' ' + (i + 1 < turns.length ? turns[i + 1].text : '');
-					var variants = this.normalizeSpokenVariants(window);
+					var variants = this.phoneSpokenVariants(window);
 					for (var v = 0; v < variants.length; v++) {
 						if (variants[v].replace(/\D/g, '').indexOf(wanted) !== -1) return true;
 					}
@@ -3159,7 +3689,7 @@
 							this.sendFunctionCallOutput(callId, {
 								success: false,
 								message: 'Not saved. The reason is what the visitor wants help with, in their words'
-									+ ' (for example "check engine light inspection"), never a contact detail. Save that'
+									+ ' (for example "an appointment next week"), never a contact detail. Save that'
 									+ ' silently, and never ask the visitor for it.'
 							});
 							break;
@@ -3191,8 +3721,22 @@
 						// International numbers with + prefix accepted as-is.
 						if (field === 'phone') {
 							var hasCountryCode = stringValue.trim().charAt(0) === '+';
-							var phoneDigits = stringValue.replace(/\D/g, '');
+							// ⚠️ The model may send number words ("555 ciento veintitrés 4567")
+							// for a Spanish caller. Count the digits they stand for, or a correct
+							// number is refused as "Only 7 digits" (#343).
+							var phoneSpoken = this.spokenNumberWordsToDigits(stringValue.toLowerCase());
+							var phoneDigits = phoneSpoken.replace(/\D/g, '');
 							var isValidUS = phoneDigits.length === 10 || (phoneDigits.length === 11 && phoneDigits.charAt(0) === '1');
+							if (!hasCountryCode && !isValidUS) {
+								// A digit lost between the visitor's words and the model's value
+								// (see phoneFromVisitorWords). Only a sure recovery; otherwise refuse.
+								var fromWords = this.phoneFromVisitorWords(phoneDigits);
+								if (fromWords) {
+									logCapture('phone-from-visitor-words', fromWords);
+									phoneDigits = fromWords;
+									isValidUS = true;
+								}
+							}
 							if (!hasCountryCode && !isValidUS) {
 								this.sendFunctionCallOutput(callId, {
 									success: false,
@@ -3216,6 +3760,35 @@
 						// not a guard; this is.
 						if (field === 'email') {
 							stringValue = stringValue.trim();
+							// ⚠️ The model sometimes sends the address as it was SPOKEN: "L, U, C, I, A,
+							// punto, M, O, R, A, L, E, S, arroba correoluz punto example". Refused as
+							// malformed twice, it then recorded the email as declined and the lead had no
+							// way to be reached (#340 bench, Spanish callers). The same converters that
+							// read the visitor's speech assemble it here; provenance below still requires
+							// the visitor to have said it.
+							if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(stringValue)) {
+								// The words around the address are not part of it: "It's M, A, R…" must not
+								// become "itsmar…". Only whole lead-in PHRASES are dropped ("it's", "my email
+								// is", "es", "mi correo es", after an optional "sure"/"claro"), never a lone
+								// word, so an address that starts "la." or "mi." keeps its first part.
+								var spokenEmail = stringValue.toLowerCase().replace(/[’']/g, "'")
+									.replace(/^[\s,.:;]*(?:(?:sure|yes|yeah|ok|okay|claro|s[ií]|bueno)[\s,.:;]+)*(?:(?:it's|its|it is|my (?:e-?mail|email address|address) is|the (?:e-?mail|address) is|es|mi (?:correo electr[oó]nico|correo|email|e-mail|direcci[oó]n de correo|direcci[oó]n) es)[\s,.:;]+)?/i, ' ');
+								var assembled = this.collapseSpelledLetters(this.spokenSymbolsToChars(' ' + spokenEmail + ' '))
+									.replace(/[\s,]+/g, '');
+								if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(assembled) && !/^[.\-_]/.test(assembled)) {
+									logCapture('assembled-spoken-email', assembled);
+									stringValue = assembled;
+								} else {
+									// Still not an address (the model sent "Marisol Ortega" for a spelled
+									// email, #340 bench): the address the visitor just said, when their last
+									// two turns hold exactly one.
+									var heardEmail = this.emailFromVisitorWords();
+									if (heardEmail) {
+										logCapture('email-from-visitor-words', heardEmail);
+										stringValue = heardEmail;
+									}
+								}
+							}
 							if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(stringValue)) {
 								this._emailRejections = (this._emailRejections || 0) + 1;
 
@@ -3267,8 +3840,13 @@
 									? (typedOptions.length > 6
 										// A long list (the 50 states) is matched, never read out.
 										? 'Not saved: that does not match any of the options. Ask again, without reading the list, and save the matching option exactly as written (for example "Florida" for "FL"). Never save anything that is not an option.'
-										: 'Not saved: that is not one of the options. Offer only these, and save the one they pick exactly as written: '
-											+ typedOptions.join(', ') + '. Never invent an option.')
+										// ⚠️ A Spanish caller's "los frenos" for the owner's option "Brakes" was
+										// saved as "Frenos", refused, and the model then read the English list aloud
+										// and asked again (#340 bench). The option is stored as the owner wrote it;
+										// the visitor may say it in any language.
+										: 'Not saved: save one of these options, written exactly as listed: ' + typedOptions.join(', ')
+											+ '. If what the visitor said means one of them in any language, save that option now and do not ask again;'
+											+ ' speak to them in their own language. Ask again only if it matches none. Never invent an option.')
 									: 'Not saved: this answer is a number. Save it as digits, or ask again if they did not give one.'
 							});
 							break;
@@ -3499,6 +4077,11 @@
 									// ⚠️ Ask for LETTERS, not a repeat. When ASR mishears a word ('tek' as
 									// 'tech'), saying it again produces the same transcript and the same
 									// refusal; spelled letters are what the transcript can hold (2026-09-24).
+									: field === 'phone'
+									// Digits, not letters: the transcript holds a number as the
+									// visitor says it, and spelling is meaningless for one.
+									? ' Do not save a number you worked out yourself — ask the visitor '
+										+ 'to say the number again, digit by digit, and save exactly the digits they give.'
 									: ' Do not save a value you worked out yourself — ask the visitor '
 										+ 'to spell it for you, and save exactly the letters they give.';
 
@@ -3535,6 +4118,25 @@
 						// is not a correction of anything.
 						var hadValue = typeof this.contactMemory[field] === 'string'
 							&& this.contactMemory[field] !== '';
+						// ⚠️ A visitor who REPEATS the stored value is confirming it, not correcting
+						// it. Sandbox call, 2026-10-09: the phone was right, the visitor thought it
+						// had been misheard and said the same number again, and the refusal below
+						// made the model say "I'm not seeing a change on my side… spell it one
+						// character at a time" (middleware #270). When the visitor's latest words
+						// hold exactly this value, the card is already right: say so and move on.
+						if (!changed && hadValue && this.latestVisitorTurnStates(field, stringValue)) {
+							logCapture('repeat-confirmed', stringValue);
+							this._noopWrites = this._noopWrites || {};
+							this._noopWrites[field] = 0;
+							this.sendFunctionCallOutput(callId, {
+								success: true,
+								message: 'Already saved exactly as the visitor just said it, so the ' + field
+									+ ' on their card is right. Tell them in one short sentence that this is what '
+									+ 'you have, then carry on. Do not ask them to spell it, and say nothing about '
+									+ 'whether anything changed.'
+							});
+							break;
+						}
 						if (!changed && hadValue) {
 							logCapture('refused-noop', stringValue);
 							this._noopWrites = this._noopWrites || {};
@@ -3648,6 +4250,18 @@
 						this.sendFunctionCallOutput(callId, output);
 						break;
 					}
+					// ⚠️ An EMPTY value for a declared field saved nothing, and used to be answered
+					// "success". gpt-realtime-2.1-mini sends phone="" beside a name save, takes the
+					// success as the phone being handled, and closes with no way to reach the
+					// visitor (#340 bench: 6 of 140 calls; mw #340, plugin #423 note).
+					if (field && this.contactMemory.hasOwnProperty(field) && !String(value == null ? '' : value).trim()) {
+						logCapture('refused-empty', '');
+						this.sendFunctionCallOutput(callId, {
+							success: false,
+							message: 'Not saved: no value. Save a detail only once the visitor has said it. If you still need it, ask for it.'
+						});
+						break;
+					}
 					logCapture('saved', String(this.contactMemory[field] || ''));
 					this.sendFunctionCallOutput(callId, { success: true });
 					break;
@@ -3669,17 +4283,12 @@
 						this.sendMessage({ type: 'response.create', response: { output_modalities: ['audio'] } });
 						break;
 					}
-					// Trim older conversation items to prevent audio token overflow.
-					this.trimConversationContext(4);
-					// Keep last search result set so the AI can answer follow-ups
-					// without re-searching. Delete older sets only.
-					if (this.searchItemIds.length > 2) {
-						var oldItems = this.searchItemIds.splice(0, this.searchItemIds.length - 2);
-						for (var si = 0; si < oldItems.length; si++) {
-							this.sendMessage({ type: "conversation.item.delete", item_id: oldItems[si] });
-						}
-					}
-					// Track the function_call item for future cleanup.
+					// ⚠️ No trimming and no deleting of older search results here (mw #340, 2026-10-15).
+					// Deleting any earlier item makes OpenAI bill everything after it again at the
+					// uncached rate; trimming on every search kept the cache rate near 50% on
+					// Mario's calls and cost about a third of each call. It also dropped the start
+					// of the call, so a lead's reason lost the visitor's first topic. Long calls are
+					// trimmed server-side by session.truncation (buildSessionUpdatePayload).
 					if (itemId) { this.searchItemIds.push(itemId); }
 
 					const query = args.query;
@@ -3699,7 +4308,7 @@
 					// Show searching indicator so widget displays contextual search text.
 					this.searchPending = false;
 					this.searchingCount++;
-					this.callbacks.onSearchStart && this.callbacks.onSearchStart(query);
+					this._notify('onSearchStart', query);
 					this.setState('searching');
 
 					// Relay search via WordPress AJAX.
@@ -3711,11 +4320,23 @@
 						.then(function(result) {
 							self.searchingCount = Math.max(0, self.searchingCount - 1);
 							if (self.searchingCount === 0) {
-								self.callbacks.onSearchEnd && self.callbacks.onSearchEnd();
+								self._notify('onSearchEnd');
 							}
 
 							var outputItemId = 'search_output_' + Date.now();
 							var output = SiteStaffrKnowledgeSearch.formatForFunctionOutput(result);
+							// The visitor's first words decide the language of this answer (see
+							// firstWordsLanguageReminder). The formatter sets the generic reminder.
+							var firstWords = self.firstWordsLanguageReminder();
+							if (firstWords) {
+								try {
+									var parsedOutput = JSON.parse(output);
+									if (parsedOutput && typeof parsedOutput === 'object') {
+										parsedOutput.language_reminder = firstWords;
+										output = JSON.stringify(parsedOutput);
+									}
+								} catch (e) { /* keep the formatter's output */ }
+							}
 
 							if (!self.dataChannel || self.dataChannel.readyState !== 'open') {
 								return;
@@ -3736,7 +4357,7 @@
 						.catch(function(err) {
 							self.searchingCount = Math.max(0, self.searchingCount - 1);
 							if (self.searchingCount === 0) {
-								self.callbacks.onSearchEnd && self.callbacks.onSearchEnd();
+								self._notify('onSearchEnd');
 							}
 							if (!self.dataChannel || self.dataChannel.readyState !== 'open') {
 								return;
@@ -3767,11 +4388,27 @@
 							this.declinedFields.push(declinedField);
 						}
 						this.refreshVisitorContext();
+						// ⚠️ A declined phone with no email on file (or the reverse) leaves the team
+						// no way to reach the visitor. "Collecting is finished" here was followed
+						// over the prompt's own rule: on the #340 bench the visitor said "I'd rather
+						// you email me", and 4 of 10 calls closed with "the team will email you" and
+						// no address. Only when the other method is a declared field, not on file and
+						// not declined too.
+						var memD = this.contactMemory || {};
+						var otherMethod = declinedField === 'phone' ? 'email' : declinedField === 'email' ? 'phone' : '';
+						var noWayToReach = otherMethod
+							&& memD.hasOwnProperty(otherMethod)
+							&& !String(memD.phone || '').trim() && !String(memD.email || '').trim()
+							&& this.declinedFields.indexOf(otherMethod) === -1;
 						this.sendFunctionCallOutput(callId, {
 							success: true,
 							message: 'Recorded — the visitor declined ' + declinedField
 								+ '. NEVER ask for it again, do not rephrase the ask, and do not raise it later. '
-								+ 'If it was the last field missing, collecting is finished: acknowledge warmly and ask if there is anything else you can help with.'
+								+ (noWayToReach
+									? 'The team has no way to reach the visitor yet: ask once for their '
+										+ (otherMethod === 'email' ? 'email address' : 'phone number')
+										+ ' instead. If they decline that too, collecting is finished.'
+									: 'If it was the last field missing, collecting is finished: acknowledge warmly and ask if there is anything else you can help with.')
 						});
 					} else {
 						this.sendFunctionCallOutput(callId, {
@@ -4018,6 +4655,7 @@
 				this.peerConnection = null;
 			}
 			if (this.audioElement) {
+				this.audioElement.muted = false;
 				this.audioElement.srcObject = null;
 				this.audioElement = null;
 			}
@@ -4027,6 +4665,8 @@
 			// Reset item tracking (new session = clean context)
 			this.conversationItemIds = [];
 			this.searchItemIds = [];
+			this._languageNoteId = null;
+			this._responseInFlight = false;
 			this._contextRecoveryAttempts = 0;
 
 			try {
@@ -4155,6 +4795,15 @@
 				payload.model = this.sessionModel;
 			}
 
+			// The only trimming in a normal call (mw #340, 2026-10-15). OpenAI drops the oldest
+			// items once the history passes the limit, and 0.8 drops an extra fifth at once so it
+			// happens rarely: trimming busts the prompt cache, and a typical call never reaches it.
+			payload.truncation = {
+				type: 'retention_ratio',
+				retention_ratio: 0.8,
+				token_limits: { post_instructions: 20000 }
+			};
+
 			if (this.transcriptionModel) {
 				payload.audio.input.transcription = {
 					model: this.transcriptionModel
@@ -4214,8 +4863,11 @@
 			this.realtimeUsageTotals.cached_input_tokens += cachedInputTokens;
 			this.realtimeUsageTotals.input_audio_tokens += Number(inputDetails.audio_tokens || 0);
 			this.realtimeUsageTotals.input_text_tokens += Number(inputDetails.text_tokens || 0);
-			this.realtimeUsageTotals.cached_input_audio_tokens += Number(inputDetails.cached_audio_tokens || 0);
-			this.realtimeUsageTotals.cached_input_text_tokens += Number(inputDetails.cached_text_tokens || 0);
+			// The Realtime API reports the cached split under cached_tokens_details; the flat keys
+			// are kept for older payloads. Reading only the flat keys logged the split as zero.
+			const cachedDetails = inputDetails.cached_tokens_details || {};
+			this.realtimeUsageTotals.cached_input_audio_tokens += Number(inputDetails.cached_audio_tokens || cachedDetails.audio_tokens || 0);
+			this.realtimeUsageTotals.cached_input_text_tokens += Number(inputDetails.cached_text_tokens || cachedDetails.text_tokens || 0);
 			this.realtimeUsageTotals.output_audio_tokens += Number(outputDetails.audio_tokens || 0);
 			this.realtimeUsageTotals.output_text_tokens += Number(outputDetails.text_tokens || 0);
 			this.realtimeUsageTotals.response_count += 1;
@@ -4598,6 +5250,7 @@
 
 			// Clean up audio element
 			if (this.audioElement) {
+				this.audioElement.muted = false;
 				this.audioElement.srcObject = null;
 				this.audioElement = null;
 			}
@@ -4609,6 +5262,8 @@
 				this.mediaStream.getTracks().forEach(track => track.stop());
 				this.mediaStream = null;
 			}
+			this.visitorMuted = false;
+			this._assistantHoldsMic = false;
 
 			// Release any cached blob URLs used for sound fallbacks.
 			Object.values(this.cachedSoundBlobUrls || {}).forEach(blobUrl => {
@@ -4642,6 +5297,10 @@
 			this.realtimeUsageTotals = this.createEmptyRealtimeUsageTotals();
 		}
 	}
+
+	// Pure helpers, exposed for unit tests.
+	SiteStaffrCore.detectUtteranceLanguage = detectUtteranceLanguage;
+	SiteStaffrCore.establishedVoiceLanguage = establishedVoiceLanguage;
 
 	// Export to window
 	window.SiteStaffrCore = SiteStaffrCore;

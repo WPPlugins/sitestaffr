@@ -10,11 +10,8 @@
 /**
  * SiteStaffr Public Request Guards class.
  *
- * Keeps repeated nonce/honeypot/rate-limit/ban checks consistent across
- * public AJAX handlers without changing endpoint contracts.
- *
- * Usage pattern — callers MUST call verify_nonce() at the top of the handler.
- * This dies automatically on failure. Field accessors then read verified POST data.
+ * Callers MUST call verify_nonce() at the top of the handler; it dies on failure.
+ * The field accessors then read verified POST data.
  *
  * @since      0.14.322
  * @package    SiteStaffr
@@ -42,8 +39,7 @@ class SiteStaffr_Public_Request_Guards {
 	/**
 	 * Verify a WordPress nonce from POST payload.
 	 *
-	 * Dies automatically on failure (check_ajax_referer default behavior).
-	 * Must be called at the top of every AJAX handler before any field access.
+	 * Dies on failure. Must be called at the top of every AJAX handler before any field access.
 	 *
 	 * @since 1.4.16
 	 *
@@ -86,16 +82,13 @@ class SiteStaffr_Public_Request_Guards {
 		$ip     = isset( $config['ip'] ) ? $config['ip'] : '';
 		$prefix = sanitize_key( str_replace( 'sitestaffr_', '', $action ) );
 
-		// 1. Nonce verification (auto-dies on failure).
 		self::verify_nonce( $action );
 
-		// 2. Honeypot.
 		if ( ! empty( $config['honeypot'] ) && self::is_honeypot_triggered() ) {
 			SiteStaffr_Logger::legacy( sprintf( '[Guard:%s] Honeypot triggered for IP %s', $prefix, $ip ) );
 			wp_send_json_error( array( 'message' => 'Security verification failed.' ), 403 );
 		}
 
-		// 3. Ban check.
 		if ( ! empty( $config['ban_check'] ) && self::is_banned_ip( $ip ) ) {
 			SiteStaffr_Logger::legacy( sprintf( '[Guard:%s] Blocked banned IP %s', $prefix, $ip ) );
 			wp_send_json_error( array(
@@ -105,7 +98,6 @@ class SiteStaffr_Public_Request_Guards {
 			), 403 );
 		}
 
-		// 4. Global rate limit.
 		$global_limit = isset( $config['global_limit'] ) ? intval( $config['global_limit'] ) : 0;
 		if ( $global_limit > 0 ) {
 			$global_key = 'sitestaffr_' . $prefix . '_global';
@@ -119,7 +111,6 @@ class SiteStaffr_Public_Request_Guards {
 			}
 		}
 
-		// 5. Per-IP rate limit.
 		$rate_limit = isset( $config['rate_limit'] ) ? intval( $config['rate_limit'] ) : 0;
 		if ( $rate_limit > 0 && '' !== $ip ) {
 			$ip_hash = hash( 'sha256', $ip );
@@ -134,13 +125,12 @@ class SiteStaffr_Public_Request_Guards {
 			}
 		}
 
-		// 6. Burst detection: 8+ requests in 10 seconds → block for 2 minutes.
+		// Burst detection: 8+ requests in 10 seconds blocks the IP for 2 minutes.
 		if ( ! empty( $config['burst_detect'] ) && '' !== $ip ) {
 			$ip_hash     = hash( 'sha256', $ip );
 			$block_key   = 'sitestaffr_' . $prefix . '_blocked_' . $ip_hash;
 			$pattern_key = 'sitestaffr_' . $prefix . '_pattern_' . $ip_hash;
 
-			// Check if already blocked.
 			if ( get_transient( $block_key ) ) {
 				wp_send_json_error( array(
 					'message'     => 'Too many requests. Please wait a moment.',
@@ -172,7 +162,6 @@ class SiteStaffr_Public_Request_Guards {
 			set_transient( $pattern_key, $timestamps, 10 );
 		}
 
-		// 7. Message length validation.
 		$max_len = isset( $config['max_message_length'] ) ? intval( $config['max_message_length'] ) : 0;
 		if ( $max_len > 0 ) {
 			$msg_field = isset( $config['message_field'] ) ? $config['message_field'] : 'message';
@@ -241,15 +230,10 @@ class SiteStaffr_Public_Request_Guards {
 	/**
 	 * Read a structured data payload from $_POST with unslash + sanitize.
 	 *
-	 * Used for SDP offers (WebRTC Session Description Protocol) and JSON
-	 * payloads (transcripts, usage data, contact fields). Sanitized with
-	 * wp_kses() using an empty tag allowlist — strips all HTML while
-	 * preserving the text/JSON content.
-	 *
-	 * Additional security:
-	 * - Nonce verification (check_ajax_referer)
-	 * - HMAC signature verification on the receiving middleware
-	 * - json_decode() / SDP parser validation by the calling handler
+	 * For SDP offers and JSON payloads (transcripts, usage data, contact fields).
+	 * wp_kses() with an empty allowlist strips all HTML but preserves the text/JSON.
+	 * The calling handler must still validate with json_decode() or an SDP parser;
+	 * the receiving middleware verifies the HMAC signature.
 	 *
 	 * Caller must have already verified the nonce via verify_nonce().
 	 *

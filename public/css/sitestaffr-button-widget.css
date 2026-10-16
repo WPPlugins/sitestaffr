@@ -1008,6 +1008,42 @@
 	margin: 0;
 }
 
+/* The form's finish screen inside a text chat, for when the card is not beside it (#369; see
+   _showTextFinish()). The panel lives on <body>, so this uses the panel's own --chat-* tokens. */
+.sitestaffr-chat-panel .sitestaffr-chat-finish {
+	margin: 8px 4px 4px;
+	padding: 16px;
+	text-align: center;
+	background: var(--chat-assistant-bg, #f3f4f6);
+	border: 1px solid var(--chat-border, #e5e7eb);
+	border-radius: var(--chat-radius, 16px);
+	animation: sitestaffr-success-appear 0.4s ease-out;
+}
+
+.sitestaffr-chat-panel .sitestaffr-chat-finish__icon {
+	display: block;
+	margin: 0 auto 8px;
+	color: var(--ss-accent-text, var(--chat-primary, #00838F));
+}
+
+.sitestaffr-chat-panel .sitestaffr-chat-finish__title {
+	margin: 0 0 4px;
+	font-size: 15px;
+	font-weight: 700;
+	color: var(--chat-text, #1d2327);
+}
+
+.sitestaffr-chat-panel .sitestaffr-chat-finish__text {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--chat-text-muted, #50575e);
+}
+
+.sitestaffr-chat-panel .sitestaffr-chat-finish__text:empty {
+	display: none;
+}
+
 @keyframes sitestaffr-success-appear {
 	from { opacity: 0; transform: scale(0.9); }
 	to { opacity: 1; transform: scale(1); }

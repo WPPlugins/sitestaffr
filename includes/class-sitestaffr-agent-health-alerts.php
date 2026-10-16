@@ -4,15 +4,11 @@
  *
  * Tells the owner by email when their agent has stopped answering visitors.
  *
- * This exists because a paused agent looks like a working one. Visitors still see
- * the contact form, so messages keep arriving and nothing appears broken — the
- * agent can sit paused for weeks while the owner reads the quiet as a slow month.
- * Today that state is visible only in wp-admin, which the client it matters most
- * for never opens.
+ * A paused agent looks like a working one, so the owner needs an email rather than
+ * a wp-admin notice they never open.
  *
- * The two decision functions here are pure — a cache array in, a string out — so
- * the whole matrix is testable without WordPress. Only maybe_alert() touches
- * options or sends anything.
+ * The two decision functions are pure (a cache array in, a string out). Only
+ * maybe_alert() touches options or sends anything.
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
  * @since      1.40.0
@@ -47,9 +43,8 @@ class SiteStaffr_Agent_Health_Alerts {
 	const STATE_TRIAL = 'trial';
 
 	/**
-	 * Retired in plugin #362: evaluate() no longer returns it, because spent voice minutes do not
-	 * stop the agent answering. The value stays so a site whose stored last cause is 'minutes'
-	 * resolves to one all-clear through decide(), after which the stored cause is cleared.
+	 * Retired: evaluate() no longer returns it. The value stays so a site whose stored last
+	 * cause is 'minutes' resolves to one all-clear through decide(), then the cause is cleared.
 	 *
 	 * @var string
 	 */
@@ -63,11 +58,10 @@ class SiteStaffr_Agent_Health_Alerts {
 	const STATE_HEALTHY = 'healthy';
 
 	/**
-	 * The owner cancelled on purpose. The agent is stopped, but this is not a fault
-	 * and needs no email — they know why it stopped and there is nothing to fix.
+	 * The owner canceled on purpose. Not a fault, so no email.
 	 *
 	 * Deliberately NOT mapped to STATE_HEALTHY: healthy would send a false "your agent
-	 * is back" all-clear to anyone who went past_due and then cancelled.
+	 * is back" all-clear to anyone who went past_due and then canceled.
 	 *
 	 * @since 1.40.3
 	 * @var string
@@ -75,9 +69,8 @@ class SiteStaffr_Agent_Health_Alerts {
 	const STATE_CANCELED = 'canceled';
 
 	/**
-	 * The middleware moved the site to the Free plan (middleware #300). Text chat still answers,
-	 * so this is not an outage, and arriving here from an expired trial is not a recovery either:
-	 * no alert and no all clear, ever.
+	 * The site is on the Free plan. Text chat still answers, so this is not an outage, and
+	 * arriving here from an expired trial is not a recovery: no alert and no all clear, ever.
 	 *
 	 * @since 1.57.2
 	 * @var string
@@ -102,15 +95,13 @@ class SiteStaffr_Agent_Health_Alerts {
 	 * Classify the billing cache into a health state.
 	 *
 	 * Mirrors the branch order of SiteStaffr_Billing_State::is_subscription_inactive()
-	 * so this can never disagree with the dashboard about whether the agent is
-	 * paused — it only splits that method's single "inactive" answer by cause,
-	 * because the remedy differs per cause.
+	 * so it never disagrees with the dashboard; it only splits that method's single
+	 * "inactive" answer by cause.
 	 *
-	 * Spent voice minutes are healthy here too (plugin #362): text chat keeps answering, and the
-	 * voice depletion email already covers voice running out.
+	 * Spent voice minutes are healthy here: text chat keeps answering, and the voice
+	 * depletion email already covers that.
 	 *
-	 * Anything unreadable returns healthy. A false alert tells a paying customer
-	 * their agent is down when it is not, which costs more than a late one.
+	 * Anything unreadable returns healthy: a false alert costs more than a late one.
 	 *
 	 * @since  1.40.0
 	 * @param  array $cache The billing state cache.
@@ -123,11 +114,9 @@ class SiteStaffr_Agent_Health_Alerts {
 
 		$status = isset( $cache['subscription_status'] ) ? (string) $cache['subscription_status'] : '';
 
-		// Exempt sites are never paused by billing: checkEntitlement() short-circuits on
-		// exempt_from_usage_limits and returns allowed, whatever the subscription says. Telling
-		// a comped customer their agent is down — when it is answering — is the worst kind of
-		// false alert. Strict `true` only: a cache that serialized the flag as "0"/"false" must
-		// not silence a REAL outage for a paying customer.
+		// Exempt sites are never paused by billing (middleware checkEntitlement() short-circuits
+		// on exempt_from_usage_limits). Strict `true` only: a cache that serialized the flag as
+		// "0"/"false" must not silence a REAL outage for a paying customer.
 		if ( isset( $cache['exempt_from_usage_limits'] ) && true === $cache['exempt_from_usage_limits'] ) {
 			return self::STATE_HEALTHY;
 		}
@@ -136,10 +125,9 @@ class SiteStaffr_Agent_Health_Alerts {
 			return self::STATE_FREE;
 		}
 
-		// A VOLUNTARY cancellation is not a payment failure. The middleware already draws this
-		// distinction: routes/billing.js sets 'unpaid' when payment retries are exhausted (we
-		// stopped them) and 'canceled' when the customer chose to leave. Only the former is a
-		// problem the owner can fix, so only the former earns an email.
+		// A voluntary cancellation is not a payment failure. Middleware routes/billing.js sets
+		// 'unpaid' when retries are exhausted and 'canceled' when the customer chose to leave.
+		// Only the former earns an email.
 		if ( 'canceled' === $status ) {
 			return self::STATE_CANCELED;
 		}
@@ -161,10 +149,6 @@ class SiteStaffr_Agent_Health_Alerts {
 			}
 		}
 
-		// An active plan at zero voice seconds is healthy here (plugin #362). Text chat keeps
-		// answering, so "your agent has stopped answering" would be false. The voice depletion
-		// email, the header banner and the dashboard row already tell the owner voice ran out.
-
 		return self::STATE_HEALTHY;
 	}
 
@@ -172,9 +156,8 @@ class SiteStaffr_Agent_Health_Alerts {
 	 * Decide which email to send, given the current state and the last one alerted.
 	 *
 	 * The "once" guarantee lives here: an unhealthy state that matches the stored
-	 * cause returns '' and nothing is sent. A *different* cause does send, because
-	 * past_due escalating to canceled is a different problem with a different fix —
-	 * a deliberate exception to "once", not an oversight.
+	 * cause returns '' and nothing is sent. A *different* cause does send, since the
+	 * fix differs: a deliberate exception to "once".
 	 *
 	 * @since  1.40.0
 	 * @param  string $current The state from evaluate().
@@ -185,8 +168,7 @@ class SiteStaffr_Agent_Health_Alerts {
 		$current = (string) $current;
 		$stored  = (string) $stored;
 
-		// A voluntary cancellation is silent from every prior state. It is not an all-clear
-		// either — the agent really is stopped, it just stopped on purpose.
+		// Silent from every prior state, and not an all-clear either: the agent really is stopped.
 		if ( self::STATE_CANCELED === $current ) {
 			return '';
 		}
@@ -237,11 +219,7 @@ class SiteStaffr_Agent_Health_Alerts {
 		$notifier = new SiteStaffr_Email_Notifications();
 		$sent     = $notifier->send_health_alert( $variant );
 
-		// Persist only after the send is accepted. A failed send retries on the
-		// next refresh — the opposite of how notification-scope fails, because
-		// here a missed alert is the entire cost of the feature. This is also
-		// what makes the plugin safe to ship before the middleware route exists:
-		// the call simply fails, nothing is recorded, and it tries again.
+		// Persist only after the send is accepted, so a failed send retries on the next refresh.
 		if ( ! $sent ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Health: alert send failed - will retry on next billing refresh' );
 			return;

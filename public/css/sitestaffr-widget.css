@@ -459,6 +459,15 @@
 	opacity: 1;
 }
 
+/* Show the status the whole time a call is live: listening, thinking and the AI speaking,
+   not only connecting and searching. Mario, 2026-10-10: the icons alone did not say what
+   the assistant was doing while it answered. */
+.sitestaffr-widget.state-listening .sitestaffr-widget-tooltip,
+.sitestaffr-widget.state-thinking .sitestaffr-widget-tooltip,
+.sitestaffr-widget.state-speaking .sitestaffr-widget-tooltip {
+	opacity: 1;
+}
+
 /* Show tooltip during knowledge search with contextual text */
 .sitestaffr-widget.state-searching .sitestaffr-widget-tooltip {
 	opacity: 1;

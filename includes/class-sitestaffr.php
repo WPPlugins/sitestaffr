@@ -88,80 +88,24 @@ class SiteStaffr {
      * @access   private
      */
     private function load_dependencies() {
-        /**
-         * The class responsible for orchestrating the actions and filters of the
-         * core plugin.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-loader.php';
-
-        /**
-         * The class responsible for database operations.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-database.php';
-
-        /**
-         * Centralized logger for safe/redacted plugin logging.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-logger.php';
-
-        /**
-         * The class responsible for defining all actions that occur in the admin area.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin.php';
-
-        /**
-         * The class responsible for setup wizard REST API endpoints.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-setup-api.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-business-hours.php';
-
-        /**
-         * Shared business info enrichment utilities (fallback injection).
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-business-enrichment.php';
-
-        /**
-         * The class responsible for REST API endpoints (middleware integration).
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-rest-api.php';
-
-        /**
-         * The unified ban manager class for phone, visitor, and IP bans.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ban-manager.php';
-
-        /**
-         * The JWT authentication token generator for WebRTC widgets.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-auth-token.php';
-
-        /**
-         * Shared customer contact resolution for onboarding and billing.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-account-contact.php';
-
-        /**
-         * The site registration manager for middleware authentication.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-registration.php';
-
-        /**
-         * The class responsible for call management business logic.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-call-manager.php';
-
-        /**
-         * Chunk source attribution helpers (sanitize + render "Sources" disclosure).
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-source-chunks.php';
-
-        /**
-         * AI Client for middleware integration (v1.0: Summary generation only)
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ai-client.php';
 
         /**
-         * Who gets which notification email — one answer, read by the sender, the
+         * Who gets which notification email: one answer, read by the sender, the
          * settings screen and the manual "Email this" pickers alike.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-recipients.php';
@@ -172,112 +116,37 @@ class SiteStaffr {
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-brand.php';
 
-        /**
-         * Email Notifications Handler
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
-
-        /**
-         * AI Summary Generator - Auto-generates summaries when calls complete
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ai-summary-generator.php';
-
-        /**
-         * Usage Manager - Minute-based quota management
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-manager.php';
-
-        /**
-         * Billing State Cache Manager (Phase 5 cutover support)
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-billing-state.php';
-
-        /**
-         * Free plan presentation (plugin #365)
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-free-plan.php';
-
-        /**
-         * Conversation Compressor - Compress transcripts to structured JSON (60-70% token reduction)
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-compressor.php';
-
-        /**
-         * Magic Link URL Generator and Verifier for public transcript access.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-magic-link.php';
-
-        /**
-         * Public Transcript Viewer route handler.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-transcript-viewer.php';
-
-        /**
-         * Qualified Leads — flagging, token, cycle query, CSV, and leads page.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
-
-        /**
-         * Which conversations produce an email notification (all vs qualified only).
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-notification-scope.php';
-
-        /**
-         * Agent-health alerts — emails the owner when the agent pauses and recovers.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-agent-health-alerts.php';
-
-        /**
-         * Native Salesforce integration — Connect/Disconnect + real-time lead push.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-salesforce.php';
-
-        /**
-         * Dashboard triage — pure partition/grouping for the admin dashboard.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-triage.php';
-
-        /**
-         * Test Mode - token plumbing for "Test your widget" sessions.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-test-mode.php';
-
-        /**
-         * Shareable Usage & Analytics report (token-authenticated public page).
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-report.php';
-
-        /**
-         * Blog Review & Publish — no-login review/edit/publish route.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-review.php';
-
-        /**
-         * Content Chunker - Extracts and chunks post/page content for RAG embedding.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-content-chunker.php';
-
-        /**
-         * Knowledge Manager - DB operations for RAG chunk storage and vector search.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-coverage.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-review-ask.php';
 
         /**
-         * Page Cards - a one-line, linkable directory entry per published page, so
-         * the agent can point a visitor at the right page even when that page has
-         * no indexed content of its own.
+         * Page Cards: a one-line, linkable directory entry per published page, so the
+         * agent can point a visitor at a page with no indexed content of its own.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-page-cards.php';
 
-        /**
-         * AI-Visibility Tracker — state store + prompt seeding from the business profile.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-visibility.php';
 
         /**
-         * Background Business Identity job — learns the site on cron so the work
+         * Background Business Identity job: learns the site on cron so the work
          * survives the owner closing the wizard tab.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-identity-job.php';
@@ -285,17 +154,13 @@ class SiteStaffr {
         // A brand-new site may have no visitors to drive WP-Cron, and some hosts drop
         // cron events. Every admin page load re-arms an unfinished job.
         add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'ensure_scheduled' ) );
-        // Updating means: read new and edited pages, then rewrite the profile from
-        // them. One operation, run either by the owner pressing Update now or,
-        // for owners who opted in, a few minutes after their content changes.
-        // There is no recurring pass — 1.42.10's daily one is retired on upgrade.
+        // Updating is one operation: read new and edited pages, rewrite the profile. It runs
+        // on Update now or, for owners who opted in, minutes after a content change.
+        // There is no recurring pass; 1.42.10's daily one is retired on upgrade.
         add_action( 'sitestaffr_knowledge_auto_index', array( 'SiteStaffr_Identity_Job', 'auto_index' ) );
         add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'retire_daily_auto_index' ) );
         add_action( 'save_post', array( 'SiteStaffr_Identity_Job', 'on_content_changed' ), 10, 2 );
 
-        /**
-         * Blog Manager - Blog post job CRUD and WordPress draft creation.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-manager.php';
 
         /**
@@ -305,22 +170,17 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-google-searches.php';
         SiteStaffr_Google_Searches::init();
 
-        // Cron handler for retrying featured-image attachment after a failed inline sideload.
+        // Retries featured-image attachment after a failed inline sideload.
         add_action( 'sitestaffr_attach_blog_image', array( 'SiteStaffr_Blog_Manager', 'process_pending_blog_image' ) );
 
-        // Plugin-owned autopilot: WP-Cron fires at the next scheduled slot; the
-        // tick generates the post and reschedules itself. All schedule/queue/budget
-        // state lives in this site's own database.
+        // Autopilot: the tick generates the post and reschedules itself.
         add_action( 'sitestaffr_blog_autopilot_tick', array( 'SiteStaffr_Blog_Manager', 'run_autopilot_tick' ) );
 
-        // AI-Visibility Tracker: same self-rescheduling single-event pattern as
-        // the blog autopilot tick above, but monthly and with no plugin-side
-        // enable toggle — see SiteStaffr_Visibility::reschedule() for why.
+        // Same self-rescheduling pattern, monthly and with no plugin-side enable toggle;
+        // see SiteStaffr_Visibility::reschedule() for why.
         add_action( 'sitestaffr_visibility_tick', array( 'SiteStaffr_Visibility', 'run_tick' ) );
 
-        // Agent-health alerts ride the billing-cache refresh rather than their own
-        // cron: a paused agent is discovered inside the existing TTL, which is
-        // ample for something a human takes hours to act on.
+        // Agent-health alerts ride the billing-cache refresh rather than their own cron.
         add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Agent_Health_Alerts', 'maybe_alert' ) );
         add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Free_Plan', 'maybe_send_denied_email' ) );
 
@@ -336,20 +196,15 @@ class SiteStaffr {
             return $schedules;
         } );
         add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'pickup_poll' ) );
-        // Same 5-min cadence: fail rows stuck 'generating' >30 min (a middleware
-        // deploy mid-generation kills its background pipeline silently; the row
-        // must not hang forever). A payload that survives after all still
-        // self-heals a swept row via the import path.
+        // Fail rows stuck 'generating' >30 min: a middleware deploy mid-generation kills its
+        // background pipeline silently. A payload that survives still self-heals a swept row
+        // via the import path.
         add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'sweep_stuck_jobs' ) );
-        // Fast path for the same failure: the middleware now marks in-flight
-        // jobs failed + retryable on SIGTERM, so an interrupted autopilot post
-        // is recovered on the next 5-min tick instead of after the 30-min
-        // sweep — and its topic goes back on the queue to be retried once.
+        // Fast path for the same failure: the middleware marks in-flight jobs failed and
+        // retryable on SIGTERM, so the next tick recovers them instead of the 30-min sweep.
         add_action( 'sitestaffr_blog_pickup_poll', array( 'SiteStaffr_Blog_Manager', 'recover_interrupted_jobs' ) );
 
-        // Reservoir refill: single background event scheduled whenever the
-        // topic pool runs low (batch planning takes ~30-60s middleware-side —
-        // never on a page load or skip).
+        // Batch planning takes ~30-60s middleware-side, so it never runs on a page load or skip.
         add_action( 'sitestaffr_blog_reservoir_refill', array( 'SiteStaffr_Blog_Manager', 'fetch_reservoir_batch' ) );
         add_action( 'admin_init', function () {
             if ( ! wp_next_scheduled( 'sitestaffr_blog_pickup_poll' ) ) {
@@ -357,18 +212,15 @@ class SiteStaffr {
             }
         } );
 
-        // Brand (Settings → Brand): store it once and record who follows it. On
-        // `init`, not admin_init, so a Blog Agent cron run sees the same answer.
+        // On `init`, not admin_init, so a Blog Agent cron run sees the same answer.
         add_action( 'init', array( 'SiteStaffr_Brand', 'maybe_migrate' ) );
 
-        // Chat window: a one-time rewrite when a stored value changes meaning (#332).
         add_action( 'init', function () {
             require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
             SiteStaffr_Widget_Settings_Provider::maybe_migrate_chat_style();
         } );
 
-        // Self-heal: deactivation clears the cron event; re-arm it on the next
-        // admin visit if autopilot is enabled but no tick is scheduled.
+        // Self-heal: deactivation clears the cron event, so re-arm it on the next admin visit.
         add_action( 'admin_init', function () {
             $blog_settings = SiteStaffr_Blog_Manager::get_settings();
             if ( ! empty( $blog_settings['autopilot_enabled'] ) && ! wp_next_scheduled( 'sitestaffr_blog_autopilot_tick' ) ) {
@@ -376,17 +228,15 @@ class SiteStaffr {
             }
         } );
 
-        // Same self-heal for the visibility tracker's monthly tick (always
-        // scheduled — see SiteStaffr_Visibility::reschedule()).
+        // Same self-heal for the visibility tracker's monthly tick.
         add_action( 'admin_init', function () {
             if ( ! wp_next_scheduled( 'sitestaffr_visibility_tick' ) ) {
                 SiteStaffr_Visibility::reschedule();
             }
         } );
 
-        // Keep the Blog Agent content index (de-dup + internal-link source of
-        // truth, all post types incl. CPTs) fresh: invalidate on any publish /
-        // edit / status change, with a daily cron as the backstop rebuild.
+        // Blog Agent content index (de-dup and internal-link source): invalidate on any
+        // publish, edit or status change, with a daily cron as the backstop rebuild.
         add_action( 'save_post', array( 'SiteStaffr_Blog_Manager', 'clear_content_index_cache' ) );
         add_action( 'transition_post_status', array( 'SiteStaffr_Blog_Manager', 'clear_content_index_cache' ) );
         add_action( SiteStaffr_Blog_Manager::CONTENT_INDEX_CRON, array( 'SiteStaffr_Blog_Manager', 'rebuild_content_index' ) );
@@ -396,63 +246,31 @@ class SiteStaffr {
             }
         } );
 
-        // Front-end spacing for generated FAQ sections (only on posts that contain one).
         add_action( 'wp_enqueue_scripts', array( 'SiteStaffr_Blog_Manager', 'enqueue_faq_styles' ) );
 
-        // Clear site pages cache when any post is saved (for Page Expert Mode navigation).
+        // Page Expert Mode navigation reads this cache.
         add_action( 'save_post', array( 'SiteStaffr_Knowledge_Manager', 'clear_site_pages_cache' ) );
-        // Publishing or editing a page changes how much the agent has left to
-        // read, which the Settings notice reports from a cached count.
+        // The Settings notice reports how much the agent has left to read from a cached count.
         add_action( 'save_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
         add_action( 'deleted_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
 
-        // Page cards: keep the agent's page directory current without anyone
-        // remembering to sync. Publishing queues a card, editing requeues it,
-        // trashing removes it. The work happens on cron so no admin page load
-        // waits on it.
+        // Page cards: publishing queues a card, editing requeues it, trashing removes it.
+        // The work happens on cron so no admin page load waits on it.
         add_action( 'save_post', array( 'SiteStaffr_Page_Cards', 'on_post_saved' ), 10, 2 );
         add_action( 'wp_trash_post', array( 'SiteStaffr_Page_Cards', 'on_post_trashed' ) );
         add_action( 'before_delete_post', array( 'SiteStaffr_Page_Cards', 'on_post_trashed' ) );
         add_action( 'sitestaffr_page_card_build', array( 'SiteStaffr_Page_Cards', 'process_queue' ) );
 
-        // Queue the first backfill by itself, once. A site that already had
-        // pages when the plugin updated would otherwise never get a directory,
-        // because only newly saved pages are carded by the hooks above.
+        // A site that already had pages when the plugin updated would otherwise never get a
+        // directory, because the hooks above only card newly saved pages.
         add_action( 'admin_init', array( 'SiteStaffr_Page_Cards', 'maybe_bootstrap' ) );
 
-        /**
-         * Shared public AJAX route registry for widget handlers.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-ajax-router.php';
-
-        /**
-         * Shared request guard helpers for public AJAX handlers.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-request-guards.php';
-
-        /**
-         * Shared middleware request client for public AJAX handlers.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-middleware-client.php';
-
-        /**
-         * Widget public module loader.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-module-loader.php';
-
-        /**
-         * Shared conversation usage persistence handlers for public AJAX handlers.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-conversation-usage.php';
-
-        /**
-         * The fixed position widget shortcode handler.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-widget.php';
-
-        /**
-         * The button widget shortcode handler.
-         */
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-button-widget.php';
 
         $this->loader = new SiteStaffr_Loader();
@@ -473,40 +291,30 @@ class SiteStaffr {
         $this->loader->add_action( 'admin_menu', $plugin_admin, 'add_admin_menu' );
         $this->loader->add_action( 'admin_init', $plugin_admin, 'register_settings' );
 
-        // Setup wizard redirect hook - MANDATORY BLOCKING
+        // Mandatory blocking: the wizard redirect.
         $this->loader->add_action( 'admin_init', $plugin_admin, 'maybe_redirect_to_wizard' );
 
-        // One-time redirect to setup wizard on first activation.
         $this->loader->add_action( 'admin_init', $plugin_admin, 'maybe_redirect_after_activation' );
 
-        // Descriptive browser tab title for conversation detail pages.
         $this->loader->add_filter( 'admin_title', $plugin_admin, 'filter_admin_title', 10, 2 );
 
         // Staging-only: reset description generation count via URL parameter
         $this->loader->add_action( 'admin_init', $plugin_admin, 'maybe_reset_staging_gen_count' );
 
-        // Show setup incomplete notice on all admin pages
         $this->loader->add_action( 'admin_notices', $plugin_admin, 'show_setup_incomplete_notice' );
         $this->loader->add_action( 'admin_notices', $plugin_admin, 'show_minutes_exhausted_notice' );
 
-        // Add SiteStaffr top admin-bar menu with quick links.
         $this->loader->add_action( 'admin_bar_menu', $plugin_admin, 'add_admin_bar_menu', 80 );
 
-
-        // CRITICAL FIX: Register AJAX handlers directly via loader, NOT via admin_init.
-        // WordPress AJAX handlers (wp_ajax_*) must be registered BEFORE admin_init completes
-        // because admin-ajax.php checks for registered handlers after admin_init fires.
-        // Using admin_init to register them can cause timing issues where the handler
-        // isn't found because it's registered too late in the request lifecycle.
+        // Register wp_ajax_* handlers here, not on admin_init: admin-ajax.php looks for
+        // them after admin_init fires, so a handler registered there can be missed.
         $this->loader->add_action( 'wp_ajax_sitestaffr_save_wizard', $plugin_admin, 'ajax_save_wizard' );
 
-        // Background Business Identity job: the wizard starts it and polls it; the
-        // work itself runs on cron (SiteStaffr_Identity_Job).
+        // The wizard starts and polls the identity job; the work runs on cron.
         $this->loader->add_action( 'wp_ajax_sitestaffr_start_identity_job', $plugin_admin, 'ajax_start_identity_job' );
         $this->loader->add_action( 'wp_ajax_sitestaffr_identity_job_status', $plugin_admin, 'ajax_identity_job_status' );
 
-        // Late-priority hook to dequeue block editor scripts that other plugins may have enqueued
-        // This prevents wp.data undefined errors on the setup wizard page
+        // Other plugins enqueue block editor scripts that cause wp.data undefined errors on the wizard page.
         $this->loader->add_action( 'admin_enqueue_scripts', $plugin_admin, 'dequeue_block_editor_scripts_late', 999 );
     }
 
@@ -577,12 +385,9 @@ class SiteStaffr {
     /**
      * Register all of the hooks related to email notifications.
      *
-     * Hooks the email notification system into call completion events
-     * to automatically send email alerts when calls finish.
-     *
      * The sitestaffr_call_completed action fires when a call ends with ANY
-     * terminal status (completed, no-answer, failed, busy, canceled).
-     * This includes when callers hang up mid-conversation.
+     * terminal status (completed, no-answer, failed, busy, canceled), including
+     * when callers hang up mid-conversation.
      *
      * @since    1.0.0
      * @access   private
@@ -590,11 +395,9 @@ class SiteStaffr {
     private function define_email_hooks() {
         $email_notifications = new SiteStaffr_Email_Notifications();
 
-        // Send email notification when a call ends (any terminal status)
-        // Priority 10, accepts 2 arguments: $call_id, $call_status
         $this->loader->add_action( 'sitestaffr_call_completed', $email_notifications, 'send_call_notification', 10, 2 );
 
-        // One-time welcome email when the setup wizard finishes (send-once guarded)
+        // Send-once guarded.
         $this->loader->add_action( 'sitestaffr_setup_wizard_completed', $email_notifications, 'send_welcome_email' );
 
     }
@@ -610,18 +413,15 @@ class SiteStaffr {
     private function define_ai_summary_hooks() {
         $ai_summary_generator = new SiteStaffr_AI_Summary_Generator();
 
-        // Register hook via loader to avoid duplicate registration
-        // The hook is registered HERE, not in the constructor, to prevent duplicates
-        // Accepts 4 parameters: $call_id, $call_status, $contact_fields, $submission_source
+        // Registered HERE, not in the constructor, to prevent duplicate registration.
+        // Args: $call_id, $call_status, $contact_fields, $submission_source.
         $this->loader->add_action( 'sitestaffr_call_completed', $ai_summary_generator, 'generate_and_store_summary', 5, 4 );
 
-        // Flag qualified leads (name + phone/email) at conversation end.
-        // Accepts 3 of the 4 args: $call_id, $call_status, $contact_fields.
+        // Takes 3 of the 4 args: $call_id, $call_status, $contact_fields.
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Leads', 'maybe_flag_qualified_lead', 5, 3 );
 
-        // Native Salesforce push — runs AFTER the flag (priority 20) and only
-        // schedules a non-blocking WP-Cron push when connected. The cron handler
-        // does the actual send. Excludes bulk backfill (which doesn't fire this hook).
+        // Priority 20 so it runs AFTER the qualified-lead flag. It only schedules a
+        // non-blocking WP-Cron push; bulk backfill does not fire this hook.
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Salesforce', 'maybe_push_on_completed', 20, 3 );
         $this->loader->add_action( SiteStaffr_Salesforce::PUSH_HOOK, 'SiteStaffr_Salesforce', 'push_lead', 10, 1 );
 
@@ -637,10 +437,8 @@ class SiteStaffr {
      * @access   private
      */
     private function define_widget_hooks() {
-        // Initialize fixed position widget [sitestaffr_widget]
         new SiteStaffr_Widget();
 
-        // Initialize button widget [sitestaffr_button]
         new SiteStaffr_Button_Widget();
 
     }
@@ -668,7 +466,6 @@ class SiteStaffr {
      * @since    1.0.0
      */
     public function run() {
-        // Check if database needs upgrade based on version
         $this->maybe_upgrade_database();
         $this->maybe_refresh_site_registration();
 
@@ -682,15 +479,13 @@ class SiteStaffr {
     /**
      * Refresh site registration periodically for resilient middleware authentication.
      *
-     * Prevents stale/missing in-memory registration issues in middleware by
-     * re-registering this site on a low-frequency cadence.
+     * Prevents stale/missing in-memory registration in middleware.
      *
      * @since 0.13.78
      * @access private
      */
     private function maybe_refresh_site_registration() {
-        // Never do network registration refresh on public page loads.
-        // Keep this as an admin-only maintenance task to avoid front-end instability.
+        // Admin-only: never do a network call on public page loads.
         if ( ! is_admin() ) {
             return;
         }
@@ -707,7 +502,6 @@ class SiteStaffr {
             return;
         }
 
-        // Refresh at most once every 6 hours to minimize overhead.
         if ( get_transient( 'sitestaffr_site_registration_recent' ) ) {
             return;
         }
@@ -735,18 +529,13 @@ class SiteStaffr {
     /**
      * Check if database needs upgrade and run migration if needed.
      *
-     * Compares stored plugin version with current version.
-     * If version changed, runs database migration.
-     * Safe to run on every plugin load (checks version first).
-     *
-     * NOTE: This also runs on EVERY plugin load to ensure database columns exist.
-     * The upgrade_database() method is smart enough to skip if columns already exist.
+     * Runs on EVERY plugin load to ensure database columns exist; upgrade_database()
+     * skips work when they already do.
      *
      * @since    1.1.0
      * @access   private
      */
     private function maybe_upgrade_database() {
-        // Rebrand migration: copy phoneease_* options to sitestaffr_* (one-time).
         if ( ! get_option( 'sitestaffr_rebrand_migrated' ) && false !== get_option( 'phoneease_settings' ) ) {
             $this->migrate_options_from_phoneease();
         }
@@ -760,41 +549,35 @@ class SiteStaffr {
         $stored_version = get_option( 'sitestaffr_version', '0.0.0' );
         $current_version = SITESTAFFR_VERSION;
 
-        // Legacy cleanup: ensure stale transient from older upgrade logic cannot block checks.
+        // A stale transient from older upgrade logic must not block the checks.
         if ( get_transient( 'sitestaffr_db_upgrade_completed' ) ) {
             delete_transient( 'sitestaffr_db_upgrade_completed' );
         }
 
-        // ALWAYS run database upgrade check - it's safe because upgrade_database() checks column existence
         SiteStaffr_Database::upgrade_database();
 
-        // Run minute-based billing migration if needed
         SiteStaffr_Database::run_minute_based_migration();
 
-        // Seed the button records an upgraded site needs. Idempotent, and never overwrites a
-        // record the owner has edited, so it is safe to run on every load like the checks above.
-        // Default is computed rather than stored, so this only ever writes Onboarding.
+        // Idempotent and never overwrites a record the owner has edited. The default is
+        // computed rather than stored, so this only ever writes Onboarding.
         SiteStaffr_Buttons::seed();
 
-        // Turn every button's pre-Forms `contact_fields` into a Guided Form, once. Idempotent
-        // and guarded by its own option, so an owner who deletes a migrated form does not have
-        // it silently recreated on the next admin page load. Buttons are left working either
-        // way: the migration adds a `form` pointer and does not remove the list it copied.
+        // Guarded by its own option, so an owner who deletes a migrated form does not have it
+        // silently recreated. Buttons keep working: this adds a `form` pointer and does not
+        // remove the `contact_fields` list it copied.
         SiteStaffr_Forms::migrate_from_buttons();
 
-        // ALWAYS update stored version to match current version
-        // This fixes version mismatch issues where stored version > current version
+        // Not a strict upgrade check: this also repairs a stored version newer than current.
         if ( $stored_version !== $current_version ) {
             update_option( 'sitestaffr_version', $current_version );
 
-            // Re-register with middleware on version upgrade to refresh per-site API secret.
-            // Safe to call on every upgrade — register_site() is idempotent.
+            // Refresh the per-site API secret on version change.
             if ( class_exists( 'SiteStaffr_Site_Registration' ) && SiteStaffr_Site_Registration::is_registered() ) {
                 SiteStaffr_Site_Registration::register_site();
             }
         }
 
-        // Legacy cleanup: auto-placement migration flags are obsolete after v0.14.166.
+        // Obsolete auto-placement migration flags (after v0.14.166).
         delete_option( 'sitestaffr_widget_toggle_migrated' );
         delete_option( 'sitestaffr_widget_toggle_migrated_v2' );
     }
@@ -802,8 +585,7 @@ class SiteStaffr {
     /**
      * Migrate wp_options from phoneease_* to sitestaffr_* keys.
      *
-     * One-time migration for the PhoneEase → SiteStaffr rebrand.
-     * Copies values from old keys to new keys (does not overwrite if new key already exists).
+     * Copies values from old keys to new keys without overwriting an existing new key.
      * Old keys are preserved for rollback safety.
      *
      * @since 0.14.270

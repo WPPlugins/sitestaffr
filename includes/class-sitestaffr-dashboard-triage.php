@@ -26,11 +26,9 @@ if ( ! defined( 'WPINC' ) ) {
 class SiteStaffr_Dashboard_Triage {
 
 	/**
-	 * A follow-up is a not-yet-handled conversation the visitor left contact
-	 * info in: the receptionist's message slip waiting on the desk. Gated on the
-	 * deliberate handled_at flag — NOT is_read — so merely opening a transcript
-	 * for context never clears a lead that still needs a reply (matches the
-	 * public leads sheet's "Follow-up" vs "Handled" split).
+	 * A follow-up is a not-yet-handled conversation with captured contact info.
+	 * Gated on the deliberate handled_at flag, NOT is_read, so opening a
+	 * transcript never clears a lead that still needs a reply.
 	 *
 	 * @param object $call Call row.
 	 * @return bool
@@ -57,7 +55,6 @@ class SiteStaffr_Dashboard_Triage {
 
 	/**
 	 * A brief no-info row: nothing captured and nothing said worth reading.
-	 * These aggregate into a single "N brief calls — no message left" line.
 	 *
 	 * @param object $call Call row.
 	 * @return bool
@@ -71,6 +68,45 @@ class SiteStaffr_Dashboard_Triage {
 			return true;
 		}
 		return false !== stripos( $summary, 'no information collected' );
+	}
+
+	/**
+	 * Rows for the Activity feed: everything that is not a follow-up, cut off after
+	 * the Nth non-brief conversation. Brief rows newer than the cut-off stay so
+	 * they still collapse into their day's line.
+	 *
+	 * @param object[] $calls         Call rows, newest first.
+	 * @param int[]    $follow_up_ids Ids already shown as Follow-ups.
+	 * @param int      $real_limit    How many non-brief conversations to show.
+	 * @return object[]
+	 */
+	public static function build_activity_feed( $calls, $follow_up_ids, $real_limit = 6 ) {
+		$out  = array();
+		$real = 0;
+		$skip = array_map( 'intval', (array) $follow_up_ids );
+		foreach ( (array) $calls as $call ) {
+			if ( in_array( (int) $call->id, $skip, true ) ) {
+				continue;
+			}
+			if ( $real >= $real_limit ) {
+				break;
+			}
+			if ( ! self::is_brief_no_info( $call ) ) {
+				$real++;
+			}
+			$out[] = $call;
+		}
+		return $out;
+	}
+
+	/**
+	 * A lead that was followed up: contact captured and handled_at set.
+	 *
+	 * @param object $call Call row.
+	 * @return bool
+	 */
+	public static function is_handled_lead( $call ) {
+		return self::is_handled( $call ) && self::has_contact( $call );
 	}
 
 	/**
@@ -151,6 +187,72 @@ class SiteStaffr_Dashboard_Triage {
 			}
 		}
 		return $groups;
+	}
+
+	/**
+	 * What the lead said they want, as one short plain-text line for the slip tag.
+	 *
+	 * @param object $call Call row.
+	 * @param int    $max  Maximum characters before cutting at a word boundary.
+	 * @return string '' when nothing was saved.
+	 */
+	public static function slip_wants( $call, $max = 60 ) {
+		$raw = isset( $call->lead_interest ) ? (string) $call->lead_interest : '';
+		$raw = trim( preg_replace( '/\s+/', ' ', strip_tags( $raw ) ) );
+		// Count letters, not bytes: a byte cut can split an accented letter, and
+		// esc_html() prints invalid UTF-8 as an empty string.
+		if ( '' === $raw || mb_strlen( $raw, 'UTF-8' ) <= $max ) {
+			return $raw;
+		}
+		$cut   = mb_substr( $raw, 0, $max, 'UTF-8' );
+		// A space is one byte, so cutting the bytes at it is always safe. (WordPress
+		// polyfills mb_substr and mb_strlen without mbstring, but not mb_strrpos.)
+		$space = strrpos( $cut, ' ' );
+		if ( false !== $space && $space > 0 ) {
+			$cut = substr( $cut, 0, $space );
+		}
+		return rtrim( $cut, " ,.;:" ) . '...';
+	}
+
+	/**
+	 * The one way to reach the lead that the slip's filled button uses.
+	 *
+	 * @param object $call Call row.
+	 * @return array{type: string, value: string} type is phone, email or none.
+	 */
+	public static function primary_contact( $call ) {
+		$phone = isset( $call->lead_phone ) ? trim( (string) $call->lead_phone ) : '';
+		$email = isset( $call->lead_email ) ? trim( (string) $call->lead_email ) : '';
+		if ( '' !== $phone ) {
+			return array( 'type' => 'phone', 'value' => $phone );
+		}
+		if ( '' !== $email ) {
+			return array( 'type' => 'email', 'value' => $email );
+		}
+		return array( 'type' => 'none', 'value' => '' );
+	}
+
+	/**
+	 * First word of a name, for "Email Marisol".
+	 *
+	 * @param string $name Full name.
+	 * @return string
+	 */
+	public static function first_name( $name ) {
+		$parts = preg_split( '/\s+/', trim( (string) $name ) );
+		return ( is_array( $parts ) && isset( $parts[0] ) ) ? $parts[0] : '';
+	}
+
+	/**
+	 * Buy More Minutes shows only when minutes are not healthy, and never on the
+	 * Free plan.
+	 *
+	 * @param string $minutes_tier healthy, medium or critical.
+	 * @param bool   $is_free      Whether the site is on the Free plan.
+	 * @return bool
+	 */
+	public static function buy_minutes_visible( $minutes_tier, $is_free ) {
+		return ! $is_free && 'healthy' !== (string) $minutes_tier;
 	}
 
 	/**

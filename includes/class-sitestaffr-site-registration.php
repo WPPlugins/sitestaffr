@@ -90,22 +90,18 @@ class SiteStaffr_Site_Registration {
 	public static function register_site() {
 		self::$last_failure = '';
 
-		// Get site URL and secret
 		$site_url    = sitestaffr_canonical_site_url();
 		$site_secret = self::get_or_create_secret();
 		$secret_hash = hash( 'sha256', $site_secret );
 
-		// Get middleware URL
 		$middleware_url = SITESTAFFR_MIDDLEWARE_URL;
 
-		// Build registration payload
 		$payload = array(
 			'site_url'       => $site_url,
 			'secret_hash'    => $secret_hash,
 			'plugin_version' => SITESTAFFR_VERSION,
 		);
 
-		// Send registration request
 		$response = wp_remote_post(
 			$middleware_url . self::REGISTRATION_ENDPOINT,
 			array(
@@ -116,34 +112,21 @@ class SiteStaffr_Site_Registration {
 			)
 		);
 
-		// Check for HTTP errors
 		if ( is_wp_error( $response ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr: Site registration failed - ' . $response->get_error_message() );
 			self::$last_failure = self::FAILURE_CONNECTION;
 			return false;
 		}
 
-		// Check response code
 		$code = wp_remote_retrieve_response_code( $response );
 
-		// Middleware wants proof we control this domain before it will mint a secret
-		// (#222). It has minted nothing and stored nothing yet — that only happens
-		// once the token below is fetched back from this site's own root.
+		// Middleware wants proof we control this domain before it will mint a secret (#222).
+		// It has minted and stored nothing yet; that happens once the token below is fetched
+		// back from this site's own root.
 		if ( 202 === $code ) {
-			// Defensive load guard: this branch calls SiteStaffr_Domain_Verification
-			// statically several times below. If that class file was missed in
-			// deployment or failed to load, calling it unguarded would fatal on
-			// activation - the same failure mode class-sitestaffr.php already guards
-			// against for SiteStaffr_Domain_Verification and SiteStaffr_REST_API. Check
-			// once, here, before any of those calls, rather than attempting a partial
-			// verification flow without it.
-			// Defensive load guard: this branch calls SiteStaffr_Domain_Verification
-			// statically several times below. If that class file was missed in
-			// deployment or failed to load, calling it unguarded would fatal on
-			// activation - the same failure mode class-sitestaffr.php already guards
-			// against for SiteStaffr_Domain_Verification and SiteStaffr_REST_API. Check
-			// once, here, before any of those calls, rather than attempting a partial
-			// verification flow without it.
+			// Load guard: this branch calls SiteStaffr_Domain_Verification statically several
+			// times below, and a missing or unloaded class file would fatal on activation.
+			// Check once here rather than attempting a partial verification flow.
 			if ( ! class_exists( 'SiteStaffr_Domain_Verification' ) ) {
 				$domain_verification_path = SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-domain-verification.php';
 				if ( file_exists( $domain_verification_path ) ) {
@@ -183,11 +166,8 @@ class SiteStaffr_Site_Registration {
 			$verify = wp_remote_post(
 				$middleware_url . self::VERIFY_ENDPOINT,
 				array(
-					// Keep timeout short to avoid blocking WordPress execution on connectivity
-					// issues - same reasoning as step 1's registration call above. This call
-					// runs AFTER that one during activation, on top of PHP's default 30s
-					// max_execution_time; 15 here plus step 1's 8 left only 7s of margin, so
-					// match step 1's 8 instead of compounding toward the ceiling.
+					// 8s to match step 1: both run during activation against PHP's default 30s
+					// max_execution_time, and 15 here would have left only 7s of margin.
 					'timeout' => 8,
 					'headers' => array( 'Content-Type' => 'application/json' ),
 					'body'    => wp_json_encode(
@@ -219,28 +199,25 @@ class SiteStaffr_Site_Registration {
 				return false;
 			}
 
-			// Flow into the existing success path below exactly as a direct 200/201 would.
+			// Continue into the success path below as a direct 200/201 would.
 			$response = $verify;
 			$code     = $vcode;
 		}
 
 		if ( $code === 200 || $code === 201 ) {
-			// Parse response body
 			$body = wp_remote_retrieve_body( $response );
 			$data = json_decode( $body, true );
 
-			// Store per-site API secret returned from middleware (v0.13.72+)
 			if ( isset( $data['site_api_secret'] ) ) {
 				update_option( 'sitestaffr_site_api_secret', sanitize_text_field( $data['site_api_secret'] ), false );
 				SiteStaffr_Logger::legacy( 'SiteStaffr: Stored per-site API secret from middleware' );
 			}
 
-			// Registration successful
 			update_option( 'sitestaffr_site_registered', true );
 			update_option( 'sitestaffr_registration_date', current_time( 'mysql' ) );
 			SiteStaffr_Logger::legacy( "SiteStaffr: Site registered successfully with middleware ({$site_url})" );
 
-			// Phase 1 billing registration is intentionally non-fatal to preserve existing behavior.
+			// Billing registration is intentionally non-fatal.
 			$billing_registered = self::register_billing_site( $site_url );
 			if ( ! $billing_registered ) {
 				SiteStaffr_Logger::legacy( 'SiteStaffr: Billing registration failed (non-fatal, auth registration remains active)' );
@@ -249,7 +226,6 @@ class SiteStaffr_Site_Registration {
 			return true;
 		}
 
-		// Registration failed
 		$body = wp_remote_retrieve_body( $response );
 		SiteStaffr_Logger::legacy( "SiteStaffr: Site registration failed with code {$code} (body_length=" . strlen( $body ) . ')' );
 		// 400 is the middleware rejecting the address itself (local, private or not HTTPS).
@@ -289,7 +265,6 @@ class SiteStaffr_Site_Registration {
 	public static function get_or_create_secret() {
 		$secret = get_option( 'sitestaffr_site_secret' );
 		if ( ! $secret ) {
-			// Generate new cryptographically secure secret
 			$secret = bin2hex( random_bytes( 32 ) );
 			update_option( 'sitestaffr_site_secret', $secret, false ); // Don't autoload
 		}
@@ -336,11 +311,9 @@ class SiteStaffr_Site_Registration {
 	 * @return   bool    True on success, false on failure.
 	 */
 	public static function rotate_secret() {
-		// Delete existing secret and registration status
 		delete_option( 'sitestaffr_site_secret' );
 		delete_option( 'sitestaffr_site_registered' );
 
-		// Re-register with new secret
 		$result = self::register_site();
 
 		if ( $result ) {
@@ -354,8 +327,6 @@ class SiteStaffr_Site_Registration {
 
 	/**
 	 * Get registration status information.
-	 *
-	 * Returns an array with registration details for admin display.
 	 *
 	 * @since    0.11.77
 	 * @return   array    Registration status information.
@@ -491,16 +462,16 @@ class SiteStaffr_Site_Registration {
 			'cache_ttl'                        => 300,
 		);
 
-		// This is the SECOND writer of the billing cache, and the registration response does not
-		// carry exempt_from_usage_limits — only /api/billing/account-state does
-		// (SiteStaffr_Billing_State::update_cache_from_payload()). Rewriting the cache without it
-		// silently un-exempted an exempt site on every re-registration: on 2026-09-26 the 1.56.0
-		// deploy re-registered the sandbox, its unmetered voice counter read zero, and the widget
-		// dropped to text-only on the demo site. Registration is not an authority on exemption,
-		// so it keeps whatever the authoritative sync last recorded; that sync still overwrites
-		// it either way, which is why this cannot grant an exemption that was never there.
+		// This is the SECOND writer of the billing cache. Rewriting it without
+		// exempt_from_usage_limits silently un-exempts an exempt site on every re-registration.
+		// The middleware sends the flag in this reply (since #289), so a reply that carries it
+		// wins; that covers a brand-new or rebound record with no stored value. An older
+		// middleware leaves it out, and then registration keeps whatever the authoritative sync
+		// last recorded. Strict either way, like every other reader.
 		$existing_cache = get_option( 'sitestaffr_billing_cache', array() );
-		if ( is_array( $existing_cache ) && array_key_exists( 'exempt_from_usage_limits', $existing_cache ) ) {
+		if ( array_key_exists( 'exempt_from_usage_limits', $registration_data ) ) {
+			$billing_cache['exempt_from_usage_limits'] = ( true === $registration_data['exempt_from_usage_limits'] );
+		} elseif ( is_array( $existing_cache ) && array_key_exists( 'exempt_from_usage_limits', $existing_cache ) ) {
 			$billing_cache['exempt_from_usage_limits'] = ( true === $existing_cache['exempt_from_usage_limits'] );
 		}
 

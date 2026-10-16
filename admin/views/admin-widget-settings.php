@@ -250,9 +250,9 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<?php
 							// Unset = linked to the outline glow. Left unposted (data-name, not name)
 							// until the owner moves it, or the first save of anything would pin it.
-							$sitestaffr_icon_glow_attr = ( ! isset( $settings['fixed_icon_glow_strength'] ) || '' === $settings['fixed_icon_glow_strength'] ) ? '' : ' name="sitestaffr_widget_settings[fixed_icon_glow_strength]"';
+							$sitestaffr_icon_glow_named = isset( $settings['fixed_icon_glow_strength'] ) && '' !== $settings['fixed_icon_glow_strength'];
 							?>
-							<input type="range" id="fixed_icon_glow_strength" data-name="sitestaffr_widget_settings[fixed_icon_glow_strength]"<?php echo $sitestaffr_icon_glow_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed markup. ?> value="<?php echo esc_attr( $sitestaffr_icon_glow ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
+							<input type="range" id="fixed_icon_glow_strength" data-name="sitestaffr_widget_settings[fixed_icon_glow_strength]"<?php if ( $sitestaffr_icon_glow_named ) : ?> name="<?php echo esc_attr( 'sitestaffr_widget_settings[fixed_icon_glow_strength]' ); ?>"<?php endif; ?> value="<?php echo esc_attr( $sitestaffr_icon_glow ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
 							<output class="sitestaffr-ws-range-value" for="fixed_icon_glow_strength"><?php echo esc_html( $sitestaffr_icon_glow ); ?></output>
 						</div>
 					</div>
@@ -540,21 +540,13 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					</div>
 
 					<?php
-					// ⚠️ This is the difference between asking the AI to start collecting and
-					// the conversation actually starting in collection. Text chat has no
-					// greeting turn, so without it the first message is handled in answering
-					// mode. It is a BUTTON property — two buttons on one form can differ —
-					// which is why it is here and not in the form editor.
+					// ⚠️ There used to be a "Start the conversation with this form" checkbox here.
+					// It did nothing (#369): it showed only while a form was attached, and an
+					// attached form ALWAYS opens on its first question (see
+					// SiteStaffr_Buttons::starts_in_collection(), Mario 2026-09-16). The stored
+					// `start_in_collection` still exists for pre-Forms buttons and is round-tripped
+					// from the record, never from a control.
 					?>
-					<div class="sitestaffr-ws-field sitestaffr-ws-field--check" id="sitestaffr-btn-start-row" hidden>
-						<label for="sitestaffr_button_start_collecting">
-							<input type="checkbox" id="sitestaffr_button_start_collecting" />
-							<?php esc_html_e( 'Start the conversation with this form', 'sitestaffr' ); ?>
-						</label>
-						<p class="description">
-							<?php esc_html_e( 'The button opens by asking the first question instead of waiting for one.', 'sitestaffr' ); ?>
-						</p>
-					</div>
 					</div><!-- /#sitestaffr-btn-form-fields -->
 				</div>
 
@@ -801,9 +793,9 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 							<?php
 							// Unset = linked to the outline glow. Left unposted (data-name, not name)
 							// until the owner moves it, or the first save of anything would pin it.
-							$sitestaffr_icon_glow_attr = ( ! isset( $settings['button_icon_glow_strength'] ) || '' === $settings['button_icon_glow_strength'] ) ? '' : ' name="sitestaffr_widget_settings[button_icon_glow_strength]"';
+							$sitestaffr_icon_glow_named = isset( $settings['button_icon_glow_strength'] ) && '' !== $settings['button_icon_glow_strength'];
 							?>
-							<input type="range" id="button_icon_glow_strength" data-name="sitestaffr_widget_settings[button_icon_glow_strength]"<?php echo $sitestaffr_icon_glow_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed markup. ?> value="<?php echo esc_attr( $sitestaffr_icon_glow ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
+							<input type="range" id="button_icon_glow_strength" data-name="sitestaffr_widget_settings[button_icon_glow_strength]"<?php if ( $sitestaffr_icon_glow_named ) : ?> name="<?php echo esc_attr( 'sitestaffr_widget_settings[button_icon_glow_strength]' ); ?>"<?php endif; ?> value="<?php echo esc_attr( $sitestaffr_icon_glow ); ?>" min="0" max="100" step="5" class="sitestaffr-ws-range" />
 							<output class="sitestaffr-ws-range-value" for="button_icon_glow_strength"><?php echo esc_html( $sitestaffr_icon_glow ); ?></output>
 						</div>
 					</div>

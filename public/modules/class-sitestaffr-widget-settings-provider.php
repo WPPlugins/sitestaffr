@@ -11,9 +11,7 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * The chat-window controls, unprefixed.
 	 *
 	 * Unprefixed because there is one chat window for the whole widget, not one per
-	 * section: the panel and the chooser are the same element whether a visitor opens
-	 * them from the floating launcher or an in-page button, so `chat_*` is not
-	 * `fixed_*` or `button_*` (see CHAT_PRESETS below).
+	 * section, so `chat_*` is not `fixed_*` or `button_*`.
 	 *
 	 * @since 1.56.0
 	 * @var string[]
@@ -60,13 +58,11 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * The chat-window presets, each pre-filling every CHAT_KEYS control.
 	 *
-	 * Presets are pre-fills, not modes (same contract as the launcher presets): picking
-	 * one writes these eight values into the saved settings and then stops mattering —
-	 * the saved controls are the source of truth from then on, and the preset name
-	 * survives only as UI state (see CHAT_PRESET_NAMES). Signature is the read-time
-	 * fallback for a missing key, because it is closest to the widget's original look,
-	 * so a site that saved chat settings before this feature shipped still renders the
-	 * way it always has. New installs are seeded with Refined instead (activator).
+	 * Presets are pre-fills, not modes: picking one writes these values into the saved
+	 * settings and then stops mattering; the preset name survives only as UI state (see
+	 * CHAT_PRESET_NAMES). Signature is the read-time fallback for a missing key because
+	 * it is the widget's original look, so sites saved before this feature render as
+	 * they always have. New installs are seeded with Refined instead (activator).
 	 *
 	 * @since 1.56.0
 	 * @var array<string,array<string,mixed>>
@@ -76,8 +72,6 @@ class SiteStaffr_Widget_Settings_Provider {
 		// (#332), and Refined's line has always been the brand.
 		'refined'   => array( 'chat_header' => 'light', 'chat_avatar' => 'off', 'chat_visitor' => 'outlined', 'chat_assistant' => 'plain', 'chat_background' => 'tint', 'chat_corners' => 0, 'chat_font' => 'site', 'chat_labels' => 'caps', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'brand' ),
 		'signature' => array( 'chat_header' => 'brand', 'chat_avatar' => 'on', 'chat_visitor' => 'filled', 'chat_assistant' => 'card', 'chat_background' => 'gray', 'chat_corners' => 20, 'chat_font' => 'standard', 'chat_labels' => 'regular', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'neutral' ),
-		// Brand wash (#314): Mario's pick for "more color" — the brand carries the whole
-		// panel, not only the header, while staying light enough for any brand.
 		'wash'      => array( 'chat_header' => 'brand', 'chat_avatar' => 'on', 'chat_visitor' => 'filled', 'chat_assistant' => 'card', 'chat_background' => 'wash', 'chat_corners' => 20, 'chat_font' => 'standard', 'chat_labels' => 'regular', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'neutral' ),
 		'airy'      => array( 'chat_header' => 'light', 'chat_avatar' => 'on', 'chat_visitor' => 'filled', 'chat_assistant' => 'soft', 'chat_background' => 'white', 'chat_corners' => 24, 'chat_font' => 'standard', 'chat_labels' => 'regular', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'neutral' ),
 		'bold'      => array( 'chat_header' => 'hero', 'chat_avatar' => 'on', 'chat_visitor' => 'filled', 'chat_assistant' => 'card', 'chat_background' => 'gray', 'chat_corners' => 22, 'chat_font' => 'standard', 'chat_labels' => 'regular', 'chat_header_color' => 'brand', 'chat_visitor_color' => 'brand', 'chat_assistant_color' => 'neutral' ),
@@ -86,9 +80,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * Valid values for the `chat_preset` UI-state field: the preset the owner started from.
 	 *
-	 * `custom` was a sixth value until 1.58.0, written the moment an owner edited a control,
-	 * which made the screen forget the preset (#332). What the owner changed is now
-	 * `chat_overrides`, and the preset name stays; see chat_preset_state().
+	 * `custom` was a sixth value until 1.58.0; stored sites may still hold it. What the
+	 * owner changed is now `chat_overrides`; see chat_preset_state().
 	 *
 	 * @since 1.56.0
 	 * @var string[]
@@ -108,22 +101,20 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * @return array
 	 */
 	public static function get_widget_settings() {
-		return get_option( 'sitestaffr_widget_settings', array() );
+		// Cast: the chat/accent helpers type-hint array and would fatal on a corrupt option.
+		return (array) get_option( 'sitestaffr_widget_settings', array() );
 	}
 
 	/**
 	 * Is the neon skin turned on for one of the two widget types?
 	 *
-	 * Neon is a STYLE PRESET, not a separate switch. Every other preset is a pure
-	 * pre-fill — it writes the advanced fields and then stops mattering — but neon
-	 * also restyles the chat panel and the landing card, which no advanced field
-	 * reaches, so the preset name has to survive to render time. Nothing else about
-	 * presets changes: editing an advanced field does not clear the preset, so a
-	 * neon widget the owner has recolored is still a neon widget.
+	 * Neon is a style preset, not a separate switch. Every other preset is a pure
+	 * pre-fill, but neon also restyles the chat panel and the landing card, which no
+	 * advanced field reaches, so the preset name has to survive to render time. Editing
+	 * an advanced field does not clear it.
 	 *
-	 * The legacy `*_neon_style` boolean is still honored on read. It shipped to the
-	 * sandbox as a standalone toggle before neon became a preset, and a site that
-	 * had it on should not silently lose its skin on upgrade.
+	 * The legacy `*_neon_style` boolean is still honored on read so a site that had it
+	 * on does not lose its skin on upgrade.
 	 *
 	 * @since 1.43.0
 	 * @param array  $settings Widget settings.
@@ -141,10 +132,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * Is the glow switched on for one of the two widget types?
 	 *
-	 * The glow used to come only with Neon (#377). It is now its own switch, so any style
-	 * can glow. Unset follows Neon, so a site saved before the switch existed looks the
-	 * same: Neon glows, nothing else does. Site-wide settings store a bool, a named
-	 * button's style stores 'on'/'off'.
+	 * Unset follows Neon, so a site saved before the switch existed looks the same.
+	 * Site-wide settings store a bool, a named button's style stores 'on'/'off'.
 	 *
 	 * @since 1.58.2
 	 * @param array  $settings Widget settings.
@@ -164,8 +153,7 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * The class that draws the glow on a style other than Neon, or ''.
 	 *
-	 * Neon draws its own glow in its own stylesheet; this one is drawn by the base
-	 * stylesheet, which every page with a button already loads.
+	 * Neon draws its own glow in its own stylesheet; this one is drawn by the base one.
 	 *
 	 * @since 1.58.2
 	 * @param array  $settings Widget settings.
@@ -179,10 +167,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * The glow color for a section, as a "r, g, b" triplet.
 	 *
-	 * The glow is its OWN control rather than being derived from the background,
-	 * because the two are now independent: the background is whatever the owner
-	 * picked, and on a dark background a glow of the same color is invisible. It
-	 * falls back to the brand cyan rather than to the background for that reason.
+	 * Falls back to the brand cyan, not the background color: on a dark background a
+	 * glow of the same color is invisible.
 	 *
 	 * @since 1.44.0
 	 * @param array  $settings Widget settings.
@@ -199,8 +185,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * Glow strength, 0-100, as a unitless number the stylesheet scales its radii by.
 	 *
-	 * Unitless so one control drives four different blur and spread values without
-	 * the admin having to expose four fields. 60 reproduces the original fixed glow.
+	 * Unitless so one control drives four blur and spread values. 60 reproduces the
+	 * original fixed glow.
 	 *
 	 * @since 1.44.0
 	 * @param array  $settings Widget settings.
@@ -218,11 +204,9 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
-	 * Icon glow strength, 0-100, set apart from the outline glow (#317) so an owner
-	 * can have a lit outline around a crisp icon. 0 turns the icon glow off.
+	 * Icon glow strength, 0-100, separate from the outline glow. 0 turns the icon glow off.
 	 *
-	 * Unset, it follows the outline glow, which is what the single control used to
-	 * drive, so an upgrade changes nothing.
+	 * Unset, it follows the outline glow, so an upgrade changes nothing.
 	 *
 	 * @since 1.56.5
 	 * @param array  $settings Widget settings.
@@ -242,10 +226,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * Shift a hex color toward white or black by a 0-1 amount.
 	 *
-	 * The neon panel needs a second surface a step away from the first. Deriving it
-	 * beats adding another color picker, and it has to move TOWARD the readable
-	 * direction: lightening an already-light surface produces two indistinguishable
-	 * whites, so the direction is chosen from the input's own luminance.
+	 * The direction is chosen from the input's own luminance: lightening an
+	 * already-light surface produces two indistinguishable whites.
 	 *
 	 * @since 1.44.0
 	 * @param string $hex    Hex color.
@@ -267,14 +249,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * Is this color light enough that dark text belongs on it?
 	 *
-	 * This is what stops "pick your own background" from producing an unreadable
-	 * widget: the neon ink was a fixed near-white when the surface was always a
-	 * fixed near-black, and the moment the surface became the owner's choice that
-	 * pairing stopped being safe.
-	 *
-	 * Uses the sRGB relative-luminance coefficients rather than a plain average —
-	 * green carries most of the perceived brightness, so an average calls a
-	 * saturated green dark and puts white text on it.
+	 * Uses the sRGB relative-luminance coefficients, not a plain average: an average
+	 * calls a saturated green dark and puts white text on it.
 	 *
 	 * @since 1.44.0
 	 * @param string $hex Hex color.
@@ -291,11 +267,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * The CSS custom properties the neon skin and the glow read, as a "--k: v; --k: v;" string.
 	 *
-	 * Everything the skin used to hardcode is resolved here from the owner's own
-	 * settings, so the stylesheet carries the design and the settings carry the
-	 * palette. Returns '' when neither Neon nor the glow is on, so nothing is emitted
-	 * for a widget that will never read it. Neon with the glow switched off keeps its
-	 * surface and ink and draws at strength 0 (#377).
+	 * Returns '' when neither Neon nor the glow is on. Neon with the glow switched off
+	 * keeps its surface and ink and draws at strength 0.
 	 *
 	 * @since 1.44.0
 	 * @param array  $settings         Widget settings.
@@ -321,11 +294,12 @@ class SiteStaffr_Widget_Settings_Provider {
 
 		if ( $neon ) {
 			$surface = '' !== (string) $background_color ? $background_color : '#0B1A24';
-			$light   = self::is_light_color( $surface );
+			$ink     = self::neon_ink( $surface );
+			$light   = '#0B1A24' === $ink || '#000000' === $ink;
 
 			$vars['--neon-surface']   = $surface;
 			$vars['--neon-surface-2'] = self::shade_hex( $surface, 0.10 );
-			$vars['--neon-ink']       = $light ? '#0B1A24' : '#EEF7FA';
+			$vars['--neon-ink']       = $ink;
 			$vars['--neon-ink-muted'] = $light ? '#3D5561' : '#9DB3BD';
 			$vars['--neon-hairline']  = $light ? 'rgba(11, 26, 36, 0.16)' : 'rgba(238, 247, 250, 0.14)';
 		}
@@ -345,14 +319,59 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
+	 * Ink for text on the Neon surface: the tooltip, and the icon when none is set (#334).
+	 *
+	 * Light or dark is the WCAG crossover wcag_ink() uses, not is_light_color(): that one
+	 * called a bright orange-red (#e84900) dark and put near-white on it at 3.6:1. The
+	 * skin's own tinted tones are kept wherever they clear 4.5:1; near the crossover only
+	 * pure black or white does, so those are the fallback.
+	 *
+	 * @since 1.59.5
+	 * @param string $surface Hex color.
+	 * @return string '#0B1A24', '#000000', '#EEF7FA' or '#FFFFFF'.
+	 */
+	public static function neon_ink( $surface ) {
+		if ( self::luminance( $surface ) > 0.179 ) {
+			return self::contrast_ratio( $surface, '#0B1A24' ) >= 4.5 ? '#0B1A24' : '#000000';
+		}
+
+		return self::contrast_ratio( $surface, '#EEF7FA' ) >= 4.5 ? '#EEF7FA' : '#FFFFFF';
+	}
+
+	/**
+	 * WCAG contrast ratio on the exact sRGB curve. luminance() is the stylesheet's gamma
+	 * 2.2 copy, which is good enough to pick a side but reads #0B1A24 on #e84900 as 4.8:1
+	 * when it is 4.5:1, so a pass/fail test needs this one.
+	 *
+	 * @since 1.59.5
+	 * @param string $a Hex color.
+	 * @param string $b Hex color.
+	 * @return float
+	 */
+	private static function contrast_ratio( $a, $b ) {
+		$lum = static function ( $hex ) {
+			$c = array_map(
+				static function ( $v ) {
+					$v /= 255;
+					return $v <= 0.03928 ? $v / 12.92 : pow( ( $v + 0.055 ) / 1.055, 2.4 );
+				},
+				array_map( 'intval', explode( ', ', self::hex_to_rgb_triplet( $hex ) ) )
+			);
+			return 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2];
+		};
+
+		$x = $lum( $a );
+		$y = $lum( $b );
+
+		return ( max( $x, $y ) + 0.05 ) / ( min( $x, $y ) + 0.05 );
+	}
+
+	/**
 	 * Convert a hex color to the "r, g, b" triplet the neon skin composes into rgba().
 	 *
-	 * The glow is drawn from the owner's own brand color, so this sits between a
-	 * color picker and every shadow the skin paints. An empty or malformed return
-	 * would make each `rgba(var(--widget-bg-rgb), …)` an invalid declaration and
-	 * the browser would drop it — the widget would still render, just with no glow
-	 * and no error. So an unparseable input falls back to the brand cyan rather
-	 * than returning nothing.
+	 * An empty or malformed return would make each `rgba(var(--widget-bg-rgb), …)` an
+	 * invalid declaration that the browser silently drops (no glow, no error), so an
+	 * unparseable input falls back to the brand cyan rather than returning nothing.
 	 *
 	 * @since 1.43.0
 	 * @param string $hex Hex color, with or without '#', 3- or 6-digit.
@@ -383,14 +402,11 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * Validate the posted chat-window fields, keeping only what was actually posted.
 	 *
-	 * Walks CHAT_KEYS with isset() rather than filling in every key, so this can be
-	 * merged straight over a stored option (or over another section's sanitized
-	 * output) without ever writing a `chat_*` key nobody posted — the same hazard
-	 * `sanitize_widget_settings()` already guards against per-prefix for `fixed_*` /
-	 * `button_*` (see the comment above its glow loop). An out-of-range enum falls
-	 * back to the Signature value for that key rather than to some other constant,
-	 * because Signature is also the read-time default in chat_style(): a rejected
-	 * value and a missing value end up looking the same to a visitor.
+	 * Walks CHAT_KEYS with isset() rather than filling in every key, so the result can
+	 * be merged straight over a stored option without writing a `chat_*` key nobody
+	 * posted (the same hazard `sanitize_widget_settings()` guards against per-prefix).
+	 * An out-of-range enum falls back to the Signature value, the read-time default in
+	 * chat_style(), so a rejected value and a missing value look the same.
 	 *
 	 * @since 1.56.0
 	 * @param array $input Raw posted values, keyed by CHAT_KEYS plus `chat_preset`.
@@ -428,15 +444,13 @@ class SiteStaffr_Widget_Settings_Provider {
 			}
 		}
 
-		// UI state only — it never drives rendering. An unrecognized value (a legacy
-		// 'custom', a preset renamed out from under a saved site) is not stored, and
-		// chat_preset_state() derives the nearest preset instead.
+		// UI state only; it never drives rendering. An unrecognized value (a legacy
+		// 'custom') is not stored, and chat_preset_state() derives the nearest preset.
 		if ( isset( $input['chat_preset'] ) && in_array( sanitize_key( $input['chat_preset'] ), self::CHAT_PRESET_NAMES, true ) ) {
 			$sanitized['chat_preset'] = sanitize_key( $input['chat_preset'] );
 		}
 
-		// The controls the owner changed by hand, as a comma-separated list. A scalar on
-		// purpose: the section save posts flat fields.
+		// A comma-separated scalar on purpose: the section save posts flat fields.
 		if ( isset( $input['chat_overrides'] ) ) {
 			$allowed                     = array_merge( self::CHAT_KEYS, array_keys( self::CHAT_CUSTOM_COLORS ) );
 			$keys                        = array_map( 'trim', explode( ',', (string) $input['chat_overrides'] ) );
@@ -448,13 +462,11 @@ class SiteStaffr_Widget_Settings_Provider {
 
 	/**
 	 * Which preset the owner started from, and which controls they have changed since
-	 * (#332). A preset is a set of starting values: clicking one fills every control
-	 * that is not an override, and Reset to preset clears the overrides.
+	 * (#332).
 	 *
-	 * Stored overrides are read as stored. Without them (sites saved before 1.58.0) they
-	 * are derived: the keys whose values differ from the preset, where the preset is the
-	 * stored one or, for a legacy `custom`, the one with the fewest differences. Nothing
-	 * is written here; the next save stores both.
+	 * Without stored overrides (sites saved before 1.58.0) they are derived: the keys
+	 * whose values differ from the preset, where the preset is the stored one or, for a
+	 * legacy `custom`, the one with the fewest differences. Nothing is written here.
 	 *
 	 * @since 1.58.0
 	 * @param array $settings Saved widget settings.
@@ -537,10 +549,10 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
-	 * The chat window's brand: Settings → Brand's primary color (#331).
+	 * The chat window's brand: Settings → Brand's primary color.
 	 *
-	 * Never the launcher's colors. Under Neon the launcher's background is the dark
-	 * inside of the tube and its glow can be anything, and the chat window took both.
+	 * Never the launcher's colors: under Neon the launcher's background is dark and its
+	 * glow can be anything.
 	 *
 	 * @since 1.58.0
 	 * @return string Hex color.
@@ -646,28 +658,24 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
-	 * The chat window's style, as `data-ss-*` HTML attributes.
+	 * The chat window's style, as `data-ss-*` attribute => value pairs.
 	 *
-	 * One string both widget roots emit verbatim, so the stylesheet keys off the
-	 * attributes instead of a style-specific CSS file per preset. Corners is
-	 * deliberately absent — it is a number, not an enum, and is carried as the
-	 * `--ss-corners` custom property by chat_style_vars() instead.
+	 * Both widget roots and the admin preview print these, escaping at output. Corners
+	 * is deliberately absent: it is a number, carried as `--ss-corners` by chat_style_vars().
 	 *
-	 * @since 1.56.0
+	 * @since 1.59.5 (split from chat_style_attrs(), 1.56.0)
 	 * @param array $settings Saved widget settings.
-	 * @return string Leading-space-separated attributes, e.g.
-	 *                ` data-ss-header="light" data-ss-avatar="off" …`.
+	 * @return array<string,string> e.g. `array( 'data-ss-header' => 'light', … )`.
 	 */
-	public static function chat_style_attrs( array $settings ) {
+	public static function chat_style_attr_map( array $settings ) {
 		$style = self::chat_style( $settings );
 
-		// A logo avatar with no square icon to show falls back to the initial.
 		$avatar = $style['chat_avatar'];
 		if ( 'logo' === $avatar && '' === self::chat_logo_url() ) {
 			$avatar = 'on';
 		}
 
-		$attrs = array(
+		return array(
 			'data-ss-header'       => $style['chat_header'],
 			'data-ss-avatar'       => $avatar,
 			'data-ss-visitor'      => $style['chat_visitor'],
@@ -682,10 +690,21 @@ class SiteStaffr_Widget_Settings_Provider {
 			// token to light ink on dark, so no white card keeps light text.
 			'data-ss-surface'      => self::chat_surface_is_dark( $style ) ? 'dark' : 'light',
 		);
+	}
 
+	/**
+	 * chat_style_attr_map() as one escaped attribute string, for tests and callers that
+	 * need a string. Templates print the map instead, escaping at output.
+	 *
+	 * @since 1.56.0
+	 * @param array $settings Saved widget settings.
+	 * @return string Leading-space-separated attributes, e.g.
+	 *                ` data-ss-header="light" data-ss-avatar="off" …`.
+	 */
+	public static function chat_style_attrs( array $settings ) {
 		$out = '';
-		foreach ( $attrs as $name => $value ) {
-			$out .= ' ' . $name . '="' . ( function_exists( 'esc_attr' ) ? esc_attr( $value ) : $value ) . '"';
+		foreach ( self::chat_style_attr_map( $settings ) as $name => $value ) {
+			$out .= ' ' . $name . '="' . ( function_exists( 'esc_attr' ) ? esc_attr( $value ) : htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' ) ) . '"';
 		}
 
 		return $out;
@@ -695,9 +714,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * The chat window's custom properties: the corner radius, and each of the owner's own
 	 * colors with the ink to write on it.
 	 *
-	 * A `style=""` value rather than `data-` attributes, because these are numbers and
-	 * colors, not enums. Ink is decided here (wcag_ink()) rather than in the stylesheet
-	 * because these colors are fixed hexes, not the brand the proposal builder swaps.
+	 * Ink is decided here (wcag_ink()) rather than in the stylesheet because these are
+	 * fixed hexes, not the brand the proposal builder swaps.
 	 *
 	 * @since 1.56.9 (was chat_corners_var(), 1.56.0)
 	 * @param array $settings Saved widget settings.
@@ -710,7 +728,6 @@ class SiteStaffr_Widget_Settings_Provider {
 			. ' --ss-brand: ' . $brand . ';'
 			. ' --ss-brand-rgb: ' . self::hex_to_rgb_triplet( $brand ) . ';';
 
-		// A light brand is fine as a fill but not as a line or an icon on the light surface.
 		if ( self::is_light_color( $brand ) ) {
 			$out .= ' --ss-brand-text: ' . self::shade_hex( $brand, 0.5 ) . ';';
 		}
@@ -773,10 +790,8 @@ class SiteStaffr_Widget_Settings_Provider {
 	/**
 	 * The chat window's header title.
 	 *
-	 * Same field the greeting already reads (business name -> site title), so the
-	 * header never introduces a second name for the same business. 'Chat' is the
-	 * last resort rather than an empty header, which would leave the panel looking
-	 * broken on a brand-new install with nothing configured yet.
+	 * Same field the greeting reads (business name, then site title), so the header
+	 * never introduces a second name. 'Chat' is the last resort, not an empty header.
 	 *
 	 * @since 1.56.0
 	 * @return string
@@ -808,20 +823,15 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * The brand-color custom properties the chat window reads: the RGB triplet every
 	 * preset uses for tints and shadows, plus the Outline-only accent pair.
 	 *
-	 * `--widget-bg-rgb` is unconditional because every non-Outline preset paints the
-	 * accent straight from `--widget-bg-color` / `--widget-icon-color` (already the
-	 * owner's own controls) and only needs the RGB form for rgba() tints and shadows.
-	 * `--widget-accent` / `--widget-accent-ink` are emitted ONLY when the background
-	 * is light (the Outline case, where the background is white and the brand color
-	 * has nowhere else to live): this is deliberate, not an oversight, because the
-	 * proposal builder (`capture_widget.py`) sets `--widget-bg-color` to the
-	 * prospect's brand color and nothing else, so every preset except Outline has to
-	 * keep working unmodified from that one variable. $icon is accepted for
-	 * signature symmetry with the other per-section emitters in this file
-	 * (get_neon_style_vars, get_glow_rgb) — the ink is derived from the accent's own
-	 * luminance, not from the icon color, because the icon is text-on-brand for a
-	 * DIFFERENT surface (the launcher button) and has no bearing on what reads on the
-	 * panel's white background.
+	 * `--widget-bg-rgb` is unconditional: every non-Outline preset paints the accent
+	 * from `--widget-bg-color` / `--widget-icon-color` and only needs the RGB form for
+	 * rgba() tints and shadows. `--widget-accent` / `--widget-accent-ink` are emitted
+	 * ONLY when the background is light (the Outline case), deliberately: the proposal
+	 * builder (`capture_widget.py`) sets `--widget-bg-color` to the prospect's brand
+	 * color and nothing else, so every other preset must keep working from that one
+	 * variable. $icon is accepted for signature symmetry with the other per-section
+	 * emitters; the ink comes from the accent's own luminance, because the icon color
+	 * belongs to the launcher button, a different surface.
 	 *
 	 * @since 1.56.0
 	 * @param string $bg       The section's resolved background color (e.g. fixed_background_color).
@@ -841,10 +851,8 @@ class SiteStaffr_Widget_Settings_Provider {
 			return $out;
 		}
 
-		// A light brand (a gold, a pale mint) is fine as a fill but illegible as a line or
-		// an icon on the panel's near-white surface. Those uses read --widget-accent-text,
-		// a darker step of the same hue, so the brand still carries without the contrast
-		// failing. Found in the browser: gold icons on a cream badge all but vanished.
+		// A light brand is fine as a fill but illegible as a line or icon on the panel's
+		// near-white surface; those uses read --widget-accent-text, a darker step of the hue.
 		$text = static function ( $color ) {
 			return self::is_light_color( $color ) ? ' --widget-accent-text: ' . self::shade_hex( $color, 0.5 ) . ';' : '';
 		};
@@ -860,9 +868,15 @@ class SiteStaffr_Widget_Settings_Provider {
 			$accent = $bg;
 		}
 
-		// Nothing to add when the accent IS the background — Outline with no glow
-		// and no border color configured is just white-on-white otherwise.
+		// Accent equal to the background would be white-on-white.
 		if ( 0 === strcasecmp( (string) $accent, (string) $bg ) ) {
+			return $out . $text( $bg );
+		}
+
+		// Defense in depth: the save paths sanitize these, but this lands in a style
+		// attribute, so a value that is not a hex color never reaches it.
+		$accent = function_exists( 'sanitize_hex_color' ) ? sanitize_hex_color( $accent ) : $accent;
+		if ( empty( $accent ) ) {
 			return $out . $text( $bg );
 		}
 

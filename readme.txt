@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.59.4
+Stable tag: 1.60.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -13,6 +13,8 @@ An AI receptionist for your website. Answers visitors by chat or voice 24/7. Fre
 == Description ==
 
 SiteStaffr is an AI receptionist for your WordPress website. Visitors type or speak their question, and your agent answers 24/7 from your own website pages. When a visitor leaves their name and their email or phone, the lead lands in your inbox with a recap of the conversation.
+
+https://www.youtube.com/watch?v=X6_9uRTu6GI
 
 **Start free. Keep your AI chat free.** Every new site gets a 30 day free trial, no credit card required, with voice, the Blog Agent and AI Visibility included so you can try them on your own site. When the trial ends, your site moves to the Free plan on its own: AI text chat for up to 50 conversations a month, still with no credit card. Upgrade whenever you want voice, the Blog Agent and AI Visibility back.
 
@@ -138,6 +140,10 @@ If Google's Site Kit plugin is connected on your site, the Blog Agent can plan t
 
 Visitors click the widget on your site and start a text or voice conversation. SiteStaffr's AI uses your synced website content to answer their questions. After each conversation, you get a transcript, a summary, and suggested follow-up in your WordPress admin.
 
+= How do I set it up? =
+
+Install and activate, then follow the three step setup wizard: your business details, the free trial (30 days, no credit card), and your hours. SiteStaffr reads your pages and writes up your business for you. Watch the full setup in under three minutes: https://www.youtube.com/watch?v=X6_9uRTu6GI
+
 = Is SiteStaffr free? =
 
 Yes. Every new site starts with a 30 day free trial, no credit card required. After the trial, your site moves to the Free plan: AI text chat for up to 50 conversations a month, still with no credit card. Voice, the Blog Agent and AI Visibility are on paid plans from $29 a month.
@@ -227,6 +233,20 @@ Visit [sitestaffr.com](https://sitestaffr.com/#pricing) for current pricing and 
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.60.0 - 2026-10-16 =
+
+* New: a clearer Dashboard. Call-back slips lead with the phone number, Followed up can be undone, Activity shows a full history with names, and Agent Health lists problems first.
+* New: during a voice call, the button shows whether the assistant is listening, thinking or speaking.
+* New: a 2:34 setup video on this page, plus a "How do I set it up?" FAQ.
+* Fix: Spanish-speaking callers can leave a phone number and email by voice, including numbers said in groups.
+* Fix: a spelled-out email is saved whole, and a caller repeating their saved number is simply confirmed.
+* Fix: the voice assistant no longer switches language when a caller says one stray word.
+* Fix: in long voice calls the assistant remembers what was said earlier, and it always gets a way to reach the caller.
+* Fix: a form filled in by text chat now shows its finish message.
+* Fix: four button icons showed as a microphone on the page.
+* Fix: the Neon style's tooltip is readable on bright colors.
+* Security: removed an old voice connection route the widget no longer used.
 
 = 1.59.4 - 2026-10-13 =
 

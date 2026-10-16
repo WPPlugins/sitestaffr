@@ -22,7 +22,6 @@ require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-web
 /**
  * Widget realtime session AJAX handler module.
  */
-require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-realtime-session-handler.php';
 
 /**
  * Widget finalize usage AJAX handler module.

@@ -85,7 +85,7 @@ if ( ! defined( 'WPINC' ) ) {
 										<div class="sitestaffr-ws-field sitestaffr-ws-field--check">
 											<label for="sitestaffr-btn-cf-scope">
 												<input type="checkbox" id="sitestaffr-btn-cf-scope" />
-												<?php esc_html_e( 'City is enough — do not ask for a street or ZIP code', 'sitestaffr' ); ?>
+												<?php esc_html_e( 'City is enough, no street or ZIP code', 'sitestaffr' ); ?>
 											</label>
 										</div>
 									</div>
@@ -175,12 +175,12 @@ if ( ! defined( 'WPINC' ) ) {
 
 										<div class="sitestaffr-ws-cf-inputs">
 											<div class="sitestaffr-ws-field">
-												<label for="sitestaffr-form-done-title"><?php esc_html_e( 'When they finish — heading', 'sitestaffr' ); ?></label>
+												<label for="sitestaffr-form-done-title"><?php esc_html_e( 'Finish screen heading', 'sitestaffr' ); ?></label>
 												<input type="text" id="sitestaffr-form-done-title" maxlength="60"
 													placeholder="<?php esc_attr_e( "You're all set", 'sitestaffr' ); ?>" />
 											</div>
 											<div class="sitestaffr-ws-field">
-												<label for="sitestaffr-form-done-message"><?php esc_html_e( 'When they finish — message', 'sitestaffr' ); ?></label>
+												<label for="sitestaffr-form-done-message"><?php esc_html_e( 'Finish screen message', 'sitestaffr' ); ?></label>
 												<input type="text" id="sitestaffr-form-done-message" maxlength="200"
 													placeholder="<?php esc_attr_e( "Thanks, we've got your details and someone will be in touch soon.", 'sitestaffr' ); ?>" />
 												<?php

@@ -38,32 +38,25 @@ class SiteStaffr_Buttons {
 	/**
 	 * Max characters across all of a button's instructions, once composed.
 	 *
-	 * Owner-authored prompt text reaching a live model is capped for the same reason the
-	 * business profile's instructions are: an unbounded section crowds out the base rules it
-	 * is supposed to extend.
+	 * Capped because an unbounded section crowds out the base rules it extends.
 	 */
 	const MAX_INSTRUCTIONS = 8000;
 
 	/**
 	 * Max characters in ONE instruction.
 	 *
-	 * Instructions are a list of discrete directives, the same shape the business profile's
-	 * Custom Instructions use — one idea per line, each independently switchable.
-	 *
-	 * 2000 rather than that screen's 200 because a button's instructions carry the job a whole
-	 * persona used to do: the onboarding prompt this feature replaced is ~1500 characters and
-	 * has to fit in ONE entry. An earlier build split anything longer across entries, which put
-	 * the seams in places its author had not chosen and read as text being eaten.
+	 * 2000 rather than the business profile's 200: the onboarding prompt this feature replaced
+	 * is ~1500 characters and has to fit in ONE entry. Do not split longer text across entries;
+	 * the seams land where the author did not choose and read as text being eaten.
 	 */
 	const MAX_INSTRUCTION = 2000;
 
 	/**
 	 * Persona values that predate button records and must keep working.
 	 *
-	 * `informational` was a middleware persona that `builder.js` folded into composable
-	 * sections; it no longer changes the prompt, but sites still pass it and it is still
-	 * written to the conversations table. Letting it fall through to `default` would silently
-	 * rewrite the persona column for those sites and break their existing analytics.
+	 * `informational` no longer changes the prompt (middleware `builder.js`), but sites still
+	 * pass it and it is still written to the conversations table. Falling through to `default`
+	 * would rewrite the persona column and break their existing analytics.
 	 */
 	const LEGACY_KEYS = array( 'informational' );
 
@@ -71,24 +64,19 @@ class SiteStaffr_Buttons {
 	 * Opening words for a collection button whose owner did not write a greeting.
 	 *
 	 * ⚠️ The site-wide greeting is the WRONG fallback for a button that exists to collect
-	 * details: "How can I help you today?" invites a question the button is not there to
-	 * answer, and the visitor has to work out that they are supposed to start giving details.
+	 * details: "How can I help you today?" invites a question the button is not there to answer.
 	 *
-	 * This is only the opening half. `resolved_greeting()` completes it with the FIRST field's
-	 * own question, taken from its type in {@see SiteStaffr_Form_Fields}, so the visitor has a
-	 * real question in front of them rather than a preamble to acknowledge. Text chat makes no
-	 * server call until the visitor sends something, so the opening line has to be worth
-	 * answering.
+	 * Only the opening half: `resolved_greeting()` completes it with the FIRST field's own
+	 * question from {@see SiteStaffr_Form_Fields}. Text chat makes no server call until the
+	 * visitor sends something, so the opening line has to be worth answering.
 	 */
 	const DEFAULT_GREETING_OPENER = 'Hi there! Happy to help.';
 
 	/**
 	 * Complete an opening line with the form's first question: "<opening> To start, <question>".
 	 *
-	 * Mario, 2026-09-24: "can we add something like 'To begin, what's your name?' so we don't just
-	 * get a cold 'What's your name?'" One place builds this, for the automatic greeting and for an
-	 * owner's own intro that asks nothing, so the form, the button and the admin preview cannot
-	 * word it three ways.
+	 * One place builds this, for the automatic greeting and for an owner's own intro that asks
+	 * nothing, so the form, the button and the admin preview cannot word it three ways.
 	 *
 	 * An intro that already ends in a question is the owner's own ask and is returned untouched.
 	 *
@@ -108,8 +96,7 @@ class SiteStaffr_Buttons {
 			return trim( $opening . ' ' . __( 'Let me take a few quick details. What should I put down first?', 'sitestaffr' ) );
 		}
 
-		// Lower-case the first letter so "What's your name?" reads as the end of one sentence —
-		// unless it is "I" or an acronym, whose capitals are part of the word.
+		// Lower-case the first letter, unless it is "I" or an acronym.
 		if ( ! preg_match( '/^(I|[A-Z]{2})/', $question ) ) {
 			$question = lcfirst( $question );
 		}
@@ -121,9 +108,9 @@ class SiteStaffr_Buttons {
 	/**
 	 * The presentation attributes a preset carries.
 	 *
-	 * Mirrors the shortcode's own defaults at `class-sitestaffr-button-widget.php` exactly —
-	 * same settings key, same fallback, same on/off coercion for the three booleans. That
-	 * exactness is what makes a preset-less shortcode render byte-identically after upgrade.
+	 * Must mirror the shortcode's own defaults in `class-sitestaffr-button-widget.php` exactly
+	 * (settings key, fallback, on/off coercion), so a preset-less shortcode renders
+	 * byte-identically after upgrade.
 	 *
 	 * Shape: attribute => array( settings key, fallback, type ).
 	 *
@@ -147,12 +134,10 @@ class SiteStaffr_Buttons {
 
 			// Border.
 			//
-			// `border_radius` is 'computed': unlike every other attribute it is not a single
-			// settings lookup but a shorthand assembled from four sub-settings with a legacy
-			// fallback. Default leaves it empty so the shortcode's existing
-			// get_button_border_radius_default() still produces it — that is what keeps a
-			// preset-less shortcode's radius byte-identical. A named preset stores a concrete
-			// value here and overrides it.
+			// `border_radius` is 'computed': a shorthand assembled from four sub-settings, not a
+			// single lookup. Default leaves it empty so the shortcode's
+			// get_button_border_radius_default() still produces it (keeps the radius
+			// byte-identical). A named preset stores a concrete value and overrides it.
 			'border_radius'    => array( '', '', 'computed' ),
 			'border_width'     => array( 'button_border_width', '0', 'str' ),
 			'border_color'     => array( 'button_border_color', '#1FB6CC', 'str' ),
@@ -185,12 +170,9 @@ class SiteStaffr_Buttons {
 
 			// Style preset and its glow.
 			//
-			// ⚠️ These belong to the BUTTON, not the site. Every other preset is a pure
-			// pre-fill — it writes the advanced fields and then stops mattering — but Neon
-			// also restyles the button itself, so the preset name has to survive to render
-			// time. While it lived only in the global widget settings, setting Neon on one
-			// button skinned EVERY button on the site, and a named button's own preset was
-			// dropped on save because it was not a style field.
+			// ⚠️ These belong to the BUTTON, not the site. Other presets are pure pre-fills, but
+			// Neon also restyles the button itself, so the preset name has to survive to render
+			// time. Held only in the global settings, Neon on one button skinned EVERY button.
 			'preset'           => array( 'button_preset', '', 'str' ),
 			// Glow on any style (#377). Empty = follow the preset: Neon glows, the rest do not.
 			'glow'             => array( 'button_glow', '', 'bool' ),
@@ -219,18 +201,14 @@ class SiteStaffr_Buttons {
 	 * A button's style, read out of the Button section's raw posted fields.
 	 *
 	 * ⚠️ **Lives here, not in the AJAX handler, because the whitelist lives here.** The section's
-	 * inputs are named `sitestaffr_widget_settings[button_*]` — it was built to edit one global
-	 * button — so the `button_` prefix is stripped and the rest matched against style_fields().
+	 * inputs are named `sitestaffr_widget_settings[button_*]`, so the `button_` prefix is
+	 * stripped and the rest matched against style_fields().
 	 *
-	 * ⚠️ **Matching by exact name is not enough, and that gap was a real bug.** `border_radius` is
-	 * posted as FOUR sub-fields (`button_border_radius_top|right|bottom|left`, plus a `_locked`
-	 * affordance), so none of them matched the attribute called `border_radius` and every one was
-	 * dropped. A named button then stored no radius at all, fell back to the SITE's, and Pill,
-	 * Rounded and Square rendered identically on it — which reads to an owner as "the preset I
-	 * picked on one button was saved onto the other one" (Mario, 2026-08-27).
+	 * ⚠️ **Matching by exact name is not enough.** `border_radius` is posted as FOUR sub-fields
+	 * (`button_border_radius_top|right|bottom|left`, plus a `_locked` affordance), none of which
+	 * match the attribute name, so a named button stored no radius and fell back to the SITE's.
 	 *
-	 * Anything else the screen grows must round-trip too; `tests/dev/button-style-coverage-test.php`
-	 * diffs the posted field names against this whitelist and fails on a new orphan.
+	 * `tests/dev/button-style-coverage-test.php` fails on any posted field this whitelist misses.
 	 *
 	 * @since 1.49.1
 	 * @param array $raw Raw `sitestaffr_widget_settings` fields as posted.
@@ -260,9 +238,7 @@ class SiteStaffr_Buttons {
 
 			$value = sanitize_text_field( (string) $value );
 
-			// The size boxes are number inputs and post "18". Store "18px", as the site-wide
-			// settings always have (#367): a bare "18" is not a CSS length, so the button
-			// rendered with no font size at all.
+			// Number inputs post "18"; store "18px". A bare "18" is not a CSS length.
 			if ( in_array( $att, self::PX_LENGTHS, true ) && is_numeric( $value ) ) {
 				$value = max( 0, intval( $value ) ) . 'px';
 			}
@@ -282,8 +258,7 @@ class SiteStaffr_Buttons {
 	 * The four posted corners as one `border-radius` shorthand, or '' when none were posted.
 	 *
 	 * Returning '' matters: Default's radius is deliberately stored empty so the shortcode keeps
-	 * computing it from the widget settings, which is what makes a preset-less shortcode render
-	 * byte-identically after upgrade. Inventing a value here would pin it.
+	 * computing it from the widget settings. Inventing a value here would pin it.
 	 *
 	 * @since 1.49.1
 	 * @param array $raw Raw posted fields.
@@ -299,8 +274,7 @@ class SiteStaffr_Buttons {
 				return '';
 			}
 
-			// The inputs are plain numbers; the renderer accepts either, but storing the unit
-			// keeps the value readable in the option and identical to the computed fallback.
+			// Store the unit so the value matches the computed fallback.
 			$parts[] = absint( $raw[ $key ] ) . 'px';
 		}
 
@@ -319,31 +293,24 @@ class SiteStaffr_Buttons {
 			'enabled'         => true,
 			'mode'            => 'both',
 			'style'           => array(),
-			// A list of { id, text, enabled }, not a blob — same shape as the business
-			// profile's custom_instructions_list, so one directive can be switched off
-			// without deleting it or hunting through a paragraph.
+			// A list of { id, text, enabled }, same shape as the business profile's
+			// custom_instructions_list.
 			'instructions'    => array(),
-			// The Guided Form this button opens, by key. A form is its own object — any number
-			// of buttons can point at one, and a form can outlive the button that created it.
+			// The Guided Form this button opens, by key. Many buttons can point at one form.
 			// Empty means this button collects nothing, unless it still carries the pre-Forms
 			// `contact_fields` list below.
 			'form'            => '',
-			// ⚠️ SUPERSEDED BY `form`, and deliberately still here. Every button that declared
-			// fields before Guided Forms keeps its list untouched through the migration, which
-			// is what makes the migration reversible and what lets a site roll back a version
-			// without losing what its buttons collect. `collected_fields()` prefers the form.
+			// ⚠️ SUPERSEDED BY `form`, and deliberately still here: it keeps the migration
+			// reversible, so a site can roll back a version without losing what its buttons
+			// collect. `collected_fields()` prefers the form.
 			'contact_fields'  => array(),
-			// Open the conversation already collecting, instead of answering questions and
-			// hoping the model decides to start. Text chat has no greeting turn, so without
-			// this the first message lands in answering mode and a "how do I get started"
-			// gets answered with a link to the Get Started page rather than a first question.
+			// Open the conversation already collecting. Text chat has no greeting turn, so
+			// without this the first message lands in answering mode.
 			'start_in_collection' => false,
-			// A button that starts a specific flow should not open with the site's generic
-			// "How can I help you today?". Empty means inherit the site-wide greeting.
+			// Empty means inherit the site-wide greeting.
 			'greeting'        => '',
-			// Business instructions this button opts OUT of, by their id. A button inherits
-			// everything from My AI Agent by default; this is the exception list, so a new
-			// business instruction is picked up by every button without being re-approved.
+			// Business instructions this button opts OUT of, by id. Opt-out, so a new business
+			// instruction reaches every button without being re-approved.
 			'excluded'        => array(),
 			// 'inherit' | 'on' | 'off'. The site's own switch stands unless a button overrides.
 			'collect_contact' => 'inherit',
@@ -388,12 +355,8 @@ class SiteStaffr_Buttons {
 	/**
 	 * The Default preset's style, computed live from the global widget settings.
 	 *
-	 * ⚠️ Deliberately NOT a stored snapshot. If Default held a copy taken at upgrade time, an
-	 * owner editing the widget settings screen afterwards would see their Default button stop
-	 * following — two models of the same thing, drifting. Computing it on read keeps the global
-	 * widget settings the single source of truth for Default, which is what the spec means by
-	 * "the existing global widget settings become the Default preset rather than a parallel
-	 * concept".
+	 * ⚠️ Deliberately NOT a stored snapshot: a copy would stop following the owner's later
+	 * widget settings edits. The global widget settings stay the single source of truth.
 	 *
 	 * @return array
 	 */
@@ -474,9 +437,8 @@ class SiteStaffr_Buttons {
 	/**
 	 * Resolve a key to a usable record. Never returns null.
 	 *
-	 * A shortcode naming a preset that was deleted — or disabled, which is what delete does to
-	 * a key already out in the wild — renders the Default button. Not an error, not nothing:
-	 * the page keeps working and the owner sees a button rather than a gap.
+	 * A shortcode naming a deleted or disabled preset renders the Default button, not an error
+	 * and not nothing.
 	 *
 	 * @param string $key Button key, possibly unknown.
 	 * @return array
@@ -494,9 +456,8 @@ class SiteStaffr_Buttons {
 	/**
 	 * The business-wide instruction list, as stored on the My AI Agent screen.
 	 *
-	 * Returned whole — including the entries switched off there — because the Buttons screen
-	 * shows the same rows and needs to render an inherited row the owner has already disabled
-	 * differently from one this button excluded.
+	 * Returned whole, including entries switched off there: the Buttons screen must render an
+	 * owner-disabled inherited row differently from one this button excluded.
 	 *
 	 * @return array<int,array{id:string,text:string,enabled:bool}>
 	 */
@@ -527,9 +488,7 @@ class SiteStaffr_Buttons {
 	 * The business instructions THIS button actually sends, composed.
 	 *
 	 * Inheritance is opt-OUT: a button takes every enabled business instruction unless its id is
-	 * in `excluded`. That direction matters — a new instruction added on My AI Agent applies
-	 * everywhere immediately, rather than silently missing from every button until each one is
-	 * re-approved.
+	 * in `excluded`, so a new instruction applies everywhere immediately.
 	 *
 	 * @param array $record Hydrated record.
 	 * @return string
@@ -573,10 +532,9 @@ class SiteStaffr_Buttons {
 	/**
 	 * A widget-settings-shaped array carrying THIS button's preset and glow.
 	 *
-	 * `SiteStaffr_Widget_Settings_Provider` answers "is neon on?" and "what are the glow vars?"
-	 * from a `$settings` array keyed `button_*`. Handing it the global widget settings makes the
-	 * skin a site-wide decision, which is what let one button's preset repaint every other one.
-	 * This synthesizes the same shape from one record so the provider answers per button.
+	 * `SiteStaffr_Widget_Settings_Provider` reads neon and glow from a `button_*` settings
+	 * array. Passing it the global settings makes the skin site-wide, so this synthesizes the
+	 * same shape from one record to answer per button.
 	 *
 	 * @param array $record Hydrated record.
 	 * @return array
@@ -596,9 +554,8 @@ class SiteStaffr_Buttons {
 	/**
 	 * Does any button on this site use the neon skin?
 	 *
-	 * The neon stylesheet is enqueued once for the page, but each button decides its own skin —
-	 * so the enqueue cannot be gated on the global setting alone or a named neon button would
-	 * render unstyled.
+	 * The neon stylesheet is enqueued once per page but each button picks its own skin, so the
+	 * enqueue cannot be gated on the global setting alone.
 	 *
 	 * @return bool
 	 */
@@ -616,15 +573,10 @@ class SiteStaffr_Buttons {
 	/**
 	 * Reduce a browser-supplied persona to a key this site actually has.
 	 *
-	 * ⚠️ This is the trust boundary. `persona` reaches us from a DOM attribute by way of a form
-	 * post, so it is visitor-controlled. It replaces the hardcoded allow-list that used to live
-	 * in the chat and WebRTC handlers — same guarantee, but the permitted set is now the records
-	 * the owner created rather than three names frozen in code.
-	 *
-	 * A tampered key can therefore only ever select among buttons the owner already configured.
-	 * Anything else becomes `default`: never an error, never the raw input, and never a key that
-	 * would be written to `persona VARCHAR(50)` unbounded — an over-long value fails the record
-	 * lookup and falls back with everything else.
+	 * ⚠️ This is the trust boundary. `persona` arrives from a DOM attribute via a form post, so
+	 * it is visitor-controlled. A tampered key can only select among buttons the owner already
+	 * configured; anything else becomes `default`: never an error, never the raw input, and
+	 * never an unbounded value written to `persona VARCHAR(50)`.
 	 *
 	 * @param string $raw Untrusted persona from the request.
 	 * @return string A key that exists, or 'default'.
@@ -652,13 +604,9 @@ class SiteStaffr_Buttons {
 	/**
 	 * The button fields that ride along in the signed `business_info` payload.
 	 *
-	 * ⚠️ Instruction text is resolved HERE, server-side, from the site's own stored records —
-	 * it is never read from the request. The browser sends a key and nothing else. Because
-	 * `business_info` is assembled in PHP from get_option() and posted to the middleware over
-	 * an HMAC-signed request, the resolved text cannot be reached or altered by a visitor.
-	 *
-	 * That is why no separate plugin-to-middleware sync is needed: the signed request the
-	 * middleware already trusts for business instructions carries the button's too.
+	 * ⚠️ Instruction text is resolved HERE, server-side, from the site's own stored records and
+	 * never read from the request; the browser sends a key and nothing else. It travels in the
+	 * HMAC-signed `business_info` request, so a visitor cannot reach or alter it.
 	 *
 	 * @param string $raw Untrusted persona from the request.
 	 * @return array Fields to merge into business_info.
@@ -666,13 +614,11 @@ class SiteStaffr_Buttons {
 	/**
 	 * The opening line this button should actually use.
 	 *
-	 * One resolver rather than the same three-way choice written out at each call site: the
-	 * text path renders it into a data attribute and the voice path sends it in the signed
-	 * payload, and those two drifting apart is how a button ends up greeting differently
-	 * depending on which channel the visitor picked.
+	 * One resolver for both channels: text renders it into a data attribute and voice sends it
+	 * in the signed payload, and they must not drift apart.
 	 *
 	 * Returns '' when the button has nothing of its own to say and is not a collection button,
-	 * which leaves the site-wide greeting in charge exactly as before.
+	 * which leaves the site-wide greeting in charge.
 	 *
 	 * @param array $record Sanitized button record.
 	 * @return string
@@ -697,21 +643,17 @@ class SiteStaffr_Buttons {
 
 		// ⚠️ The opening line must END IN A QUESTION. Text chat renders its greeting client-side
 		// and makes no server call until the visitor sends something, so a greeting that only
-		// announces itself leaves the visitor with nothing to answer and the conversation never
-		// starts. The wording comes from the field's TYPE, which is what removes the last reason
-		// an owner had to write an opening line by hand.
+		// announces itself never starts the conversation.
 		$question = $fields[0]['question'];
 
-		// An owner's own intro that asks nothing is completed the same way.
 		return self::lead_into_first_question( '' !== $own ? $own : self::DEFAULT_GREETING_OPENER, $question );
 	}
 
 	/**
 	 * The Guided Form this button opens, or null.
 	 *
-	 * A dangling key — a form the owner deleted, or one they have not built yet — is not an
-	 * error. It resolves to null and the button falls back to its own legacy field list, which
-	 * for a migrated button is still exactly what it collected before.
+	 * A dangling key (deleted or not yet built form) is not an error: it resolves to null and
+	 * the button falls back to its legacy field list.
 	 *
 	 * @since 1.54.2
 	 * @param array $record Hydrated button record.
@@ -720,26 +662,17 @@ class SiteStaffr_Buttons {
 	/**
 	 * Does this button open the conversation in collection?
 	 *
-	 * Mario, 2026-09-16: *"Buttons or widgets that are used as forms are primarily used for info
-	 * collection."* So pointing at a Guided Form IS the signal — it does not also need a
-	 * checkbox, and on 2026-09-16 it did not have one.
+	 * Pointing at a Guided Form IS the signal; it does not also need a checkbox.
 	 *
-	 * ⚠️ That combination produced an incoherent conversation, not merely a chattier one. A
-	 * form's own greeting asks the first question outright (see `resolved_greeting()`, which
-	 * returns it BEFORE consulting this setting), while `button_start_in_collection` went out
-	 * false — so the middleware opened the session in GREETING mode, which does not even carry
-	 * `update_contact_field`, and the model improvised an entire lead from a mode with none of
-	 * the collection rules. It read three fields back that should have been captured quietly,
-	 * narrated its own deliberation, and invented an email address.
+	 * ⚠️ Without it the middleware opens the session in GREETING mode, which does not carry
+	 * `update_contact_field`, while the form's own greeting (returned by `resolved_greeting()`
+	 * BEFORE consulting this setting) already asks the first question. The model then improvises
+	 * the lead without the collection rules. A derived value also cannot be cleared by a save
+	 * path that forgot to round-trip a checkbox.
 	 *
-	 * It also makes the setting robust against its own bug: 1.54.2 fixed a save path that could
-	 * CLEAR `start_in_collection`, and a derived value cannot be cleared by a form that forgot
-	 * to round-trip a checkbox.
-	 *
-	 * ⚠️ Derived from the FORM POINTER, not from "declares any fields". A pre-Forms button with
-	 * a legacy `contact_fields` list and the toggle off is live on customer sites and was
-	 * configured that way deliberately; widening this to any declared field would silently flip
-	 * every one of them into opening with a question.
+	 * ⚠️ Derived from the FORM POINTER, not from "declares any fields". Pre-Forms buttons with a
+	 * legacy `contact_fields` list and the toggle off are live and deliberate; widening this
+	 * would flip every one of them into opening with a question.
 	 *
 	 * @since 1.54.2
 	 * @param array $record Hydrated button record.
@@ -754,9 +687,8 @@ class SiteStaffr_Buttons {
 			return false;
 		}
 
-		// A form that resolves to nothing collectable is not a collection button — the
-		// middleware requires a non-empty field list alongside the flag, and a dangling form
-		// key must not put the session into a mode with nothing to ask for.
+		// The middleware requires a non-empty field list alongside the flag, and a dangling
+		// form key must not put the session into a mode with nothing to ask for.
 		return ! empty( self::collected_fields( $record ) );
 	}
 
@@ -775,10 +707,8 @@ class SiteStaffr_Buttons {
 	 *
 	 * ⚠️ **This is the single resolver, and every consumer must use it.** The card, the client's
 	 * contact memory, the signed payload and the recap all read from here, so none of them has
-	 * to know whether a button is on a Guided Form or still on its pre-Forms field list. Twelve
-	 * separate lists have enumerated field names across this codebase, each invisible until
-	 * something outside its list arrived; the fix is not a thirteenth list but one resolver whose
-	 * output is data.
+	 * to know whether a button is on a Guided Form or its pre-Forms field list. Do not add
+	 * another list of field names.
 	 *
 	 * @since 1.54.2
 	 * @param array $record Hydrated button record.
@@ -809,23 +739,15 @@ class SiteStaffr_Buttons {
 
 		// ⚠️ RESOLVED descriptors, never the stored shape. The middleware is deliberately kept
 		// ignorant of field names: it reads `{ key, type, label, ask, required, read_back,
-		// validate, options }` and behaves from that, so adding a field type here cannot leave a
-		// stale enumeration behind on the server. See spec §11 for the twelve lists that taught
-		// us this.
+		// validate, options }` and behaves from that.
 		$fields = SiteStaffr_Form_Fields::wire( self::collected_fields( $record ) );
 
 		$payload = array(
 			'persona'               => $key,
-			// Composed here, not on the wire: the middleware takes one string, and only the
-			// enabled entries belong in it.
-			//
-			// A form's own advanced instructions are appended to the button's. Both are expected
-			// to be empty — a working form needs no prose, and if one is being written to make
-			// something behave, that behavior belongs in a control instead.
+			// The middleware takes one string, so instructions are composed here.
 			'button_instructions'   => self::composed_instructions( $record, $form ),
 			'button_contact_fields' => $fields,
-			// State, not a suggestion: the middleware opens the conversation in collection
-			// mode when this is set, instead of leaving it to the model to decide.
+			// State, not a suggestion: the middleware opens in collection mode when this is set.
 			'button_start_in_collection' => self::starts_in_collection( $record ),
 			// ⚠️ OVERRIDES the unfiltered list the handler already put in business_info. The
 			// caller merges this payload last for exactly that reason: a button that opted out
@@ -833,10 +755,7 @@ class SiteStaffr_Buttons {
 			'custom_instructions_user' => self::business_instructions_text( $record ),
 		);
 
-		// What this conversation is FOR, and what to do with a question it is not for. Together
-		// these replace three of the twelve instructions — the retyped field list, "you are not
-		// answering support questions", and "if they ask about pricing, answer briefly and
-		// return" — with values the owner picks rather than sentences they write.
+		// What this conversation is FOR, and what to do with a question it is not for.
 		if ( ! empty( $fields ) ) {
 			$payload['form_name'] = null !== $form && '' !== $form['name']
 				? (string) $form['name']
@@ -844,14 +763,12 @@ class SiteStaffr_Buttons {
 
 			$payload['form_off_topic'] = null !== $form ? (string) $form['off_topic'] : 'brief';
 
-			// The site's own date, in the site's timezone. A Date question has to turn "tomorrow"
-			// into a real date, and the agent otherwise has no idea what today is (Mario,
-			// 2026-09-26: it saved the word "tomorrow" and could not say what day that was).
+			// The site's date in its timezone: a Date question has to turn "tomorrow" into a real
+			// date, and the agent otherwise does not know what day it is.
 			$payload['site_today'] = wp_date( 'l, F j, Y' );
 		}
 
-		// Tri-state switches. Only emitted when the button actually overrides, so an untouched
-		// button leaves the site's own value in business_info untouched.
+		// Tri-state switches: only emitted when the button overrides the site's value.
 		if ( 'inherit' !== $record['collect_contact'] ) {
 			$payload['collect_contact'] = self::resolve_override(
 				$record['collect_contact'],
@@ -859,11 +776,9 @@ class SiteStaffr_Buttons {
 			);
 		}
 
-		// The button's own opening line, overriding the site's. Emitted only when set, so an
-		// untouched button keeps inheriting. TEXT reads this off a data attribute because the
-		// bubble is rendered client-side before any request; VOICE has no such moment — the
-		// agent speaks first, from the prompt — so the override has to travel in the payload
-		// or a voice call opens with the site's generic greeting no matter what the button says.
+		// The button's own opening line, emitted only when set. TEXT reads it off a data
+		// attribute; VOICE speaks first from the prompt, so the override has to travel in the
+		// payload or a voice call opens with the site's generic greeting.
 		$resolved_greeting = self::resolved_greeting( $record );
 		if ( '' !== $resolved_greeting ) {
 			$payload['custom_greeting'] = $resolved_greeting;
@@ -947,14 +862,8 @@ class SiteStaffr_Buttons {
 	 * @return void
 	 */
 	public static function seed() {
-		// Nothing is seeded.
-		//
-		// Default is computed from the widget settings, so it needs no stored record. Onboarding
-		// used to be seeded here; it is not any more. The hardcoded onboarding persona is gone
-		// from the middleware, and its replacement is an ordinary button the site owner creates
-		// and writes instructions for — which is the whole point of the feature.
-		//
-		// Kept as a no-op rather than deleted because the upgrade routine calls it on every load.
+		// Nothing is seeded: Default is computed. Kept as a no-op because the upgrade routine
+		// calls it on every load.
 	}
 
 	/**
@@ -974,9 +883,7 @@ class SiteStaffr_Buttons {
 		$record['enabled'] = true;
 		$record['style']   = self::default_style();
 
-		// Like style, Default's mode reads through to the widget settings rather than holding a
-		// copy — the shortcode used to read `button_mode` directly, and a preset-less shortcode
-		// has to keep resolving to the same value.
+		// Like style, Default's mode reads through to the widget settings, not a copy.
 		$settings = class_exists( 'SiteStaffr_Widget_Settings_Provider' )
 			? SiteStaffr_Widget_Settings_Provider::get_widget_settings()
 			: get_option( 'sitestaffr_widget_settings', array() );
@@ -1002,12 +909,10 @@ class SiteStaffr_Buttons {
 
 		$record['key'] = $key;
 
-		// A record saved before a style field existed inherits that field from Default, so a
-		// new presentation attribute does not render as an empty string on old records.
+		// Records saved before a style field existed inherit it from Default.
 		$record['style'] = array_merge( self::default_style(), is_array( $record['style'] ) ? $record['style'] : array() );
 
-		// Instructions were a single string before 1.47.0. Normalize on read so nothing has to
-		// test which shape it got.
+		// Instructions were a single string before 1.47.0; normalize on read.
 		$record['instructions'] = self::sanitize_instructions( $record['instructions'] );
 
 		return $record;
@@ -1034,7 +939,6 @@ class SiteStaffr_Buttons {
 			isset( $record['instructions'] ) ? $record['instructions'] : array()
 		);
 
-		// Ids of business instructions this button opts out of.
 		$clean['excluded'] = array();
 		if ( isset( $record['excluded'] ) && is_array( $record['excluded'] ) ) {
 			foreach ( $record['excluded'] as $id ) {
@@ -1055,24 +959,19 @@ class SiteStaffr_Buttons {
 			isset( $record['contact_fields'] ) ? $record['contact_fields'] : array()
 		);
 
-		// The form key is stored even when no such form exists yet: an owner can point a button
-		// at a form they are about to build, and `resolve_form()` treats a dangling key as no
-		// form rather than as an error.
+		// Stored even when no such form exists yet; `resolve_form()` treats a dangling key as
+		// no form.
 		//
-		// ⚠️ Validated by SiteStaffr_Forms' OWN rule, not by sanitize_key(). sanitize_key permits
-		// an underscore and the form store does not, so `book_a_call` was accepted here, stored,
-		// and then resolved to no form for the rest of its life — a button that looks configured
-		// and collects nothing, with no error anywhere.
+		// ⚠️ Validated by SiteStaffr_Forms' OWN rule, not by sanitize_key(): sanitize_key permits
+		// an underscore and the form store does not, so `book_a_call` would be stored and then
+		// resolve to no form silently.
 		$form          = isset( $record['form'] ) ? sanitize_key( (string) $record['form'] ) : '';
 		$clean['form'] = ( '' !== $form && true === SiteStaffr_Forms::validate_key( $form ) ) ? $form : '';
 
-		// Only meaningful alongside something to collect — a button that collects nothing cannot
-		// open in collection mode, so the flag is forced off rather than stored as a setting
-		// that silently does nothing.
+		// Forced off when there is nothing to collect.
 		//
-		// ⚠️ Tested against the FORM as well as the legacy list. Checking only `contact_fields`
-		// silently forced the flag off on every migrated button the moment its fields moved to a
-		// form, which would have turned a collection button back into a question-answering one.
+		// ⚠️ Tested against the FORM as well as the legacy list: checking only `contact_fields`
+		// would force the flag off on every button whose fields moved to a form.
 		$clean['start_in_collection'] = ! empty( $record['start_in_collection'] )
 			&& ( ! empty( $clean['contact_fields'] ) || '' !== $clean['form'] );
 
@@ -1085,7 +984,7 @@ class SiteStaffr_Buttons {
 		$clean_style  = array();
 		foreach ( $style as $att => $value ) {
 			if ( ! isset( $allowed[ $att ] ) ) {
-				continue; // Drop anything not a known presentation attribute.
+				continue;
 			}
 			$clean_style[ $att ] = sanitize_text_field( (string) $value );
 		}
@@ -1097,9 +996,7 @@ class SiteStaffr_Buttons {
 	/**
 	 * Normalize an instruction list.
 	 *
-	 * Accepts a plain string too: a record written before instructions became a list arrives
-	 * that way, and so does anything a filter hands us. It becomes a single entry rather than
-	 * being dropped.
+	 * Accepts a plain string too (pre-list records); it becomes a single entry, not dropped.
 	 *
 	 * @param mixed $instructions List, or a legacy string.
 	 * @return array<int,array{id:string,text:string,enabled:bool}>
@@ -1127,17 +1024,14 @@ class SiteStaffr_Buttons {
 				continue;
 			}
 
-			// Owner-authored prompt text bound for a live model: strip markup, bound the length.
-			// Newlines survive on purpose — they are what give a directive its structure.
+			// Newlines survive on purpose: they give a directive its structure.
 			$text = wp_strip_all_tags( (string) $entry['text'] );
 
 			if ( '' === trim( $text ) ) {
 				continue;
 			}
 
-			// Bounded, never split. An earlier build broke an over-long entry across several,
-			// which moved the seams somewhere its author had not chosen. The textarea enforces
-			// the same limit, so reaching this is a paste or an API caller, not typing.
+			// Bounded, never split.
 			$text = self::truncate( $text, self::MAX_INSTRUCTION );
 
 			$seen += strlen( $text );
@@ -1161,9 +1055,8 @@ class SiteStaffr_Buttons {
 	/**
 	 * The enabled instructions, composed into the single string the middleware receives.
 	 *
-	 * Switched-off entries are omitted entirely rather than sent with a "do not follow" note —
-	 * a model reads everything in its prompt, so the only reliable way to disable a directive
-	 * is for it not to be there.
+	 * Switched-off entries are omitted, not sent with a "do not follow" note: a model reads
+	 * everything in its prompt.
 	 *
 	 * @param array $record Hydrated record.
 	 * @return string
@@ -1188,11 +1081,8 @@ class SiteStaffr_Buttons {
 	/**
 	 * The button's instructions and its form's, composed into the one string the middleware takes.
 	 *
-	 * ⚠️ Both are expected to be EMPTY. Guided Forms exists because SiteStaffr's own Get Started
-	 * button needed twelve hand-written instructions to behave, and ten of them described generic
-	 * form behavior that now lives in code. If something needs an instruction to work, that is a
-	 * missing control, not a missing sentence — do not add a default instruction string here to
-	 * paper over one.
+	 * ⚠️ Both are expected to be EMPTY. If something needs an instruction to work, that is a
+	 * missing control, not a missing sentence; do not add a default instruction string here.
 	 *
 	 * @since 1.54.2
 	 * @param array      $record Hydrated button record.

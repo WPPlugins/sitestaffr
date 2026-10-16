@@ -2,14 +2,8 @@
 /**
  * The business's brand: its colors and its logo, in one place.
  *
- * Before 1.57.0 the brand was set three times and linked nowhere: the launcher's
- * "Brand color", a second one on the in-page button, and the Blog Agent's image
- * swatches (copied once from the launcher, independent after). The logo lived only
- * in the Blog Agent. A rebrand meant finding all of them.
- *
- * Every place that shows the brand now FOLLOWS this by default and can override it.
- * Following means the value is the brand's; overriding keeps the place's own value,
- * exactly as it worked before.
+ * Every place that shows the brand FOLLOWS this by default and can override it.
+ * Following means the value is the brand's; overriding keeps the place's own value.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -57,10 +51,8 @@ class SiteStaffr_Brand {
 	 * The brand an upgraded site starts with: the launcher's color, and no logo of
 	 * its own (so the WordPress site logo shows).
 	 *
-	 * It is shown in the Brand card like any saved value, so nothing is silently
-	 * inferred: the owner sees the launcher's color there and can change it. No
-	 * secondary colors are seeded — on sitestaffr.com the launcher is lime while
-	 * the blog swatches are teal and navy, so neither can be assumed to be "the brand".
+	 * No secondary colors are seeded: the launcher and the blog swatches can differ
+	 * (sitestaffr.com), so neither can be assumed to be "the brand".
 	 *
 	 * @return array{colors:string[],logo_id:int}
 	 */
@@ -78,15 +70,11 @@ class SiteStaffr_Brand {
 	 * Store the brand once, and record who follows it, the first time the plugin
 	 * runs with this class.
 	 *
-	 * Every "does it follow?" answer is decided HERE, once, against the brand as it
-	 * is at upgrade, and written down. Decided at read time instead, the answers
-	 * drifted: an unsaved brand kept re-seeding from the launcher after the owner
-	 * repainted the launcher on purpose, and a blog whose swatches equalled the
-	 * brand counted as "following" only until the brand changed. After this runs,
+	 * Every "does it follow?" answer is decided HERE, once, against the brand as it is at
+	 * upgrade, and written down. Decided at read time, the answers drift. After this runs,
 	 * only an owner's choice changes them.
 	 *
-	 * Hooked to `init`, so the Blog Agent's cron runs see it too. One cached
-	 * get_option() on every other request.
+	 * Hooked to `init`, so the Blog Agent's cron runs see it too.
 	 *
 	 * @return void
 	 */
@@ -198,8 +186,8 @@ class SiteStaffr_Brand {
 			if ( ! $color ) {
 				continue;
 			}
-			// #f60 → #ff6600: darken_hex() and every stored widget color are six-digit,
-			// and a three-digit primary never compared equal to them.
+			// #f60 → #ff6600: darken_hex() and stored widget colors are six-digit, and a
+			// three-digit primary never compared equal to them.
 			if ( 4 === strlen( $color ) ) {
 				$color = '#' . $color[1] . $color[1] . $color[2] . $color[2] . $color[3] . $color[3];
 			}
@@ -232,10 +220,8 @@ class SiteStaffr_Brand {
 	/**
 	 * Store the brand, and carry a new primary color to every section that follows it.
 	 *
-	 * A repaint moves only what shows the brand: see rebrand_fields(). The preset's
-	 * literal pre-fills — Neon's dark surface, the Outline white — and any color the
-	 * owner picked themselves are left as they are, so they survive a brand change
-	 * made on another screen.
+	 * A repaint moves only what shows the brand (see rebrand_fields()); the preset's
+	 * literal pre-fills and any color the owner picked are left as they are.
 	 *
 	 * @param array $input Raw brand.
 	 * @return array{brand:array,updated:string[]} The stored brand and the sections repainted.
@@ -249,8 +235,7 @@ class SiteStaffr_Brand {
 		$widget = is_array( $widget ) ? $widget : array();
 
 		foreach ( array( 'fixed', 'button' ) as $section ) {
-			// Recorded either way, so the answer cannot change later just because the
-			// brand happened to land on the section's color.
+			// Recorded either way, so the answer cannot change later.
 			$follows                              = self::follows( $widget, $section, $old_primary );
 			$widget[ $section . '_brand_follow' ] = $follows;
 
@@ -329,17 +314,14 @@ class SiteStaffr_Brand {
 	 * browser; a Brand save fills it here. Values are tokens — `brand`, `hover` (15%
 	 * darker), `deep` (30% darker) — or literal colors.
 	 *
-	 * EVERY kind writes EVERY field for its section. That is the fix for a real bug:
-	 * Outline used to be the only branch that set a hover ICON color, so switching
-	 * Outline → Round left Outline's color behind while Round set the hover BACKGROUND
-	 * to the same color, and the icon vanished on hover. If you add a color field to a
-	 * section, add it to all three of that section's kinds.
+	 * EVERY kind writes EVERY field for its section; otherwise a switch such as Outline →
+	 * Round leaves the old kind's color behind and the icon can vanish on hover. If you add
+	 * a color field to a section, add it to all three of that section's kinds.
 	 *
 	 * @return array<string,array<string,array<string,string>>>
 	 */
 	public static function color_field_templates() {
-		// Neon's dark surface is a PRE-FILL the owner can change; the brand goes in the
-		// glow and the icon.
+		// Neon's dark surface is a PRE-FILL the owner can change; the brand goes in the glow.
 		$surface_deep = self::darken_hex( self::NEON_SURFACE, 0.3 );
 
 		return array(
@@ -442,10 +424,9 @@ class SiteStaffr_Brand {
 	 * the new one. A field never set takes what the brand writes for the section's
 	 * preset. Anything else is the owner's and is kept.
 	 *
-	 * Not the preset's table alone (#316): a preset no longer recolors, so after Pill →
-	 * Outline the section still shows Pill's colors, and filling in the Outline table on
-	 * a brand change days later repainted the widget into a look the owner never saw.
-	 * Carrying over "whatever shows the brand" is right whichever preset made it.
+	 * Not the preset's table alone: a preset no longer recolors, so after Pill → Outline
+	 * the section still shows Pill's colors, and applying the Outline table on a later brand
+	 * change would repaint into a look the owner never saw.
 	 *
 	 * @param array  $settings Widget settings.
 	 * @param string $section  'fixed' or 'button'.
@@ -495,9 +476,8 @@ class SiteStaffr_Brand {
 	 * Where the Blog Agent's image palette comes from: 'brand' or 'custom'.
 	 *
 	 * Recorded by maybe_migrate(), then only the owner changes it. Unset (before the
-	 * migration), a blog whose saved swatches already equal the brand follows it, and
-	 * one with its own swatches keeps them — sitestaffr.com's teal and navy images must
-	 * not turn lime because its launcher is.
+	 * migration), a blog whose saved swatches equal the brand follows it, and one with its
+	 * own swatches keeps them.
 	 *
 	 * @param array         $blog_settings Blog Agent settings.
 	 * @param string[]|null $brand_colors  Brand to compare against; the stored one when null.

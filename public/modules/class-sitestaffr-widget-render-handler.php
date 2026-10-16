@@ -157,7 +157,7 @@ class SiteStaffr_Widget_Render_Handler {
 		// read from the global widget settings and emitted as data-ss-* attributes
 		// plus two custom properties, so the stylesheet keys off the attributes
 		// instead of a style-specific CSS file per preset.
-		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attrs( $widget_settings );
+		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( $widget_settings );
 		$chat_title       = SiteStaffr_Widget_Settings_Provider::chat_title();
 		$chat_accent_vars = SiteStaffr_Widget_Settings_Provider::accent_style_vars( $background_color, $icon_color, $widget_settings, 'fixed' );
 		$chat_style_vars = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings );
@@ -185,7 +185,7 @@ class SiteStaffr_Widget_Render_Handler {
 		     data-persona="<?php echo esc_attr( $persona ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
 		     data-ss-title="<?php echo esc_attr( $chat_title ); ?>"
-		     <?php echo $chat_style_attrs; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- chat_style_attrs() already escapes each value with esc_attr(). ?>
+		     <?php foreach ( $chat_style_attrs as $attr_name => $attr_value ) : ?> <?php echo esc_attr( $attr_name ); ?>="<?php echo esc_attr( $attr_value ); ?>"<?php endforeach; ?>
 		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?><?php echo esc_attr( $chat_accent_vars . $chat_style_vars ); ?>">
 
 			<!-- Widget Button -->

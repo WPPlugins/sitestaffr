@@ -89,13 +89,7 @@
     margin-left: auto;
 }
 
-/* Quick Actions - Icons + Text */
-.sitestaffr-sidebar-button {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
+/* Sidebar icon circle: flex-center its glyph */
 .sitestaffr-sidebar-icon {
     display: flex;
     align-items: center;
@@ -164,10 +158,8 @@ a.sitestaffr-dash-tile--leads:focus {
 }
 
 .sitestaffr-dash-tile-label {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     color: var(--sitestaffr-text-muted);
 }
 
@@ -330,81 +322,6 @@ a.sitestaffr-dash-tile--leads:focus {
     letter-spacing: 0.5px;
 }
 
-/* ==========================================================================
-   Quick Actions Sidebar (30% Right Column - v0.10.6)
-   ========================================================================== */
-
-/* Quick Actions Widget - Ultra-light styling with subtle shadow */
-.sitestaffr-actions-sidebar {
-    background: transparent;
-    border: 1px solid #e0e0e0;
-    border-radius: 12px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-    min-height: 200px;
-    margin-bottom: 0;
-    order: 0;
-    overflow: hidden;
-}
-
-.sitestaffr-actions-sidebar .sitestaffr-widget-header {
-    height: 60px;
-    padding: 0 20px;
-    border-bottom: 1px solid #f0f0f0;
-}
-
-.sitestaffr-actions-sidebar .sitestaffr-widget-header h2 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    color: #1d2327;
-}
-
-.sitestaffr-actions-sidebar .sitestaffr-widget-header .dashicons {
-    color: #00838F;
-    font-size: 18px;
-}
-
-.sitestaffr-sidebar-actions {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    padding: 20px; /* Add spacing so cards don't touch container edges (v0.10.25) */
-}
-
-/* Sidebar Button - Uniform styling matching stat cards (v0.10.24 - Task T Revert) */
-.sitestaffr-sidebar-button {
-    background: #fff;
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 8px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-    padding: 16px;
-    margin-bottom: 12px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    transition: all 0.2s ease;
-    text-decoration: none;
-    color: #1d2327;
-}
-
-.sitestaffr-sidebar-button:last-child {
-    margin-bottom: 0;
-}
-
-.sitestaffr-sidebar-button:hover {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    border-color: rgba(31, 182, 204, 0.3);
-    transform: translateY(-1px);
-}
-
-.sitestaffr-sidebar-button:focus {
-    outline: 2px solid #2271b1;
-    outline-offset: -2px;
-}
-
 /* Icon Circle - Teal circle with equal weight for all actions */
 .sitestaffr-sidebar-icon {
     flex-shrink: 0;
@@ -414,12 +331,6 @@ a.sitestaffr-dash-tile--leads:focus {
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-}
-
-/* Icon colors - one teal treatment for every action (list is dynamic) */
-.sitestaffr-sidebar-button .sitestaffr-sidebar-icon {
-    background: var(--sitestaffr-teal-light);
-    color: var(--sitestaffr-teal-dark);
 }
 
 .sitestaffr-sidebar-icon .dashicons {
@@ -455,21 +366,8 @@ a.sitestaffr-dash-tile--leads:focus {
     font-size: 18px;
 }
 
-.sitestaffr-sidebar-button .dashicons-arrow-right-alt2 {
-    margin-left: auto;
-    color: #646970;
-}
-
-/* Mobile Responsive - Quick Actions */
+/* Mobile Responsive - sidebar icons */
 @media screen and (max-width: 782px) {
-    .sitestaffr-actions-sidebar {
-        margin-top: 20px; /* Space from Recent Calls on mobile */
-    }
-
-    .sitestaffr-sidebar-button {
-        padding: 14px 16px;
-    }
-
     .sitestaffr-sidebar-icon {
         width: 36px;
         height: 36px;
@@ -533,12 +431,6 @@ a.sitestaffr-dash-tile--leads:focus {
 
 .sitestaffr-sidebar-warning .sitestaffr-sidebar-icon .dashicons {
     color: #f57c00;
-}
-
-/* Loading State - Deprecated */
-.sitestaffr-sidebar-button.sitestaffr-loading {
-    opacity: 0.7;
-    pointer-events: none;
 }
 
 /* ==========================================================================
@@ -692,7 +584,6 @@ a.sitestaffr-dash-tile--leads:focus {
     color: #059669;
     font-size: 10px;
     font-weight: 700;
-    text-transform: uppercase;
     padding: 2px 10px;
     border-radius: 999px;
     white-space: nowrap;
@@ -1251,8 +1142,6 @@ a.sitestaffr-dash-tile--leads:focus {
     padding: 0 20px;
     background: linear-gradient(135deg, #0e898812 0%, #6bba461a 100%);
     border-bottom: 1px solid rgba(0, 0, 0, 0.08); /* Subtle separator */
-    cursor: pointer;
-    user-select: none;
     border-radius: 8px 8px 0 0;
 }
 
@@ -1292,21 +1181,54 @@ a.sitestaffr-dash-tile--leads:focus {
     flex-shrink: 0;
 }
 
-.sitestaffr-toggle-new-calls {
-    background: transparent;
-    border: none;
+#sitestaffr-new-calls-section.is-clear .sitestaffr-new-calls-count {
+    display: none;
+}
+
+/* Followed-up note: replaces the slip until the owner leaves the page (mockup 2). */
+.sitestaffr-undo-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    margin: 4px 0;
+    background: var(--sitestaffr-bg-alt);
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius);
+    font-size: 13px;
+    color: var(--sitestaffr-text-soft);
+}
+
+.sitestaffr-undo-note .dashicons-yes-alt {
+    color: var(--sitestaffr-green);
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+}
+
+.sitestaffr-undo-note strong {
+    color: var(--sitestaffr-text);
+}
+
+.sitestaffr-undo-note button {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    border: 1px solid var(--sitestaffr-teal-soft);
+    border-radius: var(--sitestaffr-radius-sm);
+    background: #fff;
+    color: var(--sitestaffr-teal-dark);
+    font: inherit;
+    font-weight: 600;
     cursor: pointer;
-    padding: 4px;
-    color: #6c757d;
-    transition: transform 0.3s ease;
 }
 
-.sitestaffr-toggle-new-calls:hover {
-    color: #28a745;
-}
-
-.sitestaffr-toggle-new-calls .dashicons {
-    font-size: 20px;
+.sitestaffr-undo-note button .dashicons {
+    font-size: 15px;
+    width: 15px;
+    height: 15px;
 }
 
 .sitestaffr-new-calls-content {
@@ -1366,15 +1288,6 @@ a.sitestaffr-dash-tile--leads:focus {
 
     .sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
         font-size: 32px;
-    }
-
-    /* Sidebar buttons remain full width on mobile */
-    .sitestaffr-sidebar-actions {
-        padding: 8px;
-    }
-
-    .sitestaffr-sidebar-button {
-        padding: 12px 14px;
     }
 
     /* Recent Calls Widget - Mobile: center header, move View All below cards */
@@ -3510,6 +3423,29 @@ a.sitestaffr-dash-tile--leads:focus {
     color: var(--sitestaffr-text-muted);
     white-space: nowrap;
 }
+.sitestaffr-slip-head { justify-content: flex-start; }
+.sitestaffr-slip-head .sitestaffr-slip-meta { margin-left: auto; }
+.sitestaffr-slip-wants {
+    display: inline-flex; align-items: center; padding: 3px 9px;
+    border-radius: var(--sitestaffr-radius-pill);
+    background: var(--sitestaffr-teal-light); color: var(--sitestaffr-teal-ink);
+    font-size: 12.5px; font-weight: 600; line-height: 1.3;
+}
+.sitestaffr-slip-call {
+    display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px;
+    border-radius: var(--sitestaffr-radius-md);
+    background: var(--sitestaffr-teal-dark); border: 1px solid var(--sitestaffr-teal-dark);
+    color: #fff; font-size: 14px; font-weight: 600; line-height: 1; text-decoration: none;
+}
+.sitestaffr-slip-call .dashicons { font-size: 16px; width: 16px; height: 16px; }
+.sitestaffr-slip-call:hover, .sitestaffr-slip-call:focus {
+    background: var(--sitestaffr-teal-ink); border-color: var(--sitestaffr-teal-ink); color: #fff;
+}
+/* Doubled class: the base .sitestaffr-slip-action rule comes later in this file and would win. */
+.sitestaffr-slip-action.sitestaffr-slip-action--quiet { border-color: transparent; background: transparent; padding-left: 4px; padding-right: 4px; }
+.sitestaffr-slip-action.sitestaffr-slip-action--quiet:hover,
+.sitestaffr-slip-action.sitestaffr-slip-action--quiet:focus { border-color: transparent; text-decoration: underline; }
+.sitestaffr-slip .sitestaffr-slip-actions { gap: 10px; }
 .sitestaffr-slip-recap {
     margin: 8px 0 12px;
     font-size: 13px;
@@ -3593,10 +3529,8 @@ a.sitestaffr-dash-tile--leads:focus {
 .sitestaffr-day-header {
     margin: 14px 0 4px;
     padding: 0 4px 4px;
-    font-size: 11px;
+    font-size: 12.5px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
     color: var(--sitestaffr-text-muted);
     border-bottom: 1px solid var(--sitestaffr-border-soft);
 }
@@ -3874,18 +3808,186 @@ a.sitestaffr-health-row.is-bad:focus { border-color: #E6A5A5; }
 a.sitestaffr-health-row.is-warn:hover,
 a.sitestaffr-health-row.is-warn:focus { border-color: #E3C878; }
 
-/* --- Unread Activity rows: visible tint so unread reads at a glance --- */
-.sitestaffr-activity-feed .sitestaffr-call-item.sitestaffr-call-unread {
-    background: var(--sitestaffr-teal-light);
-    border-color: var(--sitestaffr-teal-soft);
+/* --- Agent Health, problems first (approved mockup 4) ---
+   Problems stay full rows on top; what works folds into a short checked list;
+   two quiet links replace the old Quick Actions card. */
+.sitestaffr-health-problems {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
-/* Junk rows inside the collapsed brief group never shout, unread or not. */
-.sitestaffr-brief-items .sitestaffr-call-item.sitestaffr-call-unread {
+.sitestaffr-health-label {
+    margin: 6px 2px 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sitestaffr-text-muted);
+}
+.sitestaffr-health-ok {
+    list-style: none;
+    margin: 0;
+    padding: 4px 2px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+.sitestaffr-health-ok li {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--sitestaffr-text-soft);
+}
+.sitestaffr-health-ok li .dashicons {
+    flex: 0 0 18px;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    color: var(--sitestaffr-green);
+}
+.sitestaffr-health-ok strong {
+    color: var(--sitestaffr-text);
+    font-weight: 600;
+}
+.sitestaffr-health-links {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--sitestaffr-border-soft);
+}
+.sitestaffr-health-links a,
+button.sitestaffr-health-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--sitestaffr-teal-dark);
+    text-decoration: none;
+    cursor: pointer;
+}
+.sitestaffr-health-links a:hover,
+.sitestaffr-health-links a:focus,
+button.sitestaffr-health-link:hover,
+button.sitestaffr-health-link:focus {
+    color: var(--sitestaffr-teal-ink);
+    text-decoration: underline;
+}
+.sitestaffr-health-links a:focus-visible,
+button.sitestaffr-health-link:focus-visible {
+    outline: 2px solid var(--sitestaffr-teal);
+    outline-offset: 2px;
+}
+.sitestaffr-health-links .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+/* --- Activity rows (approved mockup 3): name, summary, time, Followed up tag.
+   Unread is a small dot, not a tinted card or a "New" block. --- */
+.sitestaffr-recent-calls-widget .sitestaffr-activity-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 0;
+    padding: 12px;
+    border: 0;
+    border-bottom: 1px solid var(--sitestaffr-border-soft);
+    border-radius: var(--sitestaffr-radius);
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+}
+.sitestaffr-recent-calls-widget .sitestaffr-activity-row:hover {
     background: var(--sitestaffr-bg-alt);
     border-color: var(--sitestaffr-border-soft);
+    box-shadow: none;
+    transform: none;
 }
-.sitestaffr-activity-feed .sitestaffr-call-item.sitestaffr-call-unread:hover {
-    background: #fff;
+.sitestaffr-activity-icon {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--sitestaffr-teal-light);
+    color: var(--sitestaffr-teal-dark);
+}
+.sitestaffr-activity-icon .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+.sitestaffr-activity-body {
+    flex: 1;
+    min-width: 0;
+}
+.sitestaffr-activity-line {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--sitestaffr-text);
+}
+.sitestaffr-activity-who {
+    margin-right: 6px;
+    font-weight: 700;
+    color: var(--sitestaffr-teal-ink);
+}
+.sitestaffr-activity-body .sitestaffr-persona-badge {
+    margin-bottom: 4px;
+}
+.sitestaffr-activity-sub {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--sitestaffr-text-muted);
+}
+.sitestaffr-activity-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 8px;
+    border-radius: var(--sitestaffr-radius-pill);
+    background: var(--sitestaffr-teal-light);
+    color: var(--sitestaffr-teal-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+}
+.sitestaffr-activity-tag .dashicons {
+    font-size: 13px;
+    width: 13px;
+    height: 13px;
+    color: var(--sitestaffr-green);
+}
+.sitestaffr-activity-unread {
+    flex: 0 0 8px;
+    width: 8px;
+    height: 8px;
+    margin-top: 12px;
+    border-radius: 50%;
+    background: var(--sitestaffr-teal);
+}
+.sitestaffr-activity-read {
+    flex: 0 0 8px;
+    width: 8px;
+}
+.sitestaffr-activity-dur {
+    padding-top: 3px;
+    font-family: "SF Mono", Monaco, Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--sitestaffr-text-muted);
 }
 
 /* --- Metric tiles are all links now --- */
@@ -4211,3 +4313,7 @@ a.sitestaffr-dash-tile:focus {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* Activity footer link (dashboard round 1, mockup 3). */
+.sitestaffr-activity-more { display: block; padding: 12px; text-align: center; font-size: 13px; color: var(--sitestaffr-teal-dark); text-decoration: none; }
+.sitestaffr-activity-more:hover, .sitestaffr-activity-more:focus { text-decoration: underline; }

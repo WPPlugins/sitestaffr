@@ -40,7 +40,6 @@ class SiteStaffr_Public_Ajax_Router {
 		}
 
 		self::register_route_pair( 'sitestaffr_get_token', $owner, 'ajax_get_token' );
-		self::register_route_pair( 'sitestaffr_get_realtime_session', $owner, 'ajax_get_realtime_session' );
 		self::register_route_pair( 'sitestaffr_webrtc_session', $owner, 'ajax_webrtc_session' );
 		self::register_route_pair( 'sitestaffr_save_conversation', $owner, 'ajax_save_conversation' );
 		self::register_route_pair( 'sitestaffr_finalize_usage', $owner, 'ajax_finalize_usage' );
@@ -108,7 +107,6 @@ class SiteStaffr_Public_Ajax_Router {
 			'save_nonce'     => wp_create_nonce( 'sitestaffr_save_conversation' ),
 			'finalize_nonce' => wp_create_nonce( 'sitestaffr_finalize_usage' ),
 			'webrtc_nonce'   => wp_create_nonce( 'sitestaffr_webrtc_session' ),
-			'realtime_nonce' => wp_create_nonce( 'sitestaffr_realtime_session' ),
 			'chat_nonce'              => wp_create_nonce( 'sitestaffr_chat_message' ),
 			'knowledge_search_nonce' => wp_create_nonce( 'sitestaffr_knowledge_search' ),
 		) );

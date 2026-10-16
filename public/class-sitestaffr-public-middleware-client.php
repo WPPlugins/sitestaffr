@@ -97,17 +97,6 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
-	 * Realtime session middleware path.
-	 *
-	 * @since 0.14.323
-	 *
-	 * @return string
-	 */
-	public static function path_realtime_session() {
-		return '/api/realtime/session';
-	}
-
-	/**
 	 * WebRTC session middleware path.
 	 *
 	 * @since 0.14.323
@@ -273,17 +262,6 @@ class SiteStaffr_Public_Middleware_Client {
 	}
 
 	/**
-	 * Realtime session middleware timeout in seconds.
-	 *
-	 * @since 0.14.323
-	 *
-	 * @return int
-	 */
-	public static function timeout_realtime_session() {
-		return 30;
-	}
-
-	/**
 	 * WebRTC session middleware timeout in seconds.
 	 *
 	 * @since 0.14.323
@@ -362,17 +340,6 @@ class SiteStaffr_Public_Middleware_Client {
 		return array(
 			'Content-Type' => self::content_type_sdp(),
 		);
-	}
-
-	/**
-	 * Realtime-session AJAX log prefix.
-	 *
-	 * @since 0.14.323
-	 *
-	 * @return string
-	 */
-	public static function log_prefix_realtime_session_ajax() {
-		return 'SiteStaffr Realtime Session (AJAX): ';
 	}
 
 	/**
@@ -1519,161 +1486,6 @@ class SiteStaffr_Public_Middleware_Client {
 		} catch ( Exception $exception ) {
 			return false;
 		}
-	}
-
-	/**
-	 * Build the realtime session success payload returned to browser callers.
-	 *
-	 * @since 0.14.323
-	 *
-	 * @param mixed $decoded_body Decoded middleware response body.
-	 * @return mixed
-	 */
-	public static function build_realtime_session_success_payload( $decoded_body ) {
-		return $decoded_body;
-	}
-
-	/**
-	 * Build realtime-session request body in signing-safe key order.
-	 *
-	 * @since 0.14.323
-	 *
-	 * @param string $site_token    Site token.
-	 * @param string $site_url      Site URL.
-	 * @param array  $business_info Business info payload.
-	 * @param string $account_id    Optional account identifier.
-	 * @param string $installation_id Optional installation identifier.
-	 * @return array
-	 */
-	public static function build_realtime_session_request_body( $site_token, $site_url, $business_info, $account_id = '', $installation_id = '' ) {
-		$request_body = array(
-			'site_token'    => $site_token,
-			'site_url'      => $site_url,
-			'business_info' => $business_info,
-		);
-
-		if ( '' !== (string) $account_id ) {
-			$request_body['account_id'] = (string) $account_id;
-		}
-		if ( '' !== (string) $installation_id ) {
-			$request_body['installation_id'] = (string) $installation_id;
-		}
-
-		return $request_body;
-	}
-
-	/**
-	 * Execute realtime-session middleware request and map response branches.
-	 *
-	 * @since 0.14.323
-	 *
-	 * @param string $middleware_url Middleware base URL.
-	 * @param string $payload        Raw JSON payload (already assembled by caller).
-	 * @param string $api_secret     Shared API secret.
-	 * @return array{
-	 *   ok:bool,
-	 *   result:string,
-	 *   status_code:int,
-	 *   success_payload:mixed|null,
-	 *   error_payload:array|null,
-	 *   error_message:string,
-	 *   status_body_for_log:string
-	 * }
-	 */
-	public static function realtime_session_request( $middleware_url, $payload, $api_secret, $allow_recovery = true ) {
-		$endpoint = self::build_middleware_endpoint( $middleware_url, self::path_realtime_session() );
-
-		$normalized_response = self::post_signed_json_with_json_response(
-			$endpoint,
-			$payload,
-			$api_secret,
-			null,
-			'',
-			self::timeout_realtime_session(),
-			self::extra_headers_json()
-		);
-
-		if ( is_wp_error( $normalized_response ) ) {
-			$error_message = self::get_wp_http_error_message( $normalized_response );
-			return array(
-				'ok'                  => false,
-				'result'              => 'request_error',
-				'status_code'         => self::http_502(),
-				'success_payload'     => null,
-				'error_payload'       => self::build_middleware_error_payload(
-					self::msg_failed_to_connect_to_middleware_prefix() . $error_message
-				),
-				'error_message'       => $error_message,
-				'status_body_for_log' => '',
-			);
-		}
-
-		$status_code = $normalized_response['status_code'];
-		$body = $normalized_response['body'];
-		if ( self::http_403() === (int) $status_code ) {
-			$forbidden = self::extract_forbidden_error( $normalized_response['decoded_body'] );
-			if ( null !== $forbidden ) {
-				if ( $allow_recovery && self::is_invalid_auth_signature_message( $forbidden['message'] ) && self::attempt_site_registration_recovery() ) {
-					$retry_secret = self::get_current_api_secret( $api_secret );
-					return self::realtime_session_request( $middleware_url, $payload, $retry_secret, false );
-				}
-
-				return array(
-					'ok'                  => false,
-					'result'              => 'middleware_error',
-					'status_code'         => self::http_403(),
-					'success_payload'     => null,
-					'error_payload'       => self::build_middleware_error_payload(
-						$forbidden['message'],
-						null,
-						array(
-							'error_code' => $forbidden['error_code'],
-						)
-					),
-					'error_message'       => '',
-					'status_body_for_log' => '',
-				);
-			}
-		}
-
-		if ( ! self::is_expected_status( $status_code ) ) {
-			return array(
-				'ok'                  => false,
-				'result'              => 'middleware_error',
-				'status_code'         => (int) $status_code,
-				'success_payload'     => null,
-				'error_payload'       => self::build_middleware_error_payload(
-					self::msg_middleware_error_prefix() . $status_code,
-					$body
-				),
-				'error_message'       => '',
-				'status_body_for_log' => self::get_status_body_for_log( $status_code, $body ),
-			);
-		}
-
-		$data = $normalized_response['decoded_body'];
-		$realtime_json_validation = self::validate_json_payload( $normalized_response['json_error'] );
-		if ( ! $realtime_json_validation['ok'] ) {
-			return array(
-				'ok'                  => false,
-				'result'              => 'invalid_json',
-				'status_code'         => self::http_500(),
-				'success_payload'     => null,
-				'error_payload'       => self::build_middleware_error_payload( self::msg_invalid_middleware_response() ),
-				'error_message'       => '',
-				'status_body_for_log' => '',
-			);
-		}
-
-		return array(
-			'ok'                  => true,
-			'result'              => 'success',
-			'status_code'         => 200,
-			'success_payload'     => self::build_realtime_session_success_payload( $data ),
-			'error_payload'       => null,
-			'error_message'       => '',
-			'status_body_for_log' => '',
-		);
 	}
 
 	/**

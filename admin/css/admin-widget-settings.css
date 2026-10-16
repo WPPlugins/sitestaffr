@@ -1273,7 +1273,9 @@
 .sitestaffr-ws-preset-swatch {
 	width: 28px;
 	height: 28px;
-	background: var(--sitestaffr-teal, #1FB6CC);
+	/* The section's brand color, set on the presets row (#367): the cards stayed teal
+	   after a brand change while the preview and the site followed it. */
+	background: var(--ws-preset-brand, #1FB6CC);
 }
 
 .sitestaffr-ws-preset-swatch--round,
@@ -1295,13 +1297,13 @@
 
 .sitestaffr-ws-preset-swatch--gradient {
 	border-radius: 50%;
-	background: linear-gradient(135deg, var(--sitestaffr-teal, #1FB6CC) 0%, var(--sitestaffr-green, #10B981) 100%);
+	background: linear-gradient(135deg, var(--ws-preset-brand, #1FB6CC) 0%, var(--sitestaffr-green, #10B981) 100%);
 }
 
 .sitestaffr-ws-preset-swatch--outline {
 	border-radius: 50%;
 	background: #fff;
-	border: 2px solid var(--sitestaffr-teal, #1FB6CC);
+	border: 2px solid var(--ws-preset-brand, #1FB6CC);
 }
 
 .sitestaffr-ws-presets-side {
@@ -1529,10 +1531,10 @@
 	   small lie the owner only finds after clicking it. */
 	border-radius: 10px 10px 10px 0;
 	background: #0b1a24;
-	border: 2px solid var(--sitestaffr-teal, #1FB6CC);
+	border: 2px solid var(--ws-preset-brand, #1FB6CC);
 	box-shadow:
-		0 0 6px 1px rgba(31, 182, 204, 0.55),
-		inset 0 0 6px rgba(31, 182, 204, 0.45);
+		0 0 6px 1px color-mix(in srgb, var(--ws-preset-brand, #1FB6CC) 55%, transparent),
+		inset 0 0 6px color-mix(in srgb, var(--ws-preset-brand, #1FB6CC) 45%, transparent);
 }
 
 /* Glow strength: a range plus its live value. The number is not editable on its
@@ -2333,24 +2335,24 @@
 .sitestaffr-ws-chat-preset-swatch i:first-child {
 	height: 14px;
 	margin: 0 0 2px;
-	background: #1FB6CC;
+	background: var(--ws-preset-brand, #1FB6CC);
 }
 
 .sitestaffr-ws-chat-preset-swatch i:last-child {
 	width: 45%;
 	margin-left: auto;
-	background: #1FB6CC;
+	background: var(--ws-preset-brand, #1FB6CC);
 }
 
 .sitestaffr-ws-chat-preset-swatch--signature { border-radius: 8px; }
 .sitestaffr-ws-chat-preset-swatch--signature i:not(:first-child) { border-radius: 3px; }
 
 .sitestaffr-ws-chat-preset-swatch--refined { border-radius: 0; background: #fbf9f7; }
-.sitestaffr-ws-chat-preset-swatch--refined i:first-child { background: transparent; border-bottom: 1px solid #1FB6CC; }
-.sitestaffr-ws-chat-preset-swatch--refined i:nth-child(2) { background: transparent; border-left: 2px solid #1FB6CC; }
+.sitestaffr-ws-chat-preset-swatch--refined i:first-child { background: transparent; border-bottom: 1px solid var(--ws-preset-brand, #1FB6CC); }
+.sitestaffr-ws-chat-preset-swatch--refined i:nth-child(2) { background: transparent; border-left: 2px solid var(--ws-preset-brand, #1FB6CC); }
 .sitestaffr-ws-chat-preset-swatch--refined i:last-child { background: #fff; border: 1px solid #d7dbe0; }
 
-.sitestaffr-ws-chat-preset-swatch--wash { border-radius: 8px; background: #dcf2f5; }
+.sitestaffr-ws-chat-preset-swatch--wash { border-radius: 8px; background: color-mix(in srgb, var(--ws-preset-brand, #1FB6CC) 16%, #fff); }
 .sitestaffr-ws-chat-preset-swatch--wash i:nth-child(2) { background: #fff; border-radius: 3px; }
 .sitestaffr-ws-chat-preset-swatch--wash i:last-child { border-radius: 3px; }
 
@@ -2374,7 +2376,7 @@
 .sitestaffr-ws-chat-preset-swatch--airy i:not(:first-child) { border-radius: 4px; }
 
 .sitestaffr-ws-chat-preset-swatch--bold { border-radius: 9px; }
-.sitestaffr-ws-chat-preset-swatch--bold i:first-child { height: 20px; background: linear-gradient(160deg, #1FB6CC, #127584); }
+.sitestaffr-ws-chat-preset-swatch--bold i:first-child { height: 20px; background: linear-gradient(160deg, var(--ws-preset-brand, #1FB6CC), color-mix(in srgb, var(--ws-preset-brand, #1FB6CC) 60%, #000)); }
 .sitestaffr-ws-chat-preset-swatch--bold i:not(:first-child) { border-radius: 3px; }
 
 /* The button preview shows the button at its real size, so it gets the same room as the

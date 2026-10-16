@@ -109,7 +109,6 @@ return array(
 	'public/modules/class-sitestaffr-widget-finalize-usage-handler.php',
 	'public/modules/class-sitestaffr-widget-is-rendered-handler.php',
 	'public/modules/class-sitestaffr-widget-module-loader.php',
-	'public/modules/class-sitestaffr-widget-realtime-session-handler.php',
 	'public/modules/class-sitestaffr-widget-render-handler.php',
 	'public/modules/class-sitestaffr-widget-settings-provider.php',
 	'public/modules/class-sitestaffr-widget-token-handler.php',

@@ -46,6 +46,10 @@
 		// "Use my brand color" (Settings → Brand)
 		initBrandFollow();
 
+		// Preset cards in the section's brand color
+		syncPresetSwatches('fixed');
+		syncPresetSwatches('button');
+
 		// Preview backdrop toggle (light / dark / custom)
 		initPreviewBackdrops();
 
@@ -370,13 +374,10 @@
 			// Explicit 0/1 — an unticked checkbox posts nothing, and "absent" would read as
 			// "unchanged" on the server rather than "off".
 			//
-			// ⚠️ The control is not always on screen — Task 2 moved it off the Button tab, and
-			// Task 3 puts it back. `.is(':checked')` on an empty jQuery set is falsy, so reading
-			// it unconditionally posted 0 on every save while it was gone, silently clearing the
-			// stored value on the next edit of anything else. Fall back to the stored record.
-			start_in_collection: $('#sitestaffr_button_start_collecting').length
-				? ($('#sitestaffr_button_start_collecting').is(':checked') ? 1 : 0)
-				: (record.start_in_collection ? 1 : 0),
+			// ⚠️ From the record, never from a control. The checkbox is gone (#369: an attached
+			// form always opens on its first question, so it did nothing), and reading a missing
+			// control posts 0 on every save, silently clearing a pre-Forms button's stored value.
+			start_in_collection: record.start_in_collection ? 1 : 0,
 			greeting: $('#sitestaffr_button_greeting').val() || ''
 		};
 	}
@@ -904,11 +905,8 @@
 			.prop('hidden', !others);
 
 		$('#sitestaffr-btn-form-edit').prop('hidden', !record);
-		// With no form attached the checkbox has nothing to mean, so it is not on screen — and
-		// it must not keep posting 1 for a button that no longer collects anything.
-		$('#sitestaffr-btn-start-row').prop('hidden', !record);
+		// A button with no form must not keep posting 1 for a form it no longer has.
 		if (!record) {
-			$('#sitestaffr_button_start_collecting').prop('checked', false);
 			if (buttonRecords[currentButtonKey]) {
 				buttonRecords[currentButtonKey].start_in_collection = false;
 			}
@@ -943,7 +941,6 @@
 				// question of a form it no longer has.
 				buttonRecords[currentButtonKey].form = '';
 				buttonRecords[currentButtonKey].start_in_collection = false;
-				$('#sitestaffr_button_start_collecting').prop('checked', false);
 				recomputeFormUsage();
 				renderFormPicker();
 				updateButtonFormRow();
@@ -1186,7 +1183,6 @@
 		// Refill from the record being opened. A control that is not refilled keeps whatever the
 		// LAST button left in it and then saves that here — the defect behind "a preset saved
 		// its style to the other button" (1.49.1).
-		$('#sitestaffr_button_start_collecting').prop('checked', !!record.start_in_collection);
 		$('#sitestaffr_button_greeting').val(record.greeting || '');
 		growToFit(document.getElementById('sitestaffr_button_greeting'));
 
@@ -2226,10 +2222,9 @@
 			growToFit(document.getElementById('sitestaffr_button_greeting'));
 		});
 
-		$('#sitestaffr_button_start_collecting, #sitestaffr_button_greeting').on('change input', function() {
+		$('#sitestaffr_button_greeting').on('change input', function() {
 			var record = buttonRecords[currentButtonKey];
 			if (record) {
-				record.start_in_collection = $('#sitestaffr_button_start_collecting').is(':checked');
 				record.greeting = $('#sitestaffr_button_greeting').val();
 			}
 			markSectionDirty(this);
@@ -2658,11 +2653,13 @@
 
 		// Show Neon against a dark backdrop when it is picked. Preview-only, and a
 		// hint rather than a rule — the owner can move the backdrop back, and the
-		// preset works fine on a light background once they recolor it.
+		// preset works fine on a light background once they recolor it. Leaving Neon
+		// takes the hint back (#367): the preview stayed dark for every later preset.
+		// A backdrop the owner picked themselves stays.
 		if (preset.neon) {
-			$('#' + section + '_preset').closest('.sitestaffr-ws-section')
-				.find('.sitestaffr-ws-preview-col .sitestaffr-ws-backdrop-btn[data-backdrop="dark"]')
-				.first().trigger('click');
+			setNeonBackdrop(section, true);
+		} else if ((WS_PRESETS[section] || {})[previous] && WS_PRESETS[section][previous].neon) {
+			setNeonBackdrop(section, false);
 		}
 		$('.sitestaffr-ws-reset-preset[data-preset-section="' + section + '"]').prop('disabled', false);
 
@@ -2673,6 +2670,16 @@
 		var $preview = $(previewId);
 		$preview.addClass('sitestaffr-ws-preview-animate');
 		setTimeout(function() { $preview.removeClass('sitestaffr-ws-preview-animate'); }, 450);
+	}
+
+	/**
+	 * Draw a section's preset cards in its brand color (#367). They were always teal, so
+	 * after a brand change the cards disagreed with the preview right beside them.
+	 */
+	function syncPresetSwatches(section) {
+		var color = String($('#' + section + '_brand_color').val() || '');
+		if (!/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)) return;
+		$('.sitestaffr-ws-presets[data-preset-section="' + section + '"]').css('--ws-preset-brand', color);
 	}
 
 	function initPresets() {
@@ -2703,16 +2710,34 @@
 	// PREVIEW BACKDROPS — light / dark / custom, per preview column.
 	// =========================================================================
 
+	function showBackdrop($btn) {
+		var $col = $btn.closest('.sitestaffr-ws-preview-col');
+		$btn.addClass('is-active').siblings('.sitestaffr-ws-backdrop-btn').removeClass('is-active');
+		$col.toggleClass('is-dark-backdrop', $btn.data('backdrop') === 'dark');
+		$col.css('--ws-backdrop', '');
+	}
+
+	/**
+	 * Neon's dark-backdrop hint: on puts a section's preview on Dark and remembers that
+	 * Neon did it; off puts it back on Light, but only while the hint is still the one
+	 * showing. Any backdrop the owner picks clears the flag, so theirs is never undone.
+	 */
+	function setNeonBackdrop(section, on) {
+		var $col = $('#' + section + '_preset').closest('.sitestaffr-ws-section').find('.sitestaffr-ws-preview-col').first();
+		if (!on && !$col.data('neon-backdrop')) return;
+		showBackdrop($col.find('.sitestaffr-ws-backdrop-btn[data-backdrop="' + (on ? 'dark' : 'light') + '"]').first());
+		$col.data('neon-backdrop', on);
+	}
+
 	function initPreviewBackdrops() {
 		$('.sitestaffr-ws-backdrop-btn').on('click', function() {
-			var $col = $(this).closest('.sitestaffr-ws-preview-col');
-			$(this).addClass('is-active').siblings('.sitestaffr-ws-backdrop-btn').removeClass('is-active');
-			$col.toggleClass('is-dark-backdrop', $(this).data('backdrop') === 'dark');
-			$col.css('--ws-backdrop', '');
+			showBackdrop($(this));
+			$(this).closest('.sitestaffr-ws-preview-col').data('neon-backdrop', false);
 		});
 
 		$('.sitestaffr-ws-backdrop-color').on('input change', function() {
 			var $col = $(this).closest('.sitestaffr-ws-preview-col');
+			$col.data('neon-backdrop', false);
 			$col.removeClass('is-dark-backdrop');
 			$col.find('.sitestaffr-ws-backdrop-btn').removeClass('is-active');
 			$col.css('--ws-backdrop', $(this).val());
@@ -2726,10 +2751,7 @@
 		// the page the widget ships on, and a Neon widget whose background the owner
 		// has since set to something light is perfectly valid.
 		['fixed', 'button'].forEach(function(section) {
-			if (!isNeonPreset(section)) return;
-			$('#' + section + '_preset').closest('.sitestaffr-ws-section')
-				.find('.sitestaffr-ws-preview-col .sitestaffr-ws-backdrop-btn[data-backdrop="dark"]')
-				.first().trigger('click');
+			if (isNeonPreset(section)) setNeonBackdrop(section, true);
 		});
 	}
 
@@ -2780,6 +2802,7 @@
 					// Brand color fans out across the section's color fields.
 					if ($(event.target).hasClass('sitestaffr-ws-brand-color') && ui && ui.color) {
 						applyBrandColor($(event.target).data('brand-section'), ui.color.toString());
+						syncPresetSwatches($(event.target).data('brand-section'));
 					}
 					markSectionDirty(event.target);
 					// iris commits through .val(), which fires nothing the chat preview
@@ -3002,6 +3025,29 @@
 	}
 
 	/**
+	 * SiteStaffr_Widget_Settings_Provider::neon_ink() (#334): dark or light by the WCAG
+	 * crossover, the skin's tinted tone where it clears 4.5:1 (exact sRGB), else pure.
+	 */
+	function neonInk(surface) {
+		var exact = function(hex) {
+			var c = hexToRgbTriplet(hex).split(', ').map(function(v) {
+				v /= 255;
+				return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+			});
+			return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+		};
+		var ratio = function(a, b) {
+			var x = exact(a), y = exact(b);
+			return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+		};
+
+		if (relativeLuminance(surface) > 0.179) {
+			return ratio(surface, '#0B1A24') >= 4.5 ? '#0B1A24' : '#000000';
+		}
+		return ratio(surface, '#EEF7FA') >= 4.5 ? '#EEF7FA' : '#FFFFFF';
+	}
+
+	/**
 	 * The launcher tooltip's colors, as the front end paints them (#318): the brand
 	 * accent (the background, or under a light background the glow, then border) with
 	 * black or white text by WCAG luminance; under Neon, the surface and its ink.
@@ -3019,7 +3065,7 @@
 		if (neon) {
 			return {
 				bg: background,
-				ink: light(background) ? '#0B1A24' : '#EEF7FA',
+				ink: neonInk(background),
 				border: '1px solid rgba(' + hexToRgbTriplet(glow) + ', 0.35)'
 			};
 		}

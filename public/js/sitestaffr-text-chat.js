@@ -47,6 +47,7 @@
 	 * @param {Function} callbacks.onMessage        - (role: string, text: string)
 	 * @param {Function} callbacks.onFieldUpdate    - (field: string, value: string)
 	 * @param {Function} callbacks.onEndSession     - (reason: string)
+	 * @param {Function} [callbacks.onFarewell]     - () the agent said goodbye this turn; called after the turn is shown
 	 * @param {Function} callbacks.onError          - (message: string)
 	 */
 	function SiteStaffrTextChat(config, callbacks) {
@@ -173,6 +174,7 @@
 		}
 
 		this.sending = true;
+		this._farewellThisTurn = false;
 		this._resetInactivityTimer();
 
 		// Add visitor message to transcript (skip empty greeting trigger)
@@ -444,6 +446,19 @@
 			console.error('SiteStaffrTextChat: stream completed with no content');
 		}
 
+		// Only after a turn that showed its goodbye: a stream that closed empty has just told the
+		// visitor to send it again, and a finish screen under that would contradict it.
+		if (this._farewellThisTurn) {
+			this._farewellThisTurn = false;
+			if (fullText && this.callbacks.onFarewell) {
+				try {
+					this.callbacks.onFarewell();
+				} catch (err) {
+					console.error('SiteStaffrTextChat: widget error showing the farewell', err);
+				}
+			}
+		}
+
 		this._resetInactivityTimer();
 	};
 
@@ -504,7 +519,13 @@
 					}
 				}
 			}
-		} else if (name === 'begin_contact_collection' || name === 'begin_answering' || name === 'begin_farewell'
+		} else if (name === 'begin_farewell') {
+			// The agent is saying goodbye. Held until the end of the turn so the widget acts on it
+			// AFTER the goodbye is on screen: the middleware can send this before the goodbye text.
+			// #369: text chat ignored it, so a visitor who finished a form by text never saw the
+			// form's finish screen, which voice shows on end_session.
+			this._farewellThisTurn = true;
+		} else if (name === 'begin_contact_collection' || name === 'begin_answering'
 			|| name === 'decline_contact_field') {
 			// Lifecycle transitions and declines are handled server-side (routes/chat.js
 			// keeps declinedFields on the session record) — no client action needed. Voice

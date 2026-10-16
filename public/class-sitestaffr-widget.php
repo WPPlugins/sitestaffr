@@ -49,10 +49,8 @@ class SiteStaffr_Widget {
 	 * @since    0.11.75
 	 */
 	public function __construct() {
-		// Register shortcode
 		add_shortcode( 'sitestaffr_widget', array( $this, 'render_widget' ) );
 
-		// Auto-display fixed widget on all frontend pages via wp_footer
 		if ( ! is_admin() ) {
 			add_action( 'wp_footer', array( $this, 'maybe_auto_display' ) );
 		}
@@ -97,27 +95,25 @@ class SiteStaffr_Widget {
 	 * @return   string    API secret for HMAC signing.
 	 */
 	private function get_api_secret() {
-		// Try per-site secret first (v0.13.72+)
 		$site_api_secret = get_option( 'sitestaffr_site_api_secret' );
 		if ( ! empty( $site_api_secret ) ) {
 			return $site_api_secret;
 		}
 
-		// Fall back to global secret (backward compatibility)
+		// Global secret: backward compatibility.
 		$global_api_secret = get_option( 'sitestaffr_api_secret' );
 		if ( ! empty( $global_api_secret ) ) {
 			return $global_api_secret;
 		}
 
-		// No secret available (should not happen after activation)
+		// Should not happen after activation.
 		return '';
 	}
 
 	/**
 	 * Build runtime custom instructions passed to middleware for Realtime sessions.
 	 *
-	 * Adds non-negotiable caller-name handling rules while preserving business-provided
-	 * custom instructions from plugin settings.
+	 * Returns the business-provided custom instructions from plugin settings.
 	 *
 	 * @since 0.13.85
 	 * @param array $saved_settings Plugin settings array.
@@ -162,8 +158,6 @@ class SiteStaffr_Widget {
 	/**
 	 * Enqueue widget assets (CSS and JavaScript).
 	 *
-	 * Enqueues styles and scripts required for widget functionality.
-	 *
 	 * @since    0.11.75
 	 */
 	private function enqueue_assets( $mode = 'voice', $sounds_enabled = true ) {
@@ -171,7 +165,6 @@ class SiteStaffr_Widget {
 			SiteStaffr_Billing_State::maybe_refresh_cache( false );
 		}
 
-		// Enqueue widget CSS
 		wp_enqueue_style(
 			'sitestaffr-widget',
 			SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-widget.css',
@@ -180,7 +173,6 @@ class SiteStaffr_Widget {
 			'all'
 		);
 
-		// Enqueue SiteStaffr Core (shared logic)
 		wp_enqueue_script(
 			'sitestaffr-core',
 			SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-core.js',
@@ -189,7 +181,6 @@ class SiteStaffr_Widget {
 			true
 		);
 
-		// Enqueue knowledge search module (voice RAG relay).
 		wp_enqueue_script(
 			'sitestaffr-knowledge-search',
 			SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-knowledge-search.js',
@@ -198,7 +189,6 @@ class SiteStaffr_Widget {
 			true
 		);
 
-		// Enqueue widget JavaScript (UI wrapper)
 		wp_enqueue_script(
 			'sitestaffr-widget',
 			SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-widget.js',
@@ -207,10 +197,8 @@ class SiteStaffr_Widget {
 			true
 		);
 
-		// Load settings once for data we need below.
 		$settings = get_option( 'sitestaffr_settings', array() );
 
-		// Pass PHP data to JavaScript
 		wp_localize_script(
 			'sitestaffr-widget',
 			'sitestaffr_widget_data',
@@ -222,7 +210,6 @@ class SiteStaffr_Widget {
 				'save_nonce'       => wp_create_nonce( 'sitestaffr_save_conversation' ),
 				'finalize_nonce'   => wp_create_nonce( 'sitestaffr_finalize_usage' ),
 				'webrtc_nonce'     => wp_create_nonce( 'sitestaffr_webrtc_session' ),
-				'realtime_nonce'   => wp_create_nonce( 'sitestaffr_realtime_session' ),
 				'chat_nonce'              => wp_create_nonce( 'sitestaffr_chat_message' ),
 				'knowledge_search_nonce' => wp_create_nonce( 'sitestaffr_knowledge_search' ),
 				'chat_greeting'          => self::get_chat_greeting(),
@@ -243,7 +230,7 @@ class SiteStaffr_Widget {
 			)
 		);
 
-		// Enqueue chat panel assets for text/both modes, or when plan is inactive (contact form fallback needs them)
+		// Also needed when the plan is inactive: the contact form fallback uses them.
 		$needs_chat_assets = in_array( $mode, array( 'text', 'both' ), true )
 			|| ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() );
 		if ( $needs_chat_assets ) {
@@ -253,9 +240,8 @@ class SiteStaffr_Widget {
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
-		// Neon skin after the launcher stylesheet, whose tokens it overrides. It styles
-		// the launcher only, never the chat window (#331). Only shipped when the site
-		// has actually turned it on; a light-background site never pays for the bytes.
+		// Neon skin after the launcher stylesheet, whose tokens it overrides. It styles the
+		// launcher only, never the chat window. Only enqueued when the site turned it on.
 		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
 		if ( SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $widget_settings, 'fixed' ) ) {
 			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', array( 'sitestaffr-widget' ), SITESTAFFR_VERSION );
@@ -341,7 +327,6 @@ class SiteStaffr_Widget {
 				$svg_file = SITESTAFFR_PLUGIN_DIR . 'assets/images/sitestaffr-icon.svg';
 				if ( file_exists( $svg_file ) ) {
 					$svg_content = file_get_contents( $svg_file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file
-					// Replace the outer SVG tag with our standardized attributes
 					$svg_content = preg_replace(
 						'/<svg[^>]*>/',
 						'<svg class="sitestaffr-icon sitestaffr-icon-phone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="74 104 412 412" fill="currentColor" stroke="none" aria-hidden="true">',
@@ -362,12 +347,8 @@ class SiteStaffr_Widget {
 	/**
 	 * AJAX handler for token generation.
 	 *
-	 * Generates a fresh JWT token for WebSocket authentication.
-	 * Uses admin-ajax.php instead of REST API for better compatibility
-	 * with caching plugins and security plugins.
-	 *
-	 * Protected with multiple security layers: nonce verification, honeypot,
-	 * rate limiting, and pattern detection to prevent bot attacks.
+	 * Uses admin-ajax.php rather than REST for compatibility with caching and security
+	 * plugins. Protected by nonce verification, honeypot, rate limiting and pattern detection.
 	 *
 	 * @since    0.12.15
 	 * @since    0.13.55 Added nonce verification, honeypot, global rate limit, and pattern detection.
@@ -377,37 +358,10 @@ class SiteStaffr_Widget {
 	}
 
 	/**
-	 * AJAX handler for getting Realtime API session with HMAC authentication.
-	 *
-	 * This endpoint proxies the request to middleware with proper HMAC signature
-	 * to avoid exposing the API secret to the browser.
-	 *
-	 * Includes business info in request to eliminate middleware → WordPress callback.
-	 *
-	 * @since    0.13.2
-	 * @return   void
-	 */
-	public function ajax_get_realtime_session() {
-		return SiteStaffr_Widget_Realtime_Session_Handler::ajax_get_realtime_session(
-			$this,
-			$this->get_client_ip(),
-			function() {
-				return $this->get_api_secret();
-			},
-			function( $saved_settings ) {
-				return $this->get_realtime_custom_instructions( $saved_settings );
-			},
-			function( $business_info ) {
-				return SiteStaffr_Business_Enrichment::enrich_business_info( $business_info );
-			}
-		);
-	}
-
-	/**
 	 * AJAX handler for WebRTC SDP exchange.
 	 *
-	 * Proxies SDP offer/answer to middleware with HMAC authentication.
-	 * Browser cannot call middleware directly due to HMAC signature requirement.
+	 * Proxies the SDP offer/answer to middleware; the browser cannot call it directly because
+	 * of the HMAC signature requirement.
 	 *
 	 * @since 0.13.22
 	 * @return void
@@ -431,13 +385,10 @@ class SiteStaffr_Widget {
 	/**
 	 * Get client IP address.
 	 *
-	 * Checks common headers for real IP when behind proxy/CDN.
-	 *
 	 * @since    0.12.15
 	 * @return   string    Client IP address.
 	 */
 	private function get_client_ip() {
-		// Check common headers for real IP (when behind proxy/CDN)
 		$headers = array(
 			'HTTP_CF_CONNECTING_IP', // Cloudflare
 			'HTTP_X_FORWARDED_FOR',  // Standard proxy header
@@ -449,7 +400,7 @@ class SiteStaffr_Widget {
 			if ( ! empty( $_SERVER[ $header ] ) ) {
 				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized below
 				$ip = sanitize_text_field( wp_unslash( $_SERVER[ $header ] ) );
-				// If X-Forwarded-For contains multiple IPs, use the first one
+				// X-Forwarded-For can hold several IPs; the first is the client.
 				if ( strpos( $ip, ',' ) !== false ) {
 					$ips = explode( ',', $ip );
 					$ip = trim( $ips[0] );
@@ -458,14 +409,13 @@ class SiteStaffr_Widget {
 			}
 		}
 
-		return '0.0.0.0'; // Fallback
+		return '0.0.0.0';
 	}
 
 	/**
 	 * AJAX handler for saving conversation transcript.
 	 *
-	 * Saves full WebRTC conversation to database (call record + transcript turns).
-	 * Called by browser when conversation ends.
+	 * Called by the browser when the conversation ends.
 	 *
 	 * @since 0.13.49
 	 * @return void

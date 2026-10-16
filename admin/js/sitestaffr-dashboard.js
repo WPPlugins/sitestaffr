@@ -1,7 +1,7 @@
 /**
  * SiteStaffr Dashboard Page JavaScript
  *
- * Handles the "Needs your attention" section toggle, inline mark-as-read,
+ * Handles the Follow-ups "Followed up" button and its Undo note,
  * conversation row navigation, and the plan alert banner dismiss.
  *
  * Data provided via wp_localize_script as window.sitestaffrDashboardData.
@@ -22,38 +22,14 @@
     $(document).ready(function() {
 
         // ====================================================================
-        // NEEDS YOUR ATTENTION - Section toggle (state persists per browser)
+        // NEEDS YOUR ATTENTION - Follow-ups are always open
         // ====================================================================
 
         var $newCallsSection = $('#sitestaffr-new-calls-section');
-        var $toggleButton    = $('.sitestaffr-toggle-new-calls');
-        var $content         = $('#sitestaffr-new-calls-content');
 
-        var storageKey  = 'sitestaffr_new_calls_expanded';
-        var hasNewCalls = $newCallsSection.hasClass('has-new-calls');
-        var savedState  = localStorage.getItem(storageKey);
-        var isExpanded  = savedState !== null ? (savedState === 'true') : hasNewCalls;
-
-        function applyToggleState(expanded, animate) {
-            if (expanded) {
-                if (animate) { $content.slideDown(300); } else { $content.show(); }
-            } else {
-                if (animate) { $content.slideUp(300); } else { $content.hide(); }
-            }
-            $toggleButton.attr('aria-expanded', expanded ? 'true' : 'false');
-            $toggleButton.find('.dashicons')
-                .toggleClass('dashicons-arrow-up-alt2', expanded)
-                .toggleClass('dashicons-arrow-down-alt2', !expanded);
-        }
-
-        applyToggleState(isExpanded, false);
-
-        $('.sitestaffr-new-calls-header').on('click', function(e) {
-            e.preventDefault();
-            var expanding = $content.is(':hidden');
-            applyToggleState(expanding, true);
-            localStorage.setItem(storageKey, expanding ? 'true' : 'false');
-        });
+        // Follow-ups can no longer be collapsed. Drop the old per-browser flag so it
+        // cannot linger.
+        try { localStorage.removeItem('sitestaffr_new_calls_expanded'); } catch (e) {}
 
         // ====================================================================
         // PLAN ALERT BANNER DISMISS
@@ -132,6 +108,14 @@
             }
         }
 
+        // Keeps the header count in step with the slips still showing; at zero the
+        // count badge is hidden by CSS (.is-clear).
+        function refreshFollowUpCount() {
+            var remaining = $('.sitestaffr-attention-list .sitestaffr-slip:visible').length;
+            $('.sitestaffr-new-calls-count').text(remaining);
+            $newCallsSection.toggleClass('is-clear', remaining === 0);
+        }
+
         $(document).on('click', '.sitestaffr-attention-mark-read', function(e) {
             e.preventDefault();
             e.stopPropagation();
@@ -156,22 +140,46 @@
                         $button.prop('disabled', false);
                         return;
                     }
-                    $row.remove();
+                    // Leave a one-line note with Undo instead of removing the slip.
+                    // The note stays until the owner leaves the page; the server
+                    // renders the clear bar on the next load.
+                    var name  = $row.data('lead-name') || d.i18n.thisLead;
+                    var parts = d.i18n.markedFollowedUp.split('%s');
+                    var $text = $('<span></span>')
+                        .append(document.createTextNode(parts[0]))
+                        .append($('<strong></strong>').text(name))
+                        .append(document.createTextNode(parts.slice(1).join('%s')));
+                    var $note = $('<div class="sitestaffr-undo-note" role="status"></div>');
+                    $note.append('<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>');
+                    $note.append($text);
+                    $note.append($('<button type="button" class="sitestaffr-undo-followed-up"></button>')
+                        .append('<span class="dashicons dashicons-undo" aria-hidden="true"></span>')
+                        .append(document.createTextNode(d.i18n.undo)));
+                    $row.hide().after($note);
+                    $button.prop('disabled', false);
+                    refreshFollowUpCount();
 
-                    var remaining = $('.sitestaffr-attention-list .sitestaffr-slip').length;
-                    if (remaining > 0) {
-                        $('.sitestaffr-new-calls-count').text(remaining);
-                        return;
-                    }
-                    // Last follow-up handled — collapse the whole widget into the
-                    // slim "clear" bar (matches the server-rendered empty state).
-                    $newCallsSection.replaceWith(
-                        '<div class="sitestaffr-followups-clear" id="sitestaffr-new-calls-section">' +
-                        '<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>' +
-                        '<span class="sitestaffr-followups-clear-text">' +
-                        '<strong>' + d.i18n.allCaughtUp + '</strong> ' + d.i18n.noNewConversations +
-                        '</span></div>'
-                    );
+                    $note.find('.sitestaffr-undo-followed-up').on('click', function() {
+                        var $undo = $(this).prop('disabled', true);
+                        $.post(ajaxurl, {
+                            action: 'sitestaffr_mark_call_handled',
+                            call_id: callId,
+                            handled: 0,
+                            nonce: d.nonces.ajax
+                        }).done(function(res) {
+                            if (res && res.success) {
+                                $note.remove();
+                                $row.show();
+                                refreshFollowUpCount();
+                            } else {
+                                showError(d.i18n.undoError);
+                                $undo.prop('disabled', false);
+                            }
+                        }).fail(function() {
+                            showError(d.i18n.undoError);
+                            $undo.prop('disabled', false);
+                        });
+                    });
                 },
                 error: function() {
                     showError(d.i18n.connectionError);

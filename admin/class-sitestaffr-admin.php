@@ -1576,7 +1576,7 @@ class SiteStaffr_Admin {
                         'ci_delete_confirm' => __( 'Delete this instruction? It is removed from every button that inherits it.', 'sitestaffr' ),
                         // Guided Forms.
                         'form_new'         => __( 'Build a new form…', 'sitestaffr' ),
-                        'form_no_fields'   => __( 'No questions yet. Add one and the agent will start asking for it — no instructions needed.', 'sitestaffr' ),
+                        'form_no_fields'   => __( 'No questions yet. Add one and the agent starts asking for it. No instructions needed.', 'sitestaffr' ),
                         'form_required'    => __( 'Required', 'sitestaffr' ),
                         'form_optional'    => __( 'Optional', 'sitestaffr' ),
                         'form_delete_field' => __( 'Remove this question from the form?', 'sitestaffr' ),
@@ -1597,7 +1597,7 @@ class SiteStaffr_Admin {
                         'form_empty_title'   => __( 'No forms yet', 'sitestaffr' ),
                         'form_empty_body'    => __( 'A form is a set of questions your agent asks. Pick the questions and it handles how to ask them.', 'sitestaffr' ),
                         'form_will_ask'    => __( 'The agent opens with:', 'sitestaffr' ),
-                        'form_busy'        => __( 'Still working on the previous action — try again in a moment.', 'sitestaffr' ),
+                        'form_busy'        => __( 'Still working on the previous action. Try again in a moment.', 'sitestaffr' ),
                         'form_reorder'     => __( 'Drag to reorder, or use the arrow keys', 'sitestaffr' ),
                     ),
                     // The business instructions are edited in a dialog on this screen, through the
@@ -1784,8 +1784,13 @@ class SiteStaffr_Admin {
                     'i18n'   => array(
                         'errorMarkRead'      => __( 'Error updating the conversation. Please try again.', 'sitestaffr' ),
                         'connectionError'    => __( 'Connection error. Please try again.', 'sitestaffr' ),
+                        /* translators: %s: the lead's name */
+                        'markedFollowedUp'   => __( '%s marked as followed up.', 'sitestaffr' ),
+                        'undo'               => __( 'Undo', 'sitestaffr' ),
+                        'undoError'          => __( 'We could not undo that. Please refresh the page and try again.', 'sitestaffr' ),
+                        'thisLead'           => __( 'This lead', 'sitestaffr' ),
                         'allCaughtUp'        => __( 'No follow-ups waiting.', 'sitestaffr' ),
-                        'noNewConversations' => __( 'Your agent has the desk — every visitor who left a message has been handled.', 'sitestaffr' ),
+                        'noNewConversations' => __( 'Your agent has the desk. Everyone who left a message has been handled.', 'sitestaffr' ),
                     ),
                 ) );
 
@@ -2748,11 +2753,18 @@ class SiteStaffr_Admin {
         </div>
         <?php
         // Core adds the X (.notice-dismiss) after load and only hides the notice; this
-        // records the close. On `common`, which every admin page prints in the footer.
-        wp_add_inline_script(
-            'common',
-            'jQuery(document).on("click","#sitestaffr-voice-exhausted-notice .notice-dismiss",function(){jQuery.post(ajaxurl,{action:"sitestaffr_dismiss_voice_exhausted_notice",nonce:' . wp_json_encode( wp_create_nonce( 'sitestaffr_voice_notice_dismiss' ) ) . '});});'
+        // records the close. Enqueued here (after the head has printed), so it lands in the footer.
+        wp_enqueue_script(
+            $this->plugin_name . '-voice-notice',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-voice-notice.js',
+            array( 'jquery' ),
+            self::asset_version( 'admin/js/sitestaffr-voice-notice.js' ),
+            true
         );
+        wp_localize_script( $this->plugin_name . '-voice-notice', 'sitestaffrVoiceNotice', array(
+            'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+            'nonce'   => wp_create_nonce( 'sitestaffr_voice_notice_dismiss' ),
+        ) );
     }
 
     /**

@@ -33,10 +33,11 @@ $sitestaffr_chat_title  = SiteStaffr_Widget_Settings_Provider::chat_title();
 $sitestaffr_chat_brand  = SiteStaffr_Widget_Settings_Provider::chat_brand();
 
 $sitestaffr_chat_presets = array(
-	'refined'   => array( __( 'Refined', 'sitestaffr' ), __( 'Quiet. Fits upscale sites.', 'sitestaffr' ) ),
+	// Each line says what the preset looks like, never who it suits (Mario, 2026-10-10, #367).
+	'refined'   => array( __( 'Refined', 'sitestaffr' ), __( 'Light header, square corners, your site\'s font.', 'sitestaffr' ) ),
 	'signature' => array( __( 'Signature', 'sitestaffr' ), __( 'Brand-colored header.', 'sitestaffr' ) ),
 	'wash'      => array( __( 'Brand wash', 'sitestaffr' ), __( 'Your brand color throughout.', 'sitestaffr' ) ),
-	'airy'      => array( __( 'Airy', 'sitestaffr' ), __( 'Light, like an app.', 'sitestaffr' ) ),
+	'airy'      => array( __( 'Airy', 'sitestaffr' ), __( 'White, with extra-round corners.', 'sitestaffr' ) ),
 	'bold'      => array( __( 'Bold', 'sitestaffr' ), __( 'Large brand header.', 'sitestaffr' ) ),
 );
 
@@ -126,7 +127,7 @@ $sitestaffr_chat_selects = array(
 // Which "Custom color" choice each picker belongs to, so it shows only while chosen.
 $sitestaffr_chat_customs = wp_list_pluck( SiteStaffr_Widget_Settings_Provider::CHAT_CUSTOM_COLORS, 0 );
 
-$sitestaffr_chat_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attrs( $settings );
+$sitestaffr_chat_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( (array) $settings );
 // The preview is not body-appended, so it is handed the brand the way SiteStaffrChatStyle.apply()
 // hands it to the live chat: as the --widget-* variables the stylesheet reads.
 $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --widget-bg-rgb: ' . SiteStaffr_Widget_Settings_Provider::hex_to_rgb_triplet( $sitestaffr_chat_brand ) . ';'
@@ -148,7 +149,7 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 	<div class="sitestaffr-ws-section-body sitestaffr-ws-two-col">
 		<div class="sitestaffr-ws-preview-col sitestaffr-ws-preview-col--sticky">
 			<div class="sitestaffr-ws-chat-preview" id="sitestaffr-chat-window-preview">
-				<div class="sitestaffr-landing-card is-open"<?php echo $sitestaffr_chat_attrs; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by chat_style_attrs(). ?> style="<?php echo esc_attr( $sitestaffr_chat_vars ); ?>">
+				<div class="sitestaffr-landing-card is-open"<?php foreach ( $sitestaffr_chat_attrs as $sitestaffr_attr_name => $sitestaffr_attr_value ) : ?> <?php echo esc_attr( $sitestaffr_attr_name ); ?>="<?php echo esc_attr( $sitestaffr_attr_value ); ?>"<?php endforeach; ?> style="<?php echo esc_attr( $sitestaffr_chat_vars ); ?>">
 					<span class="sitestaffr-landing-card-close" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></span>
 					<div class="sitestaffr-landing-card-header">
 						<span class="sitestaffr-landing-card-eyebrow"><?php echo esc_html( $sitestaffr_chat_title ); ?></span>
@@ -169,7 +170,7 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 					</div>
 				</div>
 
-				<div class="sitestaffr-chat-panel is-open"<?php echo $sitestaffr_chat_attrs; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by chat_style_attrs(). ?> style="<?php echo esc_attr( $sitestaffr_chat_vars ); ?>">
+				<div class="sitestaffr-chat-panel is-open"<?php foreach ( $sitestaffr_chat_attrs as $sitestaffr_attr_name => $sitestaffr_attr_value ) : ?> <?php echo esc_attr( $sitestaffr_attr_name ); ?>="<?php echo esc_attr( $sitestaffr_attr_value ); ?>"<?php endforeach; ?> style="<?php echo esc_attr( $sitestaffr_chat_vars ); ?>">
 					<div class="sitestaffr-chat-header">
 						<span class="sitestaffr-chat-avatar" aria-hidden="true"><?php echo esc_html( strtoupper( substr( $sitestaffr_chat_title, 0, 1 ) ) ); ?></span>
 						<div class="sitestaffr-chat-header-identity">
@@ -197,7 +198,7 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 		<div class="sitestaffr-ws-fields-col">
 			<div class="sitestaffr-ws-presets sitestaffr-ws-chat-presets">
 				<h4 class="sitestaffr-ws-presets-title"><?php esc_html_e( 'Style presets', 'sitestaffr' ); ?></h4>
-				<div class="sitestaffr-ws-chat-preset-cards" role="group" aria-label="<?php esc_attr_e( 'Chat window presets', 'sitestaffr' ); ?>">
+				<div class="sitestaffr-ws-chat-preset-cards" style="--ws-preset-brand: <?php echo esc_attr( $sitestaffr_chat_brand ); ?>;" role="group" aria-label="<?php esc_attr_e( 'Chat window presets', 'sitestaffr' ); ?>">
 					<?php foreach ( $sitestaffr_chat_presets as $sitestaffr_key => $sitestaffr_label ) : ?>
 						<button type="button" class="sitestaffr-ws-chat-preset<?php echo $sitestaffr_key === $sitestaffr_chat_preset ? ' is-active' : ''; ?>" data-chat-preset="<?php echo esc_attr( $sitestaffr_key ); ?>" aria-pressed="<?php echo $sitestaffr_key === $sitestaffr_chat_preset ? 'true' : 'false'; ?>">
 							<span class="sitestaffr-ws-chat-preset-swatch sitestaffr-ws-chat-preset-swatch--<?php echo esc_attr( $sitestaffr_key ); ?>" aria-hidden="true"><i></i><i></i><i></i></span>
