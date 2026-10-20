@@ -77,6 +77,15 @@ class SiteStaffr_Deactivator {
 		wp_clear_scheduled_hook( 'sitestaffr_visibility_tick' );
 		// Auto-index re-arms itself on the next admin_init after reactivation.
 		wp_clear_scheduled_hook( 'sitestaffr_knowledge_auto_index' );
+		// Conversation insights. wp_unschedule_hook() rather than wp_clear_scheduled_hook():
+		// the per-conversation events carry the call id as an argument, and clearing by hook
+		// alone only removes events with no arguments. A conversation whose event is dropped
+		// here keeps insights_at NULL, so the backfill picks it up again.
+		wp_unschedule_hook( 'sitestaffr_conversation_insights' );
+		wp_unschedule_hook( 'sitestaffr_conversation_insights_backfill' );
+		// Without the flag, reactivation starts the backfill again (SiteStaffr_Activator), and
+		// it resumes where it stopped. Its sent counter is kept, so the 150 cap still holds.
+		delete_option( 'sitestaffr_insights_backfill_started' );
 
 		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );

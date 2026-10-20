@@ -35,6 +35,14 @@ class SiteStaffr_Activator {
         // Create database tables
         SiteStaffr_Database::create_tables();
 
+        // Conversation insights: deactivation deletes the backfill flag and its cron events, so
+        // a reactivated site starts the backfill again. Rows not yet analyzed still have
+        // insights_at NULL, so it resumes where it stopped. A no-op while the flag is set.
+        if ( ! class_exists( 'SiteStaffr_Conversation_Insights' ) ) {
+            require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-insights.php';
+        }
+        SiteStaffr_Conversation_Insights::start_backfill();
+
         // Set default options
         add_option( 'sitestaffr_version', SITESTAFFR_VERSION );
 

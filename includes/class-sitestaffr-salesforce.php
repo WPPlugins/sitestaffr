@@ -7,10 +7,8 @@
  * Connected App); this class only talks to it over the existing HMAC channel and
  * records the per-lead sync status on the call row.
  *
- * Real-time push is fired non-blocking: on `sitestaffr_call_completed` (after the
- * qualified-lead flag) we schedule a single WP-Cron event, so the conversation
- * finalize is never delayed. The cron handler does the blocking push and stores
- * the returned status/Lead Id.
+ * The push is non-blocking: `sitestaffr_call_completed` schedules one WP-Cron event,
+ * so the conversation finalize is never delayed. The cron handler does the blocking push.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -35,10 +33,8 @@ class SiteStaffr_Salesforce {
 	const STATUS_TRANSIENT = 'sitestaffr_sf_status';
 
 	/**
-	 * Option flag: has this site ever connected Salesforce? Lets the common
-	 * (never-connected) case short-circuit without any middleware round-trip, so
-	 * non-Salesforce sites pay zero network cost and the Settings page never
-	 * blocks on a Salesforce status call.
+	 * Option flag: has this site ever connected Salesforce? Lets never-connected sites
+	 * skip every middleware round-trip.
 	 */
 	const CONNECTED_FLAG = 'sitestaffr_sf_connected_once';
 
@@ -56,11 +52,8 @@ class SiteStaffr_Salesforce {
 		if ( ! $call_id ) {
 			return;
 		}
-		// Only qualified leads, and only for sites that have connected Salesforce.
-		// Gate on the local "ever connected" flag (not a live status call): a
-		// transient status-endpoint blip must not silently drop the push — let it
-		// schedule so push_lead attempts it and records synced/queued/failed
-		// (visible + retryable) rather than vanishing. The flag read is free.
+		// Gate on the local "ever connected" flag, not a live status call: a transient
+		// status-endpoint blip must not silently drop the push.
 		//
 		// ⚠️ Judged against the FORM this conversation used, not against literal field names. A
 		// Guided Form collecting `work_email` and `mobile` is a perfect lead, and gating on
@@ -73,7 +66,6 @@ class SiteStaffr_Salesforce {
 		}
 		if ( ! wp_next_scheduled( self::PUSH_HOOK, array( $call_id ) ) ) {
 			wp_schedule_single_event( time(), self::PUSH_HOOK, array( $call_id ) );
-			// Nudge cron so the push is effectively real-time under any traffic.
 			if ( function_exists( 'spawn_cron' ) ) {
 				spawn_cron();
 			}
@@ -83,9 +75,7 @@ class SiteStaffr_Salesforce {
 	/**
 	 * Push (or re-push) a single lead to Salesforce and record the result.
 	 *
-	 * Idempotent at the middleware (keyed on session_id) — safe to call again for
-	 * a retry or a resumed conversation. Stores salesforce_sync + salesforce_lead_id
-	 * on the call row.
+	 * Idempotent at the middleware (keyed on session_id), so a retry is safe.
 	 *
 	 * @param int $call_id Call record ID.
 	 * @return string Resulting sync status ('synced'|'queued'|'skipped'|'failed').
@@ -111,8 +101,7 @@ class SiteStaffr_Salesforce {
 			if ( 'synced' === $sync_status && ! empty( $response['salesforce_lead_id'] ) ) {
 				$lead_id = substr( sanitize_text_field( $response['salesforce_lead_id'] ), 0, 32 );
 			}
-			// A reconnect-required result means the connection is dead — bust the
-			// status cache so the admin surfaces the reconnect nudge promptly.
+			// Dead connection: bust the status cache so the admin shows the reconnect nudge.
 			if ( ! empty( $response['reason'] ) && 'reconnect_required' === $response['reason'] ) {
 				delete_transient( self::STATUS_TRANSIENT );
 			}
@@ -139,8 +128,7 @@ class SiteStaffr_Salesforce {
 		$recap = isset( $call->ai_summary ) ? wp_strip_all_tags( stripslashes( (string) $call->ai_summary ) ) : '';
 
 		// 30 days, the same as the owner's own notification link. This one lands in a
-		// third-party CRM, so there is no case for it living longer. It was 90 days —
-		// the longest-lived transcript link the plugin produced — until 1.40.0.
+		// third-party CRM, so there is no case for it living longer.
 		$transcript_url = '';
 		if ( class_exists( 'SiteStaffr_Magic_Link' ) ) {
 			$transcript_url = SiteStaffr_Magic_Link::generate_transcript_url( (int) $call->id );
@@ -163,12 +151,9 @@ class SiteStaffr_Salesforce {
 	/**
 	 * Whether a call row should offer a manual push to Salesforce.
 	 *
-	 * Includes leads that already synced. Their transcript link expires like any
-	 * other and nothing re-syncs it — the push is one-shot on conversation
-	 * completion — so without a re-push the URL in the CRM is dead for good, and the
-	 * person hitting it is a rep inside Salesforce who may have no WordPress login.
-	 * The middleware push is idempotent on session_id, so re-pushing updates the same
-	 * Lead with a fresh link rather than creating a duplicate.
+	 * Includes leads that already synced: the transcript link expires and nothing else
+	 * re-syncs it, so without a re-push the URL in the CRM is dead for good. The push is
+	 * idempotent on session_id, so it refreshes the same Lead rather than duplicating it.
 	 *
 	 * 'skipped' and never-attempted rows are excluded: a re-push would only skip again.
 	 *
@@ -223,8 +208,6 @@ class SiteStaffr_Salesforce {
 				'edition_ok'      => ! isset( $response['edition_ok'] ) || ! empty( $response['edition_ok'] ),
 				'needs_reconnect' => ! empty( $response['needs_reconnect'] ),
 			);
-			// A live connected result means this site has connected at least once —
-			// enables the fast-path short-circuit for future checks.
 			if ( ! empty( $status['connected'] ) && ! get_option( self::CONNECTED_FLAG ) ) {
 				update_option( self::CONNECTED_FLAG, 1, false );
 			}

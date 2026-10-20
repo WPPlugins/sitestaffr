@@ -46,6 +46,42 @@ class SiteStaffr_Test_Mode {
 	}
 
 	/**
+	 * Admin-post action that mints the token when the link is clicked.
+	 */
+	const LAUNCH_ACTION = 'sitestaffr_try_agent';
+
+	/**
+	 * The link every "Try your agent" control uses. It carries no token: a token in a link goes
+	 * stale (15 minutes) in a screen that stays open, and a practice chat started with an expired
+	 * one counts as a real lead. The token is minted when the link is clicked.
+	 *
+	 * @return string
+	 */
+	public static function launch_url() {
+		return add_query_arg( 'action', self::LAUNCH_ACTION, admin_url( 'admin-post.php' ) );
+	}
+
+	/**
+	 * admin_post_{action}: mint (or reuse) the token now and send the admin to the site with it.
+	 * Admins only. It needs no nonce: it only opens the admin's own test link, and a nonce would
+	 * go stale in a screen left open, which is the problem this route solves.
+	 *
+	 * @return void
+	 */
+	public static function handle_launch() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die(
+				esc_html__( 'You do not have permission to do this.', 'sitestaffr' ),
+				esc_html__( 'Not allowed', 'sitestaffr' ),
+				array( 'response' => 403 )
+			);
+		}
+		nocache_headers();
+		wp_safe_redirect( self::get_test_url() );
+		exit;
+	}
+
+	/**
 	 * When the current test token was minted (0 when unknown).
 	 *
 	 * @return int

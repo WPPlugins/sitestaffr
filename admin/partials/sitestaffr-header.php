@@ -2,16 +2,18 @@
 /**
  * Global Admin Header Partial
  *
- * Renders the shared branded header used on all SiteStaffr admin pages.
- * Displays the SiteStaffr logo (left), page title (center), and status
- * badge (right) derived from the current billing/subscription state.
+ * The header on every SiteStaffr admin page (plugin #448, approved mockup 2 of the 2026-10-17
+ * round): one quiet line with the business and site, a truthful agent status,
+ * and Help; tabs for the six SiteStaffr pages; then the page's own title row.
  *
  * Also renders a global low-balance alert banner (between header and
  * page content) when the AI minute balance drops below threshold.
  * Dismissible via user meta — stays hidden until balance is replenished
  * and drops low again.
  *
- * Usage: set $sitestaffr_page_title before including this partial.
+ * Usage: set $sitestaffr_page_title (and optionally $sitestaffr_page_intro, one sentence) before
+ * including this partial. A page that renders its own title passes no title. The setup wizard
+ * sets $sitestaffr_header_minimal for the logo alone.
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
  * @since      0.14.49
@@ -27,76 +29,116 @@ if ( ! defined( 'WPINC' ) ) {
 
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 
-// Page title passed by the including view; fall back to empty string.
+// Page title and one-line intro passed by the including view; both optional.
 $sitestaffr_page_title = isset( $sitestaffr_page_title ) ? $sitestaffr_page_title : '';
+$sitestaffr_page_intro = isset( $sitestaffr_page_intro ) ? $sitestaffr_page_intro : '';
+$header_minimal        = ! empty( $sitestaffr_header_minimal );
 
-// -------------------------------------------------------------------------
-// Resolve subscription status from billing cache.
-// -------------------------------------------------------------------------
-$header_status_key = '';
-if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
-	$header_cache      = SiteStaffr_Billing_State::get_cache();
-	$header_status_key = isset( $header_cache['subscription_status'] )
-		? sanitize_key( $header_cache['subscription_status'] )
-		: '';
+$header_cache = class_exists( 'SiteStaffr_Billing_State' ) ? SiteStaffr_Billing_State::get_cache() : array();
+
+if ( ! $header_minimal ) {
+	$header_settings = get_option( 'sitestaffr_settings', array() );
+	$header_business = is_array( $header_settings ) && ! empty( $header_settings['business_name'] ) ? (string) $header_settings['business_name'] : get_bloginfo( 'name' );
+	$header_site     = preg_replace( '/^www\./', '', (string) wp_parse_url( sitestaffr_canonical_site_url(), PHP_URL_HOST ) );
+
+	// Every page reads the result of the last billing refresh; the Dashboard forces one before
+	// including this, so its header and its Attendance card describe the same request.
+	$header_status  = SiteStaffr_Header_Status::resolve( SiteStaffr_Header_Status::signals() );
+	$header_targets = array(
+		'dashboard' => admin_url( 'admin.php?page=sitestaffr' ),
+		'usage'     => admin_url( 'admin.php?page=sitestaffr-usage' ),
+		'buy'       => admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ),
+		'widget'    => admin_url( 'admin.php?page=sitestaffr-widget-settings' ),
+	);
+	$header_status_url = $header_targets[ $header_status['target'] ];
+	$header_warn       = 'warn' === $header_status['tone'] ? ' is-warn' : '';
+	// A status whose target is the screen you are on is plain status, not a link that reloads it (#460).
+	$header_target_pages = array(
+		'dashboard' => 'sitestaffr',
+		'usage'     => 'sitestaffr-usage',
+		'widget'    => 'sitestaffr-widget-settings',
+	);
+	$header_here         = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only, compared to a slug.
+	$header_status_link  = ! ( isset( $header_target_pages[ $header_status['target'] ] ) && $header_target_pages[ $header_status['target'] ] === $header_here && empty( $_GET['view'] ) && empty( $_GET['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only.
+	$header_status_tag   = $header_status_link ? 'a' : 'span';
+	$header_status_href  = $header_status_link ? ' href="' . esc_url( $header_status_url ) . '"' : '';
+	$header_help_url   = 'https://sitestaffr.com/help/';
+
+	// The same six pages as the WordPress menu, in the same order (2026-08 admin IA ruling).
+	$header_tabs = array(
+		'sitestaffr'                 => __( 'Dashboard', 'sitestaffr' ),
+		'sitestaffr-view-calls'      => __( 'Conversations', 'sitestaffr' ),
+		'sitestaffr-my-agent'        => __( 'My AI Agent', 'sitestaffr' ),
+		'sitestaffr-usage'           => __( 'Usage & Billing', 'sitestaffr' ),
+		'sitestaffr-widget-settings' => __( 'Widget & Button', 'sitestaffr' ),
+		'sitestaffr-settings'        => __( 'Settings', 'sitestaffr' ),
+	);
+	// Read-only routing params, matched against the tab list and allowlists only.
+	$header_page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab highlight.
+	$header_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab highlight.
+	$header_act  = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab highlight.
+	// The Conversations list and a single conversation are also served under page=sitestaffr.
+	if ( 'sitestaffr' === $header_page && ( 'view' === $header_act || in_array( $header_view, array( 'all', 'leads', 'waiting', 'trash', 'banned' ), true ) ) ) {
+		$header_page = 'sitestaffr-view-calls';
+	}
+	// People waiting, the same number as the Dashboard's "N people are waiting" banner (one
+	// person who wrote three times is one person). The Dashboard has already counted them.
+	if ( isset( $report_banner['total'] ) ) {
+		$header_waiting = (int) $report_banner['total'];
+	} elseif ( class_exists( 'SiteStaffr_Admin_View_Query_Service' ) && class_exists( 'SiteStaffr_Dashboard_Report' ) ) {
+		$header_waiting_query = new SiteStaffr_Admin_View_Query_Service();
+		$header_waiting       = count( SiteStaffr_Dashboard_Report::group_people( $header_waiting_query->get_waiting_rows() ) );
+	} else {
+		$header_waiting = 0;
+	}
 }
 
-// Map subscription status keys to human-readable labels.
-$header_status_labels = array(
-	'trial_active'  => __( 'Trial', 'sitestaffr' ),
-	'active'        => __( 'Active', 'sitestaffr' ),
-	'past_due'      => __( 'Past Due', 'sitestaffr' ),
-	'canceled'      => __( 'Canceled', 'sitestaffr' ),
-	'trial_expired' => __( 'Expired', 'sitestaffr' ),
-	'unpaid'        => __( 'Payment Failed', 'sitestaffr' ),
-	'free'          => __( 'Free', 'sitestaffr' ),
+$header_logo_trim = SITESTAFFR_PLUGIN_URL . 'assets/images/logo-trim.png?v=' . SITESTAFFR_VERSION;
+$header_logo_icon = SITESTAFFR_PLUGIN_URL . 'assets/images/logo-icon.png?v=' . SITESTAFFR_VERSION;
+$header_icon_help = '<svg class="sitestaffr-gh-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>';
+$header_svg_kses  = array(
+	'svg'    => array( 'class' => true, 'viewbox' => true, 'aria-hidden' => true, 'focusable' => true ),
+	'rect'   => array( 'x' => true, 'y' => true, 'width' => true, 'height' => true, 'rx' => true ),
+	'path'   => array( 'd' => true ),
+	'circle' => array( 'cx' => true, 'cy' => true, 'r' => true ),
 );
-
-// Map subscription status keys to badge modifier CSS classes.
-$header_status_classes = array(
-	'trial_active'  => 'status-trial',
-	'active'        => 'status-active',
-	'past_due'      => 'status-warning',
-	'canceled'      => 'status-canceled',
-	'trial_expired' => 'status-canceled',
-	'unpaid'        => 'status-warning',
-	'free'          => 'status-trial',
-);
-
-$header_label = isset( $header_status_labels[ $header_status_key ] )
-	? $header_status_labels[ $header_status_key ]
-	: __( 'Active', 'sitestaffr' );
-
-$header_badge_class = isset( $header_status_classes[ $header_status_key ] )
-	? $header_status_classes[ $header_status_key ]
-	: 'status-active';
 ?>
-<div class="sitestaffr-page-header">
-
-	<!-- Left: Logo (links to Dashboard) -->
-	<div class="sitestaffr-header-logo">
-		<a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr' ) ); ?>">
-			<img
-				src="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'assets/images/logo.png?v=' . SITESTAFFR_VERSION ); ?>"
-				alt="<?php esc_attr_e( 'SiteStaffr', 'sitestaffr' ); ?>"
-				class="sitestaffr-logo-image"
-			/>
+<header class="sitestaffr-gh<?php echo $header_minimal ? ' is-minimal' : ''; ?>">
+	<div class="sitestaffr-gh-line">
+		<a class="sitestaffr-gh-logo" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr' ) ); ?>">
+			<img class="sitestaffr-gh-logo-full" src="<?php echo esc_url( $header_logo_trim ); ?>" alt="<?php esc_attr_e( 'SiteStaffr', 'sitestaffr' ); ?>" width="107" height="26" />
+			<img class="sitestaffr-gh-logo-icon" src="<?php echo esc_url( $header_logo_icon ); ?>" alt="<?php esc_attr_e( 'SiteStaffr', 'sitestaffr' ); ?>" width="31" height="30" />
 		</a>
+		<?php if ( ! $header_minimal ) : ?>
+		<span class="sitestaffr-gh-sep" aria-hidden="true"></span>
+		<div class="sitestaffr-gh-biz">
+			<b><?php echo esc_html( $header_business ); ?></b>
+			<span class="sitestaffr-gh-site"><?php echo esc_html( $header_site ); ?></span>
+			<<?php echo esc_html( $header_status_tag ); ?> class="sitestaffr-gh-st<?php echo esc_attr( $header_warn ); ?>"<?php echo $header_status_href; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above with esc_url. ?> title="<?php echo esc_attr( $header_status['title'] ); ?>"><span class="sitestaffr-gh-dot" aria-hidden="true"></span><?php echo esc_html( $header_status['label'] ); ?></<?php echo esc_html( $header_status_tag ); ?>>
+		</div>
+		<div class="sitestaffr-gh-right">
+			<<?php echo esc_html( $header_status_tag ); ?> class="sitestaffr-gh-status<?php echo esc_attr( $header_warn ); ?><?php echo $header_status_link ? '' : ' is-static'; ?>"<?php echo $header_status_href; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above with esc_url. ?> title="<?php echo esc_attr( $header_status['title'] ); ?>" data-status="<?php echo esc_attr( $header_status['key'] ); ?>">
+				<span class="sitestaffr-gh-dot" aria-hidden="true"></span><?php echo esc_html( $header_status['label'] ); ?> <small><?php echo esc_html( $header_status['detail'] ); ?></small>
+			</<?php echo esc_html( $header_status_tag ); ?>>
+			<a class="sitestaffr-gh-help" href="<?php echo esc_url( $header_help_url ); ?>" target="_blank" rel="noopener"><?php echo wp_kses( $header_icon_help, $header_svg_kses ); ?><?php esc_html_e( 'Help', 'sitestaffr' ); ?></a>
+			<a class="sitestaffr-gh-icon-btn" href="<?php echo esc_url( $header_help_url ); ?>" target="_blank" rel="noopener" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>"><?php echo wp_kses( $header_icon_help, $header_svg_kses ); ?></a>
+		</div>
+		<?php endif; ?>
 	</div>
-
-	<!-- Center: Page title -->
-	<?php if ( ! empty( $sitestaffr_page_title ) ) : ?>
-	<h2 class="sitestaffr-header-page-title"><?php echo esc_html( $sitestaffr_page_title ); ?></h2>
+	<?php if ( ! $header_minimal ) : ?>
+	<nav class="sitestaffr-gh-tabs" aria-label="<?php esc_attr_e( 'SiteStaffr pages', 'sitestaffr' ); ?>">
+		<?php foreach ( $header_tabs as $header_slug => $header_tab_label ) : ?>
+			<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $header_slug ) ); ?>"<?php echo $header_slug === $header_page ? ' class="is-on" aria-current="page"' : ''; ?>>
+				<?php echo esc_html( $header_tab_label ); ?>
+				<?php if ( 'sitestaffr-view-calls' === $header_slug && $header_waiting > 0 ) : ?>
+					<?php /* translators: %d: number of people waiting for a reply. */ ?>
+					<span class="sitestaffr-gh-n" aria-label="<?php echo esc_attr( sprintf( _n( '%d waiting', '%d waiting', $header_waiting, 'sitestaffr' ), $header_waiting ) ); ?>"><?php echo esc_html( number_format_i18n( $header_waiting ) ); ?></span>
+				<?php endif; ?>
+			</a>
+		<?php endforeach; ?>
+	</nav>
 	<?php endif; ?>
-
-	<!-- Right: Status badge -->
-	<div class="sitestaffr-header-actions">
-		<span class="sitestaffr-header-status <?php echo esc_attr( $header_badge_class ); ?>">
-			<?php echo esc_html( $header_label ); ?>
-		</span>
-	</div>
-
-</div>
+</header>
 <hr class="wp-header-end" style="display:none;">
 <?php
 // -------------------------------------------------------------------------
@@ -166,8 +208,8 @@ if ( ! $_pe_suppress_alert && ! $_pe_is_free && class_exists( 'SiteStaffr_Usage_
 		$_pe_alert_level = 'critical';
 		if ( $_pe_total_minutes <= 0 ) {
 			$_pe_alert_dismiss_key = 'exhausted';
-			$_pe_alert_title = __( 'AI Minutes Exhausted', 'sitestaffr' );
-			$_pe_alert_message = __( 'Your AI voice agent is paused because your minute balance is 0 — visitors still get text chat. Add minutes or upgrade your plan to restore voice.', 'sitestaffr' );
+			$_pe_alert_title = __( 'Voice minutes used up', 'sitestaffr' );
+			$_pe_alert_message = __( 'Voice is off until you have minutes again. Visitors still get text chat. Add minutes or upgrade your plan to turn voice back on.', 'sitestaffr' );
 		} else {
 			$_pe_alert_dismiss_key = 'critical';
 			$_pe_alert_title = __( 'Almost out of AI minutes', 'sitestaffr' );
@@ -274,6 +316,16 @@ if ( $_pe_show_global_alert ) : ?>
 	</div>
 </div>
 <!-- Alert dismiss JS enqueued via class-sitestaffr-admin.php (wp_add_inline_script on tooltips) -->
+<?php endif; ?>
+<?php if ( '' !== $sitestaffr_page_title && ! $header_minimal ) : ?>
+<div class="sitestaffr-page-titlerow">
+	<div>
+		<h1 class="sitestaffr-page-title"><?php echo esc_html( $sitestaffr_page_title ); ?></h1>
+		<?php if ( '' !== $sitestaffr_page_intro ) : ?>
+			<p class="sitestaffr-page-intro"><?php echo esc_html( $sitestaffr_page_intro ); ?></p>
+		<?php endif; ?>
+	</div>
+</div>
 <?php endif; ?>
 <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
 

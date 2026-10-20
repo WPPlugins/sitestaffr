@@ -150,6 +150,14 @@ class SiteStaffr_Public_Conversation_Usage {
 			if ( class_exists( 'SiteStaffr_Leads' ) ) {
 				SiteStaffr_Leads::maybe_flag_qualified_lead( $call_id, 'completed', $contact_fields );
 			}
+			// The extended conversation may have a different topic. Queued for cron, never run here.
+			if ( class_exists( 'SiteStaffr_Conversation_Insights' ) ) {
+				SiteStaffr_Conversation_Insights::schedule( $call_id, true );
+			}
+
+			if ( 'text' === $conversation_mode ) {
+				self::forward_text_usage( $session_id, $duration );
+			}
 
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr Save Conversation: Updated resumed call_id=%d, session_id=%s, duration=%ds, turns=%d, errors=%d',
@@ -244,12 +252,68 @@ class SiteStaffr_Public_Conversation_Usage {
 			);
 		}
 
+		if ( 'text' === $conversation_mode ) {
+			self::forward_text_usage( $session_id, $duration );
+		}
+
 		wp_send_json_success( array(
 			'call_id' => $call_id,
 			'message' => 'Conversation saved successfully',
 		) );
 	}
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+	/**
+	 * Tell the middleware about a saved text chat so its usage log includes it.
+	 *
+	 * Runs server-side so the sendBeacon save is covered and the signing secret never reaches
+	 * the browser. ⚠️ Every text finalize MUST carry channel "text": one that omits it is billed
+	 * as voice minutes. Only a text-chat session id (tc_) is forwarded, so a voice session can
+	 * never be labelled text (that would skip its deduction). Best-effort: a failure is logged
+	 * and never blocks the save; the middleware dedupes a replay by session id.
+	 *
+	 * @since 1.61.0
+	 * @param string $session_id Text chat session id.
+	 * @param int    $duration   Chat duration in seconds.
+	 * @return void
+	 */
+	private static function forward_text_usage( $session_id, $duration ) {
+		if ( 0 !== strpos( $session_id, 'tc_' ) ) {
+			return;
+		}
+
+		$account_id      = get_option( 'sitestaffr_account_id', '' );
+		$installation_id = get_option( 'sitestaffr_installation_id', '' );
+		$api_secret      = get_option( 'sitestaffr_site_api_secret' );
+		if ( empty( $api_secret ) ) {
+			$api_secret = get_option( 'sitestaffr_api_secret' );
+		}
+		$config = SiteStaffr_Public_Middleware_Client::get_public_preflight_config( $api_secret );
+		if ( empty( $account_id ) || empty( $installation_id ) || $config['missing_api_secret'] || $config['missing_middleware_url'] ) {
+			return;
+		}
+
+		$payload_json = wp_json_encode(
+			SiteStaffr_Public_Middleware_Client::build_finalize_usage_payload(
+				$account_id,
+				$installation_id,
+				$session_id,
+				$duration,
+				sitestaffr_canonical_site_url(),
+				'text'
+			)
+		);
+		if ( false === $payload_json ) {
+			return;
+		}
+
+		$operation = SiteStaffr_Public_Middleware_Client::finalize_usage_request( $config['middleware_url'], $payload_json, $config['api_secret'] );
+		if ( ! $operation['ok'] ) {
+			SiteStaffr_Logger::legacy(
+				SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Text usage not recorded: ' . ( 'request_error' === $operation['result'] ? $operation['error_message'] : $operation['status_body_for_log'] )
+			);
+		}
+	}
 
 	/**
 	 * Insert transcript turns for a call.

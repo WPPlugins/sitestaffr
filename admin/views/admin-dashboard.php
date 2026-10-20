@@ -2,9 +2,9 @@
 /**
  * SiteStaffr Admin Dashboard
  *
- * Qualified Leads is the headline metric; conversations, minutes health,
- * and the unread "Needs your attention" list follow. A getting-started
- * checklist replaces the metrics until the first real conversation.
+ * The report card (partials/dashboard-report-card.php): who is waiting, how the
+ * agent did this week, month or since the start, and whether it is on the job.
+ * A getting-started checklist replaces it until the first real conversation.
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
  * @since      1.0.0
@@ -29,13 +29,16 @@ if ( ! isset( $sitestaffr_admin_view_query_service ) || ! ( $sitestaffr_admin_vi
 // not form submissions, so nonces do not apply. The call detail view (action=view)
 // performs its own nonce verification before displaying any data.
 $sitestaffr_action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing; value checked against 'view' only.
-if ( 'view' === $sitestaffr_action ) {
+// The printable report (plugin #446) only ever renders the report: no routing to the
+// conversation lists or detail, which carry visitors' names, numbers and emails.
+$sitestaffr_print_mode = ! empty( $sitestaffr_dashboard_print );
+if ( ! $sitestaffr_print_mode && 'view' === $sitestaffr_action ) {
     include_once SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-call-detail.php';
     return;
 }
 
 $sitestaffr_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ( isset( $sitestaffr_default_view ) ? $sitestaffr_default_view : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing; strict allowlist below.
-if ( in_array( $sitestaffr_view, array( 'all', 'leads', 'trash', 'banned' ), true ) ) {
+if ( ! $sitestaffr_print_mode && in_array( $sitestaffr_view, array( 'all', 'leads', 'waiting', 'trash', 'banned' ), true ) ) {
     include_once SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-calls-list.php';
     return;
 }
@@ -60,40 +63,9 @@ $dashboard_status_key = isset( $dashboard_billing_cache['subscription_status'] )
 $dashboard_is_free = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan( $dashboard_billing_cache );
 $dashboard_free_usage = $dashboard_is_free ? SiteStaffr_Billing_State::free_usage( $dashboard_billing_cache ) : null;
 
-// -----------------------------------------------------------------------------
-// Row-1 strip: current cycle vs the same point last cycle.
-// Cycle windows come from SiteStaffr_Leads so the leads count here always
-// matches what the Leads tab shows for the current cycle.
-// -----------------------------------------------------------------------------
-$cycle_now  = SiteStaffr_Leads::get_cycle_window( 0 );
-$cycle_prev = SiteStaffr_Leads::get_cycle_window( 1 );
-$now_dt     = gmdate( 'Y-m-d H:i:s' );
-$cycle_elapsed = max( 0, time() - $cycle_now['start_ts'] );
-$prev_cut   = gmdate( 'Y-m-d H:i:s', $cycle_prev['start_ts'] + $cycle_elapsed );
+// Cycle window: the usage projection below counts from the start of this billing cycle.
+$cycle_now = SiteStaffr_Leads::get_cycle_window( 0 );
 
-$leads_now  = SiteStaffr_Leads::get_lead_count_between( $cycle_now['start_dt'], $now_dt );
-$leads_prev = SiteStaffr_Leads::get_lead_count_between( $cycle_prev['start_dt'], $prev_cut );
-
-$convo_counts_now  = $sitestaffr_admin_view_query_service->get_dashboard_period_counts( $cycle_now['start_dt'], $now_dt );
-$convo_counts_prev = $sitestaffr_admin_view_query_service->get_dashboard_period_counts( $cycle_prev['start_dt'], $prev_cut );
-$convos_now  = (int) $convo_counts_now['total_calls'];
-$convos_prev = (int) $convo_counts_prev['total_calls'];
-
-// A delta only makes sense when the previous cycle had any activity to compare against.
-$has_prev_cycle_data = ( $leads_prev > 0 || $convos_prev > 0 );
-
-// Sparkline: last 14 days of conversations/day, zero-filled.
-$spark_start = gmdate( 'Y-m-d 00:00:00', strtotime( '-13 days' ) );
-$spark_rows  = $sitestaffr_admin_view_query_service->get_daily_conversation_rows( $spark_start, $now_dt );
-$spark_map   = array();
-foreach ( $spark_rows as $spark_row ) {
-	$spark_map[ $spark_row->day_key ] = (int) $spark_row->total;
-}
-$spark_values = array();
-for ( $spark_i = 13; $spark_i >= 0; $spark_i-- ) {
-	$spark_day      = gmdate( 'Y-m-d', strtotime( "-{$spark_i} days" ) );
-	$spark_values[] = isset( $spark_map[ $spark_day ] ) ? $spark_map[ $spark_day ] : 0;
-}
 
 // -----------------------------------------------------------------------------
 // Minutes balance + health tier (middleware-backed cache, local fallback).
@@ -135,7 +107,12 @@ if ( $has_seconds_precision ) {
 if ( null === $included || null === $purchased ) {
     $usage_manager = SiteStaffr_Usage_Manager::get_instance();
     $balance = $usage_manager->get_minutes_balance();
-    $included = ( null === $included ) ? (int) $balance['included'] : $included;
+    // Local fallback only. The 1.0 migration seeded 300 included minutes for every plan, so on a
+    // fresh site the stored balance can exceed this plan's quota ("300 of 100 minutes left").
+    // Clamp it to the quota. A value from the middleware billing cache is never clamped.
+    if ( null === $included ) {
+        $included = min( (int) $balance['included'], $included_quota );
+    }
     $purchased = ( null === $purchased ) ? (int) $balance['purchased'] : $purchased;
 }
 if ( null === $included ) {
@@ -194,6 +171,7 @@ if ( false !== $next_reset_timestamp ) {
 
 // Usage projection ("~N days at current pace") over the current cycle.
 $projection_stat_value = '';
+$projection_days_left  = null; // Days the balance lasts at the current pace; null when there is no pace to project.
 $projection_calls = $sitestaffr_admin_view_query_service->get_projection_usage_calls_since( $cycle_now['start_dt'] );
 if ( ! empty( $projection_calls ) ) {
     $first_call_date = strtotime( $projection_calls[0]->created_at );
@@ -208,8 +186,10 @@ if ( ! empty( $projection_calls ) ) {
     if ( $avg_daily_usage > 0 ) {
         if ( $total <= 0 ) {
             $projection_stat_value = '0';
+            $projection_days_left  = 0;
         } else {
-            $days_remaining = $total / $avg_daily_usage;
+            $days_remaining       = $total / $avg_daily_usage;
+            $projection_days_left = $days_remaining;
             if ( $days_remaining >= 365 ) {
                 $projection_stat_value = __( '~365+', 'sitestaffr' );
             } elseif ( $days_remaining >= 1 ) {
@@ -222,38 +202,170 @@ if ( ! empty( $projection_calls ) ) {
 }
 
 // -----------------------------------------------------------------------------
-// Conversation lists (test conversations excluded from both).
+// Report card (plugin #438): one period, people grouped, chart split by hours.
 // -----------------------------------------------------------------------------
-$recent_calls = SiteStaffr_Call_Manager::get_calls( array(
-    'is_test_call' => 0,
-    'per_page'     => 30, // enough to find six real conversations behind follow-ups and brief calls; get_calls() returns whole transcripts, so keep this at 30.
-    'page'         => 1,
-) );
+$report_tz        = wp_timezone();
+$report_now       = new DateTimeImmutable( 'now', $report_tz );
+$report_period    = SiteStaffr_Dashboard_Report::normalize_period( isset( $_GET['period'] ) ? sanitize_key( wp_unslash( $_GET['period'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view switch, allowlisted.
+$report_first_ts  = $sitestaffr_admin_view_query_service->get_first_conversation_ts();
+$report_window    = SiteStaffr_Dashboard_Report::period_window( $report_period, $report_now, $report_first_ts );
+$report_settings  = get_option( 'sitestaffr_settings', array() );
+// Opening hours: 'configured' splits the chart; 'always_open' has nothing to split; 'unreadable'
+// is hours the owner typed that the schedule can't read; 'none' is no hours at all.
+$report_hours_state = 'none';
+$report_schedule    = null;
+if ( class_exists( 'SiteStaffr_Business_Hours' ) ) {
+	$report_hours_raw = is_array( $report_settings ) && ! empty( $report_settings['business_hours'] ) ? (string) $report_settings['business_hours'] : (string) get_option( 'sitestaffr_business_hours', '' );
+	$report_bh_state  = SiteStaffr_Business_Hours::get_state();
+	if ( 'configured' === $report_bh_state ) {
+		$report_schedule    = SiteStaffr_Business_Hours::get_schedule();
+		$report_hours_state = is_array( $report_schedule ) && ! empty( $report_schedule ) ? 'configured' : 'unreadable';
+	} elseif ( SiteStaffr_Business_Hours::ALWAYS_OPEN === $report_bh_state ) {
+		$report_hours_state = 'always_open';
+	} elseif ( '' !== trim( $report_hours_raw ) ) {
+		$report_hours_state = 'unreadable';
+	}
+}
+$report_has_hours = 'configured' === $report_hours_state;
+$report_is_closed = function ( $local ) use ( $report_schedule, $report_has_hours ) {
+	return $report_has_hours && SiteStaffr_Business_Hours::is_after_hours( $local, $report_schedule );
+};
+// Totals and bars are tallied chunk by chunk, so "Since you started" never holds every row at once.
+$report_tally = SiteStaffr_Dashboard_Report::tally_start( $report_tz, $report_is_closed, $report_window, $report_now );
+$sitestaffr_admin_view_query_service->each_report_chunk(
+	$report_window['start_ts'],
+	$report_window['end_ts'],
+	function ( array $rows ) use ( &$report_tally ) {
+		SiteStaffr_Dashboard_Report::tally_add( $report_tally, $rows );
+	}
+);
+$report_totals = SiteStaffr_Dashboard_Report::tally_totals( $report_tally );
+$report_bars   = SiteStaffr_Dashboard_Report::tally_bars( $report_tally );
+$report_topics    = SiteStaffr_Dashboard_Report::tally_topics( $report_tally, 6 );
+$report_questions = SiteStaffr_Dashboard_Report::tally_questions( $report_tally, SiteStaffr_Coaching::resolved(), 3 );
+$report_analyzed  = SiteStaffr_Dashboard_Report::tally_analyzed( $report_tally ); // 0 = nothing checked yet, so no "Nothing to coach" claim.
+unset( $report_tally );
+$report_prev = null;
+if ( null !== $report_window['prev_start_ts'] ) {
+	$report_prev = SiteStaffr_Dashboard_Report::totals(
+		$sitestaffr_admin_view_query_service->get_report_rows( $report_window['prev_start_ts'], $report_window['prev_end_ts'] ),
+		$report_tz,
+		$report_is_closed
+	);
+}
+$report_people  = SiteStaffr_Dashboard_Report::group_people( $sitestaffr_admin_view_query_service->get_waiting_rows() );
+$report_banner  = SiteStaffr_Dashboard_Report::banner( $report_people );
+$report_last    = $sitestaffr_admin_view_query_service->get_last_conversation(); // "Last conversation 12 minutes ago" (#461).
+// Same URL as the Waiting tab itself (admin-calls-list.php); the Conversations list lives under page=sitestaffr.
+$report_waiting_url = wp_nonce_url( add_query_arg( 'view', 'waiting', admin_url( 'admin.php?page=sitestaffr' ) ), 'sitestaffr_view' );
+$report_business    = is_array( $report_settings ) && ! empty( $report_settings['business_name'] ) ? (string) $report_settings['business_name'] : get_bloginfo( 'name' );
 
-$new_calls = SiteStaffr_Call_Manager::get_calls( array(
-    'handled'      => 0,
-    'is_test_call' => 0,
-    'per_page'     => 10,
-    'page'         => 1,
-) );
+// Blog Agent strip: null (nothing renders, no teaser) unless autopilot is on and in the plan.
+// The queries only run when the strip can show.
+$report_blog       = null;
+$report_blog_days  = '';
+$report_blog_url   = admin_url( 'admin.php?page=sitestaffr-my-agent&agent=blog&tab=drafts' ); // The Pipeline tab holds both the drafts and the Upcoming Topics.
+$report_blog_title = '';
+if ( class_exists( 'SiteStaffr_Blog_Manager' ) ) {
+	$report_blog_settings = SiteStaffr_Blog_Manager::get_settings();
+	$report_blog_on       = ! empty( $report_blog_settings['autopilot_enabled'] ) && SiteStaffr_Blog_Manager::is_autopilot_allowed();
+	$report_blog_counts   = array( 'waiting' => 0, 'published' => 0, 'latest_title' => '' );
+	$report_blog_approved = 0;
+	$report_blog_next     = null;
+	$report_blog_slots    = array();
+	if ( $report_blog_on ) {
+		foreach ( (array) SiteStaffr_Blog_Manager::get_topic_queue() as $report_topic ) {
+			if ( isset( $report_topic['status'] ) && in_array( $report_topic['status'], array( 'approved', 'queued' ), true ) ) {
+				$report_blog_approved++;
+			}
+		}
+		$report_blog_counts = $sitestaffr_admin_view_query_service->get_blog_dashboard_counts( $report_now->modify( 'first day of this month' )->setTime( 0, 0, 0 )->format( 'Y-m-d H:i:s' ) );
 
-// Triage: not-yet-handled rows with captured contact become Follow-up slips;
-// everything else flows into the day-grouped Activity feed, with no-info rows
-// collapsed into one aggregate line per day. Gated on handled_at (deliberate
-// "followed up"), so viewing a transcript never clears a pending follow-up.
-$dashboard_triage = SiteStaffr_Dashboard_Triage::partition( $new_calls );
-$follow_ups       = $dashboard_triage['follow_ups'];
-$has_new_calls    = ! empty( $follow_ups );
+		// The slots in the next 7 days, so the weekday list matches the site's own clock.
+		$report_blog_after = $report_now->getTimestamp();
+		$report_blog_end   = $report_blog_after + ( 7 * DAY_IN_SECONDS );
+		for ( $report_blog_i = 0; $report_blog_i < 14; $report_blog_i++ ) {
+			$report_blog_slot = SiteStaffr_Blog_Manager::get_next_due_timestamp( $report_blog_settings, $report_blog_after );
+			if ( null === $report_blog_slot ) {
+				break;
+			}
+			if ( null === $report_blog_next ) {
+				$report_blog_next = (int) $report_blog_slot;
+			}
+			if ( $report_blog_slot > $report_blog_end ) {
+				break;
+			}
+			$report_blog_slots[] = (int) $report_blog_slot;
+			$report_blog_after   = (int) $report_blog_slot;
+		}
+	}
+	$report_blog = SiteStaffr_Dashboard_Report::blog_panel(
+		array(
+			'enabled'         => $report_blog_on,
+			'allowed'         => $report_blog_on,
+			'waiting'         => $report_blog_counts['waiting'],
+			'published'       => $report_blog_counts['published'],
+			'budget'          => isset( $report_blog_settings['post_budget'] ) ? (int) $report_blog_settings['post_budget'] : SiteStaffr_Blog_Manager::get_plan_post_budget(),
+			// Once the reset date has passed, last month's count no longer applies (maybe_reset_budgets()).
+			'used'            => SiteStaffr_Dashboard_Report::blog_budget_used(
+				isset( $report_blog_settings['post_budget_used'] ) ? (int) $report_blog_settings['post_budget_used'] : 0,
+				isset( $report_blog_settings['budget_reset_date'] ) ? (string) $report_blog_settings['budget_reset_date'] : '',
+				time()
+			),
+			'next_ts'         => $report_blog_next,
+			'approved_topics' => $report_blog_approved,
+		)
+	);
+	if ( null !== $report_blog ) {
+		$report_blog_title = $report_blog_counts['latest_title'];
 
-$follow_up_ids  = array_map( 'intval', wp_list_pluck( $follow_ups, 'id' ) );
-$activity_feed  = SiteStaffr_Dashboard_Triage::build_activity_feed( $recent_calls, $follow_up_ids, 6 );
-$activity_groups = SiteStaffr_Dashboard_Triage::group_activity_by_day( $activity_feed, current_time( 'timestamp' ) );
+		// "Tuesdays and Thursdays": the weekdays of the real slots in the site timezone, named in the site language.
+		$report_blog_names = array();
+		foreach ( SiteStaffr_Dashboard_Report::post_weekdays( $report_blog_slots, $report_tz ) as $report_blog_n ) {
+			// 2026-10-12 is a Monday; noon UTC keeps the weekday the same in any timezone.
+			$report_blog_names[] = sprintf(
+				/* translators: %s: a weekday name in plural form, such as "Tuesdays". */
+				_x( '%ss', 'plural of a weekday name', 'sitestaffr' ),
+				wp_date( 'l', gmmktime( 12, 0, 0, 10, 11 + $report_blog_n, 2026 ), new DateTimeZone( 'UTC' ) )
+			);
+		}
+		$report_blog_last = array_pop( $report_blog_names );
+		if ( empty( $report_blog_names ) ) {
+			$report_blog_days = (string) $report_blog_last;
+		} else {
+			$report_blog_days = sprintf(
+				/* translators: 1: weekdays so far, such as "Mondays, Wednesdays". 2: the last weekday, such as "Fridays". */
+				_x( '%1$s and %2$s', 'last two items of a list of weekdays', 'sitestaffr' ),
+				implode( ', ', $report_blog_names ),
+				$report_blog_last
+			);
+		}
+	}
+}
 
-// Shared recap formatter — Follow-up slips render summaries the same way the
-// Conversation Details page does (intro paragraph + key-detail bullets).
-require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-format-recap.php';
+// Attendance: does the voice allowance last until it renews, at the current pace?
+// Reuses the projection above ($projection_days_left) against the days to the reset.
+// A trial has no renewal, and no usage this cycle means the allowance lasts.
+$rc_pace_line  = '';
+// "N of M voice minutes left": M is the plan's minutes plus add-ons left, but never below N. An
+// unknown plan reads as starter, and the middleware can grant more than the plan holds (#444).
+$rc_voice_cycle = max( (int) $total, (int) $included_quota + (int) $purchased );
+$rc_reset_ts   =false !== $next_reset_timestamp ? $next_reset_timestamp : ( isset( $next_billing_timestamp ) ? $next_billing_timestamp : false );
+// No pace line once the minutes are already gone: the voice minutes warning says so.
+if ( 'trial' !== $dashboard_plan_key && $total > 0 && ! empty( $rc_reset_ts ) && $rc_reset_ts > time() ) {
+	$rc_reset_date  = wp_date( 'F j', $rc_reset_ts, $dashboard_display_tz );
+	$rc_days_to_reset = ( $rc_reset_ts - time() ) / DAY_IN_SECONDS;
+	if ( null === $projection_days_left || $projection_days_left >= $rc_days_to_reset ) {
+		/* translators: %s: renewal date, like "November 15". */
+		$rc_pace_line = sprintf( __( 'On pace to last until it renews %s', 'sitestaffr' ), $rc_reset_date );
+	} else {
+		/* translators: %s: renewal date, like "November 15". */
+		$rc_pace_line = sprintf( __( 'At this pace they run out before %s', 'sitestaffr' ), $rc_reset_date );
+	}
+}
 
-// Agent health signals (agent status + knowledge; minutes live in the tile).
+
+// Agent health signals for the Attendance card (agent status + knowledge + minutes).
 $health_widget_settings = get_option( 'sitestaffr_widget_settings', array() );
 $health_widget_mode     = isset( $health_widget_settings['mode'] ) ? sanitize_key( $health_widget_settings['mode'] ) : 'both';
 $health_mode_labels     = array(
@@ -261,18 +373,23 @@ $health_mode_labels     = array(
     'text'  => __( 'text', 'sitestaffr' ),
     'both'  => __( 'text + voice', 'sitestaffr' ),
 );
-$health_mode_label   = isset( $health_mode_labels[ $health_widget_mode ] ) ? $health_mode_labels[ $health_widget_mode ] : $health_mode_labels['both'];
+$health_mode_key     = isset( $health_mode_labels[ $health_widget_mode ] ) ? $health_widget_mode : 'both';
+$health_mode_label   = $health_mode_labels[ $health_mode_key ];
 // Voice is off on Free whatever the widget setting says.
 if ( $dashboard_is_free ) {
     $health_mode_label = $health_mode_labels['text'];
+    $health_mode_key   = 'text';
 }
 $health_agent_paused = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive();
 // Paused means the SUBSCRIPTION is inactive. Spent voice minutes are a separate, voice-only warning:
 // text chat keeps answering on a zero balance (plugin #362). Never on Free (no voice to run out of)
 // and never for an exempt site (voice_exhausted() handles that).
 $health_voice_exhausted = ! $dashboard_is_free && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::voice_exhausted();
+// The pace line never contradicts the voice minutes warning, and only text is answering.
 if ( $health_voice_exhausted ) {
+    $rc_pace_line = '';
     $health_mode_label = $health_mode_labels['text'];
+    $health_mode_key   = 'text';
 }
 // "View live widget" only makes sense while the fixed widget renders on the site.
 $widget_auto_display = ! isset( $health_widget_settings['fixed_auto_display'] ) || $health_widget_settings['fixed_auto_display'];
@@ -296,11 +413,6 @@ if ( $health_knowledge_total > 0 && class_exists( 'SiteStaffr_Knowledge_Coverage
 
 // $health_service_connected was captured above from the live billing refresh.
 
-// Last real conversation (any read state) for the health glance.
-$health_last_convo_ago = '';
-if ( ! empty( $recent_calls ) ) {
-    $health_last_convo_ago = human_time_diff( strtotime( $recent_calls[0]->created_at ), current_time( 'timestamp' ) );
-}
 
 // First-run: until the site has a single real conversation, the metrics make
 // no sense — show the getting-started checklist instead.
@@ -313,269 +425,19 @@ $review_ask = SiteStaffr_Review_Ask::for_dashboard( $dashboard_billing_cache, $r
 // Stale knowledge count powers the conditional "Re-sync knowledge" quick action.
 $stale_knowledge_count = $sitestaffr_admin_view_query_service->get_stale_knowledge_count();
 
-/**
- * Build a one-line summary snippet for a dashboard conversation row.
- *
- * @param object $call Call row.
- * @return string Plain-text snippet ('' when no summary exists).
- */
-function sitestaffr_dashboard_call_snippet( $call ) {
-	$snippet_raw = isset( $call->ai_summary ) ? stripslashes( (string) $call->ai_summary ) : '';
-	if ( '' === trim( $snippet_raw ) ) {
-		return '';
-	}
-	// Onboarding table recaps: build a clean "Name · Business" snippet.
-	if ( false !== stripos( $snippet_raw, '<table' ) ) {
-		$snippet_parts = array();
-		if ( preg_match_all( '/<td[^>]*style="padding:6px 0;"[^>]*>(.*?)<\/td>/si', $snippet_raw, $td_matches ) ) {
-			foreach ( $td_matches[1] as $td_val ) {
-				$clean = trim( wp_strip_all_tags( $td_val ) );
-				if ( '' !== $clean ) {
-					$snippet_parts[] = $clean;
-				}
-			}
-		}
-		return implode( ' · ', $snippet_parts );
-	}
-	return wp_trim_words( wp_strip_all_tags( $snippet_raw ), 24, '...' );
+// The printable report (plugin #446, SiteStaffr_Dashboard_Print::render()) uses every value
+// above, so paper always matches the screen, and renders its own page instead of wp-admin's.
+if ( $sitestaffr_print_mode ) {
+	include SITESTAFFR_PLUGIN_DIR . 'admin/views/dashboard-print.php';
+	return;
 }
 
-/**
- * Render one Activity feed conversation row.
- *
- * @param object $call Call row.
- * @return void
- */
-function sitestaffr_dashboard_render_call_row( $call ) {
-	$view_url = wp_nonce_url(
-		add_query_arg(
-			array(
-				'page'    => 'sitestaffr',
-				'action'  => 'view',
-				'call_id' => $call->id,
-			),
-			admin_url( 'admin.php' )
-		),
-		'sitestaffr_view_call'
-	);
-	$snippet = sitestaffr_dashboard_call_snippet( $call );
-	// No-info rows read as receptionist shorthand, not as a raw AI summary.
-	if ( SiteStaffr_Dashboard_Triage::is_brief_no_info( $call ) ) {
-		$snippet = ( 'phone' === $call->service_type )
-			? __( 'Brief call, no message left', 'sitestaffr' )
-			: __( 'Brief chat, no message left', 'sitestaffr' );
-	}
-	$channel_icon = ( 'phone' === $call->service_type ) ? 'dashicons-phone' : 'dashicons-format-chat';
-	$is_lead      = SiteStaffr_Dashboard_Triage::is_handled_lead( $call );
-	$who          = $is_lead ? trim( wp_strip_all_tags( (string) $call->lead_name ) ) : '';
-	?>
-	<div class="sitestaffr-call-item sitestaffr-activity-row" data-call-id="<?php echo esc_attr( $call->id ); ?>" data-call-url="<?php echo esc_url( $view_url ); ?>">
-		<?php if ( ! $call->is_read ) : ?>
-			<span class="sitestaffr-activity-unread" title="<?php esc_attr_e( 'Not opened yet', 'sitestaffr' ); ?>"></span>
-		<?php else : ?>
-			<span class="sitestaffr-activity-read"></span>
-		<?php endif; ?>
-		<span class="sitestaffr-activity-icon"><span class="dashicons <?php echo esc_attr( $channel_icon ); ?>" aria-hidden="true"></span></span>
-		<div class="sitestaffr-activity-body">
-			<?php if ( isset( $call->persona ) && 'onboarding' === sanitize_key( $call->persona ) ) : ?>
-				<span class="sitestaffr-persona-badge sitestaffr-persona-badge--onboarding"><?php esc_html_e( 'Onboarding Lead', 'sitestaffr' ); ?></span>
-			<?php endif; ?>
-			<?php if ( '' !== $snippet ) : ?>
-				<p class="sitestaffr-activity-line">
-					<?php if ( '' !== $who ) : ?><span class="sitestaffr-activity-who"><?php echo esc_html( $who ); ?></span><?php endif; ?>
-					<?php echo esc_html( $snippet ); ?>
-				</p>
-			<?php else : ?>
-				<p class="sitestaffr-activity-line sitestaffr-call-summary-empty">
-					<?php if ( '' !== $who ) : ?><span class="sitestaffr-activity-who"><?php echo esc_html( $who ); ?></span><?php endif; ?>
-					<?php esc_html_e( 'No summary available', 'sitestaffr' ); ?>
-				</p>
-			<?php endif; ?>
-			<div class="sitestaffr-activity-sub">
-				<span><?php echo esc_html( human_time_diff( strtotime( $call->created_at ), current_time( 'timestamp' ) ) ); ?> <?php esc_html_e( 'ago', 'sitestaffr' ); ?></span>
-				<?php if ( $is_lead ) : ?>
-					<span class="sitestaffr-activity-tag"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><?php esc_html_e( 'Followed up', 'sitestaffr' ); ?></span>
-				<?php endif; ?>
-			</div>
-		</div>
-		<?php if ( $call->call_duration > 0 ) : ?>
-			<span class="sitestaffr-activity-dur"><?php echo esc_html( sprintf( '%d:%02d', floor( $call->call_duration / 60 ), $call->call_duration % 60 ) ); ?></span>
-		<?php endif; ?>
-	</div>
-	<?php
-}
-
-/**
- * Render one Follow-up "while you were out" message slip.
- *
- * The receptionist's slip: visitor name up top, tap-to-call / tap-to-email
- * actions, what they want, and one state button — Followed up.
- *
- * @param object $call Call row (unread, with captured contact).
- * @return void
- */
-function sitestaffr_dashboard_render_follow_up_slip( $call ) {
-	$view_url = wp_nonce_url(
-		add_query_arg(
-			array(
-				'page'    => 'sitestaffr',
-				'action'  => 'view',
-				'call_id' => $call->id,
-			),
-			admin_url( 'admin.php' )
-		),
-		'sitestaffr_view_call'
-	);
-
-	$slip_name  = isset( $call->lead_name ) ? trim( (string) $call->lead_name ) : '';
-	$slip_email = isset( $call->lead_email ) ? trim( (string) $call->lead_email ) : '';
-
-	$slip_wants   = SiteStaffr_Dashboard_Triage::slip_wants( $call );
-	$slip_primary = SiteStaffr_Dashboard_Triage::primary_contact( $call );
-	$slip_first   = SiteStaffr_Dashboard_Triage::first_name( $slip_name );
-
-	// The recap, formatted exactly like the Conversation Details page
-	// (intro paragraph + key-detail bullets via the shared formatter).
-	$slip_recap = '';
-	if ( ! empty( $call->ai_summary ) ) {
-		$slip_recap = sitestaffr_format_recap_html( $call->ai_summary );
-	} elseif ( ! empty( $call->lead_interest ) ) {
-		$slip_recap = '<p>' . esc_html( trim( wp_strip_all_tags( (string) $call->lead_interest ) ) ) . '</p>';
-	}
-
-	$slip_channel = ( 'phone' === $call->service_type )
-		? __( 'Voice call', 'sitestaffr' )
-		: __( 'Text chat', 'sitestaffr' );
-	$slip_meta = array( $slip_channel );
-	if ( $call->call_duration > 0 ) {
-		$slip_meta[] = sprintf( '%d:%02d', floor( $call->call_duration / 60 ), $call->call_duration % 60 );
-	}
-	/* translators: %s: human time diff, e.g. "4 hours". */
-	$slip_meta[] = sprintf( __( '%s ago', 'sitestaffr' ), human_time_diff( strtotime( $call->created_at ), current_time( 'timestamp' ) ) );
-	?>
-	<div class="sitestaffr-slip" data-call-id="<?php echo esc_attr( $call->id ); ?>" data-lead-name="<?php echo esc_attr( $slip_name ); ?>">
-		<div class="sitestaffr-slip-body">
-			<div class="sitestaffr-slip-head">
-				<span class="sitestaffr-slip-name">
-					<?php echo '' !== $slip_name ? esc_html( $slip_name ) : esc_html__( 'No name given', 'sitestaffr' ); ?>
-				</span>
-				<?php if ( '' !== $slip_wants ) : ?>
-					<span class="sitestaffr-slip-wants"><?php echo esc_html( $slip_wants ); ?></span>
-				<?php endif; ?>
-				<span class="sitestaffr-slip-meta"><?php echo esc_html( implode( ' · ', $slip_meta ) ); ?></span>
-			</div>
-			<?php if ( '' !== $slip_recap ) : ?>
-				<div class="sitestaffr-slip-recap sitestaffr-summary-body"><?php echo wp_kses_post( $slip_recap ); ?></div>
-			<?php endif; ?>
-			<div class="sitestaffr-slip-actions">
-				<?php if ( 'phone' === $slip_primary['type'] ) : ?>
-					<a class="sitestaffr-slip-call" href="<?php echo esc_url( 'tel:' . preg_replace( '/[^0-9+]/', '', $slip_primary['value'] ) ); ?>">
-						<span class="dashicons dashicons-phone" aria-hidden="true"></span>
-						<?php
-						/* translators: %s: phone number */
-						echo esc_html( sprintf( __( 'Call %s', 'sitestaffr' ), $slip_primary['value'] ) );
-						?>
-					</a>
-					<?php if ( '' !== $slip_email ) : ?>
-						<a class="sitestaffr-slip-action sitestaffr-slip-action--quiet" href="<?php echo esc_url( 'mailto:' . $slip_email ); ?>">
-							<span class="dashicons dashicons-email" aria-hidden="true"></span><?php echo esc_html( $slip_email ); ?>
-						</a>
-					<?php endif; ?>
-				<?php elseif ( 'email' === $slip_primary['type'] ) : ?>
-					<a class="sitestaffr-slip-call" href="<?php echo esc_url( 'mailto:' . $slip_primary['value'] ); ?>">
-						<span class="dashicons dashicons-email" aria-hidden="true"></span>
-						<?php
-						if ( '' !== $slip_first ) {
-							/* translators: %s: first name */
-							echo esc_html( sprintf( __( 'Email %s', 'sitestaffr' ), $slip_first ) );
-						} else {
-							esc_html_e( 'Send an email', 'sitestaffr' );
-						}
-						?>
-					</a>
-					<span class="sitestaffr-slip-meta">
-						<?php
-						/* translators: %s: email address */
-						echo esc_html( sprintf( __( '%s · no phone number left', 'sitestaffr' ), $slip_primary['value'] ) );
-						?>
-					</span>
-				<?php endif; ?>
-				<a class="sitestaffr-slip-action sitestaffr-slip-view" href="<?php echo esc_url( $view_url ); ?>">
-					<?php esc_html_e( 'View conversation', 'sitestaffr' ); ?>
-					<span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
-				</a>
-				<button type="button" class="sitestaffr-slip-done sitestaffr-attention-mark-read" data-call-id="<?php echo esc_attr( $call->id ); ?>">
-					<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
-					<?php esc_html_e( 'Followed up', 'sitestaffr' ); ?>
-				</button>
-			</div>
-		</div>
-	</div>
-	<?php
-}
-
-/**
- * Render a vs-last-cycle delta chip.
- *
- * @param int  $now      Current-cycle count.
- * @param int  $prev     Same-point-last-cycle count.
- * @param bool $has_prev Whether a previous cycle exists to compare.
- * @return string HTML.
- */
-function sitestaffr_dashboard_delta_chip( $now, $prev, $has_prev ) {
-	if ( ! $has_prev ) {
-		return '';
-	}
-	$diff = $now - $prev;
-	if ( 0 === $diff ) {
-		$class = 'is-flat';
-		$text  = '±0';
-	} elseif ( $diff > 0 ) {
-		$class = 'is-up';
-		$text  = '+' . number_format_i18n( $diff );
-	} else {
-		$class = 'is-down';
-		$text  = '−' . number_format_i18n( abs( $diff ) );
-	}
-	return '<span class="sitestaffr-delta ' . esc_attr( $class ) . '" title="' . esc_attr__( 'vs this point last cycle', 'sitestaffr' ) . '">' . esc_html( $text )
-		. '<span class="screen-reader-text"> ' . esc_html__( 'vs this point last cycle', 'sitestaffr' ) . '</span></span>';
-}
-
-/**
- * Render a 14-day conversations-per-day sparkline as inline SVG.
- *
- * @param int[] $values Daily totals, oldest first.
- * @return string SVG markup.
- */
-function sitestaffr_dashboard_sparkline_svg( $values ) {
-	$w = 220;
-	$h = 36;
-	$pad = 2;
-	$max = max( 1, max( $values ) );
-	$n = count( $values );
-	$points = array();
-	foreach ( $values as $i => $v ) {
-		$x = $pad + ( $i / max( 1, $n - 1 ) ) * ( $w - 2 * $pad );
-		$y = $h - $pad - ( $v / $max ) * ( $h - 2 * $pad );
-		$points[] = round( $x, 1 ) . ',' . round( $y, 1 );
-	}
-	// Closed polygon under the line gives the sparkline an area fill.
-	$area_points = array_merge(
-		array( $pad . ',' . ( $h - $pad ) ),
-		$points,
-		array( ( $w - $pad ) . ',' . ( $h - $pad ) )
-	);
-	return '<svg class="sitestaffr-sparkline" viewBox="0 0 ' . (int) $w . ' ' . (int) $h . '" role="img" aria-label="'
-		. esc_attr__( 'Conversations per day, last 14 days', 'sitestaffr' ) . '">'
-		. '<polygon class="sitestaffr-sparkline-area" points="' . esc_attr( implode( ' ', $area_points ) ) . '" />'
-		. '<polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="'
-		. esc_attr( implode( ' ', $points ) ) . '" /></svg>';
-}
 ?>
 
 <div class="wrap sitestaffr-wrap sitestaffr-dashboard">
     <?php
-    $sitestaffr_page_title = __( 'Dashboard', 'sitestaffr' );
+    // The report card opens with its own title row ("This week at ..."), so the header adds none.
+    $sitestaffr_page_title = '';
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
     ?>
 
@@ -640,32 +502,6 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
     }
     ?>
 
-    <?php if ( '' !== $review_ask ) : ?>
-    <div class="sitestaffr-review-ask" id="sitestaffr-review-ask" role="region" aria-labelledby="sitestaffr-review-ask-title">
-        <span class="sitestaffr-review-ask-icon dashicons dashicons-star-filled" aria-hidden="true"></span>
-        <div class="sitestaffr-review-ask-body">
-            <h2 id="sitestaffr-review-ask-title">
-                <?php
-                if ( 'lead' === $review_ask ) {
-                    esc_html_e( 'Your AI receptionist captured its first lead', 'sitestaffr' );
-                } else {
-                    echo esc_html( sprintf(
-                        /* translators: %s: number of conversations (10 or more) */
-                        __( 'Your AI receptionist has answered %s conversations', 'sitestaffr' ),
-                        number_format_i18n( $real_conversation_count )
-                    ) );
-                }
-                ?>
-            </h2>
-            <p><?php esc_html_e( 'If SiteStaffr is helping your site, a short review on WordPress.org helps other site owners find it. It takes about a minute.', 'sitestaffr' ); ?></p>
-            <div class="sitestaffr-review-ask-actions">
-                <a href="<?php echo esc_url( SiteStaffr_Review_Ask::REVIEW_URL ); ?>" class="button button-primary sitestaffr-review-ask-choice" data-choice="review" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Leave a review', 'sitestaffr' ); ?></a>
-                <button type="button" class="button sitestaffr-review-ask-choice" data-choice="later"><?php esc_html_e( 'Maybe later', 'sitestaffr' ); ?></button>
-                <button type="button" class="button-link sitestaffr-review-ask-choice" data-choice="never"><?php esc_html_e( "Don't ask again", 'sitestaffr' ); ?></button>
-            </div>
-        </div>
-    </div>
-    <?php endif; ?>
 
     <?php if ( ! $has_real_conversations ) : ?>
 
@@ -694,7 +530,7 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
                 array(
                     'done'    => (bool) $last_test_call,
                     'label'   => __( 'Test your widget with a practice conversation', 'sitestaffr' ),
-                    'url'     => SiteStaffr_Test_Mode::get_test_url(),
+                    'url'     => SiteStaffr_Test_Mode::launch_url(),
                     'new_tab' => true,
                 ),
                 array(
@@ -718,393 +554,9 @@ function sitestaffr_dashboard_sparkline_svg( $values ) {
 
     <?php else : ?>
 
-    <!-- Row 1: metric strip — Qualified Leads is the headline -->
-    <div class="sitestaffr-dash-strip">
-        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--leads"
-            href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=leads' ), 'sitestaffr_view' ) ); ?>">
-            <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'Qualified leads', 'sitestaffr' ); ?></span>
-            <span class="sitestaffr-dash-tile-value">
-                <?php echo esc_html( number_format_i18n( $leads_now ) ); ?>
-                <?php echo wp_kses_post( sitestaffr_dashboard_delta_chip( $leads_now, $leads_prev, $has_prev_cycle_data ) ); ?>
-            </span>
-            <span class="sitestaffr-dash-tile-sub"><?php esc_html_e( 'This billing cycle · View all', 'sitestaffr' ); ?></span>
-        </a>
+    <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/dashboard-report-card.php'; ?>
 
-        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--conversations"
-            href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage' ) ); ?>">
-            <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'Conversations', 'sitestaffr' ); ?></span>
-            <span class="sitestaffr-dash-tile-value">
-                <?php echo esc_html( number_format_i18n( $convos_now ) ); ?>
-                <?php echo wp_kses_post( sitestaffr_dashboard_delta_chip( $convos_now, $convos_prev, $has_prev_cycle_data ) ); ?>
-            </span>
-            <?php if ( array_sum( $spark_values ) > 0 ) : ?>
-                <?php echo wp_kses( sitestaffr_dashboard_sparkline_svg( $spark_values ), array(
-                    'svg'      => array( 'class' => true, 'viewbox' => true, 'role' => true, 'aria-label' => true ),
-                    'polygon'  => array( 'class' => true, 'points' => true ),
-                    'polyline' => array( 'fill' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linejoin' => true, 'stroke-linecap' => true, 'points' => true ),
-                ) ); ?>
-                <span class="sitestaffr-dash-tile-sub"><?php esc_html_e( 'Per day, last 14 days', 'sitestaffr' ); ?></span>
-            <?php else : ?>
-                <span class="sitestaffr-dash-tile-sub"><?php esc_html_e( 'This billing cycle', 'sitestaffr' ); ?></span>
-            <?php endif; ?>
-        </a>
-
-        <?php if ( $dashboard_is_free && null === $dashboard_free_usage ) : ?>
-        <?php elseif ( $dashboard_is_free ) : ?>
-        <?php $dashboard_free_status = ( (int) $dashboard_free_usage['used'] < (int) $dashboard_free_usage['limit'] ) ? 'healthy' : 'critical'; ?>
-        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--minutes status-<?php echo esc_attr( $dashboard_free_status ); ?>"
-            href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>">
-            <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'AI conversations', 'sitestaffr' ); ?></span>
-            <span class="sitestaffr-dash-tile-value">
-                <span class="sitestaffr-health-dot" aria-hidden="true"></span>
-                <?php echo esc_html( sprintf( /* translators: %1$d: conversations used this month, %2$d: monthly limit. */ __( '%1$d of %2$d', 'sitestaffr' ), (int) $dashboard_free_usage['used'], (int) $dashboard_free_usage['limit'] ) ); ?>
-            </span>
-            <?php if ( null !== $dashboard_free_usage['resets_ts'] ) : ?>
-            <span class="sitestaffr-dash-tile-sub">
-                <?php echo esc_html( sprintf( /* translators: %s: date the Free month resets, like November 1. */ __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $dashboard_free_usage['resets_ts'] ) ) ); ?>
-            </span>
-            <?php endif; ?>
-        </a>
-        <?php else : ?>
-        <a class="sitestaffr-dash-tile sitestaffr-dash-tile--minutes status-<?php echo esc_attr( $status ); ?>"
-            href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>">
-            <span class="sitestaffr-dash-tile-label"><?php esc_html_e( 'AI minutes', 'sitestaffr' ); ?></span>
-            <span class="sitestaffr-dash-tile-value">
-                <span class="sitestaffr-health-dot" aria-hidden="true"></span>
-                <?php echo esc_html( sprintf( /* translators: %s: minutes remaining */ __( '%s left', 'sitestaffr' ), number_format_i18n( $total ) ) ); ?>
-            </span>
-            <span class="sitestaffr-dash-tile-sub">
-                <?php echo esc_html( sprintf( /* translators: %s: date */ __( 'Resets %s', 'sitestaffr' ), $next_month ) ); ?><?php if ( '' !== $projection_stat_value ) : ?> · <?php echo esc_html( sprintf( /* translators: %s: approximate day count */ __( '%s days at current pace', 'sitestaffr' ), $projection_stat_value ) ); ?><?php endif; ?>
-            </span>
-            <?php
-            // Minutes ring: percentage of the cycle's minutes still available.
-            // Colored by the same health tier as the tile (CSS currentColor).
-            $ring_r    = 17;
-            $ring_c    = 2 * M_PI * $ring_r;
-            $ring_dash = max( 0, min( $ring_c, ( $percentage / 100 ) * $ring_c ) );
-            ?>
-            <svg class="sitestaffr-minutes-ring" viewBox="0 0 44 44" role="img" aria-label="<?php echo esc_attr( sprintf( /* translators: %d: percent of minutes remaining */ __( '%d%% of AI minutes remaining', 'sitestaffr' ), round( $percentage ) ) ); ?>">
-                <circle class="sitestaffr-minutes-ring-track" cx="22" cy="22" r="<?php echo (int) $ring_r; ?>" />
-                <circle class="sitestaffr-minutes-ring-fill" cx="22" cy="22" r="<?php echo (int) $ring_r; ?>"
-                    stroke-dasharray="<?php echo esc_attr( round( $ring_dash, 1 ) . ' ' . round( $ring_c, 1 ) ); ?>" />
-                <text class="sitestaffr-minutes-ring-text" x="22" y="26"><?php echo esc_html( round( $percentage ) . '%' ); ?></text>
-            </svg>
-        </a>
-        <?php endif; ?>
-    </div>
-
-    <?php if ( $has_new_calls ) : ?>
-    <!-- Follow-ups: unread conversations where the visitor left contact info -->
-    <div class="sitestaffr-widget sitestaffr-attention-widget has-new-calls" id="sitestaffr-new-calls-section">
-        <div class="sitestaffr-widget-header sitestaffr-new-calls-header">
-            <h2>
-                <span class="dashicons dashicons-phone"></span>
-                <?php esc_html_e( 'Follow-ups', 'sitestaffr' ); ?>
-                <span class="sitestaffr-new-calls-count"><?php echo esc_html( count( $follow_ups ) ); ?></span>
-            </h2>
-        </div>
-
-        <div class="sitestaffr-new-calls-content" id="sitestaffr-new-calls-content">
-            <div class="sitestaffr-calls-list sitestaffr-attention-list sitestaffr-slip-list">
-                <?php foreach ( $follow_ups as $call ) : ?>
-                    <?php sitestaffr_dashboard_render_follow_up_slip( $call ); ?>
-                <?php endforeach; ?>
-            </div>
-        </div>
-    </div>
-    <?php else : ?>
-    <!-- No follow-ups: slim reassurance bar instead of a tall empty block -->
-    <div class="sitestaffr-followups-clear" id="sitestaffr-new-calls-section">
-        <span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
-        <span class="sitestaffr-followups-clear-text">
-            <strong><?php esc_html_e( 'No follow-ups waiting.', 'sitestaffr' ); ?></strong>
-            <?php esc_html_e( 'Your agent has the desk. Everyone who left a message has been handled.', 'sitestaffr' ); ?>
-        </span>
-    </div>
     <?php endif; ?>
-    <?php endif; ?>
-
-    <!-- Columns: Activity (left) + Agent Health (right) -->
-    <div class="sitestaffr-dash-columns">
-
-        <!-- Activity: day-grouped feed -->
-        <div class="sitestaffr-widget sitestaffr-calls-widget sitestaffr-recent-calls-widget">
-            <div class="sitestaffr-widget-header">
-                <h3>
-                    <span class="dashicons dashicons-list-view"></span>
-                    <?php esc_html_e( 'Activity', 'sitestaffr' ); ?>
-                </h3>
-                <a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=all' ), 'sitestaffr_view' ) ); ?>" class="sitestaffr-view-all-link">
-                    <span class="sitestaffr-view-all-text"><?php esc_html_e( 'View all', 'sitestaffr' ); ?></span>
-                    <span class="dashicons dashicons-arrow-right-alt2"></span>
-                </a>
-            </div>
-            <?php if ( ! empty( $activity_groups ) ) : ?>
-            <div class="sitestaffr-calls-list sitestaffr-activity-feed">
-                <?php foreach ( $activity_groups as $activity_day_key => $activity_day ) : ?>
-                    <h4 class="sitestaffr-day-header">
-                        <?php
-                        if ( 'today' === $activity_day_key ) {
-                            esc_html_e( 'Today', 'sitestaffr' );
-                        } elseif ( 'yesterday' === $activity_day_key ) {
-                            esc_html_e( 'Yesterday', 'sitestaffr' );
-                        } else {
-                            echo esc_html( wp_date( 'l, F j', strtotime( $activity_day_key . ' 12:00:00' ) ) );
-                        }
-                        ?>
-                    </h4>
-                    <?php foreach ( $activity_day['calls'] as $call ) : ?>
-                        <?php sitestaffr_dashboard_render_call_row( $call ); ?>
-                    <?php endforeach; ?>
-                    <?php if ( ! empty( $activity_day['brief'] ) ) : ?>
-                        <?php $brief_count = count( $activity_day['brief'] ); ?>
-                        <div class="sitestaffr-brief-group">
-                            <button type="button" class="sitestaffr-brief-toggle" aria-expanded="false">
-                                <span class="dashicons dashicons-phone" aria-hidden="true"></span>
-                                <?php
-                                echo esc_html( sprintf(
-                                    /* translators: %s: number of brief conversations. */
-                                    _n( '%s brief conversation, no message left', '%s brief conversations, no message left', $brief_count, 'sitestaffr' ),
-                                    number_format_i18n( $brief_count )
-                                ) );
-                                ?>
-                                <span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span>
-                            </button>
-                            <div class="sitestaffr-brief-items" hidden>
-                                <?php foreach ( $activity_day['brief'] as $call ) : ?>
-                                    <?php sitestaffr_dashboard_render_call_row( $call ); ?>
-                                <?php endforeach; ?>
-                            </div>
-                        </div>
-                    <?php endif; ?>
-                <?php endforeach; ?>
-            </div>
-            <?php if ( $convos_now > 0 ) : ?>
-            <a class="sitestaffr-activity-more" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=all' ), 'sitestaffr_view' ) ); ?>">
-                <?php
-                echo esc_html( sprintf(
-                    /* translators: %s: number of conversations in the current billing cycle. */
-                    _n( 'See all %s conversation this cycle', 'See all %s conversations this cycle', $convos_now, 'sitestaffr' ),
-                    number_format_i18n( $convos_now )
-                ) );
-                ?>
-            </a>
-            <?php endif; ?>
-            <?php else : ?>
-            <div class="sitestaffr-empty-state">
-                <span class="dashicons dashicons-format-chat"></span>
-                <p><?php esc_html_e( 'No conversations yet. Once conversations come in, they\'ll appear here.', 'sitestaffr' ); ?></p>
-            </div>
-            <?php endif; ?>
-            <a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=all' ), 'sitestaffr_view' ) ); ?>" class="sitestaffr-view-all-link sitestaffr-view-all-link-mobile">
-                <span class="sitestaffr-view-all-text"><?php esc_html_e( 'View all', 'sitestaffr' ); ?></span>
-                <span class="dashicons dashicons-arrow-right-alt2"></span>
-            </a>
-        </div><!-- Activity -->
-
-        <div class="sitestaffr-dash-columns-side">
-
-            <?php
-            // Agent Health, problems first (approved mockup 4). Problems stay full rows on
-            // top; everything that works folds into a short checked list below them. The
-            // conditions are the same ones the old row-per-signal markup used.
-            $health_knowledge_ok = ( $stale_knowledge_count <= 0 && ! $health_coverage_nudge && $health_knowledge_total > 0 );
-
-            // Working-normally list: only items whose problem row is not showing.
-            $health_ok = array();
-            if ( ! $health_agent_paused ) {
-                $health_ok[] = array(
-                    'icon'   => 'dashicons-yes-alt',
-                    'strong' => __( 'Agent active', 'sitestaffr' ),
-                    /* translators: %s: widget mode label, e.g. "text + voice". */
-                    'rest'   => ', ' . sprintf( __( 'answering as %s', 'sitestaffr' ), $health_mode_label ),
-                );
-            }
-            if ( $widget_auto_display ) {
-                $health_ok[] = array(
-                    'icon'   => 'dashicons-yes-alt',
-                    'strong' => __( 'Widget visible', 'sitestaffr' ),
-                    'rest'   => ' ' . __( 'to every visitor', 'sitestaffr' ),
-                );
-            }
-            if ( $health_knowledge_ok ) {
-                $health_ok[] = array(
-                    'icon'   => 'dashicons-yes-alt',
-                    'strong' => __( 'Knowledge up to date', 'sitestaffr' ),
-                    'rest'   => ', ' . sprintf(
-                        /* translators: %s: number of pages */
-                        _n( '%s page synced', '%s pages synced', $health_knowledge_total, 'sitestaffr' ),
-                        number_format_i18n( $health_knowledge_total )
-                    ),
-                );
-            }
-            if ( $health_service_connected ) {
-                $health_ok[] = array(
-                    'icon'   => 'dashicons-yes-alt',
-                    'strong' => __( 'Connected', 'sitestaffr' ),
-                    'rest'   => ' ' . __( 'to SiteStaffr', 'sitestaffr' ),
-                );
-            }
-            if ( $health_last_convo_ago ) {
-                $health_ok[] = array(
-                    'icon'   => 'dashicons-clock',
-                    'strong' => '',
-                    /* translators: %s: human time diff, e.g. "4 hours". */
-                    'rest'   => sprintf( __( 'Last conversation %s ago', 'sitestaffr' ), $health_last_convo_ago ),
-                );
-            }
-
-            $health_has_problems = $health_agent_paused
-                || ( $health_voice_exhausted && ! $health_agent_paused )
-                || ! $widget_auto_display
-                || ( ! $health_knowledge_ok )
-                || ! $health_service_connected;
-            ?>
-            <!-- Agent Health: problems first as full rows, then a short checked list of what works -->
-            <div class="sitestaffr-widget sitestaffr-health-widget">
-                <div class="sitestaffr-widget-header">
-                    <h2>
-                        <span class="dashicons dashicons-heart"></span>
-                        <?php esc_html_e( 'Agent Health', 'sitestaffr' ); ?>
-                    </h2>
-                </div>
-                <div class="sitestaffr-health-rows">
-
-                    <?php if ( $health_has_problems ) : ?>
-                    <div class="sitestaffr-health-problems">
-
-                        <?php if ( $health_agent_paused ) : ?>
-                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage' ) ); ?>" class="sitestaffr-health-row is-bad">
-                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-warning"></span></span>
-                            <div class="sitestaffr-sidebar-content">
-                                <div class="sitestaffr-action-title"><?php esc_html_e( 'Agent paused', 'sitestaffr' ); ?></div>
-                                <div class="sitestaffr-action-desc"><?php esc_html_e( 'Subscription inactive. Visitors see the contact form.', 'sitestaffr' ); ?></div>
-                            </div>
-                            <span class="dashicons dashicons-arrow-right-alt2"></span>
-                        </a>
-                        <?php endif; ?>
-
-                        <?php if ( $health_voice_exhausted && ! $health_agent_paused ) : ?>
-                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-usage#purchase-minutes' ) ); ?>" class="sitestaffr-health-row is-warn">
-                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-microphone"></span></span>
-                            <div class="sitestaffr-sidebar-content">
-                                <div class="sitestaffr-action-title"><?php esc_html_e( 'Voice minutes used up', 'sitestaffr' ); ?></div>
-                                <div class="sitestaffr-action-desc"><?php esc_html_e( 'Text chat is still answering. Add minutes to bring voice back.', 'sitestaffr' ); ?></div>
-                            </div>
-                            <span class="dashicons dashicons-arrow-right-alt2"></span>
-                        </a>
-                        <?php endif; ?>
-
-                        <?php if ( ! $widget_auto_display ) : ?>
-                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-widget-settings' ) ); ?>" class="sitestaffr-health-row is-bad">
-                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-hidden"></span></span>
-                            <div class="sitestaffr-sidebar-content">
-                                <div class="sitestaffr-action-title"><?php esc_html_e( 'Widget turned off', 'sitestaffr' ); ?></div>
-                                <div class="sitestaffr-action-desc"><?php esc_html_e( 'Visitors can\'t see it. Turn it on in Widget & Button.', 'sitestaffr' ); ?></div>
-                            </div>
-                            <span class="dashicons dashicons-arrow-right-alt2"></span>
-                        </a>
-                        <?php endif; ?>
-
-                        <?php if ( $stale_knowledge_count > 0 ) : ?>
-                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-health-row is-warn">
-                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-update"></span></span>
-                            <div class="sitestaffr-sidebar-content">
-                                <div class="sitestaffr-action-title"><?php esc_html_e( 'Knowledge out of date', 'sitestaffr' ); ?></div>
-                                <div class="sitestaffr-action-desc">
-                                    <?php
-                                    echo esc_html( sprintf(
-                                        /* translators: %s: number of pages */
-                                        _n( '%s page changed since the last sync. Re-sync now.', '%s pages changed since the last sync. Re-sync now.', $stale_knowledge_count, 'sitestaffr' ),
-                                        number_format_i18n( $stale_knowledge_count )
-                                    ) );
-                                    ?>
-                                </div>
-                            </div>
-                            <span class="dashicons dashicons-arrow-right-alt2"></span>
-                        </a>
-                        <?php elseif ( $health_coverage_nudge ) : ?>
-                        <div class="sitestaffr-health-row-dismissible" id="sitestaffr-coverage-nudge">
-                            <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-health-row is-warn">
-                                <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-book"></span></span>
-                                <div class="sitestaffr-sidebar-content">
-                                    <div class="sitestaffr-action-title">
-                                        <?php
-                                        echo esc_html( sprintf(
-                                            /* translators: 1: pages the AI has read, 2: published pages */
-                                            __( 'Your AI has read %1$s of %2$s pages', 'sitestaffr' ),
-                                            number_format_i18n( $health_page_coverage['read'] ),
-                                            number_format_i18n( $health_page_coverage['total'] )
-                                        ) );
-                                        ?>
-                                    </div>
-                                    <div class="sitestaffr-action-desc"><?php esc_html_e( 'Add the rest so it can answer questions about them', 'sitestaffr' ); ?></div>
-                                </div>
-                                <span class="dashicons dashicons-arrow-right-alt2"></span>
-                            </a>
-                            <button type="button" class="sitestaffr-coverage-nudge-dismiss" aria-label="<?php esc_attr_e( 'Dismiss', 'sitestaffr' ); ?>"><span class="dashicons dashicons-no-alt" aria-hidden="true"></span></button>
-                        </div>
-                        <?php elseif ( 0 === $health_knowledge_total ) : ?>
-                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ); ?>" class="sitestaffr-health-row is-warn">
-                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-book"></span></span>
-                            <div class="sitestaffr-sidebar-content">
-                                <div class="sitestaffr-action-title"><?php esc_html_e( 'No knowledge synced yet', 'sitestaffr' ); ?></div>
-                                <div class="sitestaffr-action-desc"><?php esc_html_e( 'Sync your site so your agent can answer from it', 'sitestaffr' ); ?></div>
-                            </div>
-                            <span class="dashicons dashicons-arrow-right-alt2"></span>
-                        </a>
-                        <?php endif; ?>
-
-                        <?php if ( ! $health_service_connected ) : ?>
-                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-diagnostics' ) ); ?>" class="sitestaffr-health-row is-bad">
-                            <span class="sitestaffr-sidebar-icon"><span class="dashicons dashicons-cloud"></span></span>
-                            <div class="sitestaffr-sidebar-content">
-                                <div class="sitestaffr-action-title"><?php esc_html_e( 'Can\'t reach SiteStaffr', 'sitestaffr' ); ?></div>
-                                <div class="sitestaffr-action-desc"><?php esc_html_e( 'The service didn\'t respond just now. Check Diagnostics.', 'sitestaffr' ); ?></div>
-                            </div>
-                            <span class="dashicons dashicons-arrow-right-alt2"></span>
-                        </a>
-                        <?php endif; ?>
-
-                    </div><!-- .sitestaffr-health-problems -->
-                    <?php endif; ?>
-
-                    <?php if ( ! empty( $health_ok ) ) : ?>
-                    <p class="sitestaffr-health-label"><?php esc_html_e( 'Working normally', 'sitestaffr' ); ?></p>
-                    <ul class="sitestaffr-health-ok">
-                        <?php foreach ( $health_ok as $health_ok_item ) : ?>
-                        <li>
-                            <span class="dashicons <?php echo esc_attr( $health_ok_item['icon'] ); ?>" aria-hidden="true"></span>
-                            <span>
-                                <?php if ( '' !== $health_ok_item['strong'] ) : ?>
-                                <strong><?php echo esc_html( $health_ok_item['strong'] ); ?></strong><?php endif; ?><?php echo esc_html( $health_ok_item['rest'] ); ?>
-                            </span>
-                        </li>
-                        <?php endforeach; ?>
-                    </ul>
-                    <?php endif; ?>
-
-                </div>
-
-                <div class="sitestaffr-health-links">
-                    <a href="<?php echo esc_url( SiteStaffr_Test_Mode::get_test_url() ); ?>" target="_blank" rel="noopener">
-                        <span class="dashicons dashicons-microphone" aria-hidden="true"></span><?php esc_html_e( 'Test your widget', 'sitestaffr' ); ?>
-                    </a>
-                    <?php if ( $widget_auto_display ) : ?>
-                    <a href="<?php echo esc_url( home_url( '/' ) ); ?>" target="_blank" rel="noopener">
-                        <span class="dashicons dashicons-visibility" aria-hidden="true"></span><?php esc_html_e( 'View live widget', 'sitestaffr' ); ?>
-                    </a>
-                    <?php endif; ?>
-                    <?php if ( SiteStaffr_Dashboard_Triage::buy_minutes_visible( $status, $dashboard_is_free ) ) : ?>
-                    <button type="button" class="sitestaffr-health-link" data-open-buy-modal>
-                        <span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span><?php esc_html_e( 'Buy more minutes', 'sitestaffr' ); ?>
-                    </button>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-        </div><!-- .sitestaffr-dash-columns-side -->
-    </div><!-- .sitestaffr-dash-columns -->
 
 </div><!-- .wrap -->
 

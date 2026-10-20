@@ -680,6 +680,7 @@ $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage
 <div class="wrap sitestaffr-wrap sitestaffr-usage-dashboard" data-cycle-offset="<?php echo esc_attr( $selected_cycle_offset ); ?>">
 	<?php
 	$sitestaffr_page_title = __( 'Usage & Billing', 'sitestaffr' );
+	$sitestaffr_page_intro = __( 'Your plan, your minutes and how your agent was used', 'sitestaffr' );
 	include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
 	?>
 

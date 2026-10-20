@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.60.0
+Stable tag: 1.61.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,18 @@ Visit [sitestaffr.com](https://sitestaffr.com/#pricing) for current pricing and 
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.61.0 - 2026-10-20 =
+
+* New: the Dashboard report card shows the topics visitors asked about and the questions your assistant could not answer, with a button to add an answer.
+* New: print or save the Dashboard report as a one-page PDF in your business's name.
+* New: a Waiting list with phone and email links and Mark followed up on each row.
+* New: a header at the top of every SiteStaffr page with your status and the number of people waiting.
+* New: a Your agent column on the Dashboard with a voice minutes circle.
+* Improved: text chats now count in your usage records.
+* Fixed: voice sessions can no longer be billed to your minutes by anyone but your own site.
+* Fixed: Knowledge sync no longer fails on Elementor pages.
+* Fixed: older leads no longer drop off the Dashboard follow-ups.
 
 = 1.60.0 - 2026-10-16 =
 

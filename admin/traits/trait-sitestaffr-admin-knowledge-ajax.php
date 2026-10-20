@@ -465,6 +465,18 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
+        // Answering a Dashboard coaching question takes it off that panel. The question is keyed
+        // straight from what was sent: question_key() keeps only letters, numbers and single spaces,
+        // so it is its own sanitizer. Running sanitize_text_field() first could change the question
+        // (a lone "<", a "%41") into one with a different key that never matches.
+        $resolves_question = '';
+        if ( isset( $_POST['resolves_question'] ) && is_string( $_POST['resolves_question'] ) && class_exists( 'SiteStaffr_Dashboard_Report' ) ) {
+            $resolves_question = SiteStaffr_Dashboard_Report::question_key( wp_unslash( $_POST['resolves_question'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- question_key() reduces it to letters, numbers and spaces.
+        }
+        if ( '' !== $resolves_question && class_exists( 'SiteStaffr_Coaching' ) ) {
+            SiteStaffr_Coaching::resolve( $resolves_question );
+        }
+
         // Embed the manual chunk so it's searchable.
         $embed_payload = array(
             'chunks' => array(

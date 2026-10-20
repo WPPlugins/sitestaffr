@@ -57,8 +57,7 @@
 .sitestaffr-widget-header h2,
 .sitestaffr-widget-header h3,
 .sitestaffr-section-header,
-.sitestaffr-section-title,
-.sitestaffr-new-calls-header h2 {
+.sitestaffr-section-title {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -114,7 +113,7 @@
    ========================================================================== */
 
 /* Legacy dashboard header styles REMOVED in v0.14.50 — all header styles
-   now live in sitestaffr-global.css (.sitestaffr-page-header). */
+   now live in sitestaffr-global.css (.sitestaffr-gh). */
 
 /* Settings page — max-width now set globally on .wrap in sitestaffr-global.css */
 
@@ -122,138 +121,9 @@
    Row-1 Metric Strip (Dashboard rebuild — Qualified Leads is the headline)
    ========================================================================== */
 
-.sitestaffr-dash-strip {
-    display: grid;
-    grid-template-columns: 1.4fr 1.2fr 1fr;
-    gap: var(--sitestaffr-space-md);
-    margin-bottom: var(--sitestaffr-space-lg);
-}
-
-.sitestaffr-dash-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: var(--sitestaffr-space-lg);
-    background: #fff;
-    border: 1px solid var(--sitestaffr-border);
-    border-radius: var(--sitestaffr-radius);
-    box-shadow: var(--sitestaffr-shadow-card);
-    text-decoration: none;
-    color: var(--sitestaffr-text);
-}
-
-a.sitestaffr-dash-tile--leads {
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-a.sitestaffr-dash-tile--leads:hover,
-a.sitestaffr-dash-tile--leads:focus {
-    border-color: var(--sitestaffr-teal);
-    box-shadow: var(--sitestaffr-shadow-pop);
-    color: var(--sitestaffr-text);
-}
-
-.sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
-    color: var(--sitestaffr-teal-dark);
-}
-
-.sitestaffr-dash-tile-label {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--sitestaffr-text-muted);
-}
-
-.sitestaffr-dash-tile-value {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-size: 32px;
-    font-weight: 700;
-    line-height: 1.1;
-    color: var(--sitestaffr-text);
-}
-
-.sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
-    font-size: 40px;
-}
-
-.sitestaffr-dash-tile-sub {
-    font-size: 12px;
-    color: var(--sitestaffr-text-soft);
-}
-
-/* Delta chips (vs this point last cycle) */
-.sitestaffr-delta {
-    font-size: 13px;
-    font-weight: 600;
-    padding: 1px 8px;
-    border-radius: var(--sitestaffr-radius-pill);
-}
-
-.sitestaffr-delta.is-up {
-    background: #e7f7ef;
-    color: #0b7a4b;
-}
-
-.sitestaffr-delta.is-down {
-    background: #fdeeee;
-    color: #b42318;
-}
-
-.sitestaffr-delta.is-flat {
-    background: var(--sitestaffr-bg-alt);
-    color: var(--sitestaffr-text-muted);
-}
-
-/* Minutes health tile — ambient dot when fine, loud color when not */
-.sitestaffr-health-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    align-self: center;
-    background: var(--sitestaffr-green);
-}
-
-.sitestaffr-dash-tile--minutes.status-medium .sitestaffr-health-dot {
-    background: #f59e0b;
-}
-
-.sitestaffr-dash-tile--minutes.status-critical .sitestaffr-health-dot {
-    background: var(--sitestaffr-red);
-}
-
-.sitestaffr-dash-tile--minutes.status-critical .sitestaffr-dash-tile-value {
-    color: var(--sitestaffr-red);
-}
-
-/* Conversations-per-day sparkline */
-.sitestaffr-sparkline {
-    width: 100%;
-    max-width: 220px;
-    height: 36px;
-    margin-top: 4px;
-    color: var(--sitestaffr-teal);
-}
-
 /* ==========================================================================
    Needs Your Attention — inline mark-as-read
    ========================================================================== */
-
-.sitestaffr-attention-mark-read {
-    border: 0;
-    background: transparent;
-    color: var(--sitestaffr-text-muted);
-    cursor: pointer;
-    padding: 6px;
-    border-radius: var(--sitestaffr-radius-sm);
-    line-height: 1;
-}
-
-.sitestaffr-attention-mark-read:hover,
-.sitestaffr-attention-mark-read:focus {
-    color: var(--sitestaffr-teal-dark);
-    background: var(--sitestaffr-teal-light);
-}
 
 /* ==========================================================================
    Getting-Started Checklist (first-run)
@@ -367,6 +237,7 @@ a.sitestaffr-dash-tile--leads:focus {
 }
 
 /* Mobile Responsive - sidebar icons */
+
 @media screen and (max-width: 782px) {
     .sitestaffr-sidebar-icon {
         width: 36px;
@@ -437,66 +308,9 @@ a.sitestaffr-dash-tile--leads:focus {
    Recent Calls Widget (Dashboard) - Ultra-Light Pastel Styling (v0.9.96)
    ========================================================================== */
 
-.sitestaffr-calls-widget {
-    min-height: 200px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04); /* Subtle shadow (v0.9.79) */
-}
-
-/* Recent Calls Widget - Enhanced styling with teal gradient (v0.10.2) */
-.sitestaffr-recent-calls-widget {
-    background: transparent;
-    border: 1px solid #e0e0e0;
-    border-radius: 12px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-    margin-bottom: 0;
-    order: 1;
-    overflow: hidden;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-widget-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    height: 60px;
-    padding: 0 20px;
-    border-bottom: 1px solid #f0f0f0;
-    background: #FAF8F4;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-widget-header h3 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    color: #1d2327;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-widget-header h3 .dashicons {
-    color: #00838F; /* Darker teal for section header icons */
-    font-size: 18px;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-view-all-link {
-    color: #2271b1;
-    text-decoration: none;
-    font-size: 14px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-view-all-link:hover {
-    color: #135e96;
-}
-
 /* Mobile-only View All link — hidden on desktop */
 .sitestaffr-view-all-link-mobile {
     display: none !important;
-}
-
-/* Underline only the text, not the chevron icon (v0.10.41) */
-.sitestaffr-recent-calls-widget .sitestaffr-view-all-link:hover .sitestaffr-view-all-text {
-    text-decoration: underline;
 }
 
 .sitestaffr-calls-list {
@@ -506,137 +320,6 @@ a.sitestaffr-dash-tile--leads:focus {
 /* ==========================================================================
    DASHBOARD RECENT CONVERSATIONS — Editorial Mini-Card Rows
    ========================================================================== */
-
-/* Call list items — card-style rows with landing-page elevation hover */
-.sitestaffr-recent-calls-widget .sitestaffr-call-item {
-    padding: 16px 20px;
-    margin: 4px 8px;
-    border-radius: 10px;
-    border: 1px solid transparent;
-    text-decoration: none;
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-                box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-                background 0.3s ease,
-                border-color 0.3s ease;
-    position: relative;
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    cursor: pointer;
-    background: transparent;
-}
-
-/* Unread rows — warm cream card */
-.sitestaffr-recent-calls-widget .sitestaffr-call-item.sitestaffr-call-unread {
-    background: #FFFDF9;
-    border-color: #e8e2d8;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-call-item:last-child {
-    margin-bottom: 4px;
-}
-
-/* Hover — elevation lift + teal-tinted shadow */
-.sitestaffr-recent-calls-widget .sitestaffr-call-item:hover {
-    cursor: pointer;
-    background: #fff;
-    border-color: #e8e2d8;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 16px rgba(0,131,143,0.08), 0 2px 4px rgba(0,0,0,0.04);
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-call-item.sitestaffr-call-unread:hover {
-    box-shadow: 0 4px 16px rgba(0,131,143,0.12), 0 2px 4px rgba(0,131,143,0.06);
-}
-
-/* ---- Avatar circle ---- */
-.sitestaffr-recent-calls-widget .sitestaffr-call-avatar-circle {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #1FB6CC, #00838F);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    margin-top: 2px;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-call-avatar-circle .dashicons {
-    color: #fff;
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
-}
-
-/* ---- Call info — expands to fill middle ---- */
-.sitestaffr-recent-calls-widget .sitestaffr-call-info {
-    flex: 1 1 0%;
-    min-width: 0;
-}
-
-/* NEW badge — warm green pill, floats above summary */
-.sitestaffr-recent-calls-widget .sitestaffr-badge-new {
-    display: inline-flex;
-    width: fit-content;
-    background: #ecfdf5;
-    color: #059669;
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 10px;
-    border-radius: 999px;
-    white-space: nowrap;
-    line-height: 1.2;
-    margin-bottom: 4px;
-}
-
-/* AI summary snippet — primary content of each row */
-.sitestaffr-recent-calls-widget .sitestaffr-call-summary-snippet {
-    margin: 0;
-    padding: 0;
-    font-size: 13.5px;
-    line-height: 1.55;
-    color: #1d2327;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    font-weight: 500;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-call-summary-empty {
-    color: #9ca3af;
-    font-style: italic;
-    font-weight: 400;
-}
-
-/* Time ago — below summary */
-.sitestaffr-recent-calls-widget .sitestaffr-call-time {
-    display: block;
-    font-size: 12px;
-    color: #9ca3af;
-    margin-top: 4px;
-}
-
-/* Duration — top-right corner of the card */
-.sitestaffr-recent-calls-widget .sitestaffr-call-meta {
-    flex-shrink: 0;
-    display: flex;
-    align-items: flex-start;
-    margin-left: auto;
-    margin-top: 2px;
-}
-
-.sitestaffr-recent-calls-widget .sitestaffr-call-duration {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-    color: #646970;
-    font-family: "SF Mono", Monaco, Consolas, monospace;
-    white-space: nowrap;
-}
 
 /* ==========================================================================
    Stacked Hover Actions for Recent Calls
@@ -737,6 +420,7 @@ a.sitestaffr-dash-tile--leads:focus {
 }
 
 /* Mobile responsive - stack actions below content (Task X - v0.10.30) */
+
 @media screen and (max-width: 782px) {
     .sitestaffr-call-item {
         flex-wrap: wrap;
@@ -895,6 +579,7 @@ a.sitestaffr-dash-tile--leads:focus {
 }
 
 /* Responsive adjustments for phone banner */
+
 @media screen and (max-width: 782px) {
     .sitestaffr-phone-banner {
         flex-direction: column;
@@ -1053,6 +738,7 @@ a.sitestaffr-dash-tile--leads:focus {
 }
 
 /* Mobile responsive for phone number banner */
+
 @media screen and (max-width: 782px) {
     .sitestaffr-phone-number-banner {
         flex-direction: column;
@@ -1119,207 +805,11 @@ a.sitestaffr-dash-tile--leads:focus {
    NEW CALLS CAROUSEL SECTION
    ================================================== */
 
-.sitestaffr-attention-widget {
-    margin: 12px 0 20px 0;
-    background: #ffffff;
-    border-radius: 8px;
-    box-shadow: 0 2px 12px rgba(31, 182, 204, 0.10);
-    border: 1px solid rgba(31, 182, 204, 0.20);
-    overflow: visible;
-}
-
-.sitestaffr-attention-widget.no-new-calls {
-    background: #ffffff;
-    border-color: #e0e0e0;
-    box-shadow: none; /* Remove glow when no new calls (Task 2 - v0.10.40) */
-}
-
-.sitestaffr-new-calls-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    height: 60px;
-    padding: 0 20px;
-    background: linear-gradient(135deg, #0e898812 0%, #6bba461a 100%);
-    border-bottom: 1px solid rgba(0, 0, 0, 0.08); /* Subtle separator */
-    border-radius: 8px 8px 0 0;
-}
-
-.sitestaffr-attention-widget.no-new-calls .sitestaffr-new-calls-header {
-    background: linear-gradient(135deg, #0e898808 0%, #6bba460f 100%);
-    border-bottom-color: #e0e0e0;
-}
-
-.sitestaffr-new-calls-header h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    color: #1d2327;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.sitestaffr-new-calls-header h2 .dashicons {
-    color: #00838F;
-    font-size: 20px;
-}
-
-.sitestaffr-new-calls-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    background: #dc3545; /* Red to match "New" badges */
-    color: #fff;
-    border-radius: 50%;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 24px;
-    flex-shrink: 0;
-}
-
-#sitestaffr-new-calls-section.is-clear .sitestaffr-new-calls-count {
-    display: none;
-}
-
-/* Followed-up note: replaces the slip until the owner leaves the page (mockup 2). */
-.sitestaffr-undo-note {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
-    margin: 4px 0;
-    background: var(--sitestaffr-bg-alt);
-    border: 1px solid var(--sitestaffr-border);
-    border-radius: var(--sitestaffr-radius);
-    font-size: 13px;
-    color: var(--sitestaffr-text-soft);
-}
-
-.sitestaffr-undo-note .dashicons-yes-alt {
-    color: var(--sitestaffr-green);
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
-}
-
-.sitestaffr-undo-note strong {
-    color: var(--sitestaffr-text);
-}
-
-.sitestaffr-undo-note button {
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 12px;
-    border: 1px solid var(--sitestaffr-teal-soft);
-    border-radius: var(--sitestaffr-radius-sm);
-    background: #fff;
-    color: var(--sitestaffr-teal-dark);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.sitestaffr-undo-note button .dashicons {
-    font-size: 15px;
-    width: 15px;
-    height: 15px;
-}
-
-.sitestaffr-new-calls-content {
-    padding: 18px 20px 16px;
-    background: #ffffff;
-    border-radius: 0 0 8px 8px;
-}
-
-/* Empty State */
-.sitestaffr-new-calls-empty {
-    text-align: center;
-    padding: 50px 20px;
-    color: #6c757d;
-}
-
-.sitestaffr-new-calls-empty .dashicons {
-    font-size: 54px;
-    width: 54px;
-    height: 54px;
-    color: #28a745;
-    margin-bottom: 20px;
-}
-
-.sitestaffr-new-calls-empty p {
-    font-size: 19px;
-    font-weight: 600;
-    color: #2c3e50;
-    margin: 0 0 10px 0;
-}
-
 .sitestaffr-empty-subtitle {
     font-size: 14px;
     color: #6c757d;
 }
 
-/* Tablet: strip collapses to 2 columns, minutes tile spans full width */
-@media screen and (max-width: 1024px) {
-    .sitestaffr-dash-strip {
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .sitestaffr-dash-tile--minutes {
-        grid-column: 1 / -1;
-    }
-}
-
-/* Mobile Responsive */
-@media screen and (max-width: 782px) {
-    .sitestaffr-dash-strip {
-        grid-template-columns: 1fr;
-        gap: var(--sitestaffr-space-sm);
-    }
-
-    .sitestaffr-dash-tile--minutes {
-        grid-column: auto;
-    }
-
-    .sitestaffr-dash-tile--leads .sitestaffr-dash-tile-value {
-        font-size: 32px;
-    }
-
-    /* Recent Calls Widget - Mobile: center header, move View All below cards */
-    .sitestaffr-recent-calls-widget {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .sitestaffr-recent-calls-widget .sitestaffr-widget-header .sitestaffr-view-all-link {
-        display: none;
-    }
-
-    .sitestaffr-recent-calls-widget .sitestaffr-calls-list {
-        order: 1;
-    }
-
-    .sitestaffr-recent-calls-widget .sitestaffr-view-all-link-mobile {
-        display: flex !important;
-        order: 2;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 4px;
-        padding: 10px 20px 14px;
-        color: #2271b1;
-        text-decoration: none;
-        font-size: 14px;
-    }
-
-    .sitestaffr-recent-calls-widget .sitestaffr-call-item {
-        padding: 10px 16px;
-    }
-}
 
 /* ==========================================================================
    AI Voice Agent Section (v0.12.29)
@@ -1517,6 +1007,7 @@ a.sitestaffr-dash-tile--leads:focus {
 }
 
 /* Mobile responsive (v0.12.29) */
+
 @media screen and (max-width: 782px) {
     /* Stack wrapper vertically on mobile */
     .sitestaffr-voice-selector-wrapper {
@@ -1808,6 +1299,8 @@ a.sitestaffr-dash-tile--leads:focus {
     background: #fff8eb;
     border-color: #f0d18a;
 }
+
+
 
 @media (max-width: 600px) {
     .sitestaffr-integration {
@@ -3183,6 +2676,8 @@ a.sitestaffr-dash-tile--leads:focus {
     margin-left: 10px;
 }
 
+
+
 @media screen and (max-width: 900px) {
     .sitestaffr-settings .sitestaffr-form-table th,
     .sitestaffr-settings .form-table th {
@@ -3218,6 +2713,8 @@ a.sitestaffr-dash-tile--leads:focus {
         padding-top: 0;
     }
 }
+
+
 
 @media screen and (max-width: 782px) {
     .sitestaffr-settings .sitestaffr-settings-card-header {
@@ -3381,624 +2878,6 @@ a.sitestaffr-dash-tile--leads:focus {
     font-size: 12px;
     line-height: 1.5;
     color: var(--sitestaffr-text-muted, #646970);
-}
-
-/* ==========================================================================
-   Dashboard "receptionist's desk" redesign (2026-07-14 spec)
-   Follow-up slips, day-grouped activity, agent-health sidebar, compact header.
-   ========================================================================== */
-
-/* --- Follow-up "while you were out" slips --------------------------------- */
-.sitestaffr-slip-list {
-    display: flex;
-    flex-direction: column;
-}
-.sitestaffr-slip {
-    display: block;
-    padding: 16px 0;
-    border-bottom: 1px solid var(--sitestaffr-border-soft);
-}
-.sitestaffr-slip:first-child {
-    padding-top: 4px;
-}
-.sitestaffr-slip:last-child {
-    border-bottom: 0;
-    padding-bottom: 4px;
-}
-.sitestaffr-slip-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-.sitestaffr-slip-name {
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--sitestaffr-teal-ink);
-    letter-spacing: 0.01em;
-}
-.sitestaffr-slip-meta {
-    font-size: 12px;
-    color: var(--sitestaffr-text-muted);
-    white-space: nowrap;
-}
-.sitestaffr-slip-head { justify-content: flex-start; }
-.sitestaffr-slip-head .sitestaffr-slip-meta { margin-left: auto; }
-.sitestaffr-slip-wants {
-    display: inline-flex; align-items: center; padding: 3px 9px;
-    border-radius: var(--sitestaffr-radius-pill);
-    background: var(--sitestaffr-teal-light); color: var(--sitestaffr-teal-ink);
-    font-size: 12.5px; font-weight: 600; line-height: 1.3;
-}
-.sitestaffr-slip-call {
-    display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px;
-    border-radius: var(--sitestaffr-radius-md);
-    background: var(--sitestaffr-teal-dark); border: 1px solid var(--sitestaffr-teal-dark);
-    color: #fff; font-size: 14px; font-weight: 600; line-height: 1; text-decoration: none;
-}
-.sitestaffr-slip-call .dashicons { font-size: 16px; width: 16px; height: 16px; }
-.sitestaffr-slip-call:hover, .sitestaffr-slip-call:focus {
-    background: var(--sitestaffr-teal-ink); border-color: var(--sitestaffr-teal-ink); color: #fff;
-}
-/* Doubled class: the base .sitestaffr-slip-action rule comes later in this file and would win. */
-.sitestaffr-slip-action.sitestaffr-slip-action--quiet { border-color: transparent; background: transparent; padding-left: 4px; padding-right: 4px; }
-.sitestaffr-slip-action.sitestaffr-slip-action--quiet:hover,
-.sitestaffr-slip-action.sitestaffr-slip-action--quiet:focus { border-color: transparent; text-decoration: underline; }
-.sitestaffr-slip .sitestaffr-slip-actions { gap: 10px; }
-.sitestaffr-slip-recap {
-    margin: 8px 0 12px;
-    font-size: 13px;
-    line-height: 1.55;
-    color: var(--sitestaffr-text-soft);
-}
-.sitestaffr-slip-recap p {
-    margin: 0 0 6px;
-    font-size: 13px;
-}
-.sitestaffr-slip-recap ul {
-    margin: 6px 0 0 2px;
-    padding: 0;
-    list-style: none;
-}
-.sitestaffr-slip-recap li {
-    margin: 0 0 4px;
-    padding-left: 14px;
-    position: relative;
-}
-.sitestaffr-slip-recap li::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 7px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--sitestaffr-teal-soft);
-}
-.sitestaffr-slip-view {
-    margin-left: auto;
-}
-.sitestaffr-slip-view + .sitestaffr-slip-done {
-    margin-left: 0;
-}
-.sitestaffr-slip-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.sitestaffr-slip-action,
-.sitestaffr-slip-done {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12.5px;
-    line-height: 1;
-    padding: 7px 10px;
-    border-radius: 4px;
-    text-decoration: none;
-    border: 1px solid var(--sitestaffr-teal-soft);
-    background: #fff;
-    color: var(--sitestaffr-teal-dark);
-    cursor: pointer;
-}
-.sitestaffr-slip-action:hover,
-.sitestaffr-slip-action:focus {
-    border-color: var(--sitestaffr-teal);
-    color: var(--sitestaffr-teal-ink);
-}
-.sitestaffr-slip-action .dashicons,
-.sitestaffr-slip-done .dashicons {
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-}
-.sitestaffr-slip-done {
-    margin-left: auto;
-    border-color: var(--sitestaffr-gray-line);
-    color: var(--sitestaffr-text-muted);
-}
-.sitestaffr-slip-done:hover,
-.sitestaffr-slip-done:focus {
-    border-color: var(--sitestaffr-green);
-    color: var(--sitestaffr-green);
-}
-
-/* --- Activity feed: day headers + brief group ------------------------------ */
-.sitestaffr-day-header {
-    margin: 14px 0 4px;
-    padding: 0 4px 4px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--sitestaffr-text-muted);
-    border-bottom: 1px solid var(--sitestaffr-border-soft);
-}
-.sitestaffr-activity-feed .sitestaffr-day-header:first-child {
-    margin-top: 0;
-}
-.sitestaffr-brief-group {
-    margin: 2px 0;
-}
-.sitestaffr-brief-toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    padding: 8px 10px;
-    font-size: 12.5px;
-    color: var(--sitestaffr-text-muted);
-    background: transparent;
-    border: 1px dashed var(--sitestaffr-gray-line);
-    border-radius: 4px;
-    cursor: pointer;
-    text-align: left;
-}
-.sitestaffr-brief-toggle:hover,
-.sitestaffr-brief-toggle:focus {
-    color: var(--sitestaffr-text-soft);
-    border-color: var(--sitestaffr-gray-border);
-}
-.sitestaffr-brief-toggle .dashicons {
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-}
-.sitestaffr-brief-toggle .dashicons-arrow-down-alt2,
-.sitestaffr-brief-toggle .dashicons-arrow-up-alt2 {
-    margin-left: auto;
-}
-.sitestaffr-brief-items .sitestaffr-call-item {
-    opacity: 0.75;
-}
-
-/* --- Minutes ring (AI Minutes tile) ---------------------------------------- */
-.sitestaffr-dash-tile--minutes {
-    position: relative;
-}
-.sitestaffr-minutes-ring {
-    position: absolute;
-    top: var(--sitestaffr-space-lg);
-    right: var(--sitestaffr-space-lg);
-    width: 58px;
-    height: 58px;
-    color: var(--sitestaffr-green);
-}
-.sitestaffr-dash-tile--minutes.status-medium .sitestaffr-minutes-ring { color: #f59e0b; }
-.sitestaffr-dash-tile--minutes.status-critical .sitestaffr-minutes-ring { color: var(--sitestaffr-red); }
-.sitestaffr-minutes-ring-track {
-    fill: none;
-    stroke: var(--sitestaffr-border);
-    stroke-width: 4;
-}
-.sitestaffr-minutes-ring-fill {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 4;
-    stroke-linecap: round;
-    transform: rotate(-90deg);
-    transform-origin: 50% 50%;
-    transition: stroke-dasharray 0.4s ease;
-}
-.sitestaffr-minutes-ring-text {
-    fill: var(--sitestaffr-text-soft);
-    font-size: 11px;
-    font-weight: 700;
-    text-anchor: middle;
-}
-
-/* --- Sparkline area fill ---------------------------------------------------- */
-.sitestaffr-sparkline-area {
-    fill: currentColor;
-    opacity: 0.12;
-    stroke: none;
-}
-
-/* --- Follow-ups clear (slim reassurance bar when no follow-ups) ------------- */
-.sitestaffr-followups-clear {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: var(--sitestaffr-space-lg);
-    padding: 12px 18px;
-    background: #fff;
-    border: 1px solid var(--sitestaffr-border);
-    border-radius: var(--sitestaffr-radius);
-    font-size: 13.5px;
-    color: var(--sitestaffr-text-soft);
-}
-.sitestaffr-followups-clear .dashicons {
-    flex: 0 0 auto;
-    color: var(--sitestaffr-green);
-    font-size: 20px;
-    width: 20px;
-    height: 20px;
-}
-.sitestaffr-followups-clear strong {
-    color: var(--sitestaffr-text);
-    font-weight: 700;
-    margin-right: 4px;
-}
-
-@media (max-width: 782px) {
-    .sitestaffr-slip-done {
-        margin-left: 0;
-    }
-    .sitestaffr-slip-meta {
-        white-space: normal;
-    }
-    .sitestaffr-minutes-ring {
-        width: 46px;
-        height: 46px;
-    }
-}
-.sitestaffr-brief-items .sitestaffr-badge-new {
-    display: none;
-}
-
-/* --- Columns: Activity (left) + Agent health / Quick Actions (right) ------- */
-.sitestaffr-dash-columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: var(--sitestaffr-space-md);
-    align-items: start;
-}
-.sitestaffr-dash-columns > .sitestaffr-widget {
-    margin-bottom: 0;
-}
-/* Legacy order rules (old 30/70 grid) must not flip the columns grid. */
-.sitestaffr-dash-columns > .sitestaffr-calls-widget {
-    order: 0;
-}
-.sitestaffr-dash-columns-side {
-    order: 1;
-}
-.sitestaffr-dash-columns-side {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sitestaffr-space-md);
-}
-.sitestaffr-dash-columns-side .sitestaffr-widget {
-    margin-bottom: 0;
-    min-height: 0;
-}
-@media (max-width: 1100px) {
-    .sitestaffr-dash-columns {
-        grid-template-columns: 1fr;
-    }
-}
-
-/* --- Agent Health rows -----------------------------------------------------
-   Affordance system (this section only): a CREAM row is a status read-out
-   (static, not clickable); a WHITE row is a fix to act on (link, arrow, hover).
-   A healthy agent shows all-cream — visibly calmer and distinct from the
-   all-white Quick Actions list beside it. */
-.sitestaffr-health-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 16px 20px 20px;
-}
-.sitestaffr-health-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
-    border-radius: var(--sitestaffr-radius-sm, 8px);
-    text-decoration: none;
-    color: var(--sitestaffr-text);
-}
-.sitestaffr-health-row .sitestaffr-sidebar-icon {
-    width: 34px;
-    height: 34px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--hr-bg);
-    color: var(--hr-fg);
-}
-.sitestaffr-health-row .sitestaffr-sidebar-icon .dashicons {
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
-}
-.sitestaffr-health-row .sitestaffr-sidebar-content { flex: 1; min-width: 0; }
-.sitestaffr-health-row .sitestaffr-action-title {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--sitestaffr-text);
-}
-.sitestaffr-health-row .sitestaffr-action-desc {
-    font-size: 12px;
-    color: var(--sitestaffr-text-muted);
-    margin-top: 1px;
-}
-.sitestaffr-health-row > .dashicons-arrow-right-alt2 {
-    flex-shrink: 0;
-    color: var(--sitestaffr-text-muted);
-}
-
-/* Status icon tints */
-.sitestaffr-health-row.is-ok   { --hr-bg: #E7F7EF; --hr-fg: #0B7A4B; }
-.sitestaffr-health-row.is-warn { --hr-bg: #FBF3DD; --hr-fg: #8A6116; }
-.sitestaffr-health-row.is-bad  { --hr-bg: #FDECEC; --hr-fg: #B42318; }
-
-/* Agent Health container: cream/transparent like Quick Actions (not a white
-   block), so the two sidebar widgets read as one system. */
-.sitestaffr-health-widget {
-    background: transparent;
-    border-color: #e0e0e0;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-    overflow: hidden;
-}
-
-/* A health row the owner can dismiss (#300, low page coverage). The row stays a
-   whole-row link; the dismiss button is a sibling pinned to its corner, never inside the <a>. */
-.sitestaffr-health-row-dismissible {
-    position: relative;
-}
-.sitestaffr-health-row-dismissible .sitestaffr-sidebar-content {
-    padding-right: 14px; /* keep the title clear of the corner button */
-}
-.sitestaffr-coverage-nudge-dismiss {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--sitestaffr-text-muted);
-    cursor: pointer;
-}
-.sitestaffr-coverage-nudge-dismiss .dashicons { font-size: 16px; width: 16px; height: 16px; }
-.sitestaffr-coverage-nudge-dismiss:hover { color: var(--sitestaffr-text); background: var(--sitestaffr-bg-alt); }
-.sitestaffr-coverage-nudge-dismiss:focus-visible { outline: 2px solid var(--sitestaffr-teal); outline-offset: 1px; }
-
-/* Cream = status read-out (not clickable). A firmer border keeps it defined
-   against the cream container. */
-.sitestaffr-health-row.is-static {
-    background: var(--sitestaffr-bg-alt);
-    border: 1px solid var(--sitestaffr-border);
-    cursor: default;
-}
-
-/* White = a fix to act on (clickable) */
-a.sitestaffr-health-row {
-    background: #fff;
-    border: 1px solid var(--sitestaffr-border);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-    transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
-}
-a.sitestaffr-health-row:hover,
-a.sitestaffr-health-row:focus {
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
-    transform: translateY(-1px);
-    color: var(--sitestaffr-text);
-}
-a.sitestaffr-health-row.is-bad:hover,
-a.sitestaffr-health-row.is-bad:focus { border-color: #E6A5A5; }
-a.sitestaffr-health-row.is-warn:hover,
-a.sitestaffr-health-row.is-warn:focus { border-color: #E3C878; }
-
-/* --- Agent Health, problems first (approved mockup 4) ---
-   Problems stay full rows on top; what works folds into a short checked list;
-   two quiet links replace the old Quick Actions card. */
-.sitestaffr-health-problems {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-.sitestaffr-health-label {
-    margin: 6px 2px 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--sitestaffr-text-muted);
-}
-.sitestaffr-health-ok {
-    list-style: none;
-    margin: 0;
-    padding: 4px 2px 0;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-}
-.sitestaffr-health-ok li {
-    display: flex;
-    gap: 9px;
-    align-items: flex-start;
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.4;
-    color: var(--sitestaffr-text-soft);
-}
-.sitestaffr-health-ok li .dashicons {
-    flex: 0 0 18px;
-    font-size: 18px;
-    width: 18px;
-    height: 18px;
-    color: var(--sitestaffr-green);
-}
-.sitestaffr-health-ok strong {
-    color: var(--sitestaffr-text);
-    font-weight: 600;
-}
-.sitestaffr-health-links {
-    display: flex;
-    gap: 18px;
-    flex-wrap: wrap;
-    padding: 14px 20px 18px;
-    border-top: 1px solid var(--sitestaffr-border-soft);
-}
-.sitestaffr-health-links a,
-button.sitestaffr-health-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    font-family: inherit;
-    font-size: 13px;
-    line-height: 1.4;
-    color: var(--sitestaffr-teal-dark);
-    text-decoration: none;
-    cursor: pointer;
-}
-.sitestaffr-health-links a:hover,
-.sitestaffr-health-links a:focus,
-button.sitestaffr-health-link:hover,
-button.sitestaffr-health-link:focus {
-    color: var(--sitestaffr-teal-ink);
-    text-decoration: underline;
-}
-.sitestaffr-health-links a:focus-visible,
-button.sitestaffr-health-link:focus-visible {
-    outline: 2px solid var(--sitestaffr-teal);
-    outline-offset: 2px;
-}
-.sitestaffr-health-links .dashicons {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-}
-
-/* --- Activity rows (approved mockup 3): name, summary, time, Followed up tag.
-   Unread is a small dot, not a tinted card or a "New" block. --- */
-.sitestaffr-recent-calls-widget .sitestaffr-activity-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    margin: 0;
-    padding: 12px;
-    border: 0;
-    border-bottom: 1px solid var(--sitestaffr-border-soft);
-    border-radius: var(--sitestaffr-radius);
-    background: transparent;
-    box-shadow: none;
-    transform: none;
-}
-.sitestaffr-recent-calls-widget .sitestaffr-activity-row:hover {
-    background: var(--sitestaffr-bg-alt);
-    border-color: var(--sitestaffr-border-soft);
-    box-shadow: none;
-    transform: none;
-}
-.sitestaffr-activity-icon {
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--sitestaffr-teal-light);
-    color: var(--sitestaffr-teal-dark);
-}
-.sitestaffr-activity-icon .dashicons {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-}
-.sitestaffr-activity-body {
-    flex: 1;
-    min-width: 0;
-}
-.sitestaffr-activity-line {
-    margin: 0;
-    font-size: 13.5px;
-    line-height: 1.45;
-    color: var(--sitestaffr-text);
-}
-.sitestaffr-activity-who {
-    margin-right: 6px;
-    font-weight: 700;
-    color: var(--sitestaffr-teal-ink);
-}
-.sitestaffr-activity-body .sitestaffr-persona-badge {
-    margin-bottom: 4px;
-}
-.sitestaffr-activity-sub {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    margin-top: 3px;
-    font-size: 12px;
-    color: var(--sitestaffr-text-muted);
-}
-.sitestaffr-activity-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 1px 8px;
-    border-radius: var(--sitestaffr-radius-pill);
-    background: var(--sitestaffr-teal-light);
-    color: var(--sitestaffr-teal-ink);
-    font-size: 11.5px;
-    font-weight: 600;
-}
-.sitestaffr-activity-tag .dashicons {
-    font-size: 13px;
-    width: 13px;
-    height: 13px;
-    color: var(--sitestaffr-green);
-}
-.sitestaffr-activity-unread {
-    flex: 0 0 8px;
-    width: 8px;
-    height: 8px;
-    margin-top: 12px;
-    border-radius: 50%;
-    background: var(--sitestaffr-teal);
-}
-.sitestaffr-activity-read {
-    flex: 0 0 8px;
-    width: 8px;
-}
-.sitestaffr-activity-dur {
-    padding-top: 3px;
-    font-family: "SF Mono", Monaco, Consolas, monospace;
-    font-size: 11.5px;
-    color: var(--sitestaffr-text-muted);
-}
-
-/* --- Metric tiles are all links now --- */
-a.sitestaffr-dash-tile {
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-a.sitestaffr-dash-tile:hover,
-a.sitestaffr-dash-tile:focus {
-    border-color: var(--sitestaffr-teal);
-    box-shadow: var(--sitestaffr-shadow-pop);
-    color: var(--sitestaffr-text);
 }
 
 /* ==========================================================================
@@ -4167,6 +3046,7 @@ a.sitestaffr-dash-tile:focus {
 
 /* The table is three columns of real content; below the WP admin breakpoint it
    stacks so the address fields keep a usable width. */
+
 @media screen and (max-width: 782px) {
     .sitestaffr-settings .sitestaffr-email-default {
         grid-template-columns: minmax(0, 1fr);
@@ -4308,12 +3188,10 @@ a.sitestaffr-dash-tile:focus {
     width: 110px;
 }
 
+
+
 @media (max-width: 782px) {
     .sitestaffr-settings .sitestaffr-brand-grid {
         grid-template-columns: minmax(0, 1fr);
     }
 }
-
-/* Activity footer link (dashboard round 1, mockup 3). */
-.sitestaffr-activity-more { display: block; padding: 12px; text-align: center; font-size: 13px; color: var(--sitestaffr-teal-dark); text-decoration: none; }
-.sitestaffr-activity-more:hover, .sitestaffr-activity-more:focus { text-decoration: underline; }

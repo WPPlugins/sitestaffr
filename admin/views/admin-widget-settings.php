@@ -56,6 +56,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 <div class="wrap sitestaffr-wrap sitestaffr-widget-settings-wrap">
 	<?php
 	$sitestaffr_page_title = __( 'Widget & Button', 'sitestaffr' );
+	$sitestaffr_page_intro = __( 'How the chat looks on your site and where visitors find it', 'sitestaffr' );
 	include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
 	?>
 

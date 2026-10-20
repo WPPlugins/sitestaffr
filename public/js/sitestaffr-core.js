@@ -280,6 +280,9 @@
 			this.greetingComplete = false; // Track when first AI response (greeting) is done
 			this.initialGreetingInProgress = false; // Prevent UI flicker before first greeting settles
 			this.sessionId = null;
+			// The middleware's id for this call (#452). Finalize sends it back so only a call the
+			// middleware really started for this site can be billed.
+			this.callId = null;
 			this.conversationStartTime = null; // Track when conversation started (for duration calculation)
 
 			// WebRTC connection
@@ -978,6 +981,9 @@
 				this.inConversation = true;
 				this.greetingComplete = false; // Reset greeting flag for new conversation
 				this.conversationStartTime = Date.now(); // Track conversation start time
+				// A new conversation bills its own first call (#452). The tab-close beacon does not run
+				// cleanup(), so a page restored from the back/forward cache could still hold the last one.
+				this.callId = null;
 
 				// Register unload safety nets so transcript/billing is saved even if
 				// the visitor reloads, closes tab, or navigates away mid-call.
@@ -1543,6 +1549,12 @@
 				this.sessionModes = sessionData.data.modes || null;
 				this.toolsByMode = sessionData.data.tools_by_mode || null;
 				this.lifecycleResponses = sessionData.data.lifecycle_responses || null;
+				// The FIRST call of a conversation is the one finalize bills against: the middleware caps
+				// the billed time at the time since that call started, and reconnectSession() opens a
+				// new call while the conversation clock keeps running. Cleared in cleanup().
+				if (!this.callId) {
+					this.callId = (typeof sessionData.data.call_id === 'string' && sessionData.data.call_id) ? sessionData.data.call_id : null;
+				}
 				// ⚠️ Adopt the mode the SERVER opened the session in. This was hardcoded to
 				// 'greeting', so a collection button — whose session starts in 'collecting' —
 				// got the right instructions with the wrong client-side state, and the first
@@ -4959,6 +4971,9 @@
 				finalizeParams.append('session_id', sessionId);
 				finalizeParams.append('duration', String(duration));
 				finalizeParams.append('channel_source', channelSource);
+				if (this.callId) {
+					finalizeParams.append('call_id', this.callId);
+				}
 				if (capturedEmail) {
 					finalizeParams.append('contact_email', capturedEmail);
 				}
@@ -5007,6 +5022,7 @@
 			this.isEndingConversation = true;
 			const endTime = Date.now();
 			const sessionIdSnapshot = this.sessionId;
+			const callIdSnapshot = this.callId;
 			const conversationStartTimeSnapshot = this.conversationStartTime;
 			const realtimeUsageSnapshot = Object.assign({}, this.realtimeUsageTotals);
 			const endedBySnapshot = this._resolveEndedBy(reason);
@@ -5057,12 +5073,12 @@
 			// Step 6: Save transcript/finalize usage (fire-and-forget, async)
 			// This happens AFTER disconnect/sound so the call feels "over" before persistence.
 			if (this.conversationTranscript.length > 0) {
-				this.saveTranscript(sessionIdSnapshot, conversationStartTimeSnapshot, endTime, realtimeUsageSnapshot, endedBySnapshot).catch(error => {
+				this.saveTranscript(sessionIdSnapshot, conversationStartTimeSnapshot, endTime, realtimeUsageSnapshot, endedBySnapshot, callIdSnapshot).catch(error => {
 					console.error('SiteStaffr: Error during transcript save:', error);
 				});
 			} else {
 				const duration = conversationStartTimeSnapshot ? Math.floor((endTime - conversationStartTimeSnapshot) / 1000) : 0;
-				this.finalizeUsage(sessionIdSnapshot, duration).catch(error => {
+				this.finalizeUsage(sessionIdSnapshot, duration, callIdSnapshot).catch(error => {
 					console.warn('SiteStaffr: Usage finalization failed after empty transcript:', error);
 				});
 			}
@@ -5074,7 +5090,7 @@
 		 * Sends conversation transcript directly to WordPress for database storage.
 		 * Uses AJAX (same-origin) with nonce authentication.
 		 */
-		async saveTranscript(sessionId = null, conversationStartTime = null, endTime = null, usageTotals = null, endedBy = null) {
+		async saveTranscript(sessionId = null, conversationStartTime = null, endTime = null, usageTotals = null, endedBy = null, callId = null) {
 
 			// Calculate conversation duration in seconds
 			const effectiveEndTime = endTime || Date.now();
@@ -5139,15 +5155,16 @@
 			} catch (error) {
 				console.error('SiteStaffr: Transcript save error:', error);
 			} finally {
-				await this.finalizeUsage(effectiveSessionId, duration);
+				await this.finalizeUsage(effectiveSessionId, duration, callId);
 			}
 		}
 
 		/**
 		 * Finalize usage in billing system via WordPress AJAX bridge.
 		 */
-		async finalizeUsage(sessionId, durationSeconds) {
+		async finalizeUsage(sessionId, durationSeconds, callId = null) {
 			const safeSessionId = (typeof sessionId === 'string' && sessionId.trim()) ? sessionId.trim() : '';
+			const safeCallId = (typeof callId === 'string' && callId) ? callId : '';
 			const safeDuration = Number.isFinite(durationSeconds) ? Math.max(0, Math.floor(durationSeconds)) : 0;
 
 			if (!safeSessionId) {
@@ -5181,6 +5198,9 @@
 				formData.append('session_id', safeSessionId);
 				formData.append('duration', String(safeDuration));
 				formData.append('channel_source', this.config.channelSource || 'widget');
+				if (safeCallId) {
+					formData.append('call_id', safeCallId);
+				}
 				if (capturedEmail) {
 					formData.append('contact_email', capturedEmail);
 				}
@@ -5290,6 +5310,7 @@
 			this.isUserSpeaking = false;
 			this.utteranceViolationCount = 0;
 			this.sessionId = null;
+			this.callId = null;
 			this.conversationStartTime = null;
 			this.isEndingConversation = false;
 			this._reconnectAttempts = 0;

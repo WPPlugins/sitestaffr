@@ -121,6 +121,7 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-manager.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-billing-state.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-free-plan.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-header-status.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-compressor.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-magic-link.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-transcript-viewer.php';
@@ -129,6 +130,10 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-agent-health-alerts.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-salesforce.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-triage.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-report.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-print.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-insights.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-coaching.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-test-mode.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-report.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-review.php';
@@ -253,6 +258,9 @@ class SiteStaffr {
         // The Settings notice reports how much the agent has left to read from a cached count.
         add_action( 'save_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
         add_action( 'deleted_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
+        // The header's "Not on your site" asks whether any page holds a placed button.
+        add_action( 'save_post', array( 'SiteStaffr_Header_Status', 'forget_button_placed' ) );
+        add_action( 'deleted_post', array( 'SiteStaffr_Header_Status', 'forget_button_placed' ) );
 
         // Page cards: publishing queues a card, editing requeues it, trashing removes it.
         // The work happens on cron so no admin page load waits on it.
@@ -313,6 +321,12 @@ class SiteStaffr {
         // The wizard starts and polls the identity job; the work runs on cron.
         $this->loader->add_action( 'wp_ajax_sitestaffr_start_identity_job', $plugin_admin, 'ajax_start_identity_job' );
         $this->loader->add_action( 'wp_ajax_sitestaffr_identity_job_status', $plugin_admin, 'ajax_identity_job_status' );
+
+        // The Dashboard's printable report (plugin #446). admin_post_ only, never nopriv: login-only.
+        $this->loader->add_action( 'admin_post_' . SiteStaffr_Dashboard_Print::ACTION, 'SiteStaffr_Dashboard_Print', 'render' );
+
+        // "Try your agent" mints its test token on click, so the link never goes stale (plugin #460).
+        $this->loader->add_action( 'admin_post_' . SiteStaffr_Test_Mode::LAUNCH_ACTION, 'SiteStaffr_Test_Mode', 'handle_launch' );
 
         // Other plugins enqueue block editor scripts that cause wp.data undefined errors on the wizard page.
         $this->loader->add_action( 'admin_enqueue_scripts', $plugin_admin, 'dequeue_block_editor_scripts_late', 999 );
@@ -424,6 +438,12 @@ class SiteStaffr {
         // non-blocking WP-Cron push; bulk backfill does not fire this hook.
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Salesforce', 'maybe_push_on_completed', 20, 3 );
         $this->loader->add_action( SiteStaffr_Salesforce::PUSH_HOOK, 'SiteStaffr_Salesforce', 'push_lead', 10, 1 );
+
+        // Topic and unanswered questions for the Dashboard. This only QUEUES a WP-Cron event; the
+        // middleware call never runs inside the visitor's save request.
+        $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Conversation_Insights', 'schedule', 30, 1 );
+        $this->loader->add_action( SiteStaffr_Conversation_Insights::HOOK, 'SiteStaffr_Conversation_Insights', 'run', 10, 1 );
+        $this->loader->add_action( SiteStaffr_Conversation_Insights::BACKFILL_HOOK, 'SiteStaffr_Conversation_Insights', 'backfill_batch', 10, 0 );
 
     }
 

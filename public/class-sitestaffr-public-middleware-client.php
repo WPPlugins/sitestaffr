@@ -1683,16 +1683,31 @@ class SiteStaffr_Public_Middleware_Client {
 	 * @param string $session_id       Session identifier.
 	 * @param int    $duration_seconds Call duration in seconds.
 	 * @param string $site_url         Site URL.
-	 * @return array
+	 * @param string $channel          Optional. 'text' marks a text chat (recorded, never billed as voice
+	 *                                 minutes). Empty means voice.
+	 * @param string $call_id          Optional. The middleware's id for a voice call (#452).
+	 * @return array Voice payloads carry `call_binding: 1` (#452): it tells the middleware this
+	 *               plugin always sends the call id of a real call, so one without it is refused.
+	 *               A middleware released before #452 ignores the key and bills as before.
 	 */
-	public static function build_finalize_usage_payload( $account_id, $installation_id, $session_id, $duration_seconds, $site_url ) {
-		return array(
+	public static function build_finalize_usage_payload( $account_id, $installation_id, $session_id, $duration_seconds, $site_url, $channel = '', $call_id = '' ) {
+		$payload = array(
 			'account_id'       => $account_id,
 			'installation_id'  => $installation_id,
 			'session_id'       => $session_id,
 			'duration_seconds' => $duration_seconds,
 			'site_url'         => $site_url,
 		);
+		if ( 'text' !== $channel ) {
+			if ( '' !== (string) $call_id ) {
+				$payload['call_id'] = (string) $call_id;
+			}
+			$payload['call_binding'] = 1;
+		}
+		if ( 'text' === $channel ) {
+			$payload['channel'] = 'text';
+		}
+		return $payload;
 	}
 
 	/**
@@ -2029,7 +2044,22 @@ class SiteStaffr_Public_Middleware_Client {
 			// in. Caught by probing a real session — the tests and the payload were both right
 			// and the value was dropped here, one layer below them.
 			'start_mode'          => isset( $data['start_mode'] ) ? $data['start_mode'] : '',
+			// #452: the middleware's id for this call. The widget sends it back on finalize, and
+			// the middleware bills only a call it started for this site. Same lesson as above:
+			// a key missing from this list never reaches the browser.
+			'call_id'             => ( isset( $data['call_id'] ) && self::is_valid_call_id( $data['call_id'] ) ) ? $data['call_id'] : '',
 		);
+	}
+
+	/**
+	 * Whether a value has the shape of a middleware call id.
+	 *
+	 * @since 1.61.0
+	 * @param mixed $call_id Candidate.
+	 * @return bool
+	 */
+	public static function is_valid_call_id( $call_id ) {
+		return is_string( $call_id ) && 1 === preg_match( '/^[A-Za-z0-9_-]{1,128}$/', $call_id );
 	}
 
 	/**

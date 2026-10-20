@@ -51,7 +51,7 @@ $setup_video_url = 'https://www.youtube.com/watch?v=X6_9uRTu6GI';
 
 <div class="wrap sitestaffr-wrap sitestaffr-setup-wizard">
     <?php
-    $sitestaffr_page_title = __( 'Setup Wizard', 'sitestaffr' );
+    $sitestaffr_header_minimal = true; // The wizard shows the logo only.
     $sitestaffr_suppress_low_balance_alert = true;
     $sitestaffr_suppress_buy_minutes_modal = true;
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';

@@ -2,14 +2,11 @@
 /**
  * Business hours — structured schedule derived from the display string.
  *
- * The wizard and Settings both collect a per-day schedule and then flatten it
- * to a human-readable string. This class turns that string back into a
- * structured schedule so conversation timestamps can be bucketed as in-hours
- * or after-hours.
+ * The wizard and Settings flatten a per-day schedule to a display string. This class
+ * parses it back so conversation timestamps can be bucketed as in-hours or after-hours.
  *
- * Read-only with respect to existing behavior: the display string is never
- * modified (it feeds the AI prompt), and no save path needs to know the
- * cache here exists — see maybe_refresh_cache().
+ * The display string is never modified (it feeds the AI prompt), and no save path needs
+ * to know the cache exists; see maybe_refresh_cache().
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -35,10 +32,9 @@ class SiteStaffr_Business_Hours {
 	/**
 	 * Option holding the read-through cache.
 	 *
-	 * Deliberately its own option rather than a key inside sitestaffr_settings.
-	 * Several admin AJAX handlers read-modify-write that blob without locking,
-	 * and this cache is refreshed from *read* paths — including the public
-	 * shareable report. Co-locating them would let a cache refresh clobber a
+	 * ⚠️ Deliberately its own option, not a key inside sitestaffr_settings: several admin AJAX
+	 * handlers read-modify-write that blob without locking, and this cache is refreshed from
+	 * *read* paths (including the public shareable report), so a refresh could clobber a
 	 * concurrent settings save.
 	 *
 	 * @var string
@@ -53,8 +49,7 @@ class SiteStaffr_Business_Hours {
 	private static $day_keys = array( 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun' );
 
 	/**
-	 * Per-request memo, so get_state() and get_schedule() resolve the cache
-	 * once instead of each re-reading (and, on a miss, each re-writing) it.
+	 * Per-request memo, so get_state() and get_schedule() resolve the cache once.
 	 *
 	 * @var array|null
 	 */
@@ -97,9 +92,8 @@ class SiteStaffr_Business_Hours {
 	/**
 	 * Read-through cache with a staleness guard.
 	 *
-	 * The cache records the exact string it was derived from. If the current
-	 * display string differs, the cache is discarded and rebuilt. That makes
-	 * it self-correcting against every writer — including the legacy REST
+	 * The cache records the exact string it was derived from and is rebuilt when the display
+	 * string differs, so it self-corrects against every writer, including the legacy REST
 	 * endpoint, which writes business_hours without knowing this cache exists.
 	 *
 	 * @return array{state:string,days:array,parsed_of:string}
@@ -153,10 +147,9 @@ class SiteStaffr_Business_Hours {
 	/**
 	 * Parse an hours display string into a structured schedule.
 	 *
-	 * Returns the ALWAYS_OPEN sentinel for 24/7, a 7-day array when the string
-	 * is understood, and null for anything else. It must never guess — an
-	 * owner's free-text hours produce null, which surfaces as an empty state
-	 * rather than a wrong number on a billing page.
+	 * Returns the ALWAYS_OPEN sentinel for 24/7, a 7-day array when the string is understood,
+	 * and null for anything else. It must never guess: free-text hours produce null, which
+	 * surfaces as an empty state rather than a wrong number on a billing page.
 	 *
 	 * @param string $string Hours display string.
 	 * @return array<string,array>|string|null
@@ -209,8 +202,7 @@ class SiteStaffr_Business_Hours {
 	/**
 	 * Parse the per-day builder format.
 	 *
-	 * Every day must be accounted for; a partial string is treated as
-	 * unparseable rather than silently defaulting the missing days.
+	 * A partial string is unparseable rather than silently defaulting the missing days.
 	 *
 	 * @param string $string Hours display string.
 	 * @return array<string,array>|null

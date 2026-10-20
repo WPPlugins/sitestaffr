@@ -3,25 +3,19 @@
  * The field type library — the heart of Guided Forms.
  *
  * **A type is not a validation rule; it is a bundle of behavior.** That distinction is the
- * whole feature. SiteStaffr's own Get Started button needed twelve hand-written instructions to
- * behave, and ten of them described generic form behavior that a type can carry instead: how to
- * ask for the value, whether voice reads it back, how the card renders it, what the owner's
- * recap calls it. Expressed as a rule library the instructions do not move somewhere else —
- * they disappear.
+ * whole feature. A type carries how to ask for the value, whether voice reads it back, how the
+ * card renders it and what the owner's recap calls it, so generic form instructions disappear
+ * instead of moving somewhere else.
  *
  * ⚠️ **This library is the ONLY place a field's behavior is described.** The middleware is
  * deliberately kept ignorant of field names: it receives a RESOLVED descriptor per field and
- * behaves from that. Twelve separate lists have enumerated field names across this codebase and
- * each one was invisible until something outside its list arrived (see the
- * `project_button_field_whitelists` memory, and §11 of the design spec). The one thing the two
- * repos share is the descriptor itself (`wire()`): type, ask, required, options, scope.
+ * behaves from that. Field-name lists elsewhere in the codebase each went invisible until
+ * something outside the list arrived. The one thing the two repos share is the descriptor
+ * itself (`wire()`): type, ask, required, options, scope.
  *
- * ⚠️ CORRECTED 2026-09-26. This said `tests/unit/form-field-types.test.js` kept the two repos'
- * validator sets identical. That file never existed, and the middleware read none of the
- * descriptor except key and label, so none of the type behavior below reached the AI until
- * middleware f145438. What reads it now: middleware `services/prompt-sections/form-field-rules.js`
- * (prompt rules, plus Choice/Number/Date normalization for text chat), and
- * `normalizeTypedValue()` in public/js/sitestaffr-core.js for voice.
+ * What reads it: middleware `services/prompt-sections/form-field-rules.js` (prompt rules, plus
+ * Choice/Number/Date normalization for text chat), and `normalizeTypedValue()` in
+ * public/js/sitestaffr-core.js for voice.
  *
  * @package SiteStaffr
  * @since   1.54.2
@@ -36,9 +30,8 @@ class SiteStaffr_Form_Fields {
 	/**
 	 * The validator ids the middleware also knows.
 	 *
-	 * Keep it small and keyed by type. The middleware checks by field TYPE (see the class
-	 * header for where), and a type it does not recognize degrades to free text rather than
-	 * dropping the value, so the plugin can add a type before the middleware ships one.
+	 * The middleware checks by field TYPE, and a type it does not recognize degrades to free
+	 * text rather than dropping the value, so the plugin can add a type before the middleware does.
 	 *
 	 * @var string[]
 	 */
@@ -49,10 +42,9 @@ class SiteStaffr_Form_Fields {
 	 *
 	 * ⚠️ **A record, not a switch.** `resolve()` sends `read_back => false` for every field, because
 	 * every field that reaches this library belongs to a button that shows the card, and the card is
-	 * the confirmation (Mario, 2026-09-16, reaffirmed 2026-09-24: "Everything is visual and I can see
-	 * it and tell it to fix it"). This list records which types WOULD need a spell-back on a surface
-	 * that collects them without showing them: a misheard business name is cosmetic, a misheard
-	 * email is a dead lead.
+	 * the confirmation. This list records which types WOULD need a spell-back on a surface that
+	 * collects them without showing them: a misheard business name is cosmetic, a misheard email
+	 * is a dead lead.
 	 *
 	 * @var string[]
 	 */
@@ -65,8 +57,7 @@ class SiteStaffr_Form_Fields {
 
 	/**
 	 * A Choice with more options than this is a LONG list: its question does not name them, the
-	 * agent does not read them aloud, and the card shows only the answer. Nobody wants fifty
-	 * states read to them, or fifty pills on a card.
+	 * agent does not read them aloud, and the card shows only the answer.
 	 */
 	const LIST_ALOUD_MAX = 6;
 
@@ -145,8 +136,7 @@ class SiteStaffr_Form_Fields {
 				'validate'    => 'text',
 				'card_render' => 'text',
 				'recap_label' => __( 'Address', 'sitestaffr' ),
-				// An owner who needs a city should not have the agent demand a postcode. `scope`
-				// is what stops "just tell me your city" having to be written as an instruction.
+				// `scope` lets an owner who needs only a city stop the agent demanding a postcode.
 				'settings'    => array( 'scope' => 'full' ),
 			),
 			'date'          => array(
@@ -228,8 +218,7 @@ class SiteStaffr_Form_Fields {
 	 *
 	 * ⚠️ **Everything downstream reads this and only this.** The middleware prompt, the JSON
 	 * schema, the card, the recap and the browser's contact memory are all driven by the
-	 * resolved descriptor, which is why none of them needs to know a field name. Adding a type
-	 * to the library above is genuinely all that adding a type takes.
+	 * resolved descriptor, so none of them needs to know a field name.
 	 *
 	 * @param array $field Stored field: { type, key, label, required, settings }.
 	 * @return array Resolved descriptor.
@@ -253,25 +242,20 @@ class SiteStaffr_Form_Fields {
 			$raw_label = $type['label'];
 		}
 
-		// The owner keeping the default label gets the type's own wording, which is written to
-		// sound like a person. Renaming the label derives from the new name instead — otherwise
-		// a field relabelled "Practice name" would still be asked for as "your business name".
+		// The default label gets the type's own wording. A renamed label derives from the new
+		// name instead, or "Practice name" would still be asked for as "your business name".
 		$renamed = 0 !== strcasecmp( $raw_label, $type['label'] );
 
-		// ⚠️ **The DISPLAY label is not the raw one.** Labels written on the pre-Forms field
-		// screen are phrased from the AI's side of the conversation — "their job title" — because
-		// that screen's only job was to tell the model what to ask for. Rendered straight onto the
-		// visitor's card that reads "their job title", which is nonsense to the person looking at
-		// it. The question keeps the raw wording, because that is what it was written for; the
-		// card and the recap get the tidied form.
+		// ⚠️ **The DISPLAY label is not the raw one.** Pre-Forms labels are phrased from the AI's
+		// side ("their job title"), which is nonsense on the visitor's card. The question keeps
+		// the raw wording; the card and the recap get the tidied form.
 		$label = self::display_label( $raw_label );
 
 		$settings = self::resolve_settings( $type_id, isset( $field['settings'] ) ? $field['settings'] : array() );
 
 		$question = $renamed ? self::derive_question( $raw_label, $type_id ) : $type['question'];
 
-		// A Choice question names its options. On a voice call the visitor had to ask "What
-		// options do you have?" before hearing them (Mario, staging, 2026-09-26).
+		// A Choice question names its options, so a voice visitor need not ask for them.
 		if ( 'choice' === $type_id ) {
 			$question = self::with_options( $question, isset( $settings['options'] ) ? $settings['options'] : array() );
 		}
@@ -285,31 +269,20 @@ class SiteStaffr_Form_Fields {
 			'question'    => $question,
 			'validate'    => $type['validate'],
 			// ⚠️ ALWAYS false, because a field that reaches this library is a field the
-			// visitor can SEE.
+			// visitor can SEE: every path that resolves a descriptor belongs to a button with
+			// declared fields, and `! empty( $preset_contact_fields )` is the same condition that
+			// renders the captured-details card (class-sitestaffr-button-widget.php). The floating
+			// widget never carries declared fields and keeps its read-backs.
 			//
-			// Every path that resolves a descriptor belongs to a button with declared
-			// fields, and `! empty( $preset_contact_fields )` is the same condition that
-			// renders the captured-details card (class-sitestaffr-button-widget.php).
-			// The card types each value in as `update_contact_field` lands
-			// (`handleFieldUpdate`), so the visitor watches their email appear exactly as
-			// it was stored. The floating widget never carries declared fields, so it is
-			// untouched and keeps its read-backs — it has no card either.
-			//
-			// That screen is a BETTER confirmation than a spell-back, which is the point:
-			// the card shows the value that was SAVED, while a spell-back is the model
-			// re-deriving it out loud. On 2026-09-16 a voice agent stored
-			// `…@techsupport.net` and read back "teksupport … dot com" — the card could
-			// not have done that. Voice was paying a confirmation turn per field for a
-			// weaker check than the one already on the visitor's screen, and every one of
-			// those turns is a turn the visitor can hang up in.
+			// The card shows the value that was SAVED; a spell-back is the model re-deriving it
+			// out loud, a weaker check that costs a turn the visitor can hang up in.
 			//
 			// The middleware reads this flag and, when nothing is read back, replaces the
-			// whole spell-back apparatus with ONE closing check over the card
-			// (`anyReadBack()`, services/prompt-sections/contact-collection.js).
+			// spell-back apparatus with ONE closing check over the card (`anyReadBack()`,
+			// services/prompt-sections/contact-collection.js).
 			//
-			// READ_BACK_TYPES is kept: it still records WHICH types would need a spell-back
-			// if a surface ever collects them without showing them, and the day a card-less
-			// surface declares fields, this is the line that has to consult it again.
+			// The day a card-less surface declares fields, this line has to consult
+			// READ_BACK_TYPES again.
 			'read_back'   => false,
 			'card_render' => $type['card_render'],
 			'recap_label' => $renamed ? $label : $type['recap_label'],
@@ -350,14 +323,12 @@ class SiteStaffr_Form_Fields {
 	/**
 	 * Resolved descriptors as the signed payload carries them.
 	 *
-	 * ⚠️ **One builder, used by both the form path and the legacy button path.** They were two
-	 * code paths that produced almost the same array, which is exactly the shape of every
-	 * boundary bug this feature has had: the two drift, and the difference shows up as "it works
-	 * on text but not voice" or "standard fields work, custom ones do not".
+	 * ⚠️ **One builder, used by both the form path and the legacy button path.** Two code paths
+	 * producing almost the same array drift, and the difference shows up as "it works on text but
+	 * not voice".
 	 *
-	 * `format` is emitted alongside the new keys so a middleware revision that predates Guided
-	 * Forms reads what it already understands and keeps working — the plugin and the middleware
-	 * ship on different cadences and must not need a lockstep release.
+	 * `format` is emitted alongside the new keys so a middleware that predates Guided Forms keeps
+	 * working: the two repos ship on different cadences and must not need a lockstep release.
 	 *
 	 * @param array<int,array> $resolved Resolved descriptors.
 	 * @return array<int,array>
@@ -499,10 +470,8 @@ class SiteStaffr_Form_Fields {
 			}
 		}
 
-		// ⚠️ Was 12, silently: an owner entering the 50 US states kept Alabama through Idaho and
-		// nobody from Florida could answer (Mario, 2026-09-26: "what happens if there's a wide
-		// selection of options such as the 50 US states?"). A long list is no longer read aloud
-		// (see LIST_ALOUD_MAX), so the bound only has to keep the prompt sane.
+		// A long list is not read aloud (see LIST_ALOUD_MAX), so this bound only has to keep the
+		// prompt sane. It must still fit the 50 US states.
 		return array_slice( $out, 0, self::MAX_OPTIONS );
 	}
 
@@ -594,8 +563,7 @@ class SiteStaffr_Form_Fields {
 	 */
 	public static function derive_question( $label, $type_id = '' ) {
 		// ⚠️ A label that is already a question is the question. Prefixing "What's your" to every
-		// label produced "What's your how many locations?" and "What's your anything we should
-		// know?" on staging (2026-09-26), and the owner has no separate box to fix the wording.
+		// label produced "What's your how many locations?", and the owner has no box to fix it.
 		$flat = trim( preg_replace( '/\s+/', ' ', (string) $label ) );
 		$flat = preg_replace( '/\b(the\s+visitor\'?s|visitor\'?s|their)\b/i', 'your', $flat );
 		if ( '' === $flat ) {
@@ -647,16 +615,14 @@ class SiteStaffr_Form_Fields {
 			return $by_format[ $format ];
 		}
 
-		// ⚠️ **`email` and `phone` MUST be here, and leaving them out was a silent lead-killer.**
-		// The old field screen defaulted its "Kind" dropdown to Text, so a live button can carry
-		// `{ key: 'email', label: 'their email address', format: '' }` — and mapping that to
-		// Custom text takes away the email format guard, takes away voice read-back, and (because
-		// the lead bar is judged by type) stops the conversation counting as a lead at all. The
-		// migration then freezes the wrong type into the new form, so it never self-heals.
+		// ⚠️ **`email` and `phone` MUST be here.** The old field screen defaulted its "Kind"
+		// dropdown to Text, so a live button can carry `{ key: 'email', format: '' }`. Mapping
+		// that to Custom text drops the email format guard and voice read-back, and (the lead bar
+		// is judged by type) the conversation stops counting as a lead. The migration freezes the
+		// wrong type into the new form, so it never self-heals.
 		//
 		// The middleware has a shim for the same shape, but it only fires when a field carries
-		// NEITHER `validate` nor `format`, and the plugin now always sends `validate`. This map
-		// is the only place left that can get it right.
+		// NEITHER `validate` nor `format`, and the plugin now always sends `validate`.
 		$by_key = array(
 			'name'          => 'name',
 			'full_name'     => 'name',

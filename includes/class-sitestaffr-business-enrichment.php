@@ -2,9 +2,8 @@
 /**
  * Business info enrichment utilities.
  *
- * Provides deterministic fallback behavior when business description or phone
- * are missing or contain placeholder values. Shared by widget classes and
- * the REST API to avoid duplication.
+ * Deterministic fallbacks for a missing or placeholder business description or
+ * phone. Shared by the widget classes and the REST API.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -62,9 +61,8 @@ class SiteStaffr_Business_Enrichment {
 	/**
 	 * Enrich business info with deterministic fallback behavior.
 	 *
-	 * When description or phone are missing (or placeholders), sets fallback
-	 * text and appends runtime instructions to custom_instructions so the AI
-	 * model uses deterministic responses instead of guessing.
+	 * A missing or placeholder description or phone gets fallback text plus a runtime
+	 * instruction, so the model replies with fixed wording instead of guessing.
 	 *
 	 * @since 0.14.271
 	 *
@@ -129,8 +127,7 @@ class SiteStaffr_Business_Enrichment {
 	/**
 	 * Attach hot knowledge chunks to business info payload.
 	 *
-	 * Queries top chunks by hit_count for pre-loading into the prompt.
-	 * Channel determines how many chunks to include (voice=3, text=5).
+	 * Top chunks by hit_count, pre-loaded into the prompt (voice=3, text=5).
 	 *
 	 * @since 2.0.0
 	 * @param array  $business_info Business info payload.

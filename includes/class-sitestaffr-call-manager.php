@@ -242,6 +242,7 @@ class SiteStaffr_Call_Manager {
             'qualified_lead'  => false,
             'channel'         => '',    // voice | text | widget | button
             'has_lead'        => false,
+            'has_contact'     => false, // true = reachable and not quota-refused; see waiting_contact_where_fragment().
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -289,6 +290,11 @@ class SiteStaffr_Call_Manager {
             }
         }
 
+        // Conversations that captured a way to reach the visitor (Waiting tab).
+        if ( ! empty( $args['has_contact'] ) ) {
+            $where[] = self::waiting_contact_where_fragment();
+        }
+
         // Filter by handled/follow-up state (deliberate "followed up", distinct
         // from read/viewed). NULL handled_at = not yet handled.
         if ( $args['handled'] !== '' ) {
@@ -296,7 +302,10 @@ class SiteStaffr_Call_Manager {
         }
 
         // Filter by test call status
-        if ( $args['is_test_call'] !== '' ) {
+        if ( $args['is_test_call'] !== '' && 0 === (int) $args['is_test_call'] ) {
+            // Regular only: a NULL flag is not a test (the Dashboard banner's rule).
+            $where[] = '(is_test_call = 0 OR is_test_call IS NULL)';
+        } elseif ( $args['is_test_call'] !== '' ) {
             $where[] = 'is_test_call = %d';
             $where_values[] = (int) $args['is_test_call'];
         }
@@ -394,6 +403,23 @@ class SiteStaffr_Call_Manager {
     }
 
     /**
+     * WHERE fragment (literal SQL, no user data) for conversations that can be
+     * followed up: a way to reach the visitor was captured (a qualified lead, a
+     * phone or an email) and the conversation was not refused for quota.
+     *
+     * This is the meaning of the `has_contact` arg on get_calls() and
+     * get_calls_count(), and of the Waiting scope in
+     * SiteStaffr_Admin_View_Query_Service::get_adjacent_call_id(). Handled,
+     * test and trashed state are filtered separately. Onboarding rows are
+     * included on purpose, matching the Dashboard's waiting query.
+     *
+     * @return string
+     */
+    public static function waiting_contact_where_fragment() {
+        return "(is_qualified_lead = 1 OR (lead_phone IS NOT NULL AND lead_phone <> '') OR (lead_email IS NOT NULL AND lead_email <> '')) AND (minute_quota_exceeded = 0 OR minute_quota_exceeded IS NULL)";
+    }
+
+    /**
      * WHERE fragment (literal SQL, no user data) for a channel filter key.
      *
      * The 'widget' bucket includes the legacy service_type values
@@ -479,6 +505,7 @@ class SiteStaffr_Call_Manager {
             'qualified_lead'  => false,
             'channel'         => '',
             'has_lead'        => false,
+            'has_contact'     => false, // true = reachable and not quota-refused; see waiting_contact_where_fragment().
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -523,6 +550,11 @@ class SiteStaffr_Call_Manager {
             }
         }
 
+        // Conversations that captured a way to reach the visitor (Waiting tab).
+        if ( ! empty( $args['has_contact'] ) ) {
+            $where[] = self::waiting_contact_where_fragment();
+        }
+
         // Filter by handled/follow-up state (deliberate "followed up", distinct
         // from read/viewed). NULL handled_at = not yet handled.
         if ( $args['handled'] !== '' ) {
@@ -530,7 +562,10 @@ class SiteStaffr_Call_Manager {
         }
 
         // Filter by test call status
-        if ( $args['is_test_call'] !== '' ) {
+        if ( $args['is_test_call'] !== '' && 0 === (int) $args['is_test_call'] ) {
+            // Regular only: a NULL flag is not a test (the Dashboard banner's rule).
+            $where[] = '(is_test_call = 0 OR is_test_call IS NULL)';
+        } elseif ( $args['is_test_call'] !== '' ) {
             $where[] = 'is_test_call = %d';
             $where_values[] = (int) $args['is_test_call'];
         }

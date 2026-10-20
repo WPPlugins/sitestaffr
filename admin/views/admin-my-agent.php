@@ -22,6 +22,7 @@ $admin = $this;
 <div class="wrap sitestaffr-wrap sitestaffr-my-agent-wrap">
     <?php
     $sitestaffr_page_title = __( 'My AI Agent', 'sitestaffr' );
+    $sitestaffr_page_intro = __( 'What your agent knows, how it talks with visitors, and your Blog Agent', 'sitestaffr' );
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
     ?>
 

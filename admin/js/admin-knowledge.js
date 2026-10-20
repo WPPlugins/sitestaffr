@@ -74,6 +74,33 @@
 		});
 
 		// --- Manual knowledge form ---
+		// Arriving from the Dashboard's "Add an answer": open the form with the question filled in.
+		(function() {
+			var question = new URLSearchParams(window.location.search).get('sitestaffr_answer');
+			if (!question || !question.trim()) {
+				return;
+			}
+			// Sent exactly as read: the server keys it the same way the Dashboard did, so cutting or
+			// cleaning it here could turn it into a different question that never matches.
+			$('#sitestaffr-manual-knowledge-form').data('resolvesQuestion', question);
+			$('#sitestaffr-manual-title').val(question.trim());
+			$('#sitestaffr-manual-knowledge-form').show();
+			$('#sitestaffr-manual-text').trigger('focus');
+		})();
+
+		// After the answer is saved, a reload should not open the filled form again.
+		function dropAnswerParam() {
+			if (!window.history || !window.history.replaceState || !window.URL) {
+				return;
+			}
+			var url = new URL(window.location.href);
+			if (!url.searchParams.has('sitestaffr_answer')) {
+				return;
+			}
+			url.searchParams.delete('sitestaffr_answer');
+			window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+		}
+
 		$('#sitestaffr-add-standalone-knowledge').on('click', function() {
 			var $form = $('#sitestaffr-manual-knowledge-form');
 			$form.is(':visible') ? $form.slideUp(150) : $form.slideDown(150);
@@ -83,6 +110,7 @@
 			$('#sitestaffr-manual-knowledge-form').slideUp(150);
 			$('#sitestaffr-manual-title').val('');
 			$('#sitestaffr-manual-text').val('');
+			$('#sitestaffr-manual-knowledge-form').removeData('resolvesQuestion');
 		});
 
 		$('#sitestaffr-save-manual-knowledge').on('click', function() {
@@ -93,14 +121,24 @@
 				return;
 			}
 			var $btn = $(this).prop('disabled', true).text('Saving...');
-			$.post(sitestaffr_knowledge.ajax_url, {
+			var resolvesQuestion = $('#sitestaffr-manual-knowledge-form').data('resolvesQuestion');
+			var payload = {
 				action:  'sitestaffr_add_manual_knowledge',
 				nonce:   sitestaffr_knowledge.manual_nonce,
 				title:   title,
 				text:    text,
 				post_id: 0
-			}, function(response) {
+			};
+			if (resolvesQuestion) {
+				// The Dashboard's coaching panel opened this form for a question; saving answers it.
+				payload.resolves_question = resolvesQuestion;
+			}
+			$.post(sitestaffr_knowledge.ajax_url, payload, function(response) {
 				if (response.success) {
+					if (resolvesQuestion) {
+						dropAnswerParam();
+					}
+					$('#sitestaffr-manual-knowledge-form').removeData('resolvesQuestion');
 					$('#sitestaffr-manual-knowledge-form').slideUp(150);
 					$('#sitestaffr-manual-title').val('');
 					$('#sitestaffr-manual-text').val('');
@@ -661,6 +699,17 @@
 		var postsDone = 0;
 		var totalChunks = 0;
 		var errors = [];
+		$('#sync-failures').empty().prop('hidden', true);
+
+		// One entry per page: a page whose prepare failed has no batches, and a page
+		// with several failed batches is still one page the owner has to act on.
+		function addFailure(postId, reason) {
+			for (var i = 0; i < errors.length; i++) {
+				if (errors[i].postId === postId) return;
+			}
+			var title = $('.content-item[data-id="' + postId + '"] .title').clone().children().remove().end().text();
+			errors.push({ postId: postId, title: $.trim(title) || ('Page ' + postId), reason: reason });
+		}
 
 		function syncNextPost() {
 			if (postsDone >= totalPosts) {
@@ -682,7 +731,7 @@
 				},
 				success: function(response) {
 					if (!response.success) {
-						errors.push(postId + ': ' + (response.message || 'No content'));
+						addFailure(postId, syncFailureReason({ message: response.message }));
 						postsDone++;
 						syncNextPost();
 						return;
@@ -739,21 +788,20 @@
 								if (embedResponse.success) {
 									chunksSucceeded += embedResponse.saved || indices.length;
 								} else {
-									errors.push(postId + ' batch ' + chunksDone + '-' + batchEnd + ': ' + (embedResponse.message || 'Embed failed'));
+									addFailure(postId, syncFailureReason({ message: embedResponse.message, partial: true }));
 								}
 								chunksDone = batchEnd;
 								setTimeout(embedNextBatch, BATCH_DELAY);
 							},
-							error: function(xhr) {
-								var msg = 'Request failed';
+							error: function(xhr, textStatus) {
+								var msg = '';
 								var delay = BATCH_DELAY;
-								try { msg = JSON.parse(xhr.responseText).message || msg; } catch(e) {}
+								try { msg = JSON.parse(xhr.responseText).message || ''; } catch(e) {}
 								// Back off on rate limit or WAF errors.
 								if (xhr.status === 429 || xhr.status === 503) {
 									delay = 5000;
-									msg = 'Rate limited, retrying...';
 								} else {
-									errors.push(postId + ' batch ' + chunksDone + '-' + batchEnd + ': ' + msg);
+									addFailure(postId, syncFailureReason({ status: xhr.status, textStatus: textStatus, message: msg, partial: true }));
 									chunksDone = batchEnd;
 								}
 								setTimeout(embedNextBatch, delay);
@@ -763,10 +811,10 @@
 
 					embedNextBatch();
 				},
-				error: function(xhr) {
-					var msg = 'Prepare request failed';
-					try { msg = JSON.parse(xhr.responseText).message || msg; } catch(e) {}
-					errors.push(postId + ': ' + msg);
+				error: function(xhr, textStatus) {
+					var msg = '';
+					try { msg = JSON.parse(xhr.responseText).message || ''; } catch(e) {}
+					addFailure(postId, syncFailureReason({ status: xhr.status, textStatus: textStatus, message: msg }));
 					postsDone++;
 					syncNextPost();
 				}
@@ -780,12 +828,53 @@
 		$('#progress-text').text(text);
 	}
 
+	// Turn a failed sync step into a sentence an owner can act on. `failure` carries
+	// what is known: the HTTP status, jQuery's textStatus, the server's message, and
+	// whether some sections of the page were already saved.
+	function syncFailureReason(failure) {
+		var status = failure.status || 0;
+		var message = failure.message || '';
+		if (message === 'No content to index.' || message === 'No content') {
+			return 'This page has no text to learn from.';
+		}
+		if (message === 'Post not found or not published.') {
+			return 'This page is not published, so it cannot be synced.';
+		}
+		if (failure.textStatus === 'parsererror') {
+			return 'Another plugin added extra output while this page was being read, so the reply could not be understood. Try again; if it keeps happening, contact support.';
+		}
+		if (failure.textStatus === 'timeout') {
+			return 'Reading this page took too long. Try syncing it on its own.';
+		}
+		if (status === 401 || status === 403) {
+			return 'Your login has expired. Reload this screen and try again.';
+		}
+		if (failure.textStatus === 'error' && status === 0) {
+			return 'The connection to your site dropped. Check your connection and try again.';
+		}
+		if (status >= 500) {
+			return 'Your site ran into an error while reading this page. Try again in a minute.';
+		}
+		if (message) {
+			return (failure.partial ? 'Some sections could not be saved: ' : '') + message;
+		}
+		return failure.partial ? 'Some sections could not be saved. Try syncing this page again.' : 'This page could not be read. Try again.';
+	}
+
 	function finishSync(totalChunks, errors) {
 		isSyncing = false;
 		$('#progress-fill').css('width', '100%');
 
 		if (errors.length > 0) {
-			$('#sync-status').html('<span style="color: #991b1b;">' + errors.length + ' error(s). ' + totalChunks + ' sections indexed.</span>');
+			var summary = errors.length === 1 ? '1 page could not be synced.' : errors.length + ' pages could not be synced.';
+			$('#sync-status').html('<span style="color: #991b1b;">' + summary + ' ' + totalChunks + ' sections indexed.</span>');
+			// Each page by name with the reason, so the owner knows which page to look at
+			// and what to do. A bare count left them nothing to act on (#468).
+			var $list = $('<ul>');
+			errors.forEach(function(failure) {
+				$list.append($('<li>').append($('<strong>').text(failure.title), document.createTextNode(': ' + failure.reason)));
+			});
+			$('#sync-failures').empty().append($list).prop('hidden', false);
 		} else {
 			$('#sync-status').text('Done! ' + totalChunks + ' sections indexed.');
 		}

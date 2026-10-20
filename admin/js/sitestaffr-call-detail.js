@@ -280,8 +280,14 @@
             var value = String($el.data('copy') || '');
             if (!value || !navigator.clipboard) return;
             navigator.clipboard.writeText(value).then(function() {
+                var $label = $el.find('.sitestaffr-lead-copy-label');
+                var original = $label.text();
                 $el.addClass('is-copied');
-                setTimeout(function() { $el.removeClass('is-copied'); }, 1500);
+                $label.text(d.i18n.copied);
+                setTimeout(function() {
+                    $el.removeClass('is-copied');
+                    $label.text(original);
+                }, 1500);
             }).catch(function() {});
         });
 

@@ -363,6 +363,23 @@ class SiteStaffr_Migration_Minute_Based_V1 {
     }
 
     /**
+     * Included minutes for the Starter plan, from the plan table (the only copy).
+     *
+     * This migration seeded a hardcoded 300 for every plan until 1.61.0, which on a fresh
+     * Starter site read as "300 of 100 voice minutes left".
+     *
+     * @since  1.61.0
+     * @access private
+     * @return int
+     */
+    private static function starter_included_minutes() {
+        if ( ! class_exists( 'SiteStaffr_Usage_Manager' ) ) {
+            require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-manager.php';
+        }
+        return SiteStaffr_Usage_Manager::plan_quota_minutes( 'starter' );
+    }
+
+    /**
      * Initialize subscription settings in wp_options.
      *
      * Creates default subscription configuration for new installations.
@@ -386,7 +403,7 @@ class SiteStaffr_Migration_Minute_Based_V1 {
             'plan'                   => 'starter',
             'status'                 => 'active',
             'monthly_price'          => 29.00,
-            'included_minutes'       => 300,
+            'included_minutes'       => self::starter_included_minutes(),
             'billing_cycle_start'    => current_time( 'Y-m-d' ),
             'next_billing_date'      => current_datetime()->modify( '+1 month' )->format( 'Y-m-d' ),
             'stripe_subscription_id' => null,
@@ -424,7 +441,7 @@ class SiteStaffr_Migration_Minute_Based_V1 {
 
         // Default minute balance
         $default_balance = array(
-            'included_minutes_remaining'       => 300,
+            'included_minutes_remaining'       => self::starter_included_minutes(),
             'purchased_minutes_remaining'      => 0,
             'last_reset_date'                  => current_time( 'Y-m-d' ),
             'total_included_used_this_period'  => 0,
@@ -434,7 +451,7 @@ class SiteStaffr_Migration_Minute_Based_V1 {
         $result = add_option( 'sitestaffr_minute_balance', $default_balance, '', 'no' );
 
         if ( $result ) {
-            SiteStaffr_Logger::legacy( 'SiteStaffr Migration: Successfully initialized minute balance with 300 included minutes' );
+            SiteStaffr_Logger::legacy( 'SiteStaffr Migration: Successfully initialized minute balance with ' . $default_balance['included_minutes_remaining'] . ' included minutes' );
             return true;
         } else {
             SiteStaffr_Logger::legacy( 'SiteStaffr Migration: Failed to initialize minute balance' );

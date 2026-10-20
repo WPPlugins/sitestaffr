@@ -43,15 +43,25 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     private $is_leads = false;
 
     /**
+     * Whether this table is displaying conversations waiting for a follow up
+     * (a way to reach the visitor was captured and none is marked followed up).
+     *
+     * @var bool
+     */
+    private $is_waiting = false;
+
+    /**
      * Constructor.
      *
      * @since    1.0.0
      * @param    array    $args    Optional. Accepts 'trash' => true to show trashed
-     *                             items, or 'leads' => true to show qualified leads.
+     *                             items, or 'leads' => true to show qualified leads, or
+     *                             'waiting' => true to show conversations waiting for a follow up.
      */
     public function __construct( $args = array() ) {
         $this->is_trash = ! empty( $args['trash'] );
-        $this->is_leads = ! empty( $args['leads'] );
+        $this->is_leads   = ! empty( $args['leads'] );
+        $this->is_waiting = ! empty( $args['waiting'] );
 
         parent::__construct( array(
             'singular' => 'call',
@@ -67,6 +77,18 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
      * @return   array    Columns array.
      */
     public function get_columns() {
+        // Waiting is a to-do list, not an archive: who, what they asked, how long
+        // they have waited, and how to reach them (plugin #445, concept 7).
+        if ( $this->is_waiting ) {
+            return array(
+                'person'        => __( 'Person', 'sitestaffr' ),
+                'asked'         => __( 'What they asked', 'sitestaffr' ),
+                'waiting_since' => __( 'Waiting since (ET)', 'sitestaffr' ),
+                'reach'         => __( 'Reach them', 'sitestaffr' ),
+                'follow_up'     => '<span class="screen-reader-text">' . esc_html__( 'Follow up', 'sitestaffr' ) . '</span>',
+            );
+        }
+
         return array(
             'cb'            => '<input type="checkbox" />',
             'status'        => __( 'Status', 'sitestaffr' ),
@@ -84,6 +106,10 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
      * @return   array    Sortable columns array.
      */
     protected function get_sortable_columns() {
+        if ( $this->is_waiting ) {
+            return array();
+        }
+
         return array(
             'created_at'    => array( 'created_at', true ),
             'call_duration' => array( 'call_duration', false ),
@@ -101,7 +127,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
      * @return   string
      */
     protected function get_default_primary_column_name() {
-        return 'from_number';
+        return $this->is_waiting ? 'person' : 'from_number';
     }
 
     /**
@@ -111,6 +137,11 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
      * @return   array    Bulk actions array.
      */
     protected function get_bulk_actions() {
+        // Each Waiting row carries its own Mark followed up; there is nothing to batch.
+        if ( $this->is_waiting ) {
+            return array();
+        }
+
         if ( $this->is_trash ) {
             return array(
                 'restore'          => __( 'Restore', 'sitestaffr' ),
@@ -171,6 +202,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             'search'   => $search,
             'trash'    => $this->is_trash,
             'qualified_lead' => $this->is_leads,
+            'handled'        => $this->is_waiting ? 0 : '',
+            'has_contact'    => $this->is_waiting,
+            'is_test_call'   => $this->is_waiting ? 0 : '',
         );
         // phpcs:enable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing
 
@@ -224,6 +258,19 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     }
 
     /**
+     * Table classes; Waiting gets its own so its card layout on phones stays scoped.
+     *
+     * @return array
+     */
+    protected function get_table_classes() {
+        $classes = parent::get_table_classes();
+        if ( $this->is_waiting ) {
+            $classes[] = 'sitestaffr-waiting-table';
+        }
+        return $classes;
+    }
+
+    /**
      * Render a single table row.
      *
      * Adds a custom class for unread/new calls so they can be subtly highlighted.
@@ -240,8 +287,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
 
         // De-emphasize zero-info rows (abandoned/no-summary sessions) so real
         // conversations scan instantly.
+        // Never on Waiting: everyone there left a way to reach them.
         $has_summary = isset( $item->ai_summary ) && '' !== trim( (string) $item->ai_summary );
-        if ( ! $has_summary && (int) $item->call_duration < 30 ) {
+        if ( ! $this->is_waiting && ! $has_summary && (int) $item->call_duration < 30 ) {
             $row_classes[] = 'sitestaffr-row-muted';
         }
 
@@ -316,6 +364,169 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     }
 
     /**
+     * The conversation's AI summary as plain text ('' when there is none).
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    private function summary_plain_text( $item ) {
+        $raw_summary = isset( $item->ai_summary ) ? trim( stripslashes( (string) $item->ai_summary ) ) : '';
+        if ( '' === $raw_summary ) {
+            return '';
+        }
+
+        // For onboarding table recaps, build a clean "Name · Business" snippet.
+        if ( false !== stripos( $raw_summary, '<table' ) ) {
+            $snippet_parts = array();
+            if ( preg_match_all( '/<td[^>]*style="padding:6px 0;"[^>]*>(.*?)<\/td>/si', $raw_summary, $td_matches ) ) {
+                foreach ( $td_matches[1] as $td_val ) {
+                    $clean = trim( wp_strip_all_tags( $td_val ) );
+                    if ( '' !== $clean ) {
+                        $snippet_parts[] = $clean;
+                    }
+                }
+            }
+            return implode( ' · ', $snippet_parts );
+        }
+
+        return trim( wp_strip_all_tags( $raw_summary ) );
+    }
+
+    /**
+     * Detail-page URL for a conversation, keeping prev/next inside this tab.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    private function view_url( $item ) {
+        return wp_nonce_url( add_query_arg( array(
+            'page'    => 'sitestaffr',
+            'action'  => 'view',
+            'call_id' => $item->id,
+            'ctx'     => $this->is_leads ? 'leads' : ( $this->is_waiting ? 'waiting' : 'all' ),
+        ), admin_url( 'admin.php' ) ), 'sitestaffr_view_call' );
+    }
+
+    /**
+     * Waiting: Person column — the name they gave and what they are interested in.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    protected function column_person( $item ) {
+        $name     = isset( $item->lead_name ) ? trim( (string) $item->lead_name ) : '';
+        $interest = isset( $item->lead_interest ) ? trim( (string) $item->lead_interest ) : '';
+
+        $html = '' !== $name
+            ? '<strong class="sitestaffr-waiting-name">' . esc_html( $name ) . '</strong>'
+            : '<strong class="sitestaffr-waiting-name is-unnamed">' . esc_html__( 'No name given', 'sitestaffr' ) . '</strong>';
+        if ( '' !== $interest ) {
+            $html .= '<span class="sitestaffr-waiting-interest">' . esc_html( $interest ) . '</span>';
+        }
+        return $html;
+    }
+
+    /**
+     * Waiting: What they asked — the recap, then a link to the whole conversation.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    protected function column_asked( $item ) {
+        $summary = $this->summary_plain_text( $item );
+        if ( mb_strlen( $summary ) > 220 ) {
+            $summary = rtrim( mb_substr( $summary, 0, 220 ) ) . '…';
+        }
+
+        $html = '' !== $summary
+            ? '<p class="sitestaffr-waiting-asked">' . esc_html( $summary ) . '</p>'
+            : '<p class="sitestaffr-waiting-asked is-empty">' . esc_html__( 'No summary', 'sitestaffr' ) . '</p>';
+        $html .= sprintf(
+            '<a class="sitestaffr-waiting-open" href="%s">%s</a>',
+            esc_url( $this->view_url( $item ) ),
+            esc_html__( 'Open conversation', 'sitestaffr' )
+        );
+        return $html;
+    }
+
+    /**
+     * Waiting: when they reached out (Eastern, like the rest of the list) and how long ago.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    protected function column_waiting_since( $item ) {
+        $tz  = new DateTimeZone( 'America/New_York' );
+        $dt  = new DateTime( $item->created_at, new DateTimeZone( 'UTC' ) );
+        $now = new DateTime( 'now', $tz );
+        $dt->setTimezone( $tz );
+
+        $day = $dt->format( 'Y-m-d' );
+        if ( $now->format( 'Y-m-d' ) === $day ) {
+            /* translators: %s: time of day, e.g. 2:12 PM. */
+            $when = sprintf( __( 'Today %s', 'sitestaffr' ), $dt->format( 'g:i A' ) );
+        } elseif ( ( clone $now )->modify( '-1 day' )->format( 'Y-m-d' ) === $day ) {
+            /* translators: %s: time of day, e.g. 2:12 PM. */
+            $when = sprintf( __( 'Yesterday %s', 'sitestaffr' ), $dt->format( 'g:i A' ) );
+        } else {
+            $when = $dt->format( 'M j, g:i A' );
+        }
+
+        return sprintf(
+            '<span class="sitestaffr-waiting-when">%s</span><span class="sitestaffr-waiting-for">%s</span>',
+            esc_html( $when ),
+            /* translators: %s: how long ago, e.g. "3 hours". */
+            esc_html( sprintf( __( 'waiting %s', 'sitestaffr' ), human_time_diff( $dt->getTimestamp(), $now->getTimestamp() ) ) )
+        );
+    }
+
+    /**
+     * Waiting: Reach them — the phone and email they left, as links that open the
+     * owner's phone or mail app.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    protected function column_reach( $item ) {
+        $phone = isset( $item->lead_phone ) ? trim( (string) $item->lead_phone ) : '';
+        $email = isset( $item->lead_email ) ? trim( (string) $item->lead_email ) : '';
+        $links = '';
+
+        $tel = preg_replace( '/[^0-9+]/', '', $phone );
+        if ( '' !== $tel ) {
+            $links .= sprintf(
+                '<a class="sitestaffr-reach-link" href="%s"><span class="dashicons dashicons-phone" aria-hidden="true"></span>%s</a>',
+                esc_url( 'tel:' . $tel, array( 'tel' ) ),
+                esc_html( $phone )
+            );
+        }
+        if ( '' !== $email && is_email( $email ) ) {
+            $links .= sprintf(
+                '<a class="sitestaffr-reach-link" href="%s"><span class="dashicons dashicons-email" aria-hidden="true"></span>%s</a>',
+                esc_url( 'mailto:' . $email, array( 'mailto' ) ),
+                esc_html( $email )
+            );
+        }
+
+        return '' !== $links ? $links : '<span aria-hidden="true">&#8212;</span>';
+    }
+
+    /**
+     * Waiting: Mark followed up, the same control (and AJAX action) as the
+     * conversation page. The row stays until reload so a mistaken tap can be undone.
+     *
+     * @param object $item Call object.
+     * @return string
+     */
+    protected function column_follow_up( $item ) {
+        return sprintf(
+            '<button type="button" class="button sitestaffr-detail-followed-up sitestaffr-waiting-followed-up" data-call-id="%d" aria-pressed="false"><span class="dashicons dashicons-yes" aria-hidden="true"></span><span class="sitestaffr-detail-followed-up-label">%s</span></button>',
+            (int) $item->id,
+            esc_html__( 'Mark followed up', 'sitestaffr' )
+        );
+    }
+
+    /**
      * Column from_number (repurposed as Summary column).
      *
      * Displays a short preview of the AI summary for the conversation.
@@ -326,26 +537,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
      * @return   string             Summary snippet HTML with row actions.
      */
     protected function column_from_number( $item ) {
-        // Build summary snippet
-        $raw_summary = isset( $item->ai_summary ) ? stripslashes( (string) $item->ai_summary ) : '';
-        $raw_summary = trim( $raw_summary );
+        $plain_summary = $this->summary_plain_text( $item );
 
-        if ( ! empty( $raw_summary ) ) {
-            // For onboarding table recaps, build a clean "Name · Business" snippet.
-            if ( false !== stripos( $raw_summary, '<table' ) ) {
-                $snippet_parts = array();
-                if ( preg_match_all( '/<td[^>]*style="padding:6px 0;"[^>]*>(.*?)<\/td>/si', $raw_summary, $td_matches ) ) {
-                    foreach ( $td_matches[1] as $td_val ) {
-                        $clean = trim( wp_strip_all_tags( $td_val ) );
-                        if ( '' !== $clean ) {
-                            $snippet_parts[] = $clean;
-                        }
-                    }
-                }
-                $plain_summary = implode( ' · ', $snippet_parts );
-            } else {
-                $plain_summary = wp_strip_all_tags( $raw_summary );
-            }
+        if ( '' !== $plain_summary ) {
             if ( mb_strlen( $plain_summary ) > 80 ) {
                 $snippet = esc_html( mb_substr( $plain_summary, 0, 80 ) ) . '&hellip;';
             } else {
@@ -400,16 +594,9 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             );
         } else {
             // Normal view: View, Mark as Read/Unread, Delete (trash).
-            // ctx keeps the detail page's prev/next navigation inside this tab.
-            $view_url = wp_nonce_url( add_query_arg( array(
-                'page'    => 'sitestaffr',
-                'action'  => 'view',
-                'call_id' => $item->id,
-                'ctx'     => $this->is_leads ? 'leads' : 'all',
-            ), admin_url( 'admin.php' ) ), 'sitestaffr_view_call' );
             $actions['view'] = sprintf(
                 '<a href="%s">%s</a>',
-                esc_url( $view_url ),
+                esc_url( $this->view_url( $item ) ),
                 __( 'View', 'sitestaffr' )
             );
 
@@ -564,7 +751,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             return;
         }
 
-        if ( ! $this->is_trash ) {
+        if ( ! $this->is_trash && ! $this->is_waiting ) {
             // phpcs:disable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing -- read-only filter display state for WP_List_Table on capability-gated admin page.
             $filter_status = isset( $_POST['filter_status'] ) ? sanitize_text_field( wp_unslash( $_POST['filter_status'] ) ) :
                             ( isset( $_GET['filter_status'] ) ? sanitize_text_field( wp_unslash( $_GET['filter_status'] ) ) : '' );
@@ -633,6 +820,8 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     public function no_items() {
         if ( $this->is_trash ) {
             esc_html_e( 'No conversations in trash.', 'sitestaffr' );
+        } elseif ( $this->is_waiting ) {
+            esc_html_e( 'Nobody is waiting. Everyone who left a phone or email has been followed up.', 'sitestaffr' );
         } else {
             esc_html_e( 'No conversations found.', 'sitestaffr' );
         }

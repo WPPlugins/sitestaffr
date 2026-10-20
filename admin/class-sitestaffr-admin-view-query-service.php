@@ -49,6 +49,13 @@ class SiteStaffr_Admin_View_Query_Service {
 	private $snapshot_table;
 
 	/**
+	 * Rows read per query by each_report_chunk().
+	 *
+	 * @var int
+	 */
+	const REPORT_CHUNK = 5000;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param wpdb|null $db_handle Optional DB handle for tests.
@@ -139,15 +146,20 @@ class SiteStaffr_Admin_View_Query_Service {
 	 *
 	 * @param object $call       Current call row (needs id + created_at).
 	 * @param string $direction  'prev' (older) or 'next' (newer).
-	 * @param bool   $leads_only Restrict to qualified leads (Leads tab context).
+	 * @param bool   $leads_only   Restrict to qualified leads (Leads tab context).
+	 * @param bool   $waiting_only Restrict to conversations waiting for a follow up (Waiting tab context).
 	 * @return int 0 when there is no adjacent conversation.
 	 */
-	public function get_adjacent_call_id( $call, $direction, $leads_only = false ) {
+	public function get_adjacent_call_id( $call, $direction, $leads_only = false, $waiting_only = false ) {
 		$older = ( 'prev' === $direction );
 
 		$scope = 'deleted_at IS NULL AND purged_at IS NULL';
 		if ( $leads_only ) {
 			$scope .= " AND is_qualified_lead = 1 AND persona != 'onboarding'";
+		}
+		if ( $waiting_only ) {
+			// Same rule as the Waiting tab (Call_Manager 'handled' => 0, 'has_contact' => true, 'is_test_call' => 0).
+			$scope .= ' AND handled_at IS NULL AND (is_test_call = 0 OR is_test_call IS NULL) AND ' . SiteStaffr_Call_Manager::waiting_contact_where_fragment();
 		}
 
 		// created_at ties broken by id so navigation is total-ordered.
@@ -518,6 +530,163 @@ class SiteStaffr_Admin_View_Query_Service {
 	}
 
 	/**
+	 * Report card rows for a window (plugin #438).
+	 *
+	 * The SQL window is widened by a day on each side because created_at is a
+	 * site-local string while started_at is a UTC epoch; the exact cut is made
+	 * in PHP on row_local_time(), the same clock count_after_hours() uses.
+	 *
+	 * Reads every chunk and keeps them all, so it is for bounded windows (a
+	 * week, a month). The all-time window goes through each_report_chunk().
+	 *
+	 * @param int $start_ts Window start, UTC epoch.
+	 * @param int $end_ts   Window end, UTC epoch.
+	 * @return array<int,object>
+	 */
+	public function get_report_rows( $start_ts, $end_ts ) {
+		$out = array();
+		$this->each_report_chunk(
+			$start_ts,
+			$end_ts,
+			function ( array $rows ) use ( &$out ) {
+				foreach ( $rows as $row ) {
+					$out[] = $row;
+				}
+			}
+		);
+		return $out;
+	}
+
+	/**
+	 * Report card rows for a window, handed to $visit one id-ordered chunk at
+	 * a time, so a window as long as "Since you started" is never held whole.
+	 *
+	 * Same filters and the same exact cut as get_report_rows(): the SQL window
+	 * is a day wider on each side, and $visit only sees rows whose
+	 * row_local_time() falls inside [$start_ts, $end_ts], each with ->ts set.
+	 *
+	 * @param int      $start_ts Window start, UTC epoch.
+	 * @param int      $end_ts   Window end, UTC epoch.
+	 * @param callable $visit    function( array $rows ): void, once per non-empty chunk.
+	 * @param int      $chunk    Rows read per query.
+	 * @return void
+	 */
+	public function each_report_chunk( $start_ts, $end_ts, $visit, $chunk = self::REPORT_CHUNK ) {
+		$timezone = wp_timezone();
+		$from     = ( new DateTimeImmutable( '@' . ( (int) $start_ts - 86400 ) ) )->setTimezone( $timezone )->format( 'Y-m-d H:i:s' );
+		$to       = ( new DateTimeImmutable( '@' . ( (int) $end_ts + 86400 ) ) )->setTimezone( $timezone )->format( 'Y-m-d H:i:s' );
+		$chunk    = max( 1, (int) $chunk );
+		$after_id = 0;
+
+		do {
+			$rows = (array) $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT id, started_at, created_at, call_duration, lead_name, lead_phone, lead_email, is_qualified_lead, ai_topic, ai_unanswered
+					 FROM {$this->calls_table}
+					 WHERE created_at >= %s
+					 AND created_at <= %s
+					 AND (minute_quota_exceeded = 0 OR minute_quota_exceeded IS NULL)
+					 AND (is_test_call = 0 OR is_test_call IS NULL)
+					 AND deleted_at IS NULL
+					 AND id > %d
+					 ORDER BY id ASC
+					 LIMIT %d",
+					$from,
+					$to,
+					$after_id,
+					$chunk
+				)
+			);
+			$read = count( $rows );
+			if ( 0 === $read ) {
+				break;
+			}
+
+			$in = array();
+			foreach ( $rows as $row ) {
+				$after_id = max( $after_id, (int) $row->id );
+				$row->ts  = self::row_local_time( $row, $timezone )->getTimestamp();
+				if ( $row->ts >= (int) $start_ts && $row->ts <= (int) $end_ts ) {
+					$in[] = $row;
+				}
+			}
+			unset( $rows );
+			if ( ! empty( $in ) ) {
+				call_user_func( $visit, $in );
+			}
+		} while ( $read >= $chunk );
+	}
+
+	/**
+	 * Everyone still waiting to hear back: not followed up, with contact details.
+	 *
+	 * Replaces the Dashboard's old "10 newest unhandled" read, which let rows
+	 * with no contact crowd older leads off the list (plugin #441).
+	 *
+	 * @param int $cap Safety cap on rows read.
+	 * @return array<int,object>
+	 */
+	public function get_waiting_rows( $cap = 500 ) {
+		$timezone = wp_timezone();
+		$rows     = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT id, started_at, created_at, call_duration, service_type, lead_name, lead_phone, lead_email, is_qualified_lead
+				 FROM {$this->calls_table}
+				 WHERE handled_at IS NULL
+				 AND (is_test_call = 0 OR is_test_call IS NULL)
+				 AND deleted_at IS NULL
+				 AND " . SiteStaffr_Call_Manager::waiting_contact_where_fragment() . "
+				 ORDER BY created_at DESC
+				 LIMIT %d",
+				max( 1, (int) $cap )
+			)
+		);
+		foreach ( (array) $rows as $row ) {
+			$row->ts = self::row_local_time( $row, $timezone )->getTimestamp();
+		}
+		return (array) $rows;
+	}
+
+	/**
+	 * When the first real conversation happened (UTC epoch), 0 when none.
+	 *
+	 * @return int
+	 */
+	public function get_first_conversation_ts() {
+		$row = $this->wpdb->get_results(
+			"SELECT started_at, created_at FROM {$this->calls_table}
+			 WHERE (is_test_call = 0 OR is_test_call IS NULL) AND deleted_at IS NULL
+			 AND (minute_quota_exceeded = 0 OR minute_quota_exceeded IS NULL)
+			 ORDER BY created_at ASC LIMIT 1"
+		);
+		if ( empty( $row ) ) {
+			return 0;
+		}
+		return self::row_local_time( $row[0], wp_timezone() )->getTimestamp();
+	}
+
+	/**
+	 * The latest real conversation for the "Your agent" column (plugin #461), null when none.
+	 *
+	 * @return array{ts:int,text:bool}|null
+	 */
+	public function get_last_conversation() {
+		$row = $this->wpdb->get_results(
+			"SELECT started_at, created_at, service_type FROM {$this->calls_table}
+			 WHERE (is_test_call = 0 OR is_test_call IS NULL) AND deleted_at IS NULL
+			 AND (minute_quota_exceeded = 0 OR minute_quota_exceeded IS NULL)
+			 ORDER BY created_at DESC LIMIT 1"
+		);
+		if ( empty( $row ) ) {
+			return null;
+		}
+		return array(
+			'ts'   => self::row_local_time( $row[0], wp_timezone() )->getTimestamp(),
+			'text' => in_array( (string) $row[0]->service_type, array( 'chat_widget', 'chat_button' ), true ),
+		);
+	}
+
+	/**
 	 * Count how many of these call rows fall outside the schedule.
 	 *
 	 * @param array<int,object>|null $rows     Call rows with started_at/created_at.
@@ -529,7 +698,7 @@ class SiteStaffr_Admin_View_Query_Service {
 		$count = 0;
 
 		foreach ( (array) $rows as $row ) {
-			if ( SiteStaffr_Business_Hours::is_after_hours( self::to_local( $row, $timezone ), $schedule ) ) {
+			if ( SiteStaffr_Business_Hours::is_after_hours( self::row_local_time( $row, $timezone ), $schedule ) ) {
 				++$count;
 			}
 		}
@@ -642,7 +811,7 @@ class SiteStaffr_Admin_View_Query_Service {
 	 * @param DateTimeZone $timezone Site timezone.
 	 * @return DateTimeImmutable
 	 */
-	private static function to_local( $row, $timezone ) {
+	public static function row_local_time( $row, $timezone ) {
 		$started_at = isset( $row->started_at ) ? (int) $row->started_at : 0;
 
 		// Convert milliseconds to seconds if needed — matches
@@ -670,5 +839,45 @@ class SiteStaffr_Admin_View_Query_Service {
 	}
 
 	// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+	/**
+	 * Blog Agent strip counts: drafts waiting for review, posts published since $month_start,
+	 * and the newest waiting draft's title.
+	 *
+	 * @param string $month_start_local 'Y-m-d H:i:s' in the site timezone (post_date is local).
+	 * @return array{waiting:int,published:int,latest_title:string}
+	 */
+	public function get_blog_dashboard_counts( $month_start_local ) {
+		$blog_table = $this->wpdb->prefix . 'sitestaffr_blog_posts';
+		$row        = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT
+				   SUM(CASE WHEN b.status = 'complete' AND p.post_status = 'draft' THEN 1 ELSE 0 END) AS waiting,
+				   SUM(CASE WHEN p.post_status = 'publish' AND p.post_date >= %s THEN 1 ELSE 0 END) AS published
+				 FROM {$blog_table} b
+				 INNER JOIN {$this->wpdb->posts} p ON p.ID = b.wp_post_id",
+				$month_start_local
+			)
+		);
+		$waiting = isset( $row[0]->waiting ) ? (int) $row[0]->waiting : 0;
+		$title   = '';
+		if ( $waiting > 0 ) {
+			$latest = $this->wpdb->get_results(
+				"SELECT p.post_title
+				 FROM {$blog_table} b
+				 INNER JOIN {$this->wpdb->posts} p ON p.ID = b.wp_post_id
+				 WHERE b.status = 'complete' AND p.post_status = 'draft'
+				 ORDER BY b.completed_at DESC LIMIT 1"
+			);
+			if ( isset( $latest[0]->post_title ) ) {
+				$title = (string) $latest[0]->post_title;
+			}
+		}
+		return array(
+			'waiting'      => $waiting,
+			'published'    => isset( $row[0]->published ) ? (int) $row[0]->published : 0,
+			'latest_title' => $title,
+		);
+	}
 }
 // phpcs:enable PluginCheck.Security.DirectDB.UnescapedDBParameter

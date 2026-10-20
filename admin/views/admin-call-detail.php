@@ -139,17 +139,17 @@ $source_page_url   = isset( $call->source_page_url ) ? trim( (string) $call->sou
 $source_page_title = isset( $call->source_page_title ) ? trim( (string) $call->source_page_title ) : '';
 
 // Prev/next navigation, scoped to the originating tab (ctx=leads keeps the
-// walk inside qualified leads). Read-only routing param.
+// walk inside qualified leads, ctx=waiting inside the Waiting tab). Read-only routing param.
 $detail_ctx = isset( $_GET['ctx'] ) ? sanitize_key( wp_unslash( $_GET['ctx'] ) ) : 'all'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only navigation scope; page nonce verified above.
-$detail_ctx = ( 'leads' === $detail_ctx ) ? 'leads' : 'all';
-$prev_call_id = $sitestaffr_admin_view_query_service->get_adjacent_call_id( $call, 'prev', 'leads' === $detail_ctx );
-$next_call_id = $sitestaffr_admin_view_query_service->get_adjacent_call_id( $call, 'next', 'leads' === $detail_ctx );
+$detail_ctx = in_array( $detail_ctx, array( 'leads', 'waiting' ), true ) ? $detail_ctx : 'all';
+$prev_call_id = $sitestaffr_admin_view_query_service->get_adjacent_call_id( $call, 'prev', 'leads' === $detail_ctx, 'waiting' === $detail_ctx );
+$next_call_id = $sitestaffr_admin_view_query_service->get_adjacent_call_id( $call, 'next', 'leads' === $detail_ctx, 'waiting' === $detail_ctx );
 
 /**
  * Build a nonce-carrying detail URL preserving the navigation scope.
  *
  * @param int    $target_id Conversation id.
- * @param string $ctx       Navigation scope (all|leads).
+ * @param string $ctx       Navigation scope (all|leads|waiting).
  * @return string
  */
 function sitestaffr_call_detail_url( $target_id, $ctx ) {
@@ -167,9 +167,13 @@ function sitestaffr_call_detail_url( $target_id, $ctx ) {
 	);
 }
 
-$detail_back_url = 'leads' === $detail_ctx
-	? wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=leads' ), 'sitestaffr_view' )
-	: wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=all' ), 'sitestaffr_view' );
+$detail_back_url = wp_nonce_url( admin_url( 'admin.php?page=sitestaffr&view=' . $detail_ctx ), 'sitestaffr_view' );
+
+$detail_back_labels = array(
+	'leads'   => __( 'Qualified Leads', 'sitestaffr' ),
+	'waiting' => __( 'Waiting', 'sitestaffr' ),
+	'all'     => __( 'All Conversations', 'sitestaffr' ),
+);
 
 ?>
 
@@ -184,9 +188,15 @@ $detail_back_url = 'leads' === $detail_ctx
 	<div class="sitestaffr-detail-nav">
 		<a href="<?php echo esc_url( $detail_back_url ); ?>" class="sitestaffr-detail-nav-back">
 			<span class="dashicons dashicons-arrow-left-alt" aria-hidden="true"></span>
-			<?php echo 'leads' === $detail_ctx ? esc_html__( 'Qualified Leads', 'sitestaffr' ) : esc_html__( 'All Conversations', 'sitestaffr' ); ?>
+			<?php echo esc_html( $detail_back_labels[ $detail_ctx ] ); ?>
 		</a>
 		<div class="sitestaffr-detail-nav-arrows">
+			<?php $sitestaffr_is_handled = ! empty( $call->handled_at ) && '0000-00-00 00:00:00' !== (string) $call->handled_at; ?>
+			<button type="button" class="button sitestaffr-detail-followed-up<?php echo $sitestaffr_is_handled ? ' is-done' : ''; ?>"
+				data-call-id="<?php echo esc_attr( $call->id ); ?>" aria-pressed="<?php echo $sitestaffr_is_handled ? 'true' : 'false'; ?>">
+				<span class="dashicons dashicons-yes" aria-hidden="true"></span>
+				<span class="sitestaffr-detail-followed-up-label"><?php echo $sitestaffr_is_handled ? esc_html__( 'Followed up · Undo', 'sitestaffr' ) : esc_html__( 'Mark followed up', 'sitestaffr' ); ?></span>
+			</button>
 			<?php if ( $next_call_id ) : ?>
 				<a href="<?php echo esc_url( sitestaffr_call_detail_url( $next_call_id, $detail_ctx ) ); ?>" class="button sitestaffr-detail-nav-btn">
 					<span class="dashicons dashicons-arrow-left-alt2" aria-hidden="true"></span>
@@ -347,14 +357,30 @@ $detail_back_url = 'leads' === $detail_ctx
 									continue;
 								}
 								?>
+								<?php
+								// Phone and email open the owner's phone or mail app (plugin #445).
+								$lead_href = '';
+								if ( 'phone' === $lead_key ) {
+									$lead_tel  = preg_replace( '/[^0-9+]/', '', $lead_fields['phone'] );
+									$lead_href = '' !== $lead_tel ? esc_url( 'tel:' . $lead_tel, array( 'tel' ) ) : '';
+								} elseif ( 'email' === $lead_key && is_email( $lead_fields['email'] ) ) {
+									$lead_href = esc_url( 'mailto:' . $lead_fields['email'], array( 'mailto' ) );
+								}
+								?>
 								<div class="sitestaffr-info-field">
 									<label><?php echo esc_html( $lead_label ); ?></label>
-									<p>
-										<button type="button" class="sitestaffr-lead-copy" data-copy="<?php echo esc_attr( $lead_fields[ $lead_key ] ); ?>" title="<?php esc_attr_e( 'Click to copy', 'sitestaffr' ); ?>">
-											<?php echo esc_html( $lead_fields[ $lead_key ] ); ?>
-											<span class="dashicons dashicons-clipboard" aria-hidden="true"></span>
+									<?php if ( '' === $lead_href ) : ?>
+									<p><?php echo esc_html( $lead_fields[ $lead_key ] ); ?></p>
+									<?php else : ?>
+									<p class="sitestaffr-lead-reach">
+										<a class="sitestaffr-reach-link" href="<?php echo $lead_href; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped with esc_url() above. ?>">
+											<span class="dashicons dashicons-<?php echo 'phone' === $lead_key ? 'phone' : 'email'; ?>" aria-hidden="true"></span><?php echo esc_html( $lead_fields[ $lead_key ] ); ?>
+										</a>
+										<button type="button" class="sitestaffr-lead-copy" data-copy="<?php echo esc_attr( $lead_fields[ $lead_key ] ); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: %s: Phone or Email. */ __( 'Copy %s', 'sitestaffr' ), $lead_label ) ); ?>">
+											<span class="sitestaffr-lead-copy-label"><?php esc_html_e( 'Copy', 'sitestaffr' ); ?></span>
 										</button>
 									</p>
+									<?php endif; ?>
 								</div>
 							<?php endforeach; ?>
 							<?php if ( '' !== $lead_interest ) : ?>

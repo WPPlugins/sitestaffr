@@ -57,13 +57,44 @@ class SiteStaffr_Content_Chunker {
         $post          = $target_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
         setup_postdata( $target_post );
 
-        $rendered = apply_filters( 'the_content', $target_post->post_content ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- applying core filter
+        try {
+            $rendered = self::render_the_content( $target_post->post_content );
+        } finally {
+            $post = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+            if ( $previous_post ) {
+                setup_postdata( $previous_post );
+            } else {
+                wp_reset_postdata();
+            }
+        }
 
-        $post = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-        if ( $previous_post ) {
-            setup_postdata( $previous_post );
-        } else {
-            wp_reset_postdata();
+        return $rendered;
+    }
+
+    /**
+     * Run content through the_content, discarding anything printed while it renders.
+     *
+     * Elementor echoes the page's inline CSS (`<style id="elementor-post-N">`) during
+     * the_content instead of returning it. Every caller renders inside a REST or AJAX
+     * request, so that output landed in the response body ahead of the JSON and the
+     * Knowledge screen could not read the reply (#468, Loria Medical). Visitors see the
+     * echoed CSS, not text, so dropping it loses nothing the agent should learn.
+     *
+     * Buffers a filter opens and never closes are closed too, even if it throws.
+     *
+     * @since 1.61.0
+     * @param string $content Raw post content.
+     * @return string Rendered HTML content.
+     */
+    public static function render_the_content( $content ) {
+        $level = ob_get_level();
+        ob_start();
+        try {
+            $rendered = apply_filters( 'the_content', $content ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- applying core filter
+        } finally {
+            while ( ob_get_level() > $level ) {
+                ob_end_clean();
+            }
         }
 
         return is_string( $rendered ) ? $rendered : '';

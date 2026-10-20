@@ -65,12 +65,10 @@ class SiteStaffr_Ban_Manager {
 	 * @return   bool|WP_Error           True on success, WP_Error on failure.
 	 */
 	public static function ban( $type, $identifier, $reason = '', $metadata = array() ) {
-		// Sanitize inputs
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
 		$reason     = sanitize_text_field( $reason );
 
-		// Validate type
 		$valid_types = array( 'phone', 'visitor', 'ip' );
 		if ( ! in_array( $type, $valid_types, true ) ) {
 			SiteStaffr_Logger::legacy( "SiteStaffr Ban: Invalid ban type '{$type}'" );
@@ -80,9 +78,7 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Type-specific validation
 		if ( 'phone' === $type ) {
-			// Format phone number to E.164
 			$identifier = self::format_phone_number( $identifier );
 			if ( ! self::is_valid_phone_number( $identifier ) ) {
 				SiteStaffr_Logger::legacy( "SiteStaffr Ban: Invalid phone number '{$identifier}'" );
@@ -104,13 +100,11 @@ class SiteStaffr_Ban_Manager {
 			$identifier = self::normalize_ip_identifier( $identifier );
 		}
 
-		// Build prefixed key
 		$key = $type . ':' . $identifier;
 
-		// Get current banned users (auto-migrates legacy data if needed)
+		// Auto-migrates legacy data if needed.
 		$banned_users = self::get_all_bans_raw();
 
-		// Check if already banned
 		if ( isset( $banned_users[ $key ] ) ) {
 			SiteStaffr_Logger::legacy( "SiteStaffr Ban: Already banned - {$key}" );
 			return new WP_Error(
@@ -119,18 +113,14 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Get current user ID for banned_by field
 		$user_id = get_current_user_id();
 
-		// Set default reason if not provided
 		if ( empty( $reason ) ) {
 			$reason = 'Manual ban by admin';
 		}
 
-		// Build display name based on type
 		$display = self::build_display_name( $type, $identifier, $metadata );
 
-		// Create ban entry
 		$banned_users[ $key ] = array(
 			'type'       => $type,
 			'identifier' => $identifier,
@@ -143,7 +133,6 @@ class SiteStaffr_Ban_Manager {
 			'metadata'   => $metadata,
 		);
 
-		// Update option in database
 		$updated = update_option( self::OPTION_NAME, $banned_users, false );
 
 		if ( ! $updated && get_option( self::OPTION_NAME ) !== $banned_users ) {
@@ -154,7 +143,6 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Log success
 		SiteStaffr_Logger::legacy( "SiteStaffr Ban: Banned {$key} - {$reason}" );
 
 		return true;
@@ -171,24 +159,19 @@ class SiteStaffr_Ban_Manager {
 	 * @return   bool|WP_Error           True on success, WP_Error on failure.
 	 */
 	public static function unban( $type, $identifier ) {
-		// Sanitize inputs
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
 
-		// Format phone numbers
 		if ( 'phone' === $type ) {
 			$identifier = self::format_phone_number( $identifier );
 		} elseif ( 'ip' === $type ) {
 			$identifier = self::normalize_ip_identifier( $identifier );
 		}
 
-		// Build prefixed key
 		$key = $type . ':' . $identifier;
 
-		// Get current banned users
 		$banned_users = self::get_all_bans_raw();
 
-		// Check if actually banned
 		if ( ! isset( $banned_users[ $key ] ) ) {
 			SiteStaffr_Logger::legacy( "SiteStaffr Ban: Attempted to unban non-banned identifier: {$key}" );
 			return new WP_Error(
@@ -197,10 +180,8 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Remove from array
 		unset( $banned_users[ $key ] );
 
-		// Update option in database
 		$updated = update_option( self::OPTION_NAME, $banned_users, false );
 
 		if ( ! $updated && get_option( self::OPTION_NAME ) !== $banned_users ) {
@@ -211,7 +192,6 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Log success
 		SiteStaffr_Logger::legacy( "SiteStaffr Ban: Unbanned {$key}" );
 
 		// Keep legacy storage in sync so removed entries do not reappear.
@@ -225,8 +205,7 @@ class SiteStaffr_Ban_Manager {
 	/**
 	 * Unban a user by exact stored key.
 	 *
-	 * Useful for legacy/migrated data where identifier normalization may not
-	 * reconstruct the original key perfectly.
+	 * For legacy/migrated data, where normalization may not reconstruct the original key.
 	 *
 	 * @since    0.14.68
 	 * @param    string    $key    Prefixed key (example: phone:+17863337300).
@@ -271,24 +250,19 @@ class SiteStaffr_Ban_Manager {
 	 * @return   bool                    True if banned, false otherwise.
 	 */
 	public static function is_banned( $type, $identifier ) {
-		// Sanitize inputs
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
 
-		// Format phone numbers
 		if ( 'phone' === $type ) {
 			$identifier = self::format_phone_number( $identifier );
 		} elseif ( 'ip' === $type ) {
 			$identifier = self::normalize_ip_identifier( $identifier );
 		}
 
-		// Build prefixed key
 		$key = $type . ':' . $identifier;
 
-		// Get banned users list
 		$banned_users = self::get_all_bans_raw();
 
-		// Check if key exists in banned list
 		if ( isset( $banned_users[ $key ] ) ) {
 			return true;
 		}
@@ -322,36 +296,28 @@ class SiteStaffr_Ban_Manager {
 	 * @return   array                Formatted array of banned users.
 	 */
 	public static function get_bans( $filters = array() ) {
-		// Get all bans
 		$banned_users = self::get_all_bans_raw();
 
-		// If no bans, return empty array
 		if ( empty( $banned_users ) ) {
 			return array();
 		}
 
-		// Format for display
 		$formatted = array();
 		foreach ( $banned_users as $key => $data ) {
-			// Apply filters if provided
 			if ( ! empty( $filters ) ) {
-				// Filter by type
 				if ( isset( $filters['type'] ) && $data['type'] !== $filters['type'] ) {
 					continue;
 				}
 
-				// Filter by source
 				if ( isset( $filters['source'] ) && $data['source'] !== $filters['source'] ) {
 					continue;
 				}
 
-				// Filter by ban_type
 				if ( isset( $filters['ban_type'] ) && $data['ban_type'] !== $filters['ban_type'] ) {
 					continue;
 				}
 			}
 
-			// Add to formatted list
 			$formatted[] = array(
 				'key'         => $key,
 				'type'        => $data['type'],
@@ -367,7 +333,7 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Sort by most recent first (flagged_at DESC)
+		// Most recent first.
 		usort( $formatted, function( $a, $b ) {
 			return strcmp( $b['flagged_at'], $a['flagged_at'] );
 		});
@@ -384,7 +350,6 @@ class SiteStaffr_Ban_Manager {
 	 * @return   array    Raw banned users array.
 	 */
 	private static function get_all_bans_raw() {
-		// Get unified bans
 		$banned_users = get_option( self::OPTION_NAME, array() );
 		if ( ! is_array( $banned_users ) ) {
 			$banned_users = array();
@@ -392,27 +357,22 @@ class SiteStaffr_Ban_Manager {
 
 		$legacy_migrated = (bool) get_option( self::LEGACY_MIGRATION_FLAG, false );
 
-		// Unified list exists but migration flag missing from older versions.
-		// Mark migrated so we don't re-import legacy rows later.
+		// Older versions have a unified list but no flag: mark it migrated so legacy rows are
+		// never re-imported.
 		if ( ! $legacy_migrated && ! empty( $banned_users ) ) {
 			update_option( self::LEGACY_MIGRATION_FLAG, true, false );
 			$legacy_migrated = true;
 		}
 
-		// Check if migration needed (legacy option exists and unified is empty)
 		$legacy_bans = get_option( self::LEGACY_OPTION_NAME, array() );
 		if ( ! empty( $legacy_bans ) && is_array( $legacy_bans ) && empty( $banned_users ) && ! $legacy_migrated ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Ban: Migrating ' . count( $legacy_bans ) . ' legacy phone bans to unified system' );
 
-			// Migrate each legacy phone ban
 			foreach ( $legacy_bans as $phone => $data ) {
-				// Build prefixed key
 				$key = 'phone:' . $phone;
 
-				// Build display name
 				$display = self::format_phone_display( $phone );
 
-				// Migrate to new format
 				$banned_users[ $key ] = array(
 					'type'       => 'phone',
 					'identifier' => $phone,
@@ -429,12 +389,10 @@ class SiteStaffr_Ban_Manager {
 				);
 			}
 
-			// Save migrated data
 			update_option( self::OPTION_NAME, $banned_users, false );
 			update_option( self::LEGACY_OPTION_NAME, array(), false );
 			update_option( self::LEGACY_MIGRATION_FLAG, true, false );
 
-			// Log migration success
 			SiteStaffr_Logger::legacy( 'SiteStaffr Ban: Migration complete - ' . count( $banned_users ) . ' phone bans migrated' );
 		}
 
@@ -444,8 +402,8 @@ class SiteStaffr_Ban_Manager {
 	/**
 	 * Remove a phone ban from legacy option storage.
 	 *
-	 * Some older installs still contain rows in sitestaffr_banned_numbers.
-	 * If these aren't cleaned, an empty unified list can be repopulated.
+	 * Older installs still hold rows in sitestaffr_banned_numbers; left behind, they can
+	 * repopulate an emptied unified list.
 	 *
 	 * @since    0.14.69
 	 * @param    string $identifier Phone identifier to purge.
@@ -524,7 +482,6 @@ class SiteStaffr_Ban_Manager {
 				return self::format_phone_display( $identifier );
 
 			case 'visitor':
-				// Show IP if available, otherwise show hash
 				if ( ! empty( $metadata['ip_address'] ) ) {
 					// Mask IP for privacy
 					$ip_parts = explode( '.', $metadata['ip_address'] );
@@ -532,7 +489,6 @@ class SiteStaffr_Ban_Manager {
 						return sprintf( 'Web Visitor (%s.%s.x.x)', $ip_parts[0], $ip_parts[1] );
 					}
 				}
-				// Fallback to hash
 				return sprintf( 'Web Visitor (%s)', substr( $identifier, 0, 8 ) );
 
 			case 'ip':
@@ -546,60 +502,51 @@ class SiteStaffr_Ban_Manager {
 	/**
 	 * Format phone number to E.164 standard.
 	 *
-	 * Converts various phone number formats to E.164 (+17863337300).
-	 * Supports US/Canada numbers only (+1 prefix).
+	 * US/Canada only (+1 prefix), e.g. +17863337300.
 	 *
 	 * @since    0.11.75
 	 * @param    string    $phone_number    Raw phone number input.
 	 * @return   string                     Formatted phone number or original if invalid.
 	 */
 	private static function format_phone_number( $phone_number ) {
-		// Remove all non-numeric characters except leading +
 		$cleaned = preg_replace( '/[^0-9+]/', '', $phone_number );
 
-		// If it already starts with +1, validate and return
 		if ( strpos( $cleaned, '+1' ) === 0 ) {
 			return $cleaned;
 		}
 
-		// If it starts with +, but not +1, return original (invalid for US/Canada)
+		// A + prefix other than +1 is invalid for US/Canada: return the original.
 		if ( strpos( $cleaned, '+' ) === 0 ) {
 			return $phone_number;
 		}
 
-		// If it starts with 1 and has 11 digits, add +
 		if ( strpos( $cleaned, '1' ) === 0 && strlen( $cleaned ) === 11 ) {
 			return '+' . $cleaned;
 		}
 
-		// If it's 10 digits, add +1
 		if ( strlen( $cleaned ) === 10 ) {
 			return '+1' . $cleaned;
 		}
 
-		// Return original if format is unclear
 		return $phone_number;
 	}
 
 	/**
 	 * Validate phone number format.
 	 *
-	 * Ensures phone number is in valid E.164 format for US/Canada.
+	 * Valid E.164 for US/Canada: +1 then exactly 10 digits.
 	 *
 	 * @since    0.11.75
 	 * @param    string    $phone_number    Phone number to validate.
 	 * @return   bool                       True if valid, false otherwise.
 	 */
 	private static function is_valid_phone_number( $phone_number ) {
-		// Must start with +1
 		if ( strpos( $phone_number, '+1' ) !== 0 ) {
 			return false;
 		}
 
-		// Remove +1 and check remaining digits
 		$digits = substr( $phone_number, 2 );
 
-		// Must have exactly 10 digits after +1
 		if ( strlen( $digits ) !== 10 || ! ctype_digit( $digits ) ) {
 			return false;
 		}
@@ -618,18 +565,15 @@ class SiteStaffr_Ban_Manager {
 	 * @return   string                     Formatted phone number for display.
 	 */
 	private static function format_phone_display( $phone_number ) {
-		// Remove +1 prefix
 		$digits = preg_replace( '/[^0-9]/', '', $phone_number );
 
-		// If not enough digits, return original
 		if ( strlen( $digits ) < 10 ) {
 			return $phone_number;
 		}
 
-		// Take last 10 digits
+		// Last 10 digits drops the +1 prefix.
 		$digits = substr( $digits, -10 );
 
-		// Format as (XXX) XXX-XXXX
 		return sprintf(
 			'(%s) %s-%s',
 			substr( $digits, 0, 3 ),
@@ -649,9 +593,8 @@ class SiteStaffr_Ban_Manager {
 	 * @return   string                 Formatted date string.
 	 */
 	private static function format_date( $datetime ) {
-		// Stored via current_time('mysql') — a site-local wall-clock string, so
-		// parse in the site timezone before converting to Eastern Time (the
-		// site-wide display convention).
+		// current_time('mysql') is a site-local wall-clock string: parse it in the site timezone,
+		// then display in Eastern Time (the site-wide convention).
 		try {
 			$date = new DateTime( $datetime, wp_timezone() );
 		} catch ( Exception $e ) {

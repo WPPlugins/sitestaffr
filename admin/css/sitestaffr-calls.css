@@ -2734,6 +2734,26 @@ span.sitestaffr-detail-nav-btn[aria-disabled="true"] {
 	pointer-events: none;
 }
 
+/* Followed up control on the conversation page (plugin #438) */
+.sitestaffr-detail-followed-up {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.sitestaffr-detail-followed-up .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	line-height: 1.6;
+}
+
+.sitestaffr-detail-followed-up.is-done {
+	background: var(--sitestaffr-teal-soft, #B2DFDB);
+	border-color: var(--sitestaffr-teal-soft, #B2DFDB);
+	color: var(--sitestaffr-teal-ink, #004D40);
+}
+
 /* Captured Lead card */
 .sitestaffr-lead-card.has-lead {
 	border-left: 4px solid var(--sitestaffr-green, #10B981);
@@ -2801,6 +2821,211 @@ span.sitestaffr-detail-nav-btn[aria-disabled="true"] {
 @media screen and (max-width: 782px) {
 	.sitestaffr-detail-nav {
 		flex-wrap: wrap;
+	}
+}
+
+/* ==========================================================================
+   WAITING TAB — each person with their phone and email, and Mark followed up
+   on the row (plugin #445, concept 7). A table on a computer, cards on a phone.
+   ========================================================================== */
+.sitestaffr-reach-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--sitestaffr-teal-dark, #00838F);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	overflow-wrap: anywhere;
+}
+
+.sitestaffr-reach-link .dashicons {
+	flex: none;
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	text-decoration: none;
+}
+
+.sitestaffr-reach-link:hover,
+.sitestaffr-reach-link:focus {
+	color: var(--sitestaffr-teal-ink, #004D40);
+}
+
+.sitestaffr-waiting-table {
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	border-radius: var(--sitestaffr-radius-lg, 12px);
+	overflow: hidden;
+}
+
+.sitestaffr-waiting-table thead th,
+.sitestaffr-waiting-table tfoot th {
+	background: var(--sitestaffr-teal-light, #E0F7FA);
+	color: var(--sitestaffr-teal-ink, #004D40);
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	padding: 12px 14px;
+}
+
+.sitestaffr-waiting-table tfoot {
+	display: none;
+}
+
+.sitestaffr-waiting-table tbody td {
+	padding: 16px 14px;
+	vertical-align: top;
+	border-top: 1px solid var(--sitestaffr-border-soft, #F0EBE0);
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.sitestaffr-waiting-table .column-person { width: 18%; }
+.sitestaffr-waiting-table .column-waiting_since { width: 13%; }
+.sitestaffr-waiting-table .column-reach { width: 21%; }
+.sitestaffr-waiting-table .column-follow_up { width: 170px; text-align: right; }
+
+.sitestaffr-waiting-name {
+	display: block;
+	font-size: 15px;
+	color: var(--sitestaffr-text, #1D2327);
+}
+
+.sitestaffr-waiting-name.is-unnamed {
+	color: var(--sitestaffr-text-muted, #646970);
+	font-weight: 600;
+}
+
+.sitestaffr-waiting-interest,
+.sitestaffr-waiting-for {
+	display: block;
+	margin-top: 2px;
+	font-size: 13px;
+	color: var(--sitestaffr-text-muted, #646970);
+}
+
+.sitestaffr-waiting-when {
+	display: block;
+	color: var(--sitestaffr-text, #1D2327);
+}
+
+.sitestaffr-waiting-asked {
+	margin: 0 0 6px;
+	color: var(--sitestaffr-text, #1D2327);
+}
+
+.sitestaffr-waiting-asked.is-empty {
+	color: var(--sitestaffr-text-muted, #646970);
+	font-style: italic;
+}
+
+.sitestaffr-waiting-open {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--sitestaffr-teal-dark, #00838F);
+}
+
+.sitestaffr-waiting-table .column-reach .sitestaffr-reach-link {
+	display: flex;
+	margin-bottom: 6px;
+}
+
+.sitestaffr-waiting-table .button.sitestaffr-waiting-followed-up {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	white-space: nowrap;
+	border-color: var(--sitestaffr-teal-dark, #00838F);
+	color: var(--sitestaffr-teal-dark, #00838F);
+	background: var(--sitestaffr-surface, #FFFFFF);
+	font-weight: 600;
+}
+
+.sitestaffr-waiting-table .button.sitestaffr-waiting-followed-up.is-done {
+	background: var(--sitestaffr-teal-soft, #B2DFDB);
+	border-color: var(--sitestaffr-teal-soft, #B2DFDB);
+	color: var(--sitestaffr-teal-ink, #004D40);
+}
+
+/* A row someone just marked fades back, but stays until reload so Undo is one tap. */
+.sitestaffr-waiting-table tr:has(.sitestaffr-waiting-followed-up.is-done) td:not(.column-follow_up) {
+	opacity: 0.55;
+}
+
+/* Conversation page: the link opens the phone or mail app; Copy sits beside it. */
+.sitestaffr-lead-reach {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+}
+
+.sitestaffr-lead-reach .sitestaffr-lead-copy {
+	margin: 0;
+	padding: 1px 8px;
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	font-size: 12px;
+	color: var(--sitestaffr-text-muted, #646970);
+}
+
+@media screen and (max-width: 782px) {
+	.sitestaffr-waiting-table thead {
+		display: none;
+	}
+
+	.sitestaffr-waiting-table tbody tr:not(.no-items) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"person when"
+			"asked  asked"
+			"reach  reach"
+			"follow follow";
+		gap: 0 12px;
+		padding: 16px;
+		border-top: 1px solid var(--sitestaffr-border-soft, #F0EBE0);
+	}
+
+	.sitestaffr-waiting-table tbody tr:first-child {
+		border-top: 0;
+	}
+
+	.sitestaffr-waiting-table.wp-list-table tbody tr:not(.inline-edit-row):not(.no-items) td {
+		display: block !important;
+		width: auto !important;
+		padding: 0;
+		border: 0;
+	}
+
+	.sitestaffr-waiting-table.wp-list-table tbody tr td::before,
+	.sitestaffr-waiting-table .toggle-row {
+		display: none !important;
+	}
+
+	.sitestaffr-waiting-table tbody td.column-person { grid-area: person; }
+	.sitestaffr-waiting-table tbody td.column-waiting_since { grid-area: when; text-align: right; }
+	.sitestaffr-waiting-table tbody td.column-asked { grid-area: asked; margin-top: 8px; }
+	.sitestaffr-waiting-table tbody td.column-reach { grid-area: reach; margin-top: 12px; }
+	.sitestaffr-waiting-table tbody td.column-follow_up { grid-area: follow; text-align: left; }
+
+	.sitestaffr-waiting-table .column-reach .sitestaffr-reach-link,
+	.sitestaffr-waiting-table .button.sitestaffr-waiting-followed-up {
+		display: flex;
+		justify-content: center;
+		box-sizing: border-box;
+		width: 100%;
+		min-height: 44px;
+		margin: 0 0 8px;
+		padding: 8px 12px;
+		border: 1px solid var(--sitestaffr-teal-dark, #00838F);
+		border-radius: var(--sitestaffr-radius, 8px);
+		text-decoration: none;
+	}
+
+	.sitestaffr-waiting-table .column-reach .sitestaffr-reach-link {
+		justify-content: flex-start;
 	}
 }
 

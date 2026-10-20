@@ -2,11 +2,9 @@
 /**
  * Background Business Identity job.
  *
- * Learning the site used to be driven from the browser: the Setup Wizard looped
- * over the REST sync endpoints itself, so closing the tab (or a reload, or a
- * flaky connection) abandoned the work half-done — on a brand-new account, at
- * the worst possible moment. The work now runs on cron, one page per tick, and
- * finishes whether or not anyone is watching. The wizard just polls the status.
+ * Runs on cron, one page per tick, so it finishes whether or not anyone is watching
+ * (the Setup Wizard used to loop over the REST sync endpoints, and closing the tab
+ * abandoned the work). The wizard just polls the status.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -27,9 +25,7 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * How long to wait after a content change before running automatically.
 	 *
-	 * Editing a page is rarely one save — it is several in a row, plus whatever
-	 * else gets published in the same sitting. Each save pushes this out again,
-	 * so a burst of edits produces one run at the end rather than one per save.
+	 * Each save pushes this out again, so a burst of edits produces one run at the end.
 	 */
 	const AUTO_DEBOUNCE_SECONDS = 300;
 
@@ -104,9 +100,8 @@ class SiteStaffr_Identity_Job {
 			) );
 		}
 
-		// Nothing changed is a perfectly good outcome, and a distinct one from
-		// failure. Regenerating the profile anyway would spend a generation and
-		// rewrite prose to say the same thing from the same sources.
+		// Nothing changed is not a failure. Regenerating the profile anyway would spend a
+		// generation to say the same thing.
 		if ( empty( $candidates ) && 'changed' === $scope ) {
 			return self::put_state( array(
 				'status'      => 'up_to_date',
@@ -130,12 +125,8 @@ class SiteStaffr_Identity_Job {
 			) );
 		}
 
-		// Reading the site and writing text from it are one operation, not two —
-		// that is the whole point of the control the owner pressed. WHICH text it
-		// writes is the caller's decision (since 1.42.17 each box is updated from
-		// the screen it lives on), and it is recorded here rather than re-read per
-		// tick, because a tick that decided this for itself could decide
-		// differently mid-run.
+		// WHICH text a run writes is the caller's decision, recorded here rather than re-read
+		// per tick, because a tick that decided for itself could decide differently mid-run.
 		$state = self::put_state( array(
 			'status'          => 'queued',
 			'identity_target' => $target,
@@ -173,10 +164,8 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * Self-heal an in-flight job whose cron event went missing.
 	 *
-	 * This job runs during first-time setup, when a site may have no visitors at
-	 * all — and some hosts drop or disable WP-Cron events outright. Every admin
-	 * page load re-arms an unfinished job, so the owner clicking around wp-admin
-	 * is enough to carry it home; work is never lost, only delayed.
+	 * First-time setup may have no visitors to trigger cron, and some hosts drop WP-Cron
+	 * events outright. Every admin page load re-arms an unfinished job; work is only delayed.
 	 *
 	 * @return void
 	 */
@@ -193,20 +182,16 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * Retire the daily pass that 1.42.10 put on the schedule.
 	 *
-	 * There is no recurring run any more — updating happens when the owner asks
-	 * for it, or when their content changes and they opted in. A site upgraded
-	 * from 1.42.10 is still carrying the daily event, so it has to be cleared
-	 * rather than merely no longer scheduled.
+	 * There is no recurring run any more. A site upgraded from 1.42.10 still carries the
+	 * daily event, so it has to be cleared rather than merely no longer scheduled.
 	 *
 	 * @return void
 	 */
 	public static function retire_daily_auto_index() {
 		$event = wp_get_scheduled_event( self::AUTO_HOOK );
 
-		// Only the recurring event is retired. A pending one-off is a debounced
-		// run that an edit just queued, and clearing that on every admin page
-		// load would mean the automatic update never fires for anyone who keeps
-		// wp-admin open while they work.
+		// Only the recurring event is retired. A pending one-off is a debounced run that an
+		// edit just queued; clearing it on every admin page load would stop it ever firing.
 		if ( $event && ! empty( $event->schedule ) ) {
 			wp_clear_scheduled_hook( self::AUTO_HOOK );
 		}
@@ -242,14 +227,12 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * Whether the owner asked for the AGENT SUMMARY to be updated without them.
 	 *
-	 * Off by default, and deliberately so: an update rewrites the owner's own
-	 * words about their business, and replacing them unasked is not a feature.
+	 * Off by default, deliberately: an update rewrites the owner's own words about their
+	 * business, and replacing them unasked is not a feature.
 	 *
-	 * Falls back to `auto_update_profile` when unset. Before 1.42.17 there was
-	 * one opt-in covering both boxes; a site that turned it on asked for both to
-	 * be kept current, so the new per-box flag inherits rather than silently
-	 * switching half of it off on upgrade. The inheritance is read-time, not a
-	 * migration pass — the moment either toggle is saved, both keys exist.
+	 * Falls back to `auto_update_profile` when unset: before 1.42.17 one opt-in covered both
+	 * boxes, so the per-box flag inherits rather than switching half of it off on upgrade.
+	 * The inheritance is read-time, not a migration pass.
 	 *
 	 * @since 1.42.17
 	 * @return bool
@@ -326,14 +309,12 @@ class SiteStaffr_Identity_Job {
 		if ( $post && 'publish' !== get_post_status( $post_id ) ) {
 			return;
 		}
-		// Either box being on is enough to queue the run; auto_index() decides
-		// which of them it is actually allowed to write when it fires.
+		// Either box being on is enough to queue; auto_index() decides what it may write.
 		if ( ! self::auto_updates_enabled() ) {
 			return;
 		}
 
-		// Each save pushes the run further out, so one editing session produces
-		// one update rather than one per save.
+		// Debounce: each save pushes the run further out.
 		wp_clear_scheduled_hook( self::AUTO_HOOK );
 		wp_schedule_single_event( time() + self::AUTO_DEBOUNCE_SECONDS, self::AUTO_HOOK );
 	}
@@ -341,9 +322,7 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * The automatic update: same operation the button runs, without the button.
 	 *
-	 * Fires a few minutes after content changes, and only for owners who turned
-	 * it on. There is no recurring pass — a site that never changes has nothing
-	 * to update, and polling it daily was work nobody asked for.
+	 * Fires a few minutes after content changes, and only for owners who turned it on.
 	 *
 	 * @return void
 	 */
@@ -358,10 +337,8 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
-		// Re-checked here, not just when the run was queued: the owner may have
-		// switched it off in the minutes between their last edit and this run —
-		// including switching off only one of the two boxes, which changes what
-		// this run is allowed to write rather than whether it runs at all.
+		// Re-checked here, not just when queued: the owner may have switched off one or both
+		// boxes since their last edit, which changes what this run may write.
 		$target = self::auto_target();
 		if ( 'none' === $target ) {
 			return;
@@ -377,9 +354,8 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
-		// Without a secret the generation step cannot authenticate, and an
-		// unattended run would park a red error on the Settings screen of a site
-		// that is simply not connected yet.
+		// Without a secret the generation step cannot authenticate, and an unattended run
+		// would park a red error on the Settings screen of a site that is not connected yet.
 		$has_secret = get_option( 'sitestaffr_site_api_secret' ) || get_option( 'sitestaffr_api_secret' );
 		if ( ! $has_secret ) {
 			return;
@@ -400,9 +376,8 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
-		// One page (or one generation) per tick; the middleware round-trips are slow
-		// and this runs unattended, so give it room — but stay inside the 120s ceiling
-		// the rest of the plugin uses.
+		// Middleware round-trips are slow and this runs unattended; stay inside the 120s
+		// ceiling the rest of the plugin uses.
 		ignore_user_abort( true );
 		if ( function_exists( 'set_time_limit' ) ) {
 			set_time_limit( 120 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged
@@ -433,9 +408,8 @@ class SiteStaffr_Identity_Job {
 
 		$state = self::get_state();
 
-		// Indexing is done. Unless the owner opted in, that is the whole job:
-		// what the agent KNOWS is now current, and the prose describing the
-		// business is theirs to rewrite when they want to.
+		// Indexing is done. Unless the owner opted in, that is the whole job: the prose
+		// describing the business is theirs to rewrite.
 		if ( empty( $state['refresh_profile'] ) ) {
 			SiteStaffr_Admin::clear_needs_index_count_cache();
 			self::put_state( array(
@@ -449,11 +423,9 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
-		// Everything is synced — write the identity from what the agent just learned.
 		self::put_state( array( 'status' => 'generating', 'current' => '' ) );
 
-		// Legacy state written before 1.42.17 has no target; it came from a run
-		// that wrote both, so that is what it still means.
+		// State written before 1.42.17 has no target; it came from a run that wrote both.
 		$target = isset( $state['identity_target'] ) ? self::sanitize_target( $state['identity_target'] ) : 'both';
 
 		$admin  = new SiteStaffr_Admin( 'sitestaffr', SITESTAFFR_VERSION );
@@ -468,8 +440,6 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
-		// The agent has read something, so the "pages needing a read" count is now
-		// wrong until it is recomputed.
 		SiteStaffr_Admin::clear_needs_index_count_cache();
 
 		self::put_state( array(
@@ -506,11 +476,9 @@ class SiteStaffr_Identity_Job {
 			);
 		}
 
-		// 'knowledge', not the default 'description'. This job decides what the agent
-		// LEARNS FROM, and the description list deliberately drops testimonials, reviews,
-		// case studies, before-and-after and results pages — correct when drafting a
-		// description, and exactly backwards here, where that is the content visitors ask
-		// about most. It also caps at 20, which indexed 11% of the flagship's site.
+		// 'knowledge', not the default 'description'. The description list deliberately drops
+		// testimonials, reviews, case studies and results pages, which is exactly backwards
+		// for what the agent LEARNS FROM, and it caps at 20.
 		$candidates = $admin->get_auto_sync_candidates_for_rest( 'knowledge' );
 		$candidates = is_array( $candidates ) ? $candidates : array();
 
@@ -518,9 +486,8 @@ class SiteStaffr_Identity_Job {
 			return $candidates;
 		}
 
-		// Re-embedding a page that has not changed costs an API call per chunk and
-		// teaches the agent nothing, so the recurring path only carries what is new
-		// or edited. The first run of a site still takes the 'all' path above.
+		// Re-embedding an unchanged page costs an API call per chunk, so the recurring path
+		// only carries what is new or edited.
 		$needing = SiteStaffr_Knowledge_Manager::filter_post_ids_needing_index(
 			wp_list_pluck( $candidates, 'id' )
 		);

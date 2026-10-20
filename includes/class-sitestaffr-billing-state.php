@@ -26,6 +26,14 @@ class SiteStaffr_Billing_State {
 	const DEFAULT_TTL = 300;
 
 	/**
+	 * Unix time of the first failed middleware refresh since the last good one; absent while the
+	 * service answers. Read by the header status (plugin #448).
+	 *
+	 * @since 1.61.0
+	 */
+	const UNREACHABLE_OPTION = 'sitestaffr_billing_unreachable_since';
+
+	/**
 	 * Determine if billing cutover is enabled.
 	 *
 	 * @since 0.14.10
@@ -291,6 +299,8 @@ class SiteStaffr_Billing_State {
 		$api_secret      = self::get_api_secret();
 
 		if ( empty( $api_secret ) || ( empty( $account_id ) && empty( $installation_id ) ) ) {
+			// Not connected: nothing can reach SiteStaffr, which is what the Dashboard says too.
+			self::record_reachable( false );
 			return false;
 		}
 
@@ -320,12 +330,14 @@ class SiteStaffr_Billing_State {
 
 		if ( is_wp_error( $response ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Billing Cache: middleware refresh failed - ' . $response->get_error_message() );
+			self::record_reachable( false );
 			return false;
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
 		if ( 200 !== $code ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Billing Cache: middleware refresh non-200 - ' . $code );
+			self::record_reachable( false );
 			return false;
 		}
 
@@ -333,6 +345,7 @@ class SiteStaffr_Billing_State {
 		$data = json_decode( $body, true );
 		if ( ! is_array( $data ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Billing Cache: middleware refresh invalid response' );
+			self::record_reachable( false );
 			return false;
 		}
 
@@ -340,6 +353,7 @@ class SiteStaffr_Billing_State {
 		if ( isset( $data['success'] ) ) {
 			if ( empty( $data['success'] ) ) {
 				SiteStaffr_Logger::legacy( 'SiteStaffr Billing Cache: middleware refresh unsuccessful response' );
+				self::record_reachable( false );
 				return false;
 			}
 			if ( isset( $data['data'] ) && is_array( $data['data'] ) ) {
@@ -348,6 +362,7 @@ class SiteStaffr_Billing_State {
 		}
 
 		self::update_cache_from_payload( $payload, 'middleware_pull' );
+		self::record_reachable( true );
 		self::maybe_send_depletion_email();
 
 		/**
@@ -362,6 +377,27 @@ class SiteStaffr_Billing_State {
 		do_action( 'sitestaffr_billing_cache_refreshed' );
 
 		return true;
+	}
+
+	/**
+	 * Remember whether the last refresh reached the middleware, for the header status on every
+	 * page (plugin #448). A site with no credentials counts as not reached, as on the Dashboard's
+	 * Attendance card, so a failure recorded before a disconnect can never outlive it unnoticed:
+	 * only a successful refresh clears it.
+	 *
+	 * @since 1.61.0
+	 * @param bool $ok Whether the refresh succeeded.
+	 * @return void
+	 */
+	private static function record_reachable( $ok ) {
+		$option = self::UNREACHABLE_OPTION;
+		if ( $ok ) {
+			if ( false !== get_option( $option, false ) ) {
+				delete_option( $option );
+			}
+		} elseif ( false === get_option( $option, false ) ) {
+			update_option( $option, time(), false );
+		}
 	}
 
 	/**

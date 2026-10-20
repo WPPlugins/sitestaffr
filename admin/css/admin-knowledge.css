@@ -239,6 +239,19 @@
 	margin-top: 4px;
 }
 
+/* Pages a sync could not learn, each with its reason (#468). */
+.sitestaffr-sync-failures ul {
+	margin: var(--sitestaffr-space-sm) 0 0;
+	padding-left: var(--sitestaffr-space-lg);
+	list-style: disc;
+	font-size: 13px;
+	color: var(--sitestaffr-text);
+}
+
+.sitestaffr-sync-failures li {
+	margin-bottom: var(--sitestaffr-space-xs);
+}
+
 /* Content filters */
 .sitestaffr-knowledge-filters {
 	display: flex;

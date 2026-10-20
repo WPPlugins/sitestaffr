@@ -1161,6 +1161,23 @@ class SiteStaffr_Admin {
             );
         }
 
+        // Dashboard report card (plugin #438): the Dashboard only, not the conversation detail view.
+        if ( ( 'toplevel_page_sitestaffr' === $hook || 'sitestaffr' === $request_page_slug ) && 0 === $request_call_id ) {
+            wp_enqueue_style(
+                $this->plugin_name . '-fonts',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-fonts.css',
+                array(),
+                self::asset_version( 'admin/css/sitestaffr-fonts.css' )
+            );
+            wp_enqueue_style(
+                $this->plugin_name . '-dashboard-report',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-dashboard-report.css',
+                array( $this->plugin_name . '-global', $this->plugin_name . '-settings', $this->plugin_name . '-fonts' ),
+                self::asset_version( 'admin/css/sitestaffr-dashboard-report.css' ),
+                'all'
+            );
+        }
+
         // Usage Dashboard page styles
         if ( $hook === 'sitestaffr_page_sitestaffr-usage' ||
              ( $screen && $screen->id === 'sitestaffr_page_sitestaffr-usage' ) ||
@@ -1339,7 +1356,7 @@ class SiteStaffr_Admin {
                 'widgetSettingsUrl'         => admin_url( 'admin.php?page=sitestaffr-widget-settings' ),
                 // Knowledge is the first tab of My AI Agent, so the bare page lands on it (#240).
                 'knowledgeUrl'             => admin_url( 'admin.php?page=sitestaffr-my-agent' ),
-                'testWidgetUrl'            => class_exists( 'SiteStaffr_Test_Mode' ) ? SiteStaffr_Test_Mode::get_test_url() : '',
+                'testWidgetUrl'            => class_exists( 'SiteStaffr_Test_Mode' ) ? SiteStaffr_Test_Mode::launch_url() : '',
                 'generateDescriptionNonce' => wp_create_nonce( 'sitestaffr_generate_business_description' ),
                 'identityJobNonce'         => wp_create_nonce( 'sitestaffr_identity_job' ),
                 'restUrl'                  => esc_url_raw( rest_url( 'sitestaffr/v1/' ) ),
@@ -1411,6 +1428,8 @@ class SiteStaffr_Admin {
         // Deferred to DOM-ready (jQuery is a dependency of tooltips): tooltips loads in the <head>,
         // so this ran before the banner existed in the DOM and the dismiss button was never wired up.
         wp_add_inline_script( $this->plugin_name . '-tooltips', 'jQuery(function(){var a=document.getElementById("sitestaffr-global-low-balance-alert");if(!a)return;var d=a.querySelector(".sitestaffr-alert-dismiss");if(!d)return;d.addEventListener("click",function(){a.style.transition="opacity 0.3s ease, max-height 0.3s ease";a.style.opacity="0";a.style.maxHeight="0";a.style.overflow="hidden";a.style.marginBottom="0";a.style.padding="0";setTimeout(function(){a.remove()},350);var c=sitestaffrAlertDismiss||{};var x=new XMLHttpRequest();x.open("POST",c.ajaxUrl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");var l=encodeURIComponent(a.getAttribute("data-alert-level")||"");x.send("action=sitestaffr_dismiss_low_balance_alert&nonce="+encodeURIComponent(c.nonce)+"&alert_level="+l)})});' );
+        // Global header (#448): on a phone the page tabs scroll sideways; bring the current one into view.
+        wp_add_inline_script( $this->plugin_name . '-tooltips', 'jQuery(function(){var t=document.querySelector(".sitestaffr-gh-tabs a.is-on");if(!t||window.innerWidth>782)return;var n=t.parentNode;n.scrollLeft=t.offsetLeft-n.offsetLeft-(n.clientWidth-t.offsetWidth)/2;});' );
 
         // Diagnostics page script (only when diagnostics files are present).
         if ( file_exists( SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-diagnostics.php' ) &&
@@ -1469,6 +1488,10 @@ class SiteStaffr_Admin {
                     'reportFailed'     => __( 'Failed to submit report. Please try again.', 'sitestaffr' ),
                 ),
             ) );
+
+            // Followed up / Undo control (plugin #438). Loaded here, not in the Dashboard
+            // block, so it covers the detail view from both page=sitestaffr and page=sitestaffr-calls.
+            $this->enqueue_followed_up_control();
         }
 
         // Widget Settings page scripts
@@ -1763,7 +1786,7 @@ class SiteStaffr_Admin {
             );
         }
 
-        // Dashboard page scripts (attention list toggle + mark read, row navigation).
+        // Dashboard page scripts (plan alert dismiss, coverage nudge dismiss, review ask).
         if ( $hook === 'toplevel_page_sitestaffr' ||
              ( $screen && $screen->id === 'toplevel_page_sitestaffr' ) ||
              'sitestaffr' === $request_page_slug ) {
@@ -1781,17 +1804,6 @@ class SiteStaffr_Admin {
                     'nonces' => array(
                         'ajax' => wp_create_nonce( 'sitestaffr_ajax_nonce' ),
                     ),
-                    'i18n'   => array(
-                        'errorMarkRead'      => __( 'Error updating the conversation. Please try again.', 'sitestaffr' ),
-                        'connectionError'    => __( 'Connection error. Please try again.', 'sitestaffr' ),
-                        /* translators: %s: the lead's name */
-                        'markedFollowedUp'   => __( '%s marked as followed up.', 'sitestaffr' ),
-                        'undo'               => __( 'Undo', 'sitestaffr' ),
-                        'undoError'          => __( 'We could not undo that. Please refresh the page and try again.', 'sitestaffr' ),
-                        'thisLead'           => __( 'This lead', 'sitestaffr' ),
-                        'allCaughtUp'        => __( 'No follow-ups waiting.', 'sitestaffr' ),
-                        'noNewConversations' => __( 'Your agent has the desk. Everyone who left a message has been handled.', 'sitestaffr' ),
-                    ),
                 ) );
 
                 // Calls list table controls (mobile select-all, date filter toggle).
@@ -1807,6 +1819,9 @@ class SiteStaffr_Admin {
                         'selectAll' => __( 'Select all', 'sitestaffr' ),
                     ),
                 ) );
+
+                // The Waiting tab marks people followed up from each row (plugin #445).
+                $this->enqueue_followed_up_control();
             }
         }
 
@@ -2185,6 +2200,33 @@ class SiteStaffr_Admin {
             self::asset_version( 'admin/js/sitestaffr-tabs.js' ),
             true
         );
+    }
+
+    /**
+     * Enqueue the Mark followed up / Undo control, used on the conversation page
+     * and on each Waiting row. Safe to call more than once.
+     */
+    private function enqueue_followed_up_control() {
+        $handle = $this->plugin_name . '-call-detail-followed-up';
+        if ( wp_script_is( $handle, 'enqueued' ) ) {
+            return;
+        }
+        self::enqueue_modal_component();
+        wp_enqueue_script(
+            $handle,
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-call-detail-followed-up.js',
+            array( 'jquery', $this->plugin_name . '-modal' ),
+            self::asset_version( 'admin/js/sitestaffr-call-detail-followed-up.js' ),
+            true
+        );
+        wp_localize_script( $handle, 'sitestaffrFollowedUpData', array(
+            'nonce' => wp_create_nonce( 'sitestaffr_ajax_nonce' ),
+            'i18n'  => array(
+                'mark'  => __( 'Mark followed up', 'sitestaffr' ),
+                'done'  => __( 'Followed up · Undo', 'sitestaffr' ),
+                'error' => __( 'We could not save that. Please refresh the page and try again.', 'sitestaffr' ),
+            ),
+        ) );
     }
 
     /**
@@ -2745,7 +2787,7 @@ class SiteStaffr_Admin {
         <div id="sitestaffr-voice-exhausted-notice" class="notice notice-warning is-dismissible">
             <p>
                 <strong><?php esc_html_e( 'SiteStaffr:', 'sitestaffr' ); ?></strong>
-                <?php esc_html_e( 'Your voice AI minutes have been used up — visitors are seeing text-only chat.', 'sitestaffr' ); ?>
+                <?php esc_html_e( 'Your voice minutes are used up, so visitors are seeing text-only chat.', 'sitestaffr' ); ?>
                 <a href="<?php echo esc_url( $usage_url ); ?>" class="button button-primary" style="margin-left: 10px;">
                     <?php echo esc_html( $cta_text ); ?>
                 </a>

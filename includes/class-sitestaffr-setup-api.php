@@ -2,12 +2,8 @@
 /**
  * Setup API handler for setup wizard (v1.0 WebRTC only).
  *
- * NOTE: This file previously handled v2.0 phone webhooks.
- * All legacy phone webhook methods have been removed. v1.0 WebRTC endpoints are in
- * class-sitestaffr-rest-api.php instead.
- *
- * Renamed from class-sitestaffr-webhook.php to class-sitestaffr-setup-api.php
- * to accurately reflect its purpose (setup wizard API only, not webhooks).
+ * Setup wizard API only, not webhooks. The v1.0 WebRTC endpoints are in
+ * class-sitestaffr-rest-api.php.
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
  * @since      1.0.0
@@ -20,7 +16,6 @@
  * Setup API handler for setup wizard.
  *
  * Handles REST API endpoints for the setup wizard only.
- * All v2.0 legacy phone webhook code has been removed.
  *
  * @since      1.0.0
  * @package    SiteStaffr
@@ -39,12 +34,9 @@ class SiteStaffr_Setup_API {
 	/**
 	 * Register REST API routes.
 	 *
-	 * Only registers setup wizard endpoints. All legacy v2.0 routes removed.
-	 *
 	 * @since    1.0.0
 	 */
 	public function register_routes() {
-		// Setup Wizard REST endpoints
 		register_rest_route( 'sitestaffr/v1', '/setup-wizard', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'handle_setup_wizard' ),
@@ -98,15 +90,12 @@ class SiteStaffr_Setup_API {
 	 * @return   WP_REST_Response               JSON response.
 	 */
 	public function handle_setup_wizard( $request ) {
-		// Get parameters
 		$params = $request->get_json_params();
 
-		// If JSON params empty, try regular params
 		if ( empty( $params ) ) {
 			$params = $request->get_params();
 		}
 
-		// Validate required fields
 		$validation = $this->validate_wizard_data( $params );
 		if ( is_wp_error( $validation ) ) {
 			return new WP_REST_Response( array(
@@ -116,10 +105,8 @@ class SiteStaffr_Setup_API {
 			), 400 );
 		}
 
-		// Get existing settings
 		$settings = get_option( 'sitestaffr_settings', array() );
 
-		// Sanitize and save wizard data
 		$settings['business_name'] = sanitize_text_field( $params['business_name'] );
 		$settings['business_context'] = sanitize_textarea_field( $params['business_description'] ?? '' );
 		$settings['business_phone'] = $this->sanitize_phone_number( $params['business_phone'] ?? '' );
@@ -131,7 +118,6 @@ class SiteStaffr_Setup_API {
 			$settings
 		);
 
-		// Generate business hours text based on selection
 		switch ( $settings['business_hours_type'] ) {
 			case '24_7':
 				$settings['business_hours'] = '24/7';
@@ -146,11 +132,9 @@ class SiteStaffr_Setup_API {
 				$settings['business_hours'] = '24/7';
 		}
 
-		// Mark setup as complete
 		$settings['setup_complete'] = true;
 		$settings['setup_completed_at'] = current_time( 'mysql' );
 
-		// Update settings
 		$updated = update_option( 'sitestaffr_settings', $settings );
 
 		if ( $updated || get_option( 'sitestaffr_settings' ) === $settings ) {
@@ -184,7 +168,6 @@ class SiteStaffr_Setup_API {
 	private function validate_wizard_data( $data ) {
 		$errors = array();
 
-		// Required: Business name
 		if ( empty( $data['business_name'] ) ) {
 			$errors['business_name'] = __( 'Business name is required.', 'sitestaffr' );
 		} elseif ( strlen( $data['business_name'] ) > 100 ) {
@@ -197,14 +180,13 @@ class SiteStaffr_Setup_API {
 			$existing_settings
 		);
 
-		// Required: Notification email (must resolve to a valid address)
+		// Must resolve to a valid address.
 		if ( empty( $resolved_notification_email ) ) {
 			$errors['notification_email'] = __( 'Email address is required.', 'sitestaffr' );
 		} elseif ( ! is_email( $resolved_notification_email ) ) {
 			$errors['notification_email'] = __( 'Please enter a valid email address.', 'sitestaffr' );
 		}
 
-		// Optional but validate if provided: Business phone
 		if ( ! empty( $data['business_phone'] ) ) {
 			$phone_digits = preg_replace( '/\D/', '', $data['business_phone'] );
 			if ( strlen( $phone_digits ) < 10 || strlen( $phone_digits ) > 15 ) {
@@ -212,7 +194,6 @@ class SiteStaffr_Setup_API {
 			}
 		}
 
-		// Optional but validate if provided: Business description
 		if ( ! empty( $data['business_description'] ) && strlen( $data['business_description'] ) > self::BUSINESS_DESCRIPTION_MAX_LENGTH ) {
 			$errors['business_description'] = sprintf(
 				/* translators: %d is the max business description length */
@@ -221,13 +202,11 @@ class SiteStaffr_Setup_API {
 			);
 		}
 
-		// Validate business_hours_type against whitelist
 		$allowed_hours_types = array( '24_7', 'business_hours', 'custom' );
 		if ( isset( $data['business_hours_type'] ) && ! in_array( $data['business_hours_type'], $allowed_hours_types, true ) ) {
 			$errors['business_hours_type'] = __( 'Invalid business hours type.', 'sitestaffr' );
 		}
 
-		// Validate hours type if custom is selected
 		if ( isset( $data['business_hours_type'] ) && $data['business_hours_type'] === 'custom' ) {
 			if ( empty( $data['custom_hours'] ) ) {
 				$errors['custom_hours'] = __( 'Please enter your custom hours.', 'sitestaffr' );
@@ -249,20 +228,17 @@ class SiteStaffr_Setup_API {
 	 * @return   string              Sanitized phone number.
 	 */
 	private function sanitize_phone_number( $phone ) {
-		// Remove all non-digits except + for international numbers
 		$cleaned = preg_replace( '/[^\d+]/', '', $phone );
 
-		// If it starts with 1 and has 11 digits, format as US number
 		if ( strlen( $cleaned ) === 11 && substr( $cleaned, 0, 1 ) === '1' ) {
 			return '+' . $cleaned;
 		}
 
-		// If 10 digits, assume US and add +1
+		// 10 digits is assumed US.
 		if ( strlen( $cleaned ) === 10 ) {
 			return '+1' . $cleaned;
 		}
 
-		// Otherwise return as-is with + prefix if not present
 		if ( ! empty( $cleaned ) && substr( $cleaned, 0, 1 ) !== '+' ) {
 			return '+' . $cleaned;
 		}

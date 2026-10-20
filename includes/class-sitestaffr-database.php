@@ -1396,6 +1396,49 @@ class SiteStaffr_Database {
             }
         }
 
+        // ── Conversation insights (topic + questions the agent could not answer) ──
+        // Filled asynchronously by SiteStaffr_Conversation_Insights; insights_at is the "tried" stamp.
+        $insights_columns = array(
+            'ai_topic'      => 'VARCHAR(80) NULL',
+            'ai_unanswered' => 'TEXT NULL',
+            'insights_at'   => 'DATETIME NULL',
+        );
+        $insights_columns_added = false;
+        foreach ( $insights_columns as $column => $definition ) {
+            $exists = $wpdb->get_results(
+                $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, $column )
+            );
+            if ( empty( $exists ) ) {
+                // Column definitions are constant strings from the array above (not user input).
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $result = $wpdb->query(
+                    $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN ' . $column . ' ' . $definition, $calls_table )
+                );
+                if ( false === $result ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add ' . $column . ' column to calls table - ' . $wpdb->last_error );
+                } else {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added ' . $column . ' column to calls table' );
+                    $upgrades_performed     = true;
+                    $insights_columns_added = true;
+                }
+            }
+        }
+        $insights_index = $wpdb->get_results(
+            $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_insights_at'", $calls_table )
+        );
+        if ( empty( $insights_index ) ) {
+            $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_insights_at (insights_at)', $calls_table )
+            );
+        }
+        if ( $insights_columns_added ) {
+            // Once, when the columns first appear: fill in the last 30 days from cron.
+            if ( ! class_exists( 'SiteStaffr_Conversation_Insights' ) ) {
+                require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-insights.php';
+            }
+            SiteStaffr_Conversation_Insights::start_backfill();
+        }
+
         $qlead_index = $wpdb->get_results(
             $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_is_qualified_lead'", $calls_table )
         );

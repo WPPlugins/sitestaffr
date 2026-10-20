@@ -1436,8 +1436,10 @@ class SiteStaffr_REST_API {
 				)
 			);
 
-			// Try WordPress content filters (expands shortcodes, page builders).
-			$rendered = apply_filters( 'the_content', $raw_content ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- applying WordPress core filter to expand shortcodes.
+			// Try WordPress content filters (expands shortcodes, page builders). Rendered
+			// through the guarded helper: Elementor echoes CSS while rendering, which would
+			// otherwise land ahead of this route's JSON and break the reply (#468).
+			$rendered = SiteStaffr_Content_Chunker::render_the_content( (string) $raw_content );
 			$text     = wp_strip_all_tags( $rendered );
 			$text     = preg_replace( '/\s+/', ' ', $text );
 			$text     = trim( $text );

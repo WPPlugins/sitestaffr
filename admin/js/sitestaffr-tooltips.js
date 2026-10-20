@@ -165,8 +165,21 @@
                     window.print();
                     return;
                 }
-                win.focus();
-                win.print();
+                var print = function() {
+                    win.focus();
+                    win.print();
+                };
+                // Web fonts can still be loading at the load event; printing then
+                // would set the report in a fallback font.
+                var fonts = null;
+                try {
+                    fonts = win.document.fonts;
+                } catch (e) {}
+                if (fonts && fonts.ready && typeof fonts.ready.then === 'function') {
+                    fonts.ready.then(print, print);
+                } else {
+                    print();
+                }
             });
 
             $frame.appendTo(document.body);

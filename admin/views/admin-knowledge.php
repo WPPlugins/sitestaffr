@@ -275,6 +275,7 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 			<div class="progress-fill" id="progress-fill"></div>
 		</div>
 		<span class="progress-text" id="progress-text"></span>
+		<div class="sitestaffr-sync-failures" id="sync-failures" role="status" hidden></div>
 	</div>
 
 	<!-- Content filters -->

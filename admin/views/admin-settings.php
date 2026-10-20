@@ -21,6 +21,7 @@ if ( ! defined( 'WPINC' ) ) {
 <div class="wrap sitestaffr-wrap sitestaffr-settings">
     <?php
     $sitestaffr_page_title = __( 'Settings', 'sitestaffr' );
+    $sitestaffr_page_intro = __( 'Your business details, opening hours, brand and email notifications', 'sitestaffr' );
     include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
     ?>
 
@@ -105,7 +106,7 @@ if ( ! defined( 'WPINC' ) ) {
                                             <?php endforeach; ?>
 
                                             <?php if ( $hours_field ) : ?>
-                                                <aside class="sitestaffr-business-hours-panel">
+                                                <aside class="sitestaffr-business-hours-panel" id="sitestaffr-business-hours">
                                                     <h3><?php echo wp_kses_post( $hours_field['title'] ); ?></h3>
                                                     <div class="sitestaffr-business-hours-control">
                                                         <?php call_user_func( $hours_field['callback'], $hours_field['args'] ); ?>

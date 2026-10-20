@@ -26,6 +26,9 @@
     /* Status */
     --sitestaffr-green: #10B981;         /* success */
     --sitestaffr-red: #D63638;           /* errors (WP red) */
+    --sitestaffr-warn-bg: #FBF3DD;       /* needs-attention fill */
+    --sitestaffr-warn-fg: #8A6116;       /* needs-attention text and icon */
+    --sitestaffr-surface: #FFFFFF;       /* cards, and text on teal */
     /* Cream surfaces (page identity) */
     --sitestaffr-bg: #FDFBF7;            /* page background */
     --sitestaffr-bg-alt: #FAF8F4;        /* card/section fill */
@@ -55,6 +58,7 @@
     --sitestaffr-shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.15);
     /* Type */
     --sitestaffr-font: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --sitestaffr-font-serif: 'Fraunces', Georgia, serif;  /* report headline */
 }
 
 /* ==========================================================================
@@ -669,150 +673,365 @@ body[class*="sitestaffr"] #wpbody-content {
     }
 }
 
-/* Outer header bar — true 3-column layout */
-.sitestaffr-page-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    gap: 12px;
-    min-height: 60px;
-    padding: 12px 0 8px 0;
+/* ==========================================================================
+   Global header (plugin #448, approved mockup 2 of the 2026-10-17 round):
+   the quiet line, page tabs, and each page's own title row. Tokens only.
+   ========================================================================== */
+
+/* A white band the width of the screen. It sits in the wrap so its contents
+   line up with the page; two box-shadows widen only its paint (the surface,
+   and the bottom border showing 1px below it), and clip-path trims them to
+   the band. Shadows add no scrollable overflow, which a positioned
+   full-width element would. The negative top margin cancels the wrap's 10px
+   so the band meets the admin bar. */
+.sitestaffr-gh {
+    position: relative;
+    margin: -10px 0 1px;
+    background: var(--sitestaffr-surface);
+    box-shadow: 0 0 0 100vmax var(--sitestaffr-surface), 0 1px 0 100vmax var(--sitestaffr-border);
+    clip-path: inset(0 -100vmax -1px);
+    font-family: var(--sitestaffr-font);
 }
 
-/* Left: logo */
-.sitestaffr-header-logo {
-    grid-column: 1;
-    justify-self: start;
-}
-
-/* Logo link — remove browser focus outline */
-.sitestaffr-header-logo a {
-    outline: none;
-    box-shadow: none;
-}
-
-/* Logo image */
-.sitestaffr-logo-image {
-    height: 80px;
-    width: auto;
-    display: block;
-    padding-left: 1rem;
-}
-
-/* Two-tone brand text (fallback when image unavailable) */
-.sitestaffr-logo-placeholder {
-    font-size: 24px;
-    font-weight: 600;
-    color: var(--sitestaffr-teal);
-}
-
-.sitestaffr-brand-phone {
-    color: var(--sitestaffr-teal-dark);
-}
-
-.sitestaffr-brand-ease {
-    color: var(--sitestaffr-green);
-}
-
-/* Center: page title — solid brand text for cleaner scanning UX */
-.sitestaffr-header-page-title {
-    grid-column: 2;
-    justify-self: center;
-    max-width: 100%;
-    text-align: center;
-    font-size: 32px;
-    font-weight: 700;
-    margin: 0;
-    padding: 0;
-    white-space: nowrap;
-    line-height: 1.4;
-    color: var(--sitestaffr-teal-dark);
-}
-
-@media screen and (max-width: 1100px) {
-    .sitestaffr-page-header {
-        min-height: 54px;
-    }
-
-    .sitestaffr-logo-image {
-        height: 64px;
-    }
-
-    .sitestaffr-header-page-title {
-        font-size: 24px;
-        line-height: 1.2;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        padding: 0 12px;
-    }
-}
-
-/* Right: status badge */
-.sitestaffr-header-actions {
-    grid-column: 3;
-    justify-self: end;
+.sitestaffr-gh-line {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding-right: 1rem;
+    gap: 18px;
+    min-height: 64px;
+    border-bottom: 1px solid var(--sitestaffr-border-soft);
 }
 
-/* Header status badge - base shared style */
-.sitestaffr-header-status {
+.sitestaffr-gh.is-minimal .sitestaffr-gh-line {
+    border-bottom: 0;
+}
+
+.sitestaffr-gh-logo {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 2px 6px;
-    font-size: 12px;
-    font-weight: 700;
-    background: transparent;
-    border: none;
+    flex: none;
 }
 
-.sitestaffr-header-status::before {
-    content: '';
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
+.sitestaffr-gh-logo img {
+    display: block;
+    width: auto;
+    height: 26px;
 }
 
-/* Active (paid subscription) */
-.sitestaffr-header-status.status-active {
-    color: var(--sitestaffr-green);
+.sitestaffr-gh-logo .sitestaffr-gh-logo-icon {
+    display: none;
 }
 
-.sitestaffr-header-status.status-active::before {
-    background-color: var(--sitestaffr-green);
+.sitestaffr-gh-sep {
+    flex: none;
+    align-self: stretch;
+    width: 1px;
+    margin: 16px 0;
+    background: var(--sitestaffr-border);
 }
 
-/* Trial active */
-.sitestaffr-header-status.status-trial {
-    color: #2271b1;
+.sitestaffr-gh-biz {
+    min-width: 0;
+    line-height: 1.25;
 }
 
-.sitestaffr-header-status.status-trial::before {
-    background-color: #2271b1;
+.sitestaffr-gh-biz b,
+.sitestaffr-gh-biz .sitestaffr-gh-site {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-/* Past due / unpaid - warning amber */
-.sitestaffr-header-status.status-warning {
-    color: #b45309;
+.sitestaffr-gh-biz b {
+    font-size: 16px;
+    color: var(--sitestaffr-text);
 }
 
-.sitestaffr-header-status.status-warning::before {
-    background-color: #f59e0b;
-}
-
-/* Canceled / expired - gray */
-.sitestaffr-header-status.status-canceled {
+.sitestaffr-gh-biz .sitestaffr-gh-site {
+    font-size: 13px;
     color: var(--sitestaffr-text-muted);
 }
 
-.sitestaffr-header-status.status-canceled::before {
-    background-color: #9ca3af;
+/* Phone only: the status moves under the business name. */
+.sitestaffr-gh-st {
+    display: none;
+}
+
+.sitestaffr-gh-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    margin-left: auto;
+}
+
+.sitestaffr-gh-dot {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--sitestaffr-green);
+    box-shadow: 0 0 0 3px var(--sitestaffr-teal-light);
+}
+
+.is-warn .sitestaffr-gh-dot {
+    background: var(--sitestaffr-warn-fg);
+    box-shadow: 0 0 0 3px var(--sitestaffr-warn-bg);
+}
+
+.sitestaffr-gh-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 34px;
+    padding: 4px 14px 4px 12px;
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius-pill);
+    background: var(--sitestaffr-bg-alt);
+    color: var(--sitestaffr-text);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+
+.sitestaffr-gh-status small {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sitestaffr-text-muted);
+}
+
+.sitestaffr-gh-status.is-warn {
+    background: var(--sitestaffr-warn-bg);
+    border-color: var(--sitestaffr-warn-bg);
+    color: var(--sitestaffr-warn-fg);
+}
+
+.sitestaffr-gh-status.is-warn small {
+    color: var(--sitestaffr-warn-fg);
+}
+
+.sitestaffr-gh-status.is-static {
+    cursor: default;
+}
+
+.sitestaffr-gh-status:hover,
+.sitestaffr-gh-status:focus {
+    border-color: var(--sitestaffr-teal-soft);
+    color: var(--sitestaffr-text);
+}
+
+.sitestaffr-gh-status.is-warn:hover,
+.sitestaffr-gh-status.is-warn:focus {
+    border-color: var(--sitestaffr-warn-fg);
+    color: var(--sitestaffr-warn-fg);
+}
+
+.sitestaffr-gh-i {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sitestaffr-gh-help {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 4px 8px;
+    color: var(--sitestaffr-text-soft);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.sitestaffr-gh-help:hover,
+.sitestaffr-gh-help:focus {
+    color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-gh-icon-btn {
+    display: none;
+}
+
+.sitestaffr-gh a:focus-visible {
+    outline: 2px solid var(--sitestaffr-teal);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+/* Page tabs: the six SiteStaffr pages. The negative margin lines the first
+   tab's text up with the logo. */
+.sitestaffr-gh-tabs {
+    display: flex;
+    gap: 2px;
+    margin: 0 -12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.sitestaffr-gh-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.sitestaffr-gh-tabs a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 12px 11px;
+    border-bottom: 3px solid transparent;
+    color: var(--sitestaffr-text-soft);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.sitestaffr-gh-tabs a:hover,
+.sitestaffr-gh-tabs a:focus {
+    color: var(--sitestaffr-teal-ink);
+    box-shadow: none;
+}
+
+.sitestaffr-gh-tabs a.is-on {
+    color: var(--sitestaffr-teal-ink);
+    border-bottom-color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-gh-n {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--sitestaffr-teal-dark);
+    color: var(--sitestaffr-surface);
+    font-size: 12px;
+    font-weight: 700;
+    box-sizing: border-box;
+}
+
+/* The page's own title row, in the Dashboard report card's style. */
+.sitestaffr-page-titlerow {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin: 28px 0 18px;
+}
+
+.wrap .sitestaffr-page-title {
+    margin: 0;
+    padding: 0;
+    font-family: var(--sitestaffr-font-serif);
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-page-intro {
+    margin: 4px 0 0;
+    font-size: 15px;
+    color: var(--sitestaffr-text-muted);
+}
+
+/* The global alert sits between the header and the title row. */
+.sitestaffr-gh + .wp-header-end + .sitestaffr-alert-global {
+    margin-top: 20px;
+}
+
+@media screen and (max-width: 782px) {
+    .sitestaffr-gh-line {
+        gap: 12px;
+        min-height: 0;
+        padding: 10px 0;
+    }
+
+    .sitestaffr-gh-logo .sitestaffr-gh-logo-full {
+        display: none;
+    }
+
+    .sitestaffr-gh-logo .sitestaffr-gh-logo-icon {
+        display: block;
+        height: 30px;
+    }
+
+    .sitestaffr-gh-sep,
+    .sitestaffr-gh-biz .sitestaffr-gh-site,
+    .sitestaffr-gh-right .sitestaffr-gh-status,
+    .sitestaffr-gh-right .sitestaffr-gh-help {
+        display: none;
+    }
+
+    .sitestaffr-gh-biz b {
+        font-size: 15px;
+    }
+
+    .sitestaffr-gh-st {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 3px;
+        font-size: 13px;
+        color: var(--sitestaffr-text-soft);
+        text-decoration: none;
+    }
+
+    .sitestaffr-gh-st .sitestaffr-gh-dot {
+        width: 8px;
+        height: 8px;
+    }
+
+    .sitestaffr-gh-st.is-warn {
+        color: var(--sitestaffr-warn-fg);
+        font-weight: 600;
+    }
+
+    .sitestaffr-gh-right {
+        gap: 6px;
+    }
+
+    .sitestaffr-gh-icon-btn {
+        display: inline-grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border: 1px solid var(--sitestaffr-border);
+        border-radius: var(--sitestaffr-radius);
+        background: var(--sitestaffr-surface);
+        color: var(--sitestaffr-teal-dark);
+        box-sizing: border-box;
+    }
+
+    .sitestaffr-gh-icon-btn .sitestaffr-gh-i {
+        width: 18px;
+        height: 18px;
+    }
+
+    .sitestaffr-gh-tabs {
+        margin: 0 -10px;
+    }
+
+    .sitestaffr-gh-tabs a {
+        padding: 10px 10px 11px;
+    }
+
+    .sitestaffr-page-titlerow {
+        margin: 20px 0 14px;
+    }
+
+    .wrap .sitestaffr-page-title {
+        font-size: 25px;
+    }
 }
 
 /* Mobile responsive */
@@ -833,35 +1052,6 @@ body[class*="sitestaffr"] #wpbody-content {
     body[class*="sitestaffr"] #wpcontent {
         padding-left: 16px !important;
         padding-right: 16px !important;
-    }
-
-    .sitestaffr-page-header {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 2px;
-        padding: 8px 0 6px 0;
-        min-height: auto;
-    }
-
-    .sitestaffr-header-logo {
-        justify-self: center;
-    }
-
-    .sitestaffr-logo-image {
-        height: 46px;
-        padding-left: 0;
-    }
-
-    .sitestaffr-header-page-title {
-        font-size: 16px;
-        padding: 0;
-        white-space: nowrap;
-        text-align: center;
-    }
-
-    .sitestaffr-header-actions {
-        padding-right: 0;
     }
 
     .sitestaffr-widget-header {
@@ -1001,7 +1191,6 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 }
 
 .sitestaffr-alert-critical .sitestaffr-alert-title {
-    text-transform: uppercase;
     font-weight: 700;
 }
 
@@ -1210,39 +1399,25 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 	opacity: 1;
 }
 
-/* WordPress.org review ask (#352): a calm success card, not an alert. */
+/* WordPress.org review ask (#352): one slim, calm line, not an alert (#444). */
 .sitestaffr-review-ask {
 	display: flex;
-	align-items: flex-start;
-	gap: 12px;
-	padding: 14px 18px;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	padding: 12px 18px;
 	margin-bottom: 16px;
-	background: var(--sitestaffr-teal-light);
-	border: 1px solid var(--sitestaffr-teal-soft);
-	border-radius: var(--sitestaffr-radius);
+	background: var(--sitestaffr-bg-alt);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius-lg);
 	color: var(--sitestaffr-text);
 	font-size: 14px;
 	line-height: 1.5;
 }
-.sitestaffr-review-ask-icon {
-	flex-shrink: 0;
-	color: var(--sitestaffr-teal-dark);
-	font-size: 20px;
-	line-height: 1;
-	margin-top: 2px;
-}
-.sitestaffr-review-ask-body {
-	flex: 1;
+.sitestaffr-review-ask-text {
+	flex: 1 1 320px;
 	min-width: 0;
-}
-.sitestaffr-review-ask-body h2 {
-	margin: 0 0 2px;
-	padding: 0;
-	font-size: 15px;
-	font-weight: 600;
-	color: var(--sitestaffr-teal-ink);
-}
-.sitestaffr-review-ask-body p {
 	margin: 0;
 	font-size: 14px;
 }
@@ -1250,8 +1425,7 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 12px;
-	margin-top: 10px;
+	gap: 8px 14px;
 }
 .sitestaffr-review-ask-actions .button-link {
 	color: var(--sitestaffr-text-muted);

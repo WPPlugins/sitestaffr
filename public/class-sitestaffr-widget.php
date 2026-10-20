@@ -437,7 +437,8 @@ class SiteStaffr_Widget {
 			$this,
 			function() {
 				return $this->get_api_secret();
-			}
+			},
+			$this->get_client_ip()
 		);
 	}
 
