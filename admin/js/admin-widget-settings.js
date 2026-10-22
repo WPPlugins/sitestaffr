@@ -2367,9 +2367,11 @@
 		window.SiteStaffrCustomInstructions.init(overlay, {
 			nonce: sitestaffr_admin_data.agent_nonce,
 			limit: sitestaffr_admin_data.ci_limit,
+			maxLength: sitestaffr_admin_data.ci_max_length,
 			i18n: {
 				saveFailed: wsI18n('failed'),
 				confirmDelete: wsI18n('ci_delete_confirm'),
+				planIncludes: wsI18n('ci_plan_includes'),
 				edit: wsI18n('edit'),
 				remove: wsI18n('delete')
 			},

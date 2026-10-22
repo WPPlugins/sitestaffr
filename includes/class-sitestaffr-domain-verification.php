@@ -31,13 +31,9 @@ class SiteStaffr_Domain_Verification {
 	}
 
 	/**
-	 * Pure decision: what to serve for a verification request, or null if none was made.
-	 *
-	 * Deliberately takes only whether the query arg is PRESENT, never its value — the
-	 * value must never influence the response (see the class docblock). Extracted from
-	 * `maybe_serve_token()` so the decision can be exercised under a plain PHP CLI test,
-	 * where `exit` and WordPress's `header()`/`status_header()` are not usable; this
-	 * method issues no output and calls neither.
+	 * Takes only whether the query arg is PRESENT, never its value: the value must never
+	 * influence the response (see the class docblock). Output-free so a plain PHP CLI test
+	 * can exercise it.
 	 *
 	 * @param bool $requested Whether the request carries `?sitestaffr_verify`.
 	 * @return array{status:int,body:string}|null Null when the request did not ask.
@@ -50,11 +46,8 @@ class SiteStaffr_Domain_Verification {
 		$token   = get_option( self::OPTION_TOKEN );
 		$expires = (int) get_option( self::OPTION_EXPIRES );
 
-		// Re-validate the stored value's shape at read time instead of HTML-escaping it
-		// for display: this body is text/plain, not HTML, so the previous escaper was a
-		// no-op on 64 hex characters that only implied an HTML context this response
-		// never has. A stored value that somehow fails the same `^[a-f0-9]{64}$` shape
-		// store_token() already enforces fails closed to the 404 branch instead.
+		// Re-validate the shape rather than HTML-escape: the body is text/plain. A stored
+		// value that fails store_token()'s shape fails closed to the 404 branch.
 		if ( empty( $token ) || time() > $expires || ! preg_match( '/^[a-f0-9]{64}\z/', (string) $token ) ) {
 			return array(
 				'status' => 404,
@@ -71,14 +64,12 @@ class SiteStaffr_Domain_Verification {
 	/**
 	 * Hooked to `init` at priority 1 — before template_redirect, so login walls,
 	 * membership redirects and coming-soon plugins cannot intercept it. That
-	 * reachability is why this lives at the site root and not in the REST API:
-	 * measured 2026-09-13, /wp-json/ answered 6 of 8 real sites, the root 7 of 8.
+	 * reachability is why this lives at the site root and not in the REST API,
+	 * which more real sites block.
 	 */
 	public static function maybe_serve_token() {
-		// `init` also fires for wp-admin, AJAX, REST and cron requests — none of which
-		// are the public verification fetch this hook exists for. Without this guard,
-		// e.g. `/wp-admin/admin-ajax.php?sitestaffr_verify=1` would be intercepted and
-		// `exit`ed out of before WordPress ever ran the AJAX handler it was for.
+		// `init` also fires for wp-admin, AJAX and cron. Without this guard
+		// `/wp-admin/admin-ajax.php?sitestaffr_verify=1` would exit before its AJAX handler ran.
 		if ( is_admin() || wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
 			return;
 		}
@@ -89,18 +80,11 @@ class SiteStaffr_Domain_Verification {
 			return;
 		}
 
-		// Both outcomes must defeat every layer of cache — page-cache plugins
-		// (LiteSpeed et al.) and header-honoring caches alike — and it must happen
-		// above the status branch so a future added response path cannot drift out
-		// from under it. The two directions fail differently, and the 404 direction
-		// is the worse one:
-		//   - a cached 200 publishes the token past its 600-second window, handing it
-		//     to anyone who requests this URL while the cache entry lives.
-		//   - a cached 404 is *likelier*, not just possible: this route 404s on every
-		//     request until a token is stored, so a crawler — or an attacker priming
-		//     exactly this response before registration begins — can seed that 404
-		//     into the cache. The later legitimate verification then fails for the
-		//     whole cache TTL, hard-breaking registration for that site.
+		// Both outcomes must defeat every cache layer, above the status branch so a new
+		// response path cannot drift out from under it:
+		//   - a cached 200 publishes the token past its 600-second window.
+		//   - a cached 404 is likelier: the route 404s until a token is stored, so a crawler
+		//     or an attacker can seed it, and registration then fails for the cache TTL.
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
 			define( 'DONOTCACHEPAGE', true );
 		}

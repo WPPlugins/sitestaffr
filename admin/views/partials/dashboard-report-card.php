@@ -733,9 +733,15 @@ if ( 'trial' === $dashboard_plan_key ) {
 							<p><b><?php echo esc_html( $rc_coach['text'] ); ?></b></p>
 							<span><?php echo esc_html( $rc_coach['meta'] ); ?></span>
 						</div>
-						<a class="sitestaffr-rc-btn sitestaffr-rc-btn--sm sitestaffr-rc-btn--ghost" href="<?php echo esc_url( $rc_coach['url'] ); ?>"><?php esc_html_e( 'Add an answer', 'sitestaffr' ); ?></a>
+						<div class="sitestaffr-rc-coach-acts">
+							<a class="sitestaffr-rc-btn sitestaffr-rc-btn--sm sitestaffr-rc-btn--ghost" href="<?php echo esc_url( $rc_coach['url'] ); ?>"><?php esc_html_e( 'Add an answer', 'sitestaffr' ); ?></a>
+							<?php /* translators: %s: the question, read out by screen readers with the button. */ ?>
+							<button type="button" class="sitestaffr-rc-linkbtn sitestaffr-rc-coach-dismiss" data-question="<?php echo esc_attr( $rc_coach['text'] ); ?>" aria-label="<?php echo esc_attr( sprintf( __( 'Not needed: %s', 'sitestaffr' ), $rc_coach['text'] ) ); ?>"><?php esc_html_e( 'Not needed', 'sitestaffr' ); ?></button>
+						</div>
 					</div>
 					<?php endforeach; ?>
+					<?php // Shown by the Dashboard script once the owner has marked every question "Not needed". ?>
+					<p class="sitestaffr-rc-empty sitestaffr-rc-coach-done" hidden><?php esc_html_e( 'Nothing left to coach right now.', 'sitestaffr' ); ?></p>
 				<?php endif; ?>
 			</section>
 		</div>

@@ -1,6 +1,6 @@
 <?php
-// Buy More Minutes Modal partial.
-// Renders current balance context for included + add-on minutes.
+// "Add voice minutes" window (shared on every SiteStaffr screen).
+// One step before checkout: what is charged and how far it gets you (Usage & Billing mockup 2-rev1, #483).
 if ( ! defined( 'WPINC' ) ) { die; }
 
 $sitestaffr_buy_modal_balance = array(
@@ -28,55 +28,41 @@ if ( isset( $included ) || isset( $purchased ) || isset( $total ) ) {
 		}
 	}
 }
+
+// Usage & Billing passes its pace: the opening line, and the minutes the rest of the cycle needs.
+$sitestaffr_buy_modal_lead = ! empty( $sitestaffr_buy_modal_pace_line )
+	? (string) $sitestaffr_buy_modal_pace_line
+	/* translators: %d: voice minutes left. */
+	: sprintf( __( 'You have %d voice minutes left.', 'sitestaffr' ), $sitestaffr_buy_modal_balance['total'] );
+$sitestaffr_buy_modal_need = isset( $sitestaffr_buy_modal_shortfall ) && null !== $sitestaffr_buy_modal_shortfall ? (int) $sitestaffr_buy_modal_shortfall : '';
 ?>
-<div class="sitestaffr-modal-overlay" id="sitestaffr-buy-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="sitestaffr-buy-modal-title" style="display: none;">
-	<div class="sitestaffr-modal" role="document">
+<div class="sitestaffr-modal-overlay" id="sitestaffr-buy-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="sitestaffr-buy-modal-title" style="display: none;" data-shortfall="<?php echo esc_attr( $sitestaffr_buy_modal_need ); ?>">
+	<div class="sitestaffr-modal sitestaffr-ub-modal" role="document">
 		<div class="sitestaffr-modal-header">
-			<h2 id="sitestaffr-buy-modal-title">
-				<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
-				<?php esc_html_e( 'Buy More Minutes', 'sitestaffr' ); ?>
-			</h2>
+			<h2 id="sitestaffr-buy-modal-title"><?php esc_html_e( 'Add voice minutes', 'sitestaffr' ); ?></h2>
 			<button type="button" class="sitestaffr-modal-close" aria-label="<?php esc_attr_e( 'Close', 'sitestaffr' ); ?>">
 				<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>
 			</button>
 		</div>
 		<div class="sitestaffr-modal-body">
-			<div class="sitestaffr-modal-balance">
-				<span class="dashicons dashicons-info-outline" aria-hidden="true"></span>
-				<?php
-				echo esc_html(
-					sprintf(
-						// translators: %d: number of minutes remaining.
-						__( 'Total minutes remaining: %d.', 'sitestaffr' ),
-						$sitestaffr_buy_modal_balance['total']
-					)
-				);
-				?>
+			<p class="sitestaffr-ub-modal-lead"><?php echo esc_html( $sitestaffr_buy_modal_lead ); ?></p>
+			<div class="sitestaffr-ub-step">
+				<button type="button" class="sitestaffr-stepper-btn sitestaffr-stepper-minus" aria-label="<?php esc_attr_e( 'One pack fewer', 'sitestaffr' ); ?>" disabled>&minus;</button>
+				<output id="sitestaffr-buy-packs-label" aria-live="polite"><?php esc_html_e( '1 pack, 60 minutes', 'sitestaffr' ); ?></output>
+				<button type="button" class="sitestaffr-stepper-btn sitestaffr-stepper-plus" aria-label="<?php esc_attr_e( 'One pack more', 'sitestaffr' ); ?>">+</button>
+				<input type="hidden" id="sitestaffr-addon-quantity" value="1">
 			</div>
-			<div class="sitestaffr-modal-product">
-				<div class="sitestaffr-modal-product-info">
-					<span class="sitestaffr-modal-product-name"><?php esc_html_e( 'Add-on Minutes Pack', 'sitestaffr' ); ?></span>
-					<span class="sitestaffr-modal-product-detail"><?php esc_html_e( 'Add-on minutes never expire.', 'sitestaffr' ); ?></span>
-				</div>
-			</div>
-			<div class="sitestaffr-modal-stepper-row">
-				<label class="sitestaffr-modal-stepper-label" for="sitestaffr-addon-quantity"><?php esc_html_e( 'Quantity', 'sitestaffr' ); ?></label>
-				<div class="sitestaffr-modal-stepper">
-					<button type="button" class="sitestaffr-stepper-btn sitestaffr-stepper-minus" aria-label="<?php esc_attr_e( 'Decrease quantity', 'sitestaffr' ); ?>" disabled>
-						<span class="dashicons dashicons-minus" aria-hidden="true"></span>
-					</button>
-					<input type="number" id="sitestaffr-addon-quantity" class="sitestaffr-stepper-input" value="1" min="1" max="10" step="1" readonly aria-label="<?php esc_attr_e( 'Number of add-on packs', 'sitestaffr' ); ?>">
-					<button type="button" class="sitestaffr-stepper-btn sitestaffr-stepper-plus" aria-label="<?php esc_attr_e( 'Increase quantity', 'sitestaffr' ); ?>">
-						<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
-					</button>
-				</div>
-			</div>
-			<div class="sitestaffr-modal-summary" aria-live="polite">
-				<div class="sitestaffr-modal-summary-line">
-					<span class="sitestaffr-modal-summary-minutes" id="sitestaffr-modal-minutes"><?php esc_html_e( '60 minutes', 'sitestaffr' ); ?></span>
-					<span class="sitestaffr-modal-summary-price" id="sitestaffr-modal-price"><?php esc_html_e( '$10', 'sitestaffr' ); ?></span>
-				</div>
-			</div>
+			<table class="sitestaffr-ub-sum" aria-live="polite">
+				<tbody>
+					<tr><td id="sitestaffr-modal-minutes"><?php esc_html_e( '60 voice minutes', 'sitestaffr' ); ?></td><td id="sitestaffr-modal-price"><?php esc_html_e( '$20', 'sitestaffr' ); ?></td></tr>
+					<tr><td class="sitestaffr-ub-sum-note" colspan="2"><?php esc_html_e( 'Paid on the secure checkout page that opens next', 'sitestaffr' ); ?></td></tr>
+					<tr class="t"><td><?php esc_html_e( 'Total', 'sitestaffr' ); ?></td><td id="sitestaffr-modal-total"><?php esc_html_e( '$20', 'sitestaffr' ); ?></td></tr>
+				</tbody>
+			</table>
+			<p class="sitestaffr-ub-note" id="sitestaffr-buy-lasts">
+				<svg class="sitestaffr-ub-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></svg>
+				<span data-lasts="<?php esc_attr_e( 'Lasts until your reset at this pace. Add-on minutes never expire.', 'sitestaffr' ); ?>" data-plain="<?php esc_attr_e( 'Add-on minutes never expire.', 'sitestaffr' ); ?>"><?php esc_html_e( 'Add-on minutes never expire.', 'sitestaffr' ); ?></span>
+			</p>
 		</div>
 		<div class="sitestaffr-modal-footer">
 			<button type="button" class="button sitestaffr-modal-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
@@ -86,10 +72,7 @@ if ( isset( $included ) || isset( $purchased ) || isset( $total ) ) {
 				<input type="hidden" name="addon_type" value="minutes_50">
 				<input type="hidden" name="quantity" value="1" id="sitestaffr-buy-quantity">
 				<?php wp_nonce_field( 'sitestaffr_billing_checkout' ); ?>
-				<button type="submit" class="button button-primary sitestaffr-modal-confirm">
-					<span class="dashicons dashicons-cart" aria-hidden="true"></span>
-					<?php esc_html_e( 'Confirm Purchase', 'sitestaffr' ); ?>
-				</button>
+				<button type="submit" class="button button-primary sitestaffr-modal-confirm"><?php esc_html_e( 'Continue to payment', 'sitestaffr' ); ?></button>
 			</form>
 		</div>
 	</div>

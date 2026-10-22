@@ -313,7 +313,7 @@
                                 maybeStartBackgroundScan();
                             });
                         } else {
-                            alert(d.i18n.saveError);
+                            alert(response.data && response.data.message ? response.data.message : d.i18n.saveError);
                         }
                     } catch (e) {
                         // Still advance if response parsing fails
@@ -593,7 +593,7 @@
                             if (response.success) {
                                 completeWizard();
                             } else {
-                                alert(d.i18n.saveError);
+                                alert(response.data && response.data.message ? response.data.message : d.i18n.saveError);
                             }
                         } catch (e) {
                             alert(d.i18n.saveEnhancementError);
@@ -678,10 +678,9 @@
                         endSelect.appendChild(opt2);
                     });
 
-                    if (index < 5) {
-                        startSelect.value = '9:00 AM';
-                        endSelect.value   = '5:00 PM';
-                    }
+                    // Seed every day so a weekend switched to Open never saves 12:00 AM to 12:00 AM.
+                    startSelect.value = '9:00 AM';
+                    endSelect.value   = '5:00 PM';
                 }
             });
         }

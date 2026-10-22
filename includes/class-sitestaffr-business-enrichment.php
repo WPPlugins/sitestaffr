@@ -155,16 +155,21 @@ class SiteStaffr_Business_Enrichment {
 	/**
 	 * Get enabled user-written custom instructions as a single string.
 	 *
+	 * Capped to the plan allowance: after a move to a smaller plan the extras stay stored but
+	 * are not sent (#494).
+	 *
 	 * @since 1.20.0
 	 * @return string Newline-separated enabled instructions, or empty string.
 	 */
 	public static function get_user_custom_instructions() {
 		$settings = get_option( 'sitestaffr_settings', array() );
-		$list = isset( $settings['custom_instructions_list'] ) ? $settings['custom_instructions_list'] : array();
+		$list = isset( $settings['custom_instructions_list'] ) && is_array( $settings['custom_instructions_list'] ) ? $settings['custom_instructions_list'] : array();
 
 		if ( empty( $list ) ) {
 			return '';
 		}
+
+		$list = SiteStaffr_Admin::cap_custom_instructions( $list, SiteStaffr_Admin::current_custom_instructions_limit() );
 
 		$enabled = array();
 		foreach ( $list as $item ) {

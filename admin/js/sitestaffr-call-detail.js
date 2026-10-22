@@ -2,7 +2,7 @@
  * SiteStaffr Call Detail Page JavaScript
  *
  * Handles session ID copy, ban IP, mark unread, delete call,
- * transcript toggle, and report issue modal.
+ * copy recap / transcript / share link, and the report a problem modal.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/admin/js
@@ -123,7 +123,6 @@
             if (!callId) return;
 
             $btn.prop('disabled', true);
-            $btn.find('.dashicons').removeClass('dashicons-marker').addClass('dashicons-update');
             $.ajax({
                 url: ajaxurl,
                 type: 'POST',
@@ -136,11 +135,9 @@
                 if (response && response.success) {
                     window.location.href = d.callsListUrl;
                 } else {
-                    $btn.find('.dashicons').removeClass('dashicons-update').addClass('dashicons-marker');
                     $btn.prop('disabled', false);
                 }
             }).fail(function() {
-                $btn.find('.dashicons').removeClass('dashicons-update').addClass('dashicons-marker');
                 $btn.prop('disabled', false);
             });
         });
@@ -259,48 +256,35 @@
             });
         });
 
-        // Copy the shareable transcript link (the tokenized viewer page).
-        $('.sitestaffr-action-share').on('click', function() {
-            var $btn = $(this);
-            var url = String($btn.data('share-url') || '');
-            if (!url || !navigator.clipboard) return;
-            navigator.clipboard.writeText(url).then(function() {
-                var $label = $btn.contents().last();
-                var original = $label.text();
-                $label.replaceWith(' ' + d.i18n.copied);
-                setTimeout(function() {
-                    $btn.contents().last().replaceWith(' ' + original);
-                }, 1500);
-            }).catch(function() {});
-        });
-
-        // Captured Lead — click-to-copy contact fields
-        $('.sitestaffr-lead-copy').on('click', function() {
-            var $el = $(this);
-            var value = String($el.data('copy') || '');
-            if (!value || !navigator.clipboard) return;
-            navigator.clipboard.writeText(value).then(function() {
-                var $label = $el.find('.sitestaffr-lead-copy-label');
-                var original = $label.text();
-                $el.addClass('is-copied');
-                $label.text(d.i18n.copied);
-                setTimeout(function() {
-                    $el.removeClass('is-copied');
-                    $label.text(original);
-                }, 1500);
-            }).catch(function() {});
-        });
-
-        // Copy the recap as plain text (more useful than a full transcript dump).
-        $('.sitestaffr-copy-recap-btn').on('click', function() {
-            var $btn = $(this);
-            var text = $('.sitestaffr-summary-body').text().replace(/\n{3,}/g, '\n\n').trim();
+        // Copy text to the clipboard and say so on the button for a moment.
+        function copyWithFeedback($btn, text) {
             if (!text || !navigator.clipboard) return;
             navigator.clipboard.writeText(text).then(function() {
                 var original = $btn.html();
                 $btn.text(d.i18n.copied);
                 setTimeout(function() { $btn.html(original); }, 1500);
             }).catch(function() {});
+        }
+
+        // Copy the shareable transcript link (the tokenized viewer page).
+        $('.sitestaffr-action-share').on('click', function() {
+            copyWithFeedback($(this), String($(this).data('share-url') || ''));
+        });
+
+        // Copy the recap as plain text.
+        $('.sitestaffr-copy-recap-btn').on('click', function() {
+            copyWithFeedback($(this), $('.sitestaffr-summary-body').text().replace(/\n{3,}/g, '\n\n').trim());
+        });
+
+        // Copy the transcript as plain text, one "Speaker (time): message" line per turn.
+        $('.sitestaffr-copy-transcript-btn').on('click', function() {
+            var lines = $('.sitestaffr-transcript-item').map(function() {
+                var $item = $(this);
+                var $body = $item.find('.sitestaffr-transcript-item-body').clone();
+                $body.find('.sitestaffr-tv-sources').remove();
+                return $item.find('.sitestaffr-transcript-speaker').text() + ' (' + $item.find('.sitestaffr-transcript-time').text() + '): ' + $.trim($body.text());
+            }).get();
+            copyWithFeedback($(this), lines.join('\n'));
         });
 
         // Jump to the latest message in long transcripts
@@ -309,16 +293,6 @@
             if ($items.length) {
                 $items.last()[0].scrollIntoView({ behavior: 'smooth', block: 'end' });
             }
-        });
-
-        // Mobile accordion: toggle transcript and session details
-        $('.sitestaffr-mobile-toggle').on('click', function() {
-            var $btn = $(this);
-            var $card = $btn.closest('.sitestaffr-detail-card, .sitestaffr-detail-side-card');
-            var isExpanded = $card.hasClass('is-expanded');
-
-            $card.toggleClass('is-expanded');
-            $btn.attr('aria-expanded', !isExpanded);
         });
     });
 

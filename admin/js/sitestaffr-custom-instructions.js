@@ -17,8 +17,8 @@
  * window.SiteStaffrCustomInstructions.init( rootEl, opts ) -> { list(), count(), root }
  *   opts.nonce     sitestaffr_agent_nonce
  *   opts.limit     how many the plan allows
- *   opts.maxLength characters per instruction (default 200)
- *   opts.i18n      { saveFailed, confirmDelete }
+ *   opts.maxLength characters per instruction (default 500)
+ *   opts.i18n      { saveFailed, confirmDelete, planIncludes }
  *   opts.onChange  fn(list) after any successful add/edit/toggle/delete
  *
  * @package    SiteStaffr
@@ -37,7 +37,7 @@
 		}
 
 		var limit = parseInt( opts.limit, 10 ) || 0;
-		var maxLength = parseInt( opts.maxLength, 10 ) || 200;
+		var maxLength = parseInt( opts.maxLength, 10 ) || 500;
 		var i18n = opts.i18n || {};
 
 		var $list = $root.find( '.sitestaffr-ci-list' );
@@ -49,6 +49,7 @@
 		var $charCount = $form.find( '.sitestaffr-ci-char-current' );
 		var $charWrap = $form.find( '.sitestaffr-ci-char-count' );
 		var $empty = $root.find( '.sitestaffr-ci-empty' );
+		var $overNote = $root.find( '.sitestaffr-ci-over-note' );
 
 		function notify( message ) {
 			if ( window.SiteStaffrModal ) {
@@ -81,9 +82,14 @@
 		}
 
 		function refreshChrome() {
+			var full = limit > 0 && count() >= limit;
 			$root.find( '.sitestaffr-ci-count-badge' ).text( limit ? count() + ' / ' + limit : count() );
-			$addBtn.prop( 'disabled', limit > 0 && count() >= limit );
+			$addBtn.prop( 'disabled', full );
+			// A disabled button says nothing on its own; name the real allowance (#494).
+			$addBtn.attr( 'title', full && i18n.planIncludes ? i18n.planIncludes.replace( '%d', limit ) : null );
 			$empty.toggle( 0 === count() );
+			// Shown after a move to a smaller plan; gone once the owner deletes down to it.
+			$overNote.toggle( count() > limit );
 		}
 
 		function resetForm() {
@@ -176,8 +182,13 @@
 			$card.toggleClass( 'is-disabled', '0' === value );
 			status.saving();
 
-			function revert() {
-				status.error();
+			function revert( refused ) {
+				// A refusal the server explains is not a failed save; the dialog says why.
+				if ( true === refused ) {
+					status.clear();
+				} else {
+					status.error();
+				}
 				$input.prop( 'checked', ! $input.is( ':checked' ) );
 				$card.toggleClass( 'is-disabled', ! $input.is( ':checked' ) );
 			}
@@ -192,9 +203,16 @@
 					status.saved();
 					changed();
 				} else {
-					revert();
+					// The plan allowance is the one refusal the owner can act on, so say it.
+					var message = response && response.data && response.data.message;
+					revert( !! message );
+					if ( message ) {
+						notify( message );
+					}
 				}
-			} ).fail( revert );
+			} ).fail( function () {
+				revert( false );
+			} );
 		} );
 
 		$list.on( 'click', '.sitestaffr-ci-edit', function () {

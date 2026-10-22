@@ -414,3 +414,157 @@
 		width: 100%;
 	}
 }
+
+/* ====================================
+   Usage & Billing windows (plugin #483, mockup 2-rev1): "Add voice minutes",
+   "Move to Pro" and "Choose a plan". Each says what is charged and how far it
+   gets you. The buy window is shared, so these live with the component.
+   ==================================== */
+
+.sitestaffr-ub-modal {
+	max-width: 460px;
+	font-family: var(--sitestaffr-font);
+	color: var(--sitestaffr-text);
+}
+
+#sitestaffr-buy-modal > .sitestaffr-ub-modal {
+	width: min(460px, calc(100vw - 40px));
+}
+
+.sitestaffr-ub-modal .sitestaffr-modal-header {
+	background: var(--sitestaffr-surface);
+	border-bottom-color: var(--sitestaffr-border-soft);
+	padding: 16px 20px;
+}
+
+.sitestaffr-ub-modal .sitestaffr-modal-header h2 {
+	font-size: 17px;
+	font-weight: 700;
+}
+
+.sitestaffr-ub-modal .sitestaffr-modal-body {
+	padding: 18px 20px;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.sitestaffr-ub-modal .sitestaffr-modal-footer {
+	background: var(--sitestaffr-surface);
+	border-top-color: var(--sitestaffr-border-soft);
+	padding: 14px 20px;
+}
+
+.sitestaffr-ub-modal .sitestaffr-modal-confirm,
+.sitestaffr-ub-modal .sitestaffr-modal-confirm:hover,
+.sitestaffr-ub-modal .sitestaffr-modal-confirm:focus {
+	background: var(--sitestaffr-teal-dark) !important;
+	border-color: var(--sitestaffr-teal-dark) !important;
+	min-width: 0;
+}
+
+.sitestaffr-ub-modal .sitestaffr-modal-confirm:hover,
+.sitestaffr-ub-modal .sitestaffr-modal-confirm:focus {
+	background: var(--sitestaffr-teal-ink) !important;
+	border-color: var(--sitestaffr-teal-ink) !important;
+}
+
+.sitestaffr-ub-modal-lead {
+	margin: 0 0 6px;
+	color: var(--sitestaffr-text);
+}
+
+.sitestaffr-ub-step {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 6px 0 14px;
+}
+
+.sitestaffr-ub-step .sitestaffr-stepper-btn {
+	width: 34px;
+	height: 34px;
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	background: var(--sitestaffr-surface);
+	font-size: 18px;
+	line-height: 1;
+	color: var(--sitestaffr-teal-dark);
+	cursor: pointer;
+}
+
+.sitestaffr-ub-step .sitestaffr-stepper-btn:disabled {
+	color: var(--sitestaffr-gray-border);
+	cursor: default;
+}
+
+.sitestaffr-ub-step output {
+	min-width: 120px;
+	text-align: center;
+	font-weight: 700;
+}
+
+.sitestaffr-ub-sum {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+
+.sitestaffr-ub-sum td {
+	padding: 6px 0;
+}
+
+.sitestaffr-ub-sum td + td {
+	text-align: right;
+	font-weight: 600;
+	white-space: nowrap;
+	padding-left: 12px;
+}
+
+.sitestaffr-ub-sum td.minus {
+	color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-ub-sum td.sitestaffr-ub-sum-note {
+	padding-top: 0;
+	font-size: 13px;
+	color: var(--sitestaffr-text-muted);
+}
+
+.sitestaffr-ub-sum tr.t td {
+	border-top: 1px solid var(--sitestaffr-border);
+	font-size: 16px;
+	font-weight: 700;
+	padding-top: 10px;
+}
+
+.sitestaffr-ub-modal .sitestaffr-ub-note {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+	margin: 12px 0 0;
+	font-size: 14px;
+	color: var(--sitestaffr-text-soft);
+}
+
+.sitestaffr-ub-modal .sitestaffr-ub-i {
+	width: 18px;
+	height: 18px;
+	flex: none;
+	margin-top: 1px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ub-modal .sitestaffr-ub-cap {
+	margin: 0 0 10px;
+	font-size: 13px;
+	color: var(--sitestaffr-text-muted);
+}
+
+.sitestaffr-ub-modal .sitestaffr-ub-modal-fine {
+	margin: 12px 0 0;
+}

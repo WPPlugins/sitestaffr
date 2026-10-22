@@ -399,3 +399,14 @@
 		display: none !important;
 	}
 }
+
+/* Back to the people page (plugin #445). */
+.sitestaffr-leads-back {
+	font-size: 13px;
+	font-weight: 600;
+	color: #00838F;
+	text-decoration: none;
+}
+@media print {
+	.sitestaffr-leads-back { display: none; }
+}

@@ -158,7 +158,7 @@ $admin = $this;
             </section>
 
             <?php
-            $ci_limit = SiteStaffr_Admin::get_custom_instructions_limit( $admin->get_current_plan_key() );
+            $ci_limit = SiteStaffr_Admin::current_custom_instructions_limit();
             if ( $ci_limit > 0 ) :
                 $ci_list = isset( $settings['custom_instructions_list'] ) ? $settings['custom_instructions_list'] : array();
             ?>

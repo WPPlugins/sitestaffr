@@ -148,9 +148,10 @@ class SiteStaffr_Admin_View_Query_Service {
 	 * @param string $direction  'prev' (older) or 'next' (newer).
 	 * @param bool   $leads_only   Restrict to qualified leads (Leads tab context).
 	 * @param bool   $waiting_only Restrict to conversations waiting for a follow up (Waiting tab context).
+	 * @param bool   $followed_only Restrict to followed-up conversations that left a way to reach them (Followed up context).
 	 * @return int 0 when there is no adjacent conversation.
 	 */
-	public function get_adjacent_call_id( $call, $direction, $leads_only = false, $waiting_only = false ) {
+	public function get_adjacent_call_id( $call, $direction, $leads_only = false, $waiting_only = false, $followed_only = false ) {
 		$older = ( 'prev' === $direction );
 
 		$scope = 'deleted_at IS NULL AND purged_at IS NULL';
@@ -160,6 +161,10 @@ class SiteStaffr_Admin_View_Query_Service {
 		if ( $waiting_only ) {
 			// Same rule as the Waiting tab (Call_Manager 'handled' => 0, 'has_contact' => true, 'is_test_call' => 0).
 			$scope .= ' AND handled_at IS NULL AND (is_test_call = 0 OR is_test_call IS NULL) AND ' . SiteStaffr_Call_Manager::waiting_contact_where_fragment();
+		}
+		if ( $followed_only ) {
+			// Same rule as the Followed up tab: the Waiting rule with handled = 1.
+			$scope .= ' AND handled_at IS NOT NULL AND (is_test_call = 0 OR is_test_call IS NULL) AND ' . SiteStaffr_Call_Manager::waiting_contact_where_fragment();
 		}
 
 		// created_at ties broken by id so navigation is total-ordered.
@@ -179,6 +184,51 @@ class SiteStaffr_Admin_View_Query_Service {
 				$call->id
 			)
 		);
+	}
+
+	/**
+	 * The same person's other conversations: another non-trashed conversation that left the same
+	 * email, or the same phone digits (compared by their last ten, so +1 and punctuation do not matter).
+	 *
+	 * @param object $call Current call row (needs id, lead_phone, lead_email).
+	 * @return array{count:int,latest:object|null} How many there are, and the newest one (id, created_at, service_type).
+	 */
+	public function get_other_conversations( $call ) {
+		$none   = array( 'count' => 0, 'latest' => null );
+		$digits = substr( preg_replace( '/\D+/', '', isset( $call->lead_phone ) ? (string) $call->lead_phone : '' ), -10 );
+		$email  = strtolower( trim( isset( $call->lead_email ) ? (string) $call->lead_email : '' ) );
+
+		$match  = array();
+		$values = array();
+		if ( strlen( $digits ) >= 7 ) {
+			$match[]  = "RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(lead_phone, ' ', ''), '-', ''), '(', ''), ')', ''), '+', ''), '.', ''), 10) = %s";
+			$values[] = $digits;
+		}
+		if ( is_email( $email ) ) {
+			$match[]  = 'LOWER(lead_email) = %s';
+			$values[] = $email;
+		}
+		if ( empty( $match ) ) {
+			return $none;
+		}
+
+		$where = 'id <> %d AND deleted_at IS NULL AND purged_at IS NULL AND (is_test_call = 0 OR is_test_call IS NULL) AND (' . implode( ' OR ', $match ) . ')';
+		$args  = array_merge( array( (int) $call->id ), $values );
+
+		$count = (int) $this->wpdb->get_var(
+			$this->wpdb->prepare( "SELECT COUNT(*) FROM {$this->calls_table} WHERE {$where}", ...$args )
+		);
+		if ( 0 === $count ) {
+			return $none;
+		}
+		$latest = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT id, created_at, service_type FROM {$this->calls_table} WHERE {$where} ORDER BY created_at DESC, id DESC LIMIT 1",
+				...$args
+			)
+		);
+
+		return array( 'count' => $count, 'latest' => $latest );
 	}
 
 	/**
@@ -374,6 +424,116 @@ class SiteStaffr_Admin_View_Query_Service {
 				 ORDER BY day_key ASC",
 				$period_start_dt,
 				$period_end_dt
+			)
+		);
+	}
+
+	/**
+	 * Voice minutes by where the conversation started, and by the page it started on
+	 * (Usage & Billing "What used them", plugin #483).
+	 *
+	 * The same rows and rounding as get_daily_minutes_rows(), so the two channels add up to
+	 * the minutes the chart and the headline show. Button rows are webrtc_button; every
+	 * other voice row started in the chat widget.
+	 *
+	 * @param string $period_start_dt Window start (Y-m-d H:i:s).
+	 * @param string $period_end_dt   Window end (Y-m-d H:i:s).
+	 * @param int    $page_limit      Pages to return, most minutes first.
+	 * @return array{widget:int,button:int,conversations:int,pages:array<int,array{title:string,page:string,minutes:int}>}
+	 */
+	public function get_voice_minutes_breakdown( $period_start_dt, $period_end_dt, $page_limit = 5 ) {
+		$voice_only = SiteStaffr_Call_Manager::voice_minutes_where_sql();
+		$minutes    = "CASE
+		            WHEN billable_minutes IS NOT NULL AND billable_minutes > 0 THEN billable_minutes
+		            WHEN call_duration >= 30 THEN ROUND(call_duration / 60)
+		            ELSE 0
+		        END";
+		$where      = "created_at >= %s
+				 AND created_at <= %s
+				 AND minute_quota_exceeded = 0
+				 AND is_billable = 1
+				 AND {$voice_only}";
+
+		$channel = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT COALESCE(SUM(CASE WHEN service_type = 'webrtc_button' THEN {$minutes} ELSE 0 END), 0) AS button_minutes,
+				        COALESCE(SUM(CASE WHEN service_type = 'webrtc_button' THEN 0 ELSE {$minutes} END), 0) AS widget_minutes,
+				        COALESCE(SUM(CASE WHEN {$minutes} > 0 THEN 1 ELSE 0 END), 0) AS conversations
+				 FROM {$this->calls_table}
+				 WHERE {$where}",
+				$period_start_dt,
+				$period_end_dt
+			)
+		);
+
+		$normalized = "TRIM(TRAILING '/' FROM SUBSTRING_INDEX(SUBSTRING_INDEX(source_page_url, '#', 1), '?', 1))";
+		$page_rows  = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT {$normalized} AS page, MAX(source_page_title) AS title, SUM({$minutes}) AS minutes
+				 FROM {$this->calls_table}
+				 WHERE {$where}
+				 AND source_page_url IS NOT NULL AND source_page_url != ''
+				 GROUP BY page
+				 HAVING minutes > 0
+				 ORDER BY minutes DESC
+				 LIMIT %d",
+				$period_start_dt,
+				$period_end_dt,
+				max( 1, (int) $page_limit )
+			)
+		);
+
+		$pages = array();
+		foreach ( (array) $page_rows as $row ) {
+			$page = isset( $row->page ) ? trim( (string) $row->page ) : '';
+			if ( '' === $page ) {
+				continue;
+			}
+			$pages[] = array(
+				'page'    => $page,
+				'title'   => isset( $row->title ) ? (string) $row->title : '',
+				'minutes' => (int) $row->minutes,
+			);
+		}
+
+		return array(
+			'widget'        => $channel ? (int) $channel->widget_minutes : 0,
+			'button'        => $channel ? (int) $channel->button_minutes : 0,
+			'conversations' => $channel ? (int) $channel->conversations : 0,
+			'pages'         => $pages,
+		);
+	}
+
+	/**
+	 * The voice conversations that used the most minutes in a window (plugin #483).
+	 *
+	 * @param string $period_start_dt Window start (Y-m-d H:i:s).
+	 * @param string $period_end_dt   Window end (Y-m-d H:i:s).
+	 * @param int    $limit           Rows to return.
+	 * @return array<int,object>
+	 */
+	public function get_longest_voice_calls( $period_start_dt, $period_end_dt, $limit = 5 ) {
+		$voice_only = SiteStaffr_Call_Manager::voice_minutes_where_sql();
+
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT id, created_at, started_at, session_id, service_type, call_duration, billable_minutes,
+				        lead_name, lead_email, lead_phone, source_page_title, source_page_url
+				 FROM {$this->calls_table}
+				 WHERE created_at >= %s
+				 AND created_at <= %s
+				 AND minute_quota_exceeded = 0
+				 AND is_billable = 1
+				 AND call_duration >= 30
+				 AND (is_test_call = 0 OR is_test_call IS NULL)
+				 AND purged_at IS NULL
+				 AND deleted_at IS NULL
+				 AND {$voice_only}
+				 ORDER BY call_duration DESC, created_at DESC
+				 LIMIT %d",
+				$period_start_dt,
+				$period_end_dt,
+				max( 1, (int) $limit )
 			)
 		);
 	}

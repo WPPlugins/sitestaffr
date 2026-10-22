@@ -126,6 +126,7 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-magic-link.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-transcript-viewer.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads-page.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-notification-scope.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-agent-health-alerts.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-salesforce.php';
@@ -475,7 +476,7 @@ class SiteStaffr {
     private function define_transcript_viewer_hooks() {
         $transcript_viewer = new SiteStaffr_Transcript_Viewer();
         $this->loader->add_action( 'template_redirect', $transcript_viewer, 'maybe_render_transcript' );
-        $this->loader->add_action( 'template_redirect', 'SiteStaffr_Leads', 'maybe_render_leads_page' );
+        $this->loader->add_action( 'template_redirect', 'SiteStaffr_Leads_Page', 'maybe_render' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Usage_Report', 'maybe_render_report_page' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Blog_Review', 'maybe_render_review' );
     }

@@ -24,17 +24,11 @@
 class SiteStaffr_Database {
 
     /**
-     * Create plugin database tables.
-     *
-     * Called during plugin activation to create custom tables
-     * for storing calls, transcripts, and AI metadata.
-     *
-     * @since    1.0.0
+     * Create plugin database tables on activation.
      */
     public static function create_tables() {
         global $wpdb;
 
-        // Table names with WordPress prefix
         $calls_table = $wpdb->prefix . 'phoneease_calls';
         $transcripts_table = $wpdb->prefix . 'phoneease_transcripts';
         $ai_metadata_table = $wpdb->prefix . 'phoneease_ai_metadata';
@@ -45,10 +39,8 @@ class SiteStaffr_Database {
         $knowledge_table = $wpdb->prefix . 'phoneease_knowledge';
         $blog_posts_table = $wpdb->prefix . 'sitestaffr_blog_posts';
 
-        // Charset and collation
         $charset_collate = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 
-        // SQL for calls table
         $sql_calls = "CREATE TABLE $calls_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -101,7 +93,6 @@ class SiteStaffr_Database {
             INDEX idx_purged_at (purged_at)
         ) $charset_collate;";
 
-        // SQL for transcripts table
         $sql_transcripts = "CREATE TABLE $transcripts_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -117,7 +108,6 @@ class SiteStaffr_Database {
             INDEX idx_timestamp (timestamp)
         ) $charset_collate;";
 
-        // SQL for AI metadata table
         $sql_ai_metadata = "CREATE TABLE $ai_metadata_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -135,7 +125,6 @@ class SiteStaffr_Database {
             INDEX idx_operation_type (operation_type)
         ) $charset_collate;";
 
-        // SQL for number assignments table (tracks provisioned numbers)
         $sql_number_assignments = "CREATE TABLE $number_assignments_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -154,7 +143,6 @@ class SiteStaffr_Database {
             INDEX idx_area_code (area_code)
         ) $charset_collate;";
 
-        // SQL for training history table (stores AI training conversations)
         $sql_training_history = "CREATE TABLE $training_history_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -169,7 +157,6 @@ class SiteStaffr_Database {
             INDEX idx_status (status)
         ) $charset_collate;";
 
-        // SQL for knowledge files table (stores uploaded documents for AI training)
         $sql_knowledge_files = "CREATE TABLE $knowledge_files_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -187,7 +174,6 @@ class SiteStaffr_Database {
             INDEX idx_deleted_at (deleted_at)
         ) $charset_collate;";
 
-        // SQL for billing cycle snapshots (historical plan/minute state per cycle).
         $sql_billing_cycle_snapshots = "CREATE TABLE $billing_cycle_snapshots_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -206,7 +192,6 @@ class SiteStaffr_Database {
             INDEX idx_captured_at (captured_at)
         ) $charset_collate;";
 
-        // SQL for knowledge table (stores page/post text chunks and embeddings for RAG)
         $sql_knowledge = "CREATE TABLE $knowledge_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -228,7 +213,6 @@ class SiteStaffr_Database {
             FULLTEXT KEY idx_chunk_text_ft (chunk_title, chunk_text)
         ) $charset_collate;";
 
-        // SQL for blog posts table (Blog Agent — tracks generation jobs and draft mapping)
         $sql_blog_posts = "CREATE TABLE $blog_posts_table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             PRIMARY KEY (id),
@@ -247,10 +231,8 @@ class SiteStaffr_Database {
             INDEX idx_created_at (created_at)
         ) $charset_collate;";
 
-        // Include upgrade.php for dbDelta function
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-        // Execute table creation
         dbDelta( $sql_calls );
         dbDelta( $sql_transcripts );
         dbDelta( $sql_ai_metadata );
@@ -261,22 +243,15 @@ class SiteStaffr_Database {
         dbDelta( $sql_knowledge );
         dbDelta( $sql_blog_posts );
 
-        // Run database upgrades for existing installations
         self::upgrade_database();
 
-        // Run minute-based billing migration
         self::run_minute_based_migration();
 
-        // Initialize default settings using WordPress options
         self::init_default_settings();
     }
 
     /**
-     * Initialize default plugin settings.
-     *
-     * Uses WordPress wp_options instead of custom table.
-     *
-     * @since    1.0.0
+     * Initialize default plugin settings in wp_options.
      */
     public static function init_default_settings() {
         $default_settings = array(
@@ -288,41 +263,23 @@ class SiteStaffr_Database {
             'data_retention_days'  => 90,
         );
 
-        // Only add if not already set
         if ( false === get_option( 'sitestaffr_settings' ) ) {
             add_option( 'sitestaffr_settings', $default_settings );
         }
     }
 
-    /**
-     * Get the knowledge table name.
-     *
-     * @since    1.7.0
-     * @return   string  Full table name with WordPress prefix.
-     */
     public static function get_knowledge_table() {
         global $wpdb;
         return $wpdb->prefix . 'phoneease_knowledge';
     }
 
-    /**
-     * Get the blog posts table name.
-     *
-     * @since 1.21.0
-     * @return string Full table name with WordPress prefix.
-     */
     public static function get_blog_posts_table() {
         global $wpdb;
         return $wpdb->prefix . 'sitestaffr_blog_posts';
     }
 
     /**
-     * Drop plugin database tables.
-     *
-     * Called during plugin uninstallation to remove custom tables.
-     * Only use this if you want to completely remove all data.
-     *
-     * @since    1.0.0
+     * Drop plugin tables on uninstall. Removes all plugin data.
      */
     public static function drop_tables() {
         global $wpdb;
@@ -362,10 +319,8 @@ class SiteStaffr_Database {
             }
         }
 
-        // Re-enable foreign key checks.
         $wpdb->query( 'SET FOREIGN_KEY_CHECKS = 1' );
 
-        // Remove options
         delete_option( 'sitestaffr_db_version' );
         delete_option( 'sitestaffr_settings' );
         // The flag asserts the minute-based schema was verified present, and the tables
@@ -376,14 +331,7 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Record a phone number assignment.
-     *
-     * @since    1.0.0
-     * @param    string    $phone_number      Phone number in E.164 format.
-     * @param    string    $phone_number_sid  Legacy phone number SID.
-     * @param    string    $area_code         Area code.
-     * @param    string    $friendly_name     Friendly name from upstream provider.
-     * @return   int|false                    Insert ID on success, false on failure.
+     * Record a phone number assignment ($phone_number in E.164). Returns insert ID or false.
      */
     public static function record_number_assignment( $phone_number, $phone_number_sid, $area_code = '', $friendly_name = '' ) {
         global $wpdb;
@@ -413,12 +361,6 @@ class SiteStaffr_Database {
         return $wpdb->insert_id;
     }
 
-    /**
-     * Get active number assignment for current site.
-     *
-     * @since    1.0.0
-     * @return   object|null    Number assignment object or null.
-     */
     public static function get_active_number_assignment() {
         global $wpdb;
 
@@ -434,23 +376,10 @@ class SiteStaffr_Database {
         );
     }
 
-    /**
-     * Check if site already has a provisioned number.
-     *
-     * @since    1.0.0
-     * @return   bool    True if site has an active number.
-     */
     public static function has_active_number() {
         return self::get_active_number_assignment() !== null;
     }
 
-    /**
-     * Mark a number as released.
-     *
-     * @since    1.0.0
-     * @param    string    $phone_number    Phone number to release.
-     * @return   bool                       True on success, false on failure.
-     */
     public static function release_number_assignment( $phone_number ) {
         global $wpdb;
 
@@ -470,12 +399,6 @@ class SiteStaffr_Database {
         return $result !== false;
     }
 
-    /**
-     * Check if database tables exist.
-     *
-     * @since    1.0.0
-     * @return   bool    True if tables exist, false otherwise.
-     */
     public static function tables_exist() {
         global $wpdb;
 
@@ -486,53 +409,22 @@ class SiteStaffr_Database {
         ) === $calls_table;
     }
 
-    /**
-     * Get current database version.
-     *
-     * @since    1.0.0
-     * @return   string    Database version number.
-     */
     public static function get_db_version() {
         return get_option( 'sitestaffr_db_version', '0.0.0' );
     }
 
-    /**
-     * Check if database needs upgrade.
-     *
-     * @since    1.0.0
-     * @return   bool    True if upgrade needed, false otherwise.
-     */
     public static function needs_upgrade() {
         return version_compare( self::get_db_version(), '1.0.0', '<' );
     }
 
-    /**
-     * Get plugin settings.
-     *
-     * @since    1.0.0
-     * @return   array    Plugin settings array.
-     */
     public static function get_settings() {
         return get_option( 'sitestaffr_settings', array() );
     }
 
-    /**
-     * Update plugin settings.
-     *
-     * @since    1.0.0
-     * @param    array    $settings    Settings array to update.
-     * @return   bool     True if updated, false otherwise.
-     */
     public static function update_settings( $settings ) {
         return update_option( 'sitestaffr_settings', $settings );
     }
 
-    /**
-     * Get the last test call timestamp and status.
-     *
-     * @since    1.0.0
-     * @return   object|null    Test call data or null if none.
-     */
     public static function get_last_test_call() {
         global $wpdb;
 
@@ -552,14 +444,7 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Log a test call to the database.
-     *
-     * @since    1.0.0
-     * @param    string    $session_id     Session identifier.
-     * @param    string    $from_number    From phone number (provisioned number) - can be null for WebRTC.
-     * @param    string    $to_number      To phone number (owner's phone) - can be null for WebRTC.
-     * @param    string    $service_type   Service type: 'phone' (default) or 'webrtc'.
-     * @return   int|false                 Insert ID on success, false on failure.
+     * Log a test call. From/to numbers may be null for WebRTC; $service_type is 'phone' (default) or 'webrtc'.
      */
     public static function log_test_call( $session_id, $from_number = null, $to_number = null, $service_type = 'phone' ) {
         global $wpdb;
@@ -590,13 +475,6 @@ class SiteStaffr_Database {
         return $wpdb->insert_id;
     }
 
-    /**
-     * Mark a call as a test call.
-     *
-     * @since    1.0.0
-     * @param    string    $session_id    Session identifier.
-     * @return   bool                     True on success, false on failure.
-     */
     public static function mark_as_test_call( $session_id ) {
         global $wpdb;
 
@@ -613,13 +491,6 @@ class SiteStaffr_Database {
         return $result !== false;
     }
 
-    /**
-     * Check if a call is a test call.
-     *
-     * @since    1.0.0
-     * @param    string    $session_id    Session identifier.
-     * @return   bool                     True if test call, false otherwise.
-     */
     public static function is_test_call( $session_id ) {
         global $wpdb;
 
@@ -637,19 +508,13 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Upgrade database schema for existing installations.
-     *
-     * Checks for missing columns and adds them if needed.
-     * Safe to run on every plugin load - only performs ALTER TABLE if columns are missing.
-     *
-     * @since    1.0.0
+     * Add missing columns and indexes to existing installs. Safe on every load: ALTERs only what is missing.
      */
     public static function upgrade_database() {
         global $wpdb;
 
         $calls_table = $wpdb->prefix . 'phoneease_calls';
 
-        // Check if table exists first
         $table_exists = $wpdb->get_var(
             $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $calls_table ) )
         );
@@ -659,7 +524,6 @@ class SiteStaffr_Database {
             return false;
         }
 
-        // Track if any upgrades were performed
         $upgrades_performed = false;
 
         // Migrate call_sid → session_id (VARCHAR(34) → VARCHAR(128)) for OpenAI Realtime session IDs.
@@ -682,7 +546,6 @@ class SiteStaffr_Database {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully renamed call_sid to session_id VARCHAR(128)' );
                 $upgrades_performed = true;
 
-                // Rename the index as well.
                 $old_index = $wpdb->get_results(
                     $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_call_sid'", $calls_table )
                 );
@@ -692,7 +555,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if is_billable column exists
         $column_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -701,9 +563,7 @@ class SiteStaffr_Database {
             )
         );
 
-        // Add is_billable column if it doesn't exist
         if ( empty( $column_exists ) ) {
-            // Add column
             $result = $wpdb->query(
                 $wpdb->prepare(
                     'ALTER TABLE %i ADD COLUMN is_billable TINYINT(1) DEFAULT 1 AFTER call_status',
@@ -717,7 +577,6 @@ class SiteStaffr_Database {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added is_billable column to calls table' );
                 $upgrades_performed = true;
 
-                // Check if index already exists before adding
                 $index_exists = $wpdb->get_results(
                     $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_is_billable'", $calls_table )
                 );
@@ -736,7 +595,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if ai_summary column exists
         $ai_summary_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -745,9 +603,7 @@ class SiteStaffr_Database {
             )
         );
 
-        // Add ai_summary and ai_followup columns if they don't exist
         if ( empty( $ai_summary_exists ) ) {
-            // Add ai_summary column
             $result = $wpdb->query(
                 $wpdb->prepare(
                     'ALTER TABLE %i ADD COLUMN ai_summary TEXT NULL AFTER reviewed_at',
@@ -762,7 +618,6 @@ class SiteStaffr_Database {
                 $upgrades_performed = true;
             }
 
-            // Add ai_followup column
             $result2 = $wpdb->query(
                 $wpdb->prepare(
                     'ALTER TABLE %i ADD COLUMN ai_followup TEXT NULL AFTER ai_summary',
@@ -777,7 +632,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if ai_model column exists
         $ai_model_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -786,9 +640,7 @@ class SiteStaffr_Database {
             )
         );
 
-        // Add ai_model column if it doesn't exist
         if ( empty( $ai_model_exists ) ) {
-            // Add ai_model column
             $result = $wpdb->query(
                 $wpdb->prepare(
                     'ALTER TABLE %i ADD COLUMN ai_model VARCHAR(100) NULL AFTER ai_followup',
@@ -804,8 +656,7 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if started_at needs to be converted from DATETIME to BIGINT UNSIGNED
-        // This fixes the critical bug where Unix timestamps were stored in DATETIME columns
+        // started_at: DATETIME -> BIGINT UNSIGNED. Unix timestamps had been stored in DATETIME columns (critical bug).
         $started_at_column = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -817,11 +668,9 @@ class SiteStaffr_Database {
         if ( ! empty( $started_at_column ) ) {
             $column_type = strtoupper( $started_at_column[0]->Type );
 
-            // Check if column is still DATETIME (needs conversion to BIGINT UNSIGNED)
             if ( strpos( $column_type, 'DATETIME' ) !== false ) {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Converting started_at from DATETIME to BIGINT UNSIGNED' );
 
-                // Step 1: Add temporary column to store converted Unix timestamps
                 $wpdb->query(
                     $wpdb->prepare(
                         'ALTER TABLE %i ADD COLUMN started_at_temp BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER started_at',
@@ -829,9 +678,7 @@ class SiteStaffr_Database {
                     )
                 );
 
-                // Step 2: Convert existing DATETIME values to Unix timestamps
-                // For valid DATETIME values, convert using UNIX_TIMESTAMP()
-                // For corrupted/invalid values (which is most of them due to this bug), set to 0
+                // Valid DATETIME values convert via UNIX_TIMESTAMP(); corrupted ones (most, due to the bug) become 0.
                 $wpdb->query(
                     $wpdb->prepare(
                         "UPDATE %i SET started_at_temp = CASE WHEN started_at > '1970-01-01 00:00:01' AND started_at < '2038-01-19 03:14:07' THEN UNIX_TIMESTAMP(started_at) ELSE 0 END",
@@ -839,22 +686,18 @@ class SiteStaffr_Database {
                     )
                 );
 
-                // Step 3: Drop the old DATETIME column
                 $wpdb->query(
                     $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN started_at', $calls_table )
                 );
 
-                // Step 4: Rename the temp column to started_at
                 $wpdb->query(
                     $wpdb->prepare( 'ALTER TABLE %i CHANGE COLUMN started_at_temp started_at BIGINT UNSIGNED NOT NULL DEFAULT 0', $calls_table )
                 );
 
-                // Step 5: Verify index still exists (should have been preserved)
                 $index_exists = $wpdb->get_results(
                     $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_started_at'", $calls_table )
                 );
 
-                // Recreate index if it was dropped during column change
                 if ( empty( $index_exists ) ) {
                     $wpdb->query(
                         $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_started_at (started_at)', $calls_table )
@@ -875,7 +718,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if operation_type column exists in ai_metadata table
         $ai_metadata_table = $wpdb->prefix . 'phoneease_ai_metadata';
         $operation_type_exists = $wpdb->get_results(
             $wpdb->prepare(
@@ -885,7 +727,6 @@ class SiteStaffr_Database {
             )
         );
 
-        // Add operation_type column if it doesn't exist
         if ( empty( $operation_type_exists ) ) {
             $result = $wpdb->query(
                 $wpdb->prepare(
@@ -900,7 +741,6 @@ class SiteStaffr_Database {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added operation_type column to ai_metadata table' );
                 $upgrades_performed = true;
 
-                // Add index for operation_type
                 $index_exists = $wpdb->get_results(
                     $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_operation_type'", $ai_metadata_table )
                 );
@@ -919,7 +759,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if cached_tokens column exists in ai_metadata table
         $cached_tokens_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -928,7 +767,6 @@ class SiteStaffr_Database {
             )
         );
 
-        // Add cached_tokens column if it doesn't exist
         if ( empty( $cached_tokens_exists ) ) {
             $result = $wpdb->query(
                 $wpdb->prepare(
@@ -945,7 +783,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Add source_chunks column to transcripts table (chunk attribution).
         $transcripts_table = $wpdb->prefix . 'phoneease_transcripts';
         $source_chunks_exists = $wpdb->get_results(
             $wpdb->prepare(
@@ -971,7 +808,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if last_response_id column exists (for context chaining)
         $last_response_id_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -980,9 +816,7 @@ class SiteStaffr_Database {
             )
         );
 
-        // Add last_response_id column if it doesn't exist
         if ( empty( $last_response_id_exists ) ) {
-            // Add last_response_id column after ai_model
             $result = $wpdb->query(
                 $wpdb->prepare(
                     'ALTER TABLE %i ADD COLUMN last_response_id VARCHAR(255) NULL AFTER ai_model',
@@ -998,7 +832,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if visitor_ip column exists (WebRTC moderation and call details context)
         $visitor_ip_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -1023,7 +856,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Ensure visitor_ip index exists.
         $visitor_ip_index_exists = $wpdb->get_results(
             $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_visitor_ip'", $calls_table )
         );
@@ -1040,7 +872,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if deleted_at column exists (soft-delete for trash feature)
         $deleted_at_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -1064,7 +895,6 @@ class SiteStaffr_Database {
                 $upgrades_performed = true;
             }
 
-            // Add index for deleted_at
             $index_exists = $wpdb->get_results(
                 $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_deleted_at'", $calls_table )
             );
@@ -1082,7 +912,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Check if purged_at column exists (anonymize-on-delete for usage data preservation)
         $purged_at_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -1106,7 +935,6 @@ class SiteStaffr_Database {
                 $upgrades_performed = true;
             }
 
-            // Add index for purged_at
             $index_exists = $wpdb->get_results(
                 $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_purged_at'", $calls_table )
             );
@@ -1124,7 +952,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Add persona column if it doesn't exist.
         $has_persona = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -1156,7 +983,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Add ended_by column if it doesn't exist (chat-ended indicator, 1.25.0).
         // No index: only read per-row on the detail view and email notification.
         $has_ended_by = $wpdb->get_results(
             $wpdb->prepare(
@@ -1182,19 +1008,15 @@ class SiteStaffr_Database {
             }
         }
 
-        // Run WebRTC support migration (v0.12.22)
-        // Adds service_type column and makes phone fields nullable
         $webrtc_migration_performed = self::migrate_webrtc_support();
         if ( $webrtc_migration_performed ) {
             $upgrades_performed = true;
         }
 
-        // Ensure billing cycle snapshots table exists for historical cycle rendering.
         if ( self::ensure_billing_cycle_snapshots_table() ) {
             $upgrades_performed = true;
         }
 
-        // Add phoneease_knowledge table (added in 1.7.0).
         $knowledge_table = $wpdb->prefix . 'phoneease_knowledge';
         $knowledge_exists = $wpdb->get_var(
             $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $knowledge_table ) )
@@ -1225,13 +1047,11 @@ class SiteStaffr_Database {
             dbDelta( $sql_knowledge );
         }
 
-        // ── Knowledge table: add source + hit_count columns (Knowledge Architecture v2) ──
         $knowledge_table_exists = $wpdb->get_var(
             $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $knowledge_table ) )
         );
 
         if ( $knowledge_table_exists ) {
-            // Add source column if missing.
             $source_exists = $wpdb->get_results(
                 $wpdb->prepare(
                     "SHOW COLUMNS FROM %i WHERE Field = 'source'",
@@ -1248,13 +1068,11 @@ class SiteStaffr_Database {
                 if ( false === $result ) {
                     SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add source column to knowledge table - ' . $wpdb->last_error );
                 }
-                // Add index.
                 $wpdb->query(
                     $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_source (source)', $knowledge_table )
                 );
             }
 
-            // Add hit_count column if missing.
             $hit_count_exists = $wpdb->get_results(
                 $wpdb->prepare(
                     "SHOW COLUMNS FROM %i WHERE Field = 'hit_count'",
@@ -1271,13 +1089,11 @@ class SiteStaffr_Database {
                 if ( false === $result ) {
                     SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add hit_count column to knowledge table - ' . $wpdb->last_error );
                 }
-                // Add index.
                 $wpdb->query(
                     $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_hit_count (hit_count)', $knowledge_table )
                 );
             }
 
-            // Add chunk_title column if missing (AI-generated per-chunk title, 2026-04-18).
             $chunk_title_exists = $wpdb->get_results(
                 $wpdb->prepare(
                     "SHOW COLUMNS FROM %i WHERE Field = 'chunk_title'",
@@ -1318,7 +1134,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Add sitestaffr_blog_posts table (Blog Agent, added in Phase 1).
         $blog_posts_table = $wpdb->prefix . 'sitestaffr_blog_posts';
         $blog_posts_exists = $wpdb->get_var(
             $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $blog_posts_table ) )
@@ -1346,7 +1161,6 @@ class SiteStaffr_Database {
             dbDelta( $sql_blog_posts );
         }
 
-        // ── Qualified leads: add flag + denormalized lead columns to calls table ──
         $lead_columns = array(
             'is_qualified_lead' => 'TINYINT(1) NOT NULL DEFAULT 0',
             'lead_name'         => 'VARCHAR(191) NULL',
@@ -1372,7 +1186,6 @@ class SiteStaffr_Database {
                 }
             }
         }
-        // ── Conversation source page (where on the site the widget was opened) ──
         $source_page_columns = array(
             'source_page_url'   => 'TEXT NULL',
             'source_page_title' => 'VARCHAR(255) NULL',
@@ -1396,7 +1209,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // ── Conversation insights (topic + questions the agent could not answer) ──
         // Filled asynchronously by SiteStaffr_Conversation_Insights; insights_at is the "tried" stamp.
         $insights_columns = array(
             'ai_topic'      => 'VARCHAR(80) NULL',
@@ -1448,7 +1260,6 @@ class SiteStaffr_Database {
             );
         }
 
-        // ── Lead handled/follow-up state (public leads sheet + dashboard "Followed up") ──
         // Deliberate "we followed up" flag, distinct from is_read ("viewed"). NULL = not
         // yet handled.
         $handled_col = $wpdb->get_results(
@@ -1503,7 +1314,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // ── Salesforce lead-sync state (native Salesforce integration) ──
         // Per-lead push status (pending|synced|queued|failed|skipped; NULL = never
         // attempted) + the created Salesforce Lead Id. Drives the leads-list sync
         // indicator + Retry.
@@ -1533,12 +1343,6 @@ class SiteStaffr_Database {
         return true;
     }
 
-    /**
-     * Ensure billing cycle snapshots table exists.
-     *
-     * @since 0.14.97
-     * @return bool True when table exists/created.
-     */
     private static function ensure_billing_cycle_snapshots_table() {
         global $wpdb;
 
@@ -1547,7 +1351,6 @@ class SiteStaffr_Database {
             $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table_name ) )
         );
         if ( $table_exists === $table_name ) {
-            // Table already exists, no schema change performed.
             return false;
         }
 
@@ -1587,22 +1390,13 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Migrate database schema for WebRTC support (v0.12.22).
-     *
-     * Adds service_type column and makes phone number fields nullable
-     * to support both legacy phone calls and WebRTC browser conversations.
-     *
-     * This migration is safe to run multiple times (idempotent).
-     *
-     * @since    0.12.22
-     * @return   bool    True on success, false on failure.
+     * Migrate schema for WebRTC support (v0.12.22): adds service_type and makes phone fields nullable. Idempotent.
      */
     public static function migrate_webrtc_support() {
         global $wpdb;
 
         $calls_table = $wpdb->prefix . 'phoneease_calls';
 
-        // Check if table exists first
         $table_exists = $wpdb->get_var(
             $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $calls_table ) )
         );
@@ -1612,7 +1406,6 @@ class SiteStaffr_Database {
             return false;
         }
 
-        // Check if migration already completed
         $service_type_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -1622,13 +1415,11 @@ class SiteStaffr_Database {
         );
 
         if ( ! empty( $service_type_exists ) ) {
-            // Migration already completed, no schema change performed.
             return false;
         }
 
         SiteStaffr_Logger::legacy( 'SiteStaffr: Running WebRTC support migration' );
 
-        // Add service_type column (default 'phone' for existing records)
         $result1 = $wpdb->query(
             $wpdb->prepare(
                 "ALTER TABLE %i ADD COLUMN service_type VARCHAR(20) NOT NULL DEFAULT 'phone' AFTER session_id",
@@ -1643,7 +1434,6 @@ class SiteStaffr_Database {
 
         SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added service_type column' );
 
-        // Add index for service_type
         $index_exists = $wpdb->get_results(
             $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_service_type'", $calls_table )
         );
@@ -1660,7 +1450,6 @@ class SiteStaffr_Database {
             }
         }
 
-        // Make from_number nullable
         $result3 = $wpdb->query(
             $wpdb->prepare( 'ALTER TABLE %i MODIFY from_number VARCHAR(20) NULL', $calls_table )
         );
@@ -1672,7 +1461,6 @@ class SiteStaffr_Database {
 
         SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully made from_number nullable' );
 
-        // Make to_number nullable
         $result4 = $wpdb->query(
             $wpdb->prepare( 'ALTER TABLE %i MODIFY to_number VARCHAR(20) NULL', $calls_table )
         );
@@ -1688,13 +1476,6 @@ class SiteStaffr_Database {
         return true;
     }
 
-    /**
-     * Get call transcripts for a specific call.
-     *
-     * @since    1.0.0
-     * @param    int    $call_id    Call ID.
-     * @return   array              Array of transcript objects.
-     */
     public static function get_call_transcripts( $call_id ) {
         global $wpdb;
 
@@ -1710,16 +1491,7 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Update AI summary for a specific call.
-     *
-     * Stores the AI-generated summary and follow-up text in the database
-     * for reuse across features (Dashboard, emails, etc.).
-     *
-     * @since    1.0.0
-     * @param    int       $call_id       Call ID.
-     * @param    string    $ai_summary    AI-generated summary text.
-     * @param    string    $ai_followup   AI-generated follow-up text.
-     * @return   int|false                Number of rows updated, or false on error.
+     * Store the AI summary and follow-up on a call for reuse (dashboard, emails).
      */
     public static function update_call_ai_summary( $call_id, $ai_summary = '', $ai_followup = '' ) {
         global $wpdb;
@@ -1739,11 +1511,7 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Clean up old call records based on data retention policy.
-     *
-     * This method should be called by a WordPress cron job.
-     *
-     * @since    1.0.0
+     * Delete old call records per the retention policy (run from cron).
      */
     public static function cleanup_old_calls() {
         global $wpdb;
@@ -1758,7 +1526,6 @@ class SiteStaffr_Database {
         $calls_table = $wpdb->prefix . 'phoneease_calls';
         $cutoff_date = current_datetime()->modify( '-' . $retention_days . ' days' )->format( 'Y-m-d H:i:s' );
 
-        // Delete old calls (cascades to transcripts and ai_metadata)
         $wpdb->query(
             $wpdb->prepare(
                 'DELETE FROM %i WHERE created_at < %s',
@@ -1773,9 +1540,6 @@ class SiteStaffr_Database {
      *
      * Asks the database rather than the version option, because the option was
      * provably writable by code that had not run this migration.
-     *
-     * @since    1.53.16
-     * @return   bool    True if the migration's tables exist.
      */
     private static function minute_based_artifacts_present() {
         global $wpdb;
@@ -1790,18 +1554,11 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Run minute-based billing migration.
-     *
-     * Checks current database version and runs migration if needed.
-     * Safe to run multiple times (idempotent).
-     *
-     * @since    1.0.0
-     * @return   bool    True on success, false on failure.
+     * Run the minute-based billing migration if needed. Idempotent.
      */
     public static function run_minute_based_migration() {
         $current_db_version = get_option( 'sitestaffr_db_version', '0.0.0' );
 
-        // Only run migration if database version is less than 1.0.0
         if ( version_compare( $current_db_version, '1.0.0', '>=' ) ) {
             // A version >= 1.0.0 was treated as proof this migration had run. It was not:
             // upgrade_database() stamped '1.1.0' after an unrelated column conversion, which
@@ -1827,10 +1584,8 @@ class SiteStaffr_Database {
             );
         }
 
-        // Load migration class
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/migrations/migration-minute-based-v1.php';
 
-        // Run migration
         $result = SiteStaffr_Migration_Minute_Based_V1::up();
 
         if ( ! $result ) {
@@ -1841,21 +1596,15 @@ class SiteStaffr_Database {
     }
 
     /**
-     * Rollback minute-based billing migration (for testing).
+     * Roll back the minute-based billing migration (testing only).
      *
-     * CAUTION: This will delete billing and metrics data.
-     * Only use for testing or development.
-     *
-     * @since    1.0.0
-     * @return   bool    True on success, false on failure.
+     * CAUTION: deletes billing and metrics data.
      */
     public static function rollback_minute_based_migration() {
         SiteStaffr_Logger::legacy( 'SiteStaffr: Rolling back minute-based billing migration' );
 
-        // Load migration class
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/migrations/migration-minute-based-v1.php';
 
-        // Run rollback
         $result = SiteStaffr_Migration_Minute_Based_V1::down();
 
         if ( $result ) {

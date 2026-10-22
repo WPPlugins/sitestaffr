@@ -24,6 +24,8 @@
             if (res && res.success) {
                 $btn.toggleClass('is-done', !done).attr('aria-pressed', !done ? 'true' : 'false');
                 $btn.find('.sitestaffr-detail-followed-up-label').text(!done ? d.i18n.done : d.i18n.mark);
+                // The "Waiting since" chip goes while it is followed up, and returns on Undo.
+                $('.sitestaffr-detail-waiting').prop('hidden', !done);
             } else {
                 showError(d.i18n.error);
             }

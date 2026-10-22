@@ -1,8 +1,9 @@
 <?php
 /**
- * SiteStaffr Admin Calls List View
+ * SiteStaffr Admin Conversations View
  *
- * Displays the full list of calls using WP_List_Table.
+ * The history of everyone who talked to the agent, using WP_List_Table: filters (All, Waiting,
+ * Followed up), search, a date range, and links to Trash and Banned visitors.
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
  * @since      1.0.0
@@ -21,13 +22,16 @@ if ( ! defined( 'WPINC' ) ) {
 // Include the calls list table class if not already loaded
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-calls-list-table.php';
 
-// View parameter is read-only routing (which tab to show), validated against allowlist below.
+// View parameter is read-only routing (which view to show), validated against allowlist below.
 $current_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : 'all';
 // phpcs:disable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing -- search params read below.
-$is_trash_view = ( 'trash' === $current_view );
-$is_banned_view = ( 'banned' === $current_view );
-$is_leads_view = ( 'leads' === $current_view );
-$is_waiting_view = ( 'waiting' === $current_view );
+$is_trash_view    = ( 'trash' === $current_view );
+$is_banned_view   = ( 'banned' === $current_view );
+$is_waiting_view  = ( 'waiting' === $current_view );
+$is_followed_view = ( 'followed' === $current_view );
+// Old Dashboard and email links to the leads view land on All, narrowed to qualified leads.
+$is_leads_view    = ( 'leads' === $current_view );
+$is_history_view  = ! $is_trash_view && ! $is_banned_view;
 
 // Create the appropriate list table instance
 if ( $is_trash_view ) {
@@ -36,28 +40,30 @@ if ( $is_trash_view ) {
     $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'leads' => true ) );
 } elseif ( $is_waiting_view ) {
     $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'waiting' => true ) );
+} elseif ( $is_followed_view ) {
+    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'followed' => true ) );
 } else {
     $calls_list_table = new SiteStaffr_Calls_List_Table();
 }
 $calls_list_table->prepare_items();
 
-// Tab count badges: Waiting = conversations to follow up on, All = unread, Leads = total leads, Trash + Banned = totals.
-$trash_count  = SiteStaffr_Call_Manager::get_trash_count();
-$unread_count = SiteStaffr_Call_Manager::get_calls_count( array( 'is_read' => 0 ) );
-$leads_count  = SiteStaffr_Call_Manager::get_calls_count( array( 'qualified_lead' => true ) );
+// Waiting N is the same count as ever: conversations that left a phone or email and nobody followed up.
+$trash_count   = SiteStaffr_Call_Manager::get_trash_count();
+$unread_count  = SiteStaffr_Call_Manager::get_calls_count( array( 'is_read' => 0 ) );
 $waiting_count = SiteStaffr_Call_Manager::get_calls_count( array( 'handled' => 0, 'has_contact' => true, 'is_test_call' => 0 ) );
-$banned_count = class_exists( 'SiteStaffr_Ban_Manager' ) ? count( SiteStaffr_Ban_Manager::get_bans() ) : 0;
 
-// Get settings for business name
-$settings = get_option( 'sitestaffr_settings', array() );
-$business_name = isset( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : '';
+$current_search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
+$current_date   = isset( $_GET['filter_date'] ) ? sanitize_key( wp_unslash( $_GET['filter_date'] ) ) : '';
+// phpcs:enable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing
 
-// Build tab URLs (server-side) with nonce verification.
-$base_url = admin_url( 'admin.php?page=sitestaffr' );
-$all_url = wp_nonce_url( add_query_arg( 'view', 'all', $base_url ), 'sitestaffr_view' );
-$leads_url = wp_nonce_url( add_query_arg( 'view', 'leads', $base_url ), 'sitestaffr_view' );
-$waiting_url = wp_nonce_url( add_query_arg( 'view', 'waiting', $base_url ), 'sitestaffr_view' );
-$trash_url = wp_nonce_url( add_query_arg( 'view', 'trash', $base_url ), 'sitestaffr_view' );
+// View URLs (server-side) with the view nonce; a pill keeps the search and the date range.
+$base_url   = admin_url( 'admin.php?page=sitestaffr' );
+$keep_args  = array_filter( array( 's' => $current_search, 'filter_date' => $current_date ) );
+$pill_url   = function ( $view ) use ( $base_url, $keep_args ) {
+    return wp_nonce_url( add_query_arg( array_merge( array( 'view' => $view ), $keep_args ), $base_url ), 'sitestaffr_view' );
+};
+$all_url    = wp_nonce_url( add_query_arg( 'view', 'all', $base_url ), 'sitestaffr_view' );
+$trash_url  = wp_nonce_url( add_query_arg( 'view', 'trash', $base_url ), 'sitestaffr_view' );
 $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sitestaffr_view' );
 ?>
 
@@ -66,6 +72,15 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
         <?php
         $sitestaffr_page_title = __( 'Conversations', 'sitestaffr' );
         $sitestaffr_page_intro = __( 'Everyone who talked to your agent, newest first', 'sitestaffr' );
+        if ( $is_trash_view ) {
+            $sitestaffr_page_intro = __( 'Conversations you moved to Trash. Restore one, or delete it for good.', 'sitestaffr' );
+        } elseif ( $is_banned_view ) {
+            $sitestaffr_page_intro = __( 'Visitors you banned can no longer start a conversation.', 'sitestaffr' );
+        } elseif ( class_exists( 'SiteStaffr_Leads' ) ) {
+            // No export of every conversation exists; the leads export is the one to offer.
+            $sitestaffr_page_action_url   = SiteStaffr_Leads::get_csv_url();
+            $sitestaffr_page_action_label = __( 'Export leads CSV', 'sitestaffr' );
+        }
         include SITESTAFFR_PLUGIN_DIR . 'admin/partials/sitestaffr-header.php';
         ?>
 
@@ -76,20 +91,13 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
     ) {
         $message = sanitize_key( wp_unslash( $_GET['message'] ) );
         $notice_messages = array(
-            'marked_read'              => __( 'Conversation marked as read.', 'sitestaffr' ),
-            'marked_unread'            => __( 'Conversation marked as unread.', 'sitestaffr' ),
-            'deleted'                  => __( 'Conversation deleted.', 'sitestaffr' ),
             'trashed'                  => __( 'Conversation moved to trash.', 'sitestaffr' ),
             'restored'                 => __( 'Conversation restored.', 'sitestaffr' ),
             'permanently_deleted'      => __( 'Conversation permanently deleted.', 'sitestaffr' ),
             'trash_emptied'            => __( 'Trash emptied.', 'sitestaffr' ),
-            'bulk_marked_read'         => __( 'Selected conversations marked as read.', 'sitestaffr' ),
-            'bulk_marked_unread'       => __( 'Selected conversations marked as unread.', 'sitestaffr' ),
-            'bulk_deleted'             => __( 'Selected conversations deleted.', 'sitestaffr' ),
-            'bulk_trashed'             => __( 'Selected conversations moved to trash.', 'sitestaffr' ),
+            'all_marked_read'          => __( 'All conversations marked as read.', 'sitestaffr' ),
             'bulk_restored'            => __( 'Selected conversations restored.', 'sitestaffr' ),
             'bulk_permanently_deleted' => __( 'Selected conversations permanently deleted.', 'sitestaffr' ),
-            'all_marked_read'          => __( 'All conversations marked as read.', 'sitestaffr' ),
             'unbanned'                 => __( 'Ban removed.', 'sitestaffr' ),
             'sf_retried'               => __( 'Lead synced to Salesforce.', 'sitestaffr' ),
         );
@@ -106,107 +114,86 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
     }
     ?>
 
-    <?php
-    // Get current search value for the tab-inline search form
-    $current_search = isset( $_POST['s'] ) ? sanitize_text_field( wp_unslash( $_POST['s'] ) ) :
-                     ( isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '' );
-    // phpcs:enable WordPress.Security.NonceVerification.Recommended,WordPress.Security.NonceVerification.Missing
-    ?>
+    <?php if ( $is_history_view ) : ?>
+    <!-- Search and date range -->
+    <form method="get" class="sitestaffr-history-toolbar" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
+        <input type="hidden" name="page" value="<?php echo esc_attr( 'sitestaffr' ); ?>" />
+        <input type="hidden" name="view" value="<?php echo esc_attr( $current_view ); ?>" />
+        <input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sitestaffr_view' ) ); ?>" />
+        <label class="sitestaffr-history-search">
+            <span class="dashicons dashicons-search" aria-hidden="true"></span>
+            <input type="search" name="s" value="<?php echo esc_attr( $current_search ); ?>" placeholder="<?php echo esc_attr__( 'Search names, numbers, emails and what was said', 'sitestaffr' ); ?>" aria-label="<?php echo esc_attr__( 'Search conversations', 'sitestaffr' ); ?>" />
+        </label>
+        <select name="filter_date" id="sitestaffr-filter-date" aria-label="<?php echo esc_attr__( 'Date range', 'sitestaffr' ); ?>">
+            <option value=""><?php esc_html_e( 'All time', 'sitestaffr' ); ?></option>
+            <option value="7days" <?php selected( $current_date, '7days' ); ?>><?php esc_html_e( 'Last 7 days', 'sitestaffr' ); ?></option>
+            <option value="30days" <?php selected( $current_date, '30days' ); ?>><?php esc_html_e( 'Last 30 days', 'sitestaffr' ); ?></option>
+        </select>
+        <button type="submit" class="screen-reader-text"><?php esc_html_e( 'Search', 'sitestaffr' ); ?></button>
+    </form>
 
-    <!-- Tab Navigation with inline search -->
-    <nav class="nav-tab-wrapper sitestaffr-tabs-with-search">
-        <div class="sitestaffr-tab-links">
-            <a href="<?php echo esc_url( $waiting_url ); ?>" class="nav-tab <?php echo $is_waiting_view ? 'nav-tab-active' : ''; ?>" id="tab-waiting">
-                <?php esc_html_e( 'Waiting', 'sitestaffr' ); ?>
-                <?php if ( $waiting_count > 0 ) : ?>
-                    <span class="count">(<?php echo esc_html( $waiting_count ); ?>)</span>
-                <?php endif; ?>
-            </a>
-            <a href="<?php echo esc_url( $all_url ); ?>" class="nav-tab <?php echo ( ! $is_trash_view && ! $is_banned_view && ! $is_leads_view && ! $is_waiting_view ) ? 'nav-tab-active' : ''; ?>" id="tab-all-calls">
-                <?php echo esc_html__( 'All Conversations', 'sitestaffr' ); ?>
-                <?php if ( $unread_count > 0 ) : ?>
-                    <span class="count" title="<?php esc_attr_e( 'Unread conversations', 'sitestaffr' ); ?>">(<?php echo esc_html( $unread_count ); ?>)</span>
-                <?php endif; ?>
-            </a>
-            <a href="<?php echo esc_url( $leads_url ); ?>" class="nav-tab <?php echo $is_leads_view ? 'nav-tab-active' : ''; ?>" id="tab-leads">
-                <?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?>
-                <?php if ( $leads_count > 0 ) : ?>
-                    <span class="count">(<?php echo esc_html( $leads_count ); ?>)</span>
-                <?php endif; ?>
-            </a>
-            <a href="<?php echo esc_url( $trash_url ); ?>" class="nav-tab <?php echo $is_trash_view ? 'nav-tab-active' : ''; ?>" id="tab-trash">
-                <?php echo esc_html__( 'Trash', 'sitestaffr' ); ?>
-                <?php if ( $trash_count > 0 ) : ?>
-                    <span class="count">(<?php echo esc_html( $trash_count ); ?>)</span>
-                <?php endif; ?>
-            </a>
-            <a href="<?php echo esc_url( $banned_url ); ?>" class="nav-tab <?php echo $is_banned_view ? 'nav-tab-active' : ''; ?>" id="tab-banned-numbers" data-tab="banned-numbers">
-                <?php echo esc_html__( 'Banned Users', 'sitestaffr' ); ?>
-                <?php if ( $banned_count > 0 ) : ?>
-                    <span class="count">(<?php echo esc_html( $banned_count ); ?>)</span>
-                <?php endif; ?>
-            </a>
-        </div>
-        <div class="sitestaffr-tab-controls">
-            <?php if ( $is_leads_view && class_exists( 'SiteStaffr_Leads' ) ) : ?>
-            <span class="sitestaffr-tab-leadlink">
-                <a href="<?php echo esc_url( SiteStaffr_Leads::get_page_url() ); ?>" target="_blank" rel="noopener noreferrer" class="button sitestaffr-view-leads-btn">
-                    <span class="dashicons dashicons-external" aria-hidden="true"></span>
-                    <?php echo esc_html__( 'Open shareable page', 'sitestaffr' ); ?>
-                </a>
-            </span>
+    <!-- Filters -->
+    <nav class="sitestaffr-history-pills" aria-label="<?php echo esc_attr__( 'Filter conversations', 'sitestaffr' ); ?>">
+        <a href="<?php echo esc_url( $pill_url( 'all' ) ); ?>" class="<?php echo ( ! $is_waiting_view && ! $is_followed_view ) ? 'is-on' : ''; ?>"<?php echo ( ! $is_waiting_view && ! $is_followed_view ) ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'All', 'sitestaffr' ); ?></a>
+        <a href="<?php echo esc_url( $pill_url( 'waiting' ) ); ?>" class="<?php echo $is_waiting_view ? 'is-on' : ''; ?>"<?php echo $is_waiting_view ? ' aria-current="page"' : ''; ?>>
+            <?php esc_html_e( 'Waiting', 'sitestaffr' ); ?>
+            <?php if ( $waiting_count > 0 ) : ?>
+                <?php echo esc_html( $waiting_count ); ?>
             <?php endif; ?>
-            <?php if ( ! $is_trash_view && ! $is_banned_view && $unread_count > 0 && ! $is_leads_view && ! $is_waiting_view ) : ?>
-            <?php
-            $mark_all_url = wp_nonce_url(
-                add_query_arg( array(
-                    'action'  => 'mark_all_read',
-                    'call_id' => 0,
-                    'view'    => 'all',
-                ), $base_url ),
-                'sitestaffr_mark_all_read'
-            );
-            ?>
-            <a href="<?php echo esc_url( $mark_all_url ); ?>" class="button sitestaffr-mark-all-read">
-                <?php echo esc_html__( 'Mark all as read', 'sitestaffr' ); ?>
-            </a>
-            <?php endif; ?>
-            <?php if ( ! $is_trash_view && ! $is_banned_view ) : ?>
-            <form method="post" class="sitestaffr-tab-search" id="sitestaffr-tab-search-form">
-                <input type="hidden" name="page" value="<?php echo esc_attr( 'sitestaffr' ); ?>" />
-                <input type="hidden" name="view" value="<?php echo esc_attr( $is_leads_view ? 'leads' : ( $is_waiting_view ? 'waiting' : 'all' ) ); ?>" />
-                <input type="search" name="s" value="<?php echo esc_attr( $current_search ); ?>" placeholder="<?php echo esc_attr__( 'Search summaries & contacts…', 'sitestaffr' ); ?>" />
-                <input type="submit" class="button" value="<?php echo esc_attr( $is_leads_view ? __( 'Search Leads', 'sitestaffr' ) : __( 'Search Conversations', 'sitestaffr' ) ); ?>" />
-            </form>
-            <?php endif; ?>
-            <?php if ( $is_trash_view && $trash_count > 0 ) : ?>
-            <?php
-            $empty_trash_url = wp_nonce_url(
-                add_query_arg( array(
-                    'action'  => 'empty_trash',
-                    'call_id' => 0,
-                    'view'    => 'trash',
-                ), $base_url ),
-                'sitestaffr_empty_trash'
-            );
-            ?>
-            <a href="<?php echo esc_url( $empty_trash_url ); ?>" class="button sitestaffr-tab-empty-trash" data-sitestaffr-confirm="<?php echo esc_attr__( 'Are you sure you want to permanently delete all conversations in the trash? This cannot be undone.', 'sitestaffr' ); ?>" data-sitestaffr-confirm-danger>
-                <?php echo esc_html__( 'Empty Trash', 'sitestaffr' ); ?>
-            </a>
-            <?php endif; ?>
-            <?php if ( $is_banned_view ) : ?>
-            <button type="button" class="button button-primary sitestaffr-ban-btn sitestaffr-tab-ban" id="sitestaffr-tab-ban-btn">
-                <span class="dashicons dashicons-plus-alt" aria-hidden="true"></span>
-                <?php echo esc_html__( 'Ban User', 'sitestaffr' ); ?>
-            </button>
-            <?php endif; ?>
-        </div>
+        </a>
+        <a href="<?php echo esc_url( $pill_url( 'followed' ) ); ?>" class="<?php echo $is_followed_view ? 'is-on' : ''; ?>"<?php echo $is_followed_view ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'Followed up', 'sitestaffr' ); ?></a>
     </nav>
+    <?php if ( $is_leads_view ) : ?>
+    <p class="sitestaffr-history-note">
+        <?php esc_html_e( 'Showing qualified leads only.', 'sitestaffr' ); ?>
+        <a href="<?php echo esc_url( $all_url ); ?>"><?php esc_html_e( 'Show every conversation', 'sitestaffr' ); ?></a>
+    </p>
+    <?php endif; ?>
+
+    <?php $calls_list_table->display_inbox(); ?>
+
+    <div class="sitestaffr-history-foot">
+        <span class="sitestaffr-history-pager"><?php echo wp_kses( $calls_list_table->pager(), array( 'a' => array( 'href' => array() ) ) ); ?></span>
+        <span class="sitestaffr-history-links">
+            <?php if ( $unread_count > 0 ) : ?>
+            <a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'action' => 'mark_all_read', 'call_id' => 0, 'view' => 'all' ), $base_url ), 'sitestaffr_mark_all_read' ) ); ?>"><span class="dashicons dashicons-visibility" aria-hidden="true"></span><?php esc_html_e( 'Mark all as read', 'sitestaffr' ); ?></a>
+            <?php endif; ?>
+            <a href="<?php echo esc_url( $trash_url ); ?>"><span class="dashicons dashicons-trash" aria-hidden="true"></span><?php esc_html_e( 'Trash', 'sitestaffr' ); ?></a>
+            <a href="<?php echo esc_url( $banned_url ); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span><?php esc_html_e( 'Banned visitors', 'sitestaffr' ); ?></a>
+        </span>
+    </div>
+
+    <?php else : ?>
+    <!-- Trash and Banned visitors: the same page, with a way back -->
+    <div class="sitestaffr-subhead">
+        <a href="<?php echo esc_url( $all_url ); ?>" class="sitestaffr-back-link">
+            <span class="dashicons dashicons-arrow-left-alt" aria-hidden="true"></span><?php esc_html_e( 'Every conversation', 'sitestaffr' ); ?>
+        </a>
+        <?php if ( $is_trash_view && $trash_count > 0 ) : ?>
+        <?php
+        $empty_trash_url = wp_nonce_url(
+            add_query_arg( array(
+                'action'  => 'empty_trash',
+                'call_id' => 0,
+                'view'    => 'trash',
+            ), $base_url ),
+            'sitestaffr_empty_trash'
+        );
+        ?>
+        <a href="<?php echo esc_url( $empty_trash_url ); ?>" class="button sitestaffr-tab-empty-trash" data-sitestaffr-confirm="<?php echo esc_attr__( 'Are you sure you want to permanently delete all conversations in the trash? This cannot be undone.', 'sitestaffr' ); ?>" data-sitestaffr-confirm-danger>
+            <?php echo esc_html__( 'Empty Trash', 'sitestaffr' ); ?>
+        </a>
+        <?php endif; ?>
+        <?php if ( $is_banned_view ) : ?>
+        <button type="button" class="button button-primary sitestaffr-ban-btn sitestaffr-tab-ban" id="sitestaffr-tab-ban-btn">
+            <span class="dashicons dashicons-plus-alt" aria-hidden="true"></span>
+            <?php echo esc_html__( 'Ban User', 'sitestaffr' ); ?>
+        </button>
+        <?php endif; ?>
+    </div>
 
     <?php if ( $is_trash_view ) : ?>
-    <!-- Trash Tab Content -->
-    <div id="tab-content-trash" class="sitestaffr-tab-content active">
-
+    <div id="tab-content-trash" class="sitestaffr-history-card">
         <form method="post" id="sitestaffr-trash-list-form">
             <?php
             echo '<input type="hidden" name="page" value="' . esc_attr( 'sitestaffr' ) . '" />';
@@ -214,71 +201,17 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
             $calls_list_table->display();
             ?>
         </form>
-
     </div><!-- #tab-content-trash -->
-
-    <?php elseif ( $is_banned_view ) : ?>
-    <!-- Banned Users Tab Content (server-rendered WP_List_Table like its siblings) -->
-    <div id="tab-content-banned-numbers" class="sitestaffr-tab-content active">
+    <?php else : ?>
+    <!-- Banned visitors (server-rendered WP_List_Table like its siblings) -->
+    <div id="tab-content-banned-numbers" class="sitestaffr-history-card">
         <?php
         $banned_list_table = new SiteStaffr_Banned_List_Table();
         $banned_list_table->prepare_items();
         $banned_list_table->display();
         ?>
     </div><!-- #tab-content-banned-numbers -->
-
-    <?php elseif ( $is_leads_view ) : ?>
-    <!-- Qualified Leads Tab Content -->
-    <div id="tab-content-leads" class="sitestaffr-tab-content active">
-
-        <p class="sitestaffr-leads-tab-intro">
-            <?php echo esc_html__( 'Conversations that captured a name plus a phone or email. This is the same data shown on the shareable leads page linked from your notification emails.', 'sitestaffr' ); ?>
-        </p>
-
-        <form method="post" id="sitestaffr-leads-list-form">
-            <?php
-            echo '<input type="hidden" name="page" value="' . esc_attr( 'sitestaffr' ) . '" />';
-            echo '<input type="hidden" name="view" value="' . esc_attr( 'leads' ) . '" />';
-            $calls_list_table->display();
-            ?>
-        </form>
-
-    </div><!-- #tab-content-leads -->
-
-    <?php elseif ( $is_waiting_view ) : ?>
-    <!-- Waiting Tab Content -->
-    <div id="tab-content-waiting" class="sitestaffr-tab-content active">
-
-        <p class="sitestaffr-leads-tab-intro">
-            <?php echo esc_html__( 'Conversations where the visitor left a phone or email and nobody has followed up yet. Reach them, then mark them followed up.', 'sitestaffr' ); ?>
-        </p>
-
-        <form method="post" id="sitestaffr-waiting-list-form">
-            <?php
-            echo '<input type="hidden" name="page" value="' . esc_attr( 'sitestaffr' ) . '" />';
-            echo '<input type="hidden" name="view" value="' . esc_attr( 'waiting' ) . '" />';
-            $calls_list_table->display();
-            ?>
-        </form>
-
-    </div><!-- #tab-content-waiting -->
-
-    <?php else : ?>
-    <!-- All Calls Tab Content -->
-    <div id="tab-content-all-calls" class="sitestaffr-tab-content active">
-
-    <form method="post" id="sitestaffr-calls-list-form">
-        <?php
-        // Add hidden fields to preserve view=all when filtering/sorting
-        echo '<input type="hidden" name="page" value="' . esc_attr( 'sitestaffr' ) . '" />';
-        echo '<input type="hidden" name="view" value="' . esc_attr( 'all' ) . '" />';
-
-        // Display the list table (search box moved to tab bar above)
-        $calls_list_table->display();
-        ?>
-    </form>
-
-    </div><!-- #tab-content-all-calls -->
+    <?php endif; ?>
     <?php endif; ?>
 
     </div><!-- .sitestaffr-calls-page-wrapper -->

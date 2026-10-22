@@ -423,16 +423,21 @@ class SiteStaffr_Dashboard_Report {
 	}
 
 	/**
-	 * Most-asked questions the agent could not answer, minus the ones the owner has answered since.
+	 * Most-asked questions the agent could not answer, minus the ones the owner has answered since
+	 * and the ones the owner marked "Not needed".
 	 *
-	 * @param array $tally    From tally_start() and tally_add().
-	 * @param array $resolved question_key => resolved timestamp. Hidden unless asked again after it.
-	 * @param int   $max      Questions to list.
+	 * @param array $tally     From tally_start() and tally_add().
+	 * @param array $resolved  question_key => resolved timestamp. Hidden unless asked again after it.
+	 * @param int   $max       Questions to list.
+	 * @param array $dismissed question_key => dismissed timestamp. Hidden for good.
 	 * @return array<int, array{text:string,count:int,last_ts:int}>
 	 */
-	public static function tally_questions( array $tally, array $resolved, $max = 3 ) {
+	public static function tally_questions( array $tally, array $resolved, $max = 3, array $dismissed = array() ) {
 		$out = array();
 		foreach ( $tally['questions'] as $key => $q ) {
+			if ( isset( $dismissed[ $key ] ) ) {
+				continue;
+			}
 			if ( isset( $resolved[ $key ] ) && (int) $resolved[ $key ] >= $q['last_ts'] ) {
 				continue;
 			}

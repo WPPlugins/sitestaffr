@@ -437,6 +437,14 @@ trait SiteStaffr_Admin_Billing_Trait {
             return;
         }
 
+        // The page navigates straight to this link, so it gets the form path's Stripe-only host check (#483).
+        $checkout_host = wp_parse_url( $checkout_url, PHP_URL_HOST );
+        $checkout_host = is_string( $checkout_host ) ? strtolower( $checkout_host ) : '';
+        if ( 'https' !== wp_parse_url( $checkout_url, PHP_URL_SCHEME ) || ! preg_match( '/(^|\\.)stripe\\.com$/', $checkout_host ) ) {
+            wp_send_json_error( array( 'message' => __( 'Billing service returned an untrusted redirect URL.', 'sitestaffr' ) ) );
+            return;
+        }
+
         wp_send_json_success( array( 'checkout_url' => $checkout_url ) );
     }
 

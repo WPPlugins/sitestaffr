@@ -1,7 +1,7 @@
 <?php
 /**
- * Qualified Leads — server-side flagging, rotatable token, cycle query, CSV export,
- * and the token-authenticated standalone leads page.
+ * Qualified Leads — server-side flagging, rotatable token, cycle query and CSV rows.
+ * The token-authenticated leads page itself is SiteStaffr_Leads_Page.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -422,12 +422,30 @@ class SiteStaffr_Leads {
 	}
 
 	/**
+	 * The leads page opened on the person a conversation belongs to (the lead email's
+	 * "Open in SiteStaffr"). Same token as the page; `lead` only picks who shows first.
+	 *
+	 * @since 1.62.0
+	 * @param int $call_id Conversation id.
+	 * @return string
+	 */
+	public static function get_lead_url( $call_id ) {
+		return add_query_arg( 'lead', absint( $call_id ), self::get_page_url() );
+	}
+
+	/**
 	 * Build the CSV-download URL.
 	 *
 	 * @return string
 	 */
 	public static function get_csv_url() {
-		return add_query_arg( array( 'format' => 'csv' ), self::get_page_url() );
+		return add_query_arg(
+			array(
+				'view'   => 'table',
+				'format' => 'csv',
+			),
+			self::get_page_url()
+		);
 	}
 
 	/**
@@ -653,8 +671,9 @@ class SiteStaffr_Leads {
 	 * The single writer for `handled_at`, shared by the public leads sheet
 	 * (token-authed) and the wp-admin "Followed up" control. Deliberately
 	 * distinct from `is_read` ("viewed") — opening a transcript never marks a
-	 * lead handled. The UPDATE is scoped to real qualified leads so a leaked or
-	 * guessed token can never flip arbitrary conversation rows.
+	 * lead handled. The UPDATE is scoped to the Waiting rule (a phone, an email or a
+	 * qualified lead; never a test or trashed row), the same set the leads page
+	 * lists, so a leaked token can never flip an ordinary conversation.
 	 *
 	 * @param int  $call_id Lead (call row) id.
 	 * @param bool $handled True to mark handled (now), false to clear.
@@ -670,10 +689,12 @@ class SiteStaffr_Leads {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 
-		$scope = "id = %d
-			AND is_qualified_lead = 1
-			AND is_test_call = 0
-			AND deleted_at IS NULL";
+		// The leads page lists everyone the Dashboard counts as waiting (plugin #445), not
+		// only qualified leads, so its Mark followed up must reach the same rows.
+		$scope = 'id = %d
+			AND (is_test_call = 0 OR is_test_call IS NULL)
+			AND deleted_at IS NULL
+			AND ' . SiteStaffr_Call_Manager::waiting_contact_where_fragment();
 
 		if ( $handled ) {
 			$result = $wpdb->query(
@@ -697,6 +718,12 @@ class SiteStaffr_Leads {
 		if ( false === $result ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Leads: Failed to set handled_at for call ' . $call_id . ' - ' . $wpdb->last_error );
 			return false;
+		}
+
+		// Nothing in scope matched (an ordinary, test or trashed conversation): leave it
+		// exactly as it was, read state included.
+		if ( 0 === (int) $result ) {
+			return true;
 		}
 
 		// Following up implies you've seen it: marking handled also marks the
@@ -885,160 +912,6 @@ class SiteStaffr_Leads {
 			);
 		}
 		return $rows;
-	}
-
-	/**
-	 * Intercept the public leads-page route, verify the token, and render
-	 * either the HTML page or a CSV download. No WordPress login required —
-	 * the bearer token serves the anti-tampering role (same model as the
-	 * transcript viewer's HMAC link).
-	 *
-	 * @return void
-	 */
-	public static function maybe_render_leads_page() {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		if ( ! isset( $_GET['sitestaffr_leads'] ) || ! isset( $_GET['token'] ) ) {
-			return;
-		}
-
-		// Live lead data must never be page-cached. nocache_headers() below covers
-		// header-honoring caches; the constant + action opt out of WP page-cache
-		// plugins (LiteSpeed et al.) by contract, since aggressive host edges have
-		// been seen serving stale plugin pages despite response headers.
-		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
-		}
-		do_action( 'litespeed_control_set_nocache', 'sitestaffr leads viewer' );
-		$token  = sanitize_text_field( wp_unslash( $_GET['token'] ) );
-		$format = isset( $_GET['format'] ) ? sanitize_key( wp_unslash( $_GET['format'] ) ) : '';
-		$want_diag    = isset( $_GET['diag'] );
-		$cycle_offset = isset( $_GET['cycle'] ) ? max( 0, (int) wp_unslash( $_GET['cycle'] ) ) : 0;
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-
-		if ( ! self::verify_token( $token ) ) {
-			status_header( 403 );
-			wp_die(
-				esc_html__( 'This leads link is invalid or has been reset.', 'sitestaffr' ),
-				esc_html__( 'Invalid Link', 'sitestaffr' ),
-				array( 'response' => 403 )
-			);
-		}
-
-		// Mark-handled toggle from the sheet. Auth is the (already-verified) leads
-		// token — a 64-char secret carried in the link, not a cookie, so it can't be
-		// cross-site forged. POST only; the write is scoped to real leads in
-		// set_handled(). Responds JSON and exits before any HTML render.
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Auth is the leads bearer token verified above, not a nonce (no login/session).
-		if (
-			isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD']
-			&& isset( $_POST['sitestaffr_action'] ) && 'toggle_handled' === sanitize_key( wp_unslash( $_POST['sitestaffr_action'] ) )
-		) {
-			$call_id = isset( $_POST['call_id'] ) ? absint( wp_unslash( $_POST['call_id'] ) ) : 0;
-			$handled = ! empty( $_POST['handled'] );
-			$ok      = $call_id ? self::set_handled( $call_id, $handled ) : false;
-			wp_send_json(
-				array(
-					'success' => (bool) $ok,
-					'call_id' => $call_id,
-					'handled' => $handled,
-				)
-			);
-		}
-		// phpcs:enable WordPress.Security.NonceVerification.Missing
-
-		// Resolve the selected billing cycle and its leads. Completed (past) cycles
-		// are cached; the current cycle is always live.
-		$window = self::get_cycle_window( $cycle_offset );
-		$leads  = self::get_cycle_leads_cached( $window, $cycle_offset );
-
-		if ( 'csv' === $format ) {
-			self::stream_csv( $leads, $window['label'] );
-			exit;
-		}
-
-		// Standalone HTML page.
-		nocache_headers();
-		// This standalone report prints wp_footer(); keep the chat widget out of it.
-		if ( class_exists( 'SiteStaffr_Widget_Auto_Display_Handler' ) ) {
-			SiteStaffr_Widget_Auto_Display_Handler::suppress();
-		}
-		header( 'X-Robots-Tag: noindex, nofollow', true );
-
-		$settings      = get_option( 'sitestaffr_settings', array() );
-		$business_name = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : '';
-		$logo_url      = SITESTAFFR_PLUGIN_URL . 'assets/images/logo.png';
-		$leads_diag    = $want_diag ? self::scan_counts() : null;
-
-		// Cycle navigation: older cycle exists if any lead predates this window;
-		// newer cycle exists whenever we're viewing a past cycle.
-		$page_url      = self::get_page_url();
-		$earliest_ts   = self::get_earliest_lead_ts();
-		$has_older     = ( $earliest_ts > 0 && $earliest_ts < $window['start_ts'] );
-		$has_newer     = ( $cycle_offset > 0 );
-		$cycle_label   = $window['label'];
-		$prev_cycle_url = $has_older ? add_query_arg( 'cycle', $cycle_offset + 1, $page_url ) : '';
-		$next_cycle_url = $has_newer ? add_query_arg( 'cycle', $cycle_offset - 1, $page_url ) : '';
-		$csv_url        = add_query_arg(
-			array(
-				'cycle'  => $cycle_offset,
-				'format' => 'csv',
-			),
-			$page_url
-		);
-
-		wp_enqueue_style(
-			'sitestaffr-transcript-viewer',
-			SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-transcript-viewer.css',
-			array(),
-			SITESTAFFR_VERSION
-		);
-		wp_enqueue_style(
-			'sitestaffr-leads-viewer',
-			SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-leads-viewer.css',
-			array( 'sitestaffr-transcript-viewer' ),
-			SITESTAFFR_VERSION
-		);
-		wp_enqueue_script(
-			'sitestaffr-leads-viewer',
-			SITESTAFFR_PLUGIN_URL . 'assets/js/sitestaffr-leads-viewer.js',
-			array(),
-			SITESTAFFR_VERSION,
-			true
-		);
-
-		include SITESTAFFR_PLUGIN_DIR . 'templates/public/leads-viewer.php';
-		exit;
-	}
-
-	/**
-	 * Stream the leads CSV as a file download and exit.
-	 *
-	 * @param array  $leads       Lead row objects.
-	 * @param string $cycle_label Optional billing-cycle label for the filename.
-	 * @return void
-	 */
-	public static function stream_csv( $leads, $cycle_label = '' ) {
-		$host     = wp_parse_url( home_url(), PHP_URL_HOST );
-		$host     = $host ? preg_replace( '/[^a-z0-9.-]/i', '', $host ) : 'site';
-		$cycle_slug = '' !== $cycle_label ? '-' . sanitize_title( $cycle_label ) : '';
-		$filename = 'sitestaffr-leads-' . $host . $cycle_slug . '-' . gmdate( 'Y-m-d' ) . '.csv';
-
-		nocache_headers();
-		// This standalone report prints wp_footer(); keep the chat widget out of it.
-		if ( class_exists( 'SiteStaffr_Widget_Auto_Display_Handler' ) ) {
-			SiteStaffr_Widget_Auto_Display_Handler::suppress();
-		}
-		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
-
-		// UTF-8 BOM so Excel detects encoding.
-		echo "\xEF\xBB\xBF"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-
-		$output = fopen( 'php://output', 'w' );
-		foreach ( self::build_csv_rows( $leads ) as $row ) {
-			fputcsv( $output, $row );
-		}
-		fclose( $output );
 	}
 
 	/**

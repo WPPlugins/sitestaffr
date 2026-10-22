@@ -16,26 +16,16 @@
  * @subpackage SiteStaffr/includes
  */
 
-// If this file is called directly, abort.
 if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-/**
- * Turns billing, connection and placement signals into the header's status line.
- */
 class SiteStaffr_Header_Status {
 
-	/**
-	 * Transient caching whether any published content holds the [sitestaffr_button] shortcode.
-	 */
+	/** Whether any published content holds the [sitestaffr_button] shortcode. */
 	const PLACED_TRANSIENT = 'sitestaffr_button_placed';
 
-	/**
-	 * The signals resolve() reads, with values that mean "nothing is wrong".
-	 *
-	 * @return array
-	 */
+	/** The signals resolve() reads, with values that mean "nothing is wrong". */
 	public static function defaults() {
 		return array(
 			'reachable'        => true,  // The last request to SiteStaffr got an answer.
@@ -52,8 +42,6 @@ class SiteStaffr_Header_Status {
 	}
 
 	/**
-	 * The status for a set of signals.
-	 *
 	 * @param array $s Signals; see defaults().
 	 * @return array{key:string,tone:string,label:string,detail:string,title:string,target:string}
 	 *               target is dashboard, usage, buy (Usage & Billing at buying minutes) or widget.
@@ -114,12 +102,8 @@ class SiteStaffr_Header_Status {
 	}
 
 	/**
-	 * Read the signals from WordPress.
-	 *
 	 * Reachability is the option the billing refresh records, on every page alike. The Dashboard's
 	 * forced refresh runs before its header, so it reads the result of that very request.
-	 *
-	 * @return array
 	 */
 	public static function signals() {
 		$s        = self::defaults();
@@ -159,14 +143,9 @@ class SiteStaffr_Header_Status {
 	}
 
 	/**
-	 * Is the chat placed anywhere by shortcode? Only asked while the fixed widget is off, and
-	 * cached for an hour so it is not a query on every admin page.
-	 *
-	 * Looks for [sitestaffr_button] and [sitestaffr_widget] in published content, in post meta
-	 * (page builders such as Elementor keep their content there) and in widget areas. When in
-	 * doubt it answers yes: a false "Not on your site" alarms an owner whose agent is working.
-	 *
-	 * @return bool
+	 * Only asked while the fixed widget is off. Searches post meta too (page builders such as
+	 * Elementor keep their content there) and widget areas. When in doubt it answers yes: a false
+	 * "Not on your site" alarms an owner whose agent is working.
 	 */
 	public static function button_placed() {
 		$cached = get_transient( self::PLACED_TRANSIENT );
@@ -190,26 +169,11 @@ class SiteStaffr_Header_Status {
 		return $found;
 	}
 
-	/**
-	 * Drop the cached button_placed() answer when content changes.
-	 *
-	 * @return void
-	 */
 	public static function forget_button_placed() {
 		delete_transient( self::PLACED_TRANSIENT );
 	}
 
-	/**
-	 * Build a state array.
-	 *
-	 * @param string $key    Machine key.
-	 * @param string $tone   ok or warn.
-	 * @param string $label  Bold words.
-	 * @param string $detail Muted words beside them.
-	 * @param string $title  Hover explanation.
-	 * @param string $target Where the pill links.
-	 * @return array
-	 */
+	/** $tone is ok or warn; $label is bold, $detail muted beside it, $title the hover text. */
 	private static function state( $key, $tone, $label, $detail, $title, $target ) {
 		return array(
 			'key'    => $key,

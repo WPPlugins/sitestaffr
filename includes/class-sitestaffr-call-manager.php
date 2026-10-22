@@ -315,13 +315,13 @@ class SiteStaffr_Call_Manager {
             $where[] = "is_qualified_lead = 1";
         }
 
-        // Search in AI summary (primary) and session_id (secondary)
+        // Search what was said (recap), who said it (name, phone, email, interest) and the session id.
         if ( ! empty( $args['search'] ) ) {
-            $where[] = '(ai_summary LIKE %s OR session_id LIKE %s OR from_number LIKE %s)';
+            $where[] = '(ai_summary LIKE %s OR session_id LIKE %s OR from_number LIKE %s OR lead_name LIKE %s OR lead_phone LIKE %s OR lead_email LIKE %s OR lead_interest LIKE %s)';
             $search_term = '%' . $wpdb->esc_like( $args['search'] ) . '%';
-            $where_values[] = $search_term;
-            $where_values[] = $search_term;
-            $where_values[] = $search_term;
+            for ( $i = 0; $i < 7; $i++ ) {
+                $where_values[] = $search_term;
+            }
         }
 
         // Filter by date range
@@ -420,6 +420,20 @@ class SiteStaffr_Call_Manager {
     }
 
     /**
+     * PHP mirror of waiting_contact_where_fragment() for one row: a way to reach the visitor was
+     * captured (a qualified lead, a phone or an email) and the conversation was not quota-refused.
+     *
+     * @param object $row Call row.
+     * @return bool
+     */
+    public static function row_has_contact( $row ) {
+        $has_way = ! empty( $row->is_qualified_lead )
+            || ( isset( $row->lead_phone ) && '' !== trim( (string) $row->lead_phone ) )
+            || ( isset( $row->lead_email ) && '' !== trim( (string) $row->lead_email ) );
+        return $has_way && empty( $row->minute_quota_exceeded );
+    }
+
+    /**
      * WHERE fragment (literal SQL, no user data) for a channel filter key.
      *
      * The 'widget' bucket includes the legacy service_type values
@@ -462,7 +476,8 @@ class SiteStaffr_Call_Manager {
     }
 
     /**
-     * Mark every unread (non-trashed) conversation as read.
+     * Mark every unread (non-trashed) conversation as read. The WordPress menu badge counts
+     * unread conversations, and this is the one way to clear it in bulk.
      *
      * @return int Rows updated.
      */
@@ -479,6 +494,49 @@ class SiteStaffr_Call_Manager {
         );
 
         return (int) $updated;
+    }
+
+    /**
+     * Whether a conversation was a text chat or a voice chat, from the stored service_type.
+     * Legacy rows that predate service_type detail were voice.
+     *
+     * @param string $service_type Stored service_type value.
+     * @return string 'text' or 'voice'.
+     */
+    public static function get_channel_mode( $service_type ) {
+        return in_array( $service_type, array( 'chat_widget', 'chat_button' ), true ) ? 'text' : 'voice';
+    }
+
+    /**
+     * A moment in Eastern Time the way the conversation screens print it:
+     * "Today 2:12 PM", "Yesterday 9:48 PM", "Wed 3:20 PM", then "Oct 3, 9:15 AM"
+     * (with the year once it is not this year).
+     *
+     * @param int      $timestamp  Unix timestamp.
+     * @param bool     $lower      Lowercase "today" and "yesterday", for use inside a sentence.
+     * @param bool     $with_time  False prints only the day ("Today", "Wed", "Oct 3").
+     * @param int|null $now        Unix timestamp to measure from; defaults to now.
+     * @return string
+     */
+    public static function format_when_et( $timestamp, $lower = false, $with_time = true, $now = null ) {
+        $tz      = new DateTimeZone( 'America/New_York' );
+        $dt      = ( new DateTime( '@' . (int) $timestamp ) )->setTimezone( $tz );
+        $now_dt  = ( new DateTime( '@' . ( null === $now ? time() : (int) $now ) ) )->setTimezone( $tz );
+        $days    = (int) ( clone $dt )->setTime( 0, 0 )->diff( ( clone $now_dt )->setTime( 0, 0 ) )->format( '%r%a' );
+        $joiner  = ' ';
+
+        if ( 0 === $days ) {
+            $day = $lower ? __( 'today', 'sitestaffr' ) : __( 'Today', 'sitestaffr' );
+        } elseif ( 1 === $days ) {
+            $day = $lower ? __( 'yesterday', 'sitestaffr' ) : __( 'Yesterday', 'sitestaffr' );
+        } elseif ( $days > 1 && $days < 7 ) {
+            $day = $dt->format( 'D' );
+        } else {
+            $day    = $dt->format( $dt->format( 'Y' ) === $now_dt->format( 'Y' ) ? 'M j' : 'M j, Y' );
+            $joiner = ', ';
+        }
+
+        return $with_time ? $day . $joiner . $dt->format( 'g:i A' ) : $day;
     }
 
     /**
@@ -575,13 +633,13 @@ class SiteStaffr_Call_Manager {
             $where[] = "is_qualified_lead = 1";
         }
 
-        // Search in AI summary (primary) and session_id (secondary)
+        // Search what was said (recap), who said it (name, phone, email, interest) and the session id.
         if ( ! empty( $args['search'] ) ) {
-            $where[] = '(ai_summary LIKE %s OR session_id LIKE %s OR from_number LIKE %s)';
+            $where[] = '(ai_summary LIKE %s OR session_id LIKE %s OR from_number LIKE %s OR lead_name LIKE %s OR lead_phone LIKE %s OR lead_email LIKE %s OR lead_interest LIKE %s)';
             $search_term = '%' . $wpdb->esc_like( $args['search'] ) . '%';
-            $where_values[] = $search_term;
-            $where_values[] = $search_term;
-            $where_values[] = $search_term;
+            for ( $i = 0; $i < 7; $i++ ) {
+                $where_values[] = $search_term;
+            }
         }
 
         // Filter by date range

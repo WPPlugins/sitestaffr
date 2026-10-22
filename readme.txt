@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.61.0
+Stable tag: 1.62.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,19 @@ Visit [sitestaffr.com](https://sitestaffr.com/#pricing) for current pricing and 
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.62.0 - 2026-10-21 =
+
+* New: a clearer Usage & Billing page. Your plan, voice minutes left and what your assistant brought in come first, with one chart that shows whether your minutes will last and what used them.
+* New: when voice minutes are running short, Usage & Billing offers the right number of extra minutes to keep voice answering.
+* New: the page your lead email opens shows the people waiting one at a time, with call and email buttons and Mark followed up. You can add it to your phone's home screen.
+* New: Conversations has three simple filters (All, Waiting, Followed up), a search that finds names, phone numbers and emails, and a cleaner conversation page.
+* New: mark a question on the coaching list as "Not needed" and it stays off the list.
+* Improved: you can now write more custom instructions for your agent (2 on Starter, 5 on Business, 10 on Pro and during the free trial), and each one can be up to 500 characters.
+* Improved: Usage & Billing shows the price you actually pay.
+* Fixed: the coaching list no longer flags questions your assistant already answered, such as your business name or website.
+* Fixed: the setup wizard fills in your Business Name, and hand-added facts no longer count as a Knowledge page.
+* Fixed: moving up a plan shows a single renewal date.
 
 = 1.61.0 - 2026-10-20 =
 

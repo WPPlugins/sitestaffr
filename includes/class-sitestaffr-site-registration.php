@@ -482,6 +482,16 @@ class SiteStaffr_Site_Registration {
 			$billing_cache['subscription_current_period_end'] = $existing_cache['subscription_current_period_end'];
 		}
 
+		// Nor does it carry what the subscription charges (#492). Dropping it would show the list
+		// price instead of the customer's own until the next pull, so the last known value stays,
+		// unless the reply moved the site to another account or plan: that price was for something else.
+		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+			$same_account  = '' === $returned_account_id || $returned_account_id === $existing_account_id;
+			$same_plan     = is_array( $existing_cache ) && isset( $existing_cache['plan_name'] ) && $existing_cache['plan_name'] === $billing_cache['plan_name'];
+			$amount_source = array_key_exists( 'plan_amount_cents', $registration_data ) ? $registration_data : ( ( $same_account && $same_plan ) ? $existing_cache : array() );
+			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::subscription_amount_fields( $amount_source ) );
+		}
+
 		// Second cache writer (middleware #300 v1 sends the Free counts in this reply too).
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::free_fields_from_payload( $registration_data ) );

@@ -1,8 +1,8 @@
 /**
  * SiteStaffr Dashboard Page JavaScript
  *
- * Handles the plan alert banner dismiss, the low page-coverage dismiss and the
- * WordPress.org review ask. The report card itself is server-rendered; the
+ * Handles the plan alert banner dismiss, the low page-coverage dismiss, "Not needed"
+ * on a coaching question and the WordPress.org review ask. The report card itself is server-rendered; the
  * period switch is plain links. "Followed up" lives on the conversation page
  * (sitestaffr-call-detail-followed-up.js).
  *
@@ -44,6 +44,23 @@
                 action: 'sitestaffr_dismiss_coverage_nudge',
                 nonce: d.nonces.ajax
             });
+        });
+
+        // "Not needed" on a coaching question (#473). Stored server-side for good, so the
+        // question stays off the list even when visitors ask it again. Hide first, like the
+        // coverage nudge; a failed save brings it back on the next load, which is harmless.
+        $('.sitestaffr-rc-coach-dismiss').on('click', function() {
+            var $row = $(this).closest('.sitestaffr-rc-coach');
+            var $panel = $row.parent();
+            $.post(ajaxurl, {
+                action: 'sitestaffr_dismiss_coaching_question',
+                question: $(this).data('question'),
+                nonce: d.nonces.ajax
+            });
+            $row.remove();
+            if (!$panel.find('.sitestaffr-rc-coach').length) {
+                $panel.find('.sitestaffr-rc-coach-done').prop('hidden', false);
+            }
         });
 
         // WordPress.org review ask (#352). The review link opens WP.org in a new tab

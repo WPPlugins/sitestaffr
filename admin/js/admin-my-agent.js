@@ -151,9 +151,11 @@
         window.SiteStaffrCustomInstructions.init(document.getElementById('sitestaffr-ci-root'), {
             nonce: sitestaffrAgentData.nonces.agent,
             limit: (sitestaffrAgentData.customInstructions || {}).limit || 0,
+            maxLength: (sitestaffrAgentData.customInstructions || {}).maxLength,
             i18n: {
                 saveFailed: sitestaffrAgentData.i18n.saveFailed,
-                confirmDelete: sitestaffrAgentData.i18n.confirmDelete
+                confirmDelete: sitestaffrAgentData.i18n.confirmDelete,
+                planIncludes: sitestaffrAgentData.i18n.planIncludes
             }
         });
     }

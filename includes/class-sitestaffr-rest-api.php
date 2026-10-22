@@ -1,36 +1,12 @@
 <?php
-/**
- * REST API endpoints for SiteStaffr middleware integration.
- *
- * Provides secure REST API endpoints for the SiteStaffr middleware to fetch
- * system prompts, business settings, and other configuration data.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      0.11.88
- */
+/** REST API endpoints for SiteStaffr middleware integration. */
 
-/**
- * REST API handler class.
- *
- * Registers and handles REST API endpoints for middleware integration.
- * All endpoints use HMAC signature verification for security.
- *
- * @since 0.11.88
- */
+/** REST API handler. Middleware endpoints verify an HMAC signature; admin endpoints use nonces. */
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted plugin table names are internally derived from $wpdb->prefix and user values are placeholder-prepared.
 class SiteStaffr_REST_API {
 
-	/**
-	 * Register REST API routes.
-	 *
-	 * Called via rest_api_init hook to register all SiteStaffr REST endpoints
-	 * for middleware communication.
-	 *
-	 * @since 0.11.88
-	 */
+	/** Register REST API routes (rest_api_init). */
 	public function register_routes() {
-		// Business info endpoint for Realtime API middleware (simple data only)
 		register_rest_route( 'sitestaffr/v1', '/business-info', array(
 			'methods'             => 'GET',
 			'callback'            => array( $this, 'get_business_info' ),
@@ -82,14 +58,12 @@ class SiteStaffr_REST_API {
 			),
 		) );
 
-		// Widget auth token endpoint (public - works for all visitors)
 		register_rest_route( 'sitestaffr/v1', '/widget-token', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'get_widget_token' ),
 			'permission_callback' => '__return_true', // Public endpoint - no authentication required
 		) );
 
-		// WebRTC Session endpoints (middleware authentication required)
 		register_rest_route( 'sitestaffr/v1', '/webrtc-session', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'create_webrtc_session' ),
@@ -108,14 +82,12 @@ class SiteStaffr_REST_API {
 			'permission_callback' => array( $this, 'validate_middleware_request' ),
 		) );
 
-		// Billing cache sync endpoint (Phase 5)
 		register_rest_route( 'sitestaffr/v1', '/sync-billing-state', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'sync_billing_state' ),
 			'permission_callback' => array( $this, 'verify_billing_request_permission' ),
 		) );
 
-		// Billing cache diagnostics endpoint (Phase 5 validation)
 		register_rest_route( 'sitestaffr/v1', '/billing-cache-state', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'get_billing_cache_state' ),
@@ -179,13 +151,7 @@ class SiteStaffr_REST_API {
 		) );
 	}
 
-	/**
-	 * Permission callback for billing routes that require signed requests.
-	 *
-	 * @since 0.14.266
-	 * @param WP_REST_Request $request Request instance.
-	 * @return true|WP_Error
-	 */
+	/** Permission callback for billing routes that require signed requests. */
 	public function verify_billing_request_permission( $request ) {
 		return $this->verify_billing_signed_request( $request );
 	}
@@ -196,10 +162,6 @@ class SiteStaffr_REST_API {
 	 * Uses dedicated signature headers:
 	 * - X-SiteStaffr-Timestamp
 	 * - X-SiteStaffr-Signature = HMAC_SHA256_HEX( "{timestamp}.{raw_body}" )
-	 *
-	 * @since 0.14.10
-	 * @param WP_REST_Request $request Request instance.
-	 * @return WP_REST_Response|WP_Error
 	 */
 	public function sync_billing_state( $request ) {
 		if ( ! class_exists( 'SiteStaffr_Billing_State' ) ) {
@@ -227,10 +189,6 @@ class SiteStaffr_REST_API {
 	 * Return current WordPress billing cache for Phase 5 parity validation.
 	 *
 	 * Uses the same signature headers as sync endpoint.
-	 *
-	 * @since 0.14.10
-	 * @param WP_REST_Request $request Request instance.
-	 * @return WP_REST_Response|WP_Error
 	 */
 	public function get_billing_cache_state( $request ) {
 		if ( ! class_exists( 'SiteStaffr_Billing_State' ) ) {
@@ -253,10 +211,6 @@ class SiteStaffr_REST_API {
 	 * Header requirements:
 	 * - X-SiteStaffr-Timestamp
 	 * - X-SiteStaffr-Signature = HMAC_SHA256_HEX( "{timestamp}.{raw_body}" )
-	 *
-	 * @since 0.14.10
-	 * @param WP_REST_Request $request Request instance.
-	 * @return true|WP_Error
 	 */
 	private function verify_billing_signed_request( $request ) {
 		$timestamp = $request->get_header( 'x-sitestaffr-timestamp' );
@@ -313,9 +267,6 @@ class SiteStaffr_REST_API {
 	 *
 	 * @since 0.12.14
 	 * @since 0.13.55 Added nonce verification, honeypot, global rate limit, and pattern detection.
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return WP_REST_Response|WP_Error Response with token, or error.
 	 */
 	public function get_widget_token( $request ) {
 		$ip_address = $this->get_client_ip();
@@ -336,7 +287,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// 2. Honeypot check (catches bots)
 		$honeypot = $request->get_param( 'email' );
 		if ( ! empty( $honeypot ) ) {
 			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
@@ -375,10 +325,8 @@ class SiteStaffr_REST_API {
 		$request_count = get_transient( $rate_limit_key );
 
 		if ( $request_count === false ) {
-			// First request in this 1-minute window
 			set_transient( $rate_limit_key, 1, 60 );
 		} elseif ( $request_count >= 10 ) {
-			// Rate limit exceeded
 			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 				SiteStaffr_Logger::legacy( sprintf(
 					'SiteStaffr Widget Token: Per-IP rate limit exceeded for IP %s',
@@ -394,7 +342,6 @@ class SiteStaffr_REST_API {
 				)
 			);
 		} else {
-			// Increment counter
 			set_transient( $rate_limit_key, $request_count + 1, 60 );
 		}
 
@@ -406,18 +353,14 @@ class SiteStaffr_REST_API {
 			$timestamps = array();
 		}
 
-		// Remove timestamps older than 10 seconds
 		$current_time = time();
 		$timestamps = array_filter( $timestamps, function( $ts ) use ( $current_time ) {
 			return ( $current_time - $ts ) < 10;
 		} );
 
-		// Add current timestamp
 		$timestamps[] = $current_time;
 
-		// Check if suspicious pattern detected
 		if ( count( $timestamps ) >= 8 ) {
-			// Block IP for 2 minutes
 			set_transient( 'sitestaffr_token_blocked_v2_' . $ip_hash, true, 120 );
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr Widget Token: Suspicious pattern detected - blocking IP %s for 2 minutes',
@@ -433,10 +376,8 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Save timestamps
 		set_transient( $pattern_key, $timestamps, 10 );
 
-		// Check if IP is blocked
 		if ( get_transient( 'sitestaffr_token_blocked_v2_' . $ip_hash ) ) {
 			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 				SiteStaffr_Logger::legacy( sprintf(
@@ -454,7 +395,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Load auth token class if not already loaded
 		if ( ! class_exists( 'SiteStaffr_Auth_Token' ) ) {
 			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-auth-token.php';
 		}
@@ -464,7 +404,6 @@ class SiteStaffr_REST_API {
 		$user_id = get_current_user_id(); // 0 for guests
 		$token = SiteStaffr_Auth_Token::generate_token( $site_id, $user_id, 600 ); // 10 minutes
 
-		// Log token generation (only in development)
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr Widget Token: Generated token for site_id=%s, user_id=%d (guest=%s), IP=%s',
@@ -483,16 +422,8 @@ class SiteStaffr_REST_API {
 		) );
 	}
 
-	/**
-	 * Get client IP address.
-	 *
-	 * Checks common headers for real IP when behind proxy/CDN.
-	 *
-	 * @since 0.12.14
-	 * @return string Client IP address.
-	 */
+	/** Client IP address, honoring proxy/CDN headers. */
 	private function get_client_ip() {
-		// Check common headers for real IP (when behind proxy/CDN)
 		$headers = array(
 			'HTTP_CF_CONNECTING_IP', // Cloudflare
 			'HTTP_X_FORWARDED_FOR',  // Standard proxy header
@@ -503,7 +434,6 @@ class SiteStaffr_REST_API {
 		foreach ( $headers as $header ) {
 			if ( ! empty( $_SERVER[ $header ] ) ) {
 				$ip = sanitize_text_field( wp_unslash( $_SERVER[ $header ] ) );
-				// If X-Forwarded-For contains multiple IPs, use the first one
 				if ( strpos( $ip, ',' ) !== false ) {
 					$ips = explode( ',', $ip );
 					$ip = trim( $ips[0] );
@@ -520,17 +450,10 @@ class SiteStaffr_REST_API {
 	 *
 	 * Returns only business data (no prompt generation) for realtime voice middleware.
 	 * The middleware uses this data to build the system instructions once per session.
-	 *
-	 * @since 0.12.33
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return WP_REST_Response|WP_Error Response object with business info, or error.
 	 */
 	public function get_business_info( $request ) {
-		// Get the main settings array
 		$saved_settings = get_option( 'sitestaffr_settings', array() );
 
-		// Build business info array for shared enrichment
 		$business_info = array(
 			'business_name'        => isset( $saved_settings['business_name'] ) ? $saved_settings['business_name'] : '',
 			'business_description' => isset( $saved_settings['business_context'] ) ? $saved_settings['business_context'] : get_option( 'sitestaffr_business_description', '' ),
@@ -545,16 +468,13 @@ class SiteStaffr_REST_API {
 		$custom_greeting = isset( $saved_settings['custom_greeting'] ) ? $saved_settings['custom_greeting'] : '';
 		$custom_greeting_tone = isset( $saved_settings['custom_greeting_tone'] ) ? sanitize_key( $saved_settings['custom_greeting_tone'] ) : 'warm_neutral';
 
-		// Get widget settings for AI voice preference
 		$widget_settings = get_option( 'sitestaffr_widget_settings', array() );
 		$ai_voice = isset( $widget_settings['ai_voice'] ) ? $widget_settings['ai_voice'] : 'marin';
 
-		// Get notification email (for middleware to send summaries)
 		$notification_email = ! empty( $saved_settings['notification_email'] ) ? $saved_settings['notification_email'] : get_option( 'admin_email' );
 
 		$user_custom_instructions = SiteStaffr_Business_Enrichment::get_user_custom_instructions();
 
-		// Build response with all business data needed by middleware
 		$response = array(
 			'success'               => true,
 			'business_name'         => $business_name,
@@ -574,7 +494,6 @@ class SiteStaffr_REST_API {
 			'custom_instructions_user' => $user_custom_instructions,
 		);
 
-		// Log in development mode
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr REST API: Business info requested - business_name=%s, ai_voice=%s',
@@ -596,22 +515,16 @@ class SiteStaffr_REST_API {
 	 * @since 0.11.89
 	 * @since 0.12.20 Added full prompt generation with fragment support.
 	 * @deprecated For Realtime API, use get_business_info() instead.
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return WP_REST_Response|WP_Error Response object with business info, or error.
 	 */
 	public function get_system_prompt( $request ) {
-		// Get all conversation state parameters (validated by REST API args)
 		$service_type      = $request->get_param( 'service_type' );
 		$turn_number       = $request->get_param( 'turn_number' );
 		$collected_fields  = $request->get_param( 'collected_fields' );
 		$has_caller_id     = $request->get_param( 'has_caller_id' );
 		$max_turns         = $request->get_param( 'max_turns' );
 
-		// Get the main settings array
 		$saved_settings = get_option( 'sitestaffr_settings', array() );
 
-		// Build settings array and enrich with fallbacks
 		// Note: business_context comes from either settings array OR separate option
 		// because the wizard saves to both locations for backward compatibility
 		$raw_info = array(
@@ -626,13 +539,11 @@ class SiteStaffr_REST_API {
 		$custom_greeting = isset( $saved_settings['custom_greeting'] ) ? $saved_settings['custom_greeting'] : '';
 		$custom_greeting_tone = isset( $saved_settings['custom_greeting_tone'] ) ? sanitize_key( $saved_settings['custom_greeting_tone'] ) : 'warm_neutral';
 
-		// Get widget settings for AI voice preference
 		$widget_settings = get_option( 'sitestaffr_widget_settings', array() );
 		$ai_voice = isset( $widget_settings['ai_voice'] ) ? $widget_settings['ai_voice'] : 'marin';
 
 		$user_custom_instructions = SiteStaffr_Business_Enrichment::get_user_custom_instructions();
 
-		// Business info object (for backward compatibility)
 		$business_info = array(
 			'name'        => SiteStaffr_Business_Enrichment::normalize_field( $enriched['business_name'] ),
 			'description' => $enriched['business_description'],
@@ -649,12 +560,8 @@ class SiteStaffr_REST_API {
 			'custom_instructions_user' => $user_custom_instructions,
 		);
 
-		// REMOVED: Prompt builder logic (WordPress.org cleanup - v0.13.35)
-		// Fragment system deprecated with Realtime API - prompts now handled entirely by middleware.
-		// SiteStaffr_Prompt_Builder is now a stub class that always returns false for is_fragment_system_enabled().
-		// All prompt construction happens in middleware for realtime voice API.
+		// Prompt building was removed (WordPress.org cleanup, v0.13.35); the middleware builds the prompt.
 
-		// Return ONLY business info (middleware builds prompt)
 		return rest_ensure_response( array(
 			'success'           => true,
 			'service_type'      => $service_type,
@@ -667,9 +574,6 @@ class SiteStaffr_REST_API {
 	 * Search knowledge chunks by embedding similarity.
 	 *
 	 * Supports hybrid search when query_text is provided.
-	 *
-	 * @param WP_REST_Request $request Request object.
-	 * @return WP_REST_Response
 	 */
 	public function knowledge_search( $request ) {
 		$params          = $request->get_json_params();
@@ -690,7 +594,6 @@ class SiteStaffr_REST_API {
 
 		$debug_passes = null;
 		if ( is_string( $query_text ) && strlen( trim( $query_text ) ) >= 2 ) {
-			// Sanitize: no control chars, cap length.
 			$clean_text = substr( sanitize_text_field( $query_text ), 0, 500 );
 			SiteStaffr_Knowledge_Manager::$last_debug_passes = null;
 			$chunks = SiteStaffr_Knowledge_Manager::search_hybrid( $query_embedding, $clean_text, $max_results, $post_id );
@@ -751,9 +654,6 @@ class SiteStaffr_REST_API {
 	 *
 	 * @since 0.11.88
 	 * @since 0.13.48 Added HMAC signature verification with backward compatibility.
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return bool|WP_Error True if valid, WP_Error if validation fails.
 	 */
 	public function validate_middleware_request( $request ) {
 		$auth_header = $request->get_header( 'authorization' );
@@ -772,7 +672,6 @@ class SiteStaffr_REST_API {
 			return $this->validate_hmac_signature( $request, $matches[1], $matches[2], $matches[3] );
 		}
 
-		// Legacy fallback: "Bearer SECRET_HASH" (deprecated)
 		if ( preg_match( '/^Bearer\s+(.+)$/i', $auth_header, $matches ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr REST API: DEPRECATED - Legacy Bearer auth used. Update middleware to use HMAC signing.' );
 			return $this->validate_legacy_bearer( $matches[1] );
@@ -793,20 +692,12 @@ class SiteStaffr_REST_API {
 	 * via body inclusion in HMAC calculation.
 	 *
 	 * @since 0.13.48
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @param string          $site_id Site URL from Authorization header.
-	 * @param string          $timestamp Unix timestamp from Authorization header.
-	 * @param string          $provided_signature HMAC signature from Authorization header.
-	 * @return bool|WP_Error True if valid, WP_Error if validation fails.
 	 */
 	private function validate_hmac_signature( $request, $site_id, $timestamp, $provided_signature ) {
-		// Load site registration class if not already loaded
 		if ( ! class_exists( 'SiteStaffr_Site_Registration' ) ) {
 			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-registration.php';
 		}
 
-		// Check if site is registered
 		if ( ! SiteStaffr_Site_Registration::is_registered() ) {
 			return new WP_Error(
 				'not_registered',
@@ -815,7 +706,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Validate site_id matches this site
 		$expected_site_id = sitestaffr_canonical_site_url();
 		if ( $site_id !== $expected_site_id ) {
 			SiteStaffr_Logger::legacy( sprintf(
@@ -873,13 +763,11 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Get request body (empty string for GET requests)
 		$request_body = $request->get_body();
 		if ( empty( $request_body ) ) {
 			$request_body = '';
 		}
 
-		// Calculate expected HMAC signature
 		// Format: HMAC-SHA256(site_id + timestamp + request_body, site_secret)
 		$message_to_sign = $site_id . $timestamp . $request_body;
 		$expected_signature = hash_hmac( 'sha256', $message_to_sign, $site_secret );
@@ -898,7 +786,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// HMAC signature is valid
 		return true;
 	}
 
@@ -910,17 +797,12 @@ class SiteStaffr_REST_API {
 	 *
 	 * @since 0.13.48
 	 * @deprecated Use HMAC signature verification instead.
-	 *
-	 * @param string $provided_token Bearer token from Authorization header.
-	 * @return bool|WP_Error True if valid, WP_Error if validation fails.
 	 */
 	private function validate_legacy_bearer( $provided_token ) {
-		// Load site registration class if not already loaded
 		if ( ! class_exists( 'SiteStaffr_Site_Registration' ) ) {
 			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-registration.php';
 		}
 
-		// Check if site is registered
 		if ( ! SiteStaffr_Site_Registration::is_registered() ) {
 			return new WP_Error(
 				'not_registered',
@@ -943,10 +825,8 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Calculate expected secret hash
 		$expected_hash = hash( 'sha256', $site_secret );
 
-		// Validate hash format (64 hex characters)
 		if ( ! preg_match( '/^[a-f0-9]{64}$/i', $provided_token ) ) {
 			return new WP_Error(
 				'invalid_hash_format',
@@ -970,7 +850,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Secret hash is valid
 		return true;
 	}
 
@@ -980,11 +859,6 @@ class SiteStaffr_REST_API {
 	 * Called by middleware when a WebRTC conversation starts.
 	 * Creates a call record with service_type='webrtc' and returns the call_id
 	 * for subsequent transcript saves.
-	 *
-	 * @since 0.12.23
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return WP_REST_Response|WP_Error Response with call_id, or error.
 	 */
 	public function create_webrtc_session( $request ) {
 		global $wpdb;
@@ -1023,7 +897,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Get and validate required parameters
 		$session_id = $request->get_param( 'session_id' );
 		$site_id    = $request->get_param( 'site_id' );
 
@@ -1043,7 +916,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Sanitize inputs
 		$session_id = sanitize_text_field( $session_id );
 		$site_id    = esc_url_raw( $site_id );
 
@@ -1058,7 +930,6 @@ class SiteStaffr_REST_API {
 		);
 
 		if ( $existing_call_id ) {
-			// Session already created, return existing call_id
 			return rest_ensure_response( array(
 				'success'    => true,
 				'call_id'    => (int) $existing_call_id,
@@ -1067,7 +938,6 @@ class SiteStaffr_REST_API {
 			) );
 		}
 
-		// Insert new call record
 		$result = $wpdb->insert(
 			$calls_table,
 			array(
@@ -1130,22 +1000,15 @@ class SiteStaffr_REST_API {
 	 *
 	 * Called by middleware for each conversation turn (can be called multiple times).
 	 * Stores transcript in sitestaffr_transcripts table linked to the call_id.
-	 *
-	 * @since 0.12.23
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return WP_REST_Response|WP_Error Response with transcript_id, or error.
 	 */
 	public function save_webrtc_transcript( $request ) {
 		global $wpdb;
 
-		// Get and validate required parameters
 		$session_id = $request->get_param( 'session_id' );
 		$speaker    = $request->get_param( 'speaker' );
 		$message    = $request->get_param( 'message' );
 		$timestamp  = $request->get_param( 'timestamp' );
 
-		// Validate required fields
 		if ( empty( $session_id ) ) {
 			return new WP_Error(
 				'missing_session_id',
@@ -1170,12 +1033,10 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Sanitize inputs
 		$session_id = sanitize_text_field( $session_id );
 		$speaker    = sanitize_text_field( $speaker );
 		$message    = sanitize_textarea_field( $message );
 
-		// Validate speaker value
 		if ( ! in_array( $speaker, array( 'caller', 'ai' ), true ) ) {
 			return new WP_Error(
 				'invalid_speaker',
@@ -1184,7 +1045,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Look up call_id from session_id
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 		$call_id = $wpdb->get_var(
 			$wpdb->prepare(
@@ -1201,18 +1061,15 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Parse timestamp (ISO 8601 format)
 		$mysql_timestamp = current_time( 'mysql' );
 		if ( ! empty( $timestamp ) ) {
 			$timestamp = sanitize_text_field( $timestamp );
-			// Convert ISO 8601 to MySQL format
 			$dt = date_create( $timestamp );
 			if ( $dt !== false ) {
 				$mysql_timestamp = $dt->format( 'Y-m-d H:i:s' );
 			}
 		}
 
-		// Insert transcript record
 		$transcripts_table = $wpdb->prefix . 'phoneease_transcripts';
 		$result = $wpdb->insert(
 			$transcripts_table,
@@ -1266,16 +1123,10 @@ class SiteStaffr_REST_API {
 	 *
 	 * Called by middleware when the conversation ends.
 	 * Updates call status to 'completed' and saves AI summary/followup.
-	 *
-	 * @since 0.12.23
-	 *
-	 * @param WP_REST_Request $request REST API request object.
-	 * @return WP_REST_Response|WP_Error Response with call_id, or error.
 	 */
 	public function end_webrtc_session( $request ) {
 		global $wpdb;
 
-		// Get and validate required parameters
 		$session_id = $request->get_param( 'session_id' );
 		$ai_summary = $request->get_param( 'ai_summary' );
 		$ai_followup = $request->get_param( 'ai_followup' );
@@ -1289,7 +1140,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Sanitize inputs
 		$session_id  = sanitize_text_field( $session_id );
 		$ai_summary  = ! empty( $ai_summary ) ? sanitize_textarea_field( $ai_summary ) : '';
 		$ai_followup = ! empty( $ai_followup ) ? sanitize_textarea_field( $ai_followup ) : '';
@@ -1297,7 +1147,6 @@ class SiteStaffr_REST_API {
 		$is_billable = ( $duration >= 30 ) ? 1 : 0;
 		$billable_minutes = ( 1 === $is_billable ) ? max( 1, (int) round( $duration / 60 ) ) : 0;
 
-		// Look up call_id from session_id
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 		$call_id = $wpdb->get_var(
 			$wpdb->prepare(
@@ -1314,7 +1163,6 @@ class SiteStaffr_REST_API {
 			);
 		}
 
-		// Update call record
 		$result = $wpdb->update(
 			$calls_table,
 			array(
@@ -1380,8 +1228,6 @@ class SiteStaffr_REST_API {
 	 * and heavy regex that trigger hosting WAF 503 errors.
 	 *
 	 * @since 1.7.8
-	 * @param WP_REST_Request $request Request object.
-	 * @return WP_REST_Response
 	 */
 	public function knowledge_prepare_sync( $request ) {
 		global $wpdb;
@@ -1427,7 +1273,6 @@ class SiteStaffr_REST_API {
 
 		$text = '';
 
-		// Source 1: post_content from DB (handles Gutenberg, page builders, shortcodes).
 		if ( intval( $meta->content_bytes ) > 0 ) {
 			$raw_content = $wpdb->get_var(
 				$wpdb->prepare(
@@ -1444,7 +1289,6 @@ class SiteStaffr_REST_API {
 			$text     = preg_replace( '/\s+/', ' ', $text );
 			$text     = trim( $text );
 
-			// Fallback: raw strip if apply_filters yielded nothing.
 			if ( strlen( $text ) < 10 ) {
 				$text = wp_strip_all_tags( $raw_content );
 				$text = preg_replace( '/\s+/', ' ', $text );
@@ -1482,7 +1326,6 @@ class SiteStaffr_REST_API {
 				$text = $this->extract_text_from_html( $html );
 				$fetch_debug['extracted_length'] = strlen( $text );
 
-				// If DOMDocument extraction failed, fall back to simple regex.
 				if ( strlen( $text ) < 10 ) {
 					$fallback = preg_replace( '/<(script|style|svg|iframe|noscript)[^>]*>.*?<\/\1>/is', '', $html );
 					$fallback = preg_replace( '/<[^>]+class=["\'][^"\']*\bsitestaffr[^"\']*["\'][^>]*>.*?<\/[a-z]+>/is', '', $fallback );
@@ -1510,7 +1353,6 @@ class SiteStaffr_REST_API {
 			return new \WP_REST_Response( array( 'success' => false, 'message' => 'No content to index.' ), 200 );
 		}
 
-		// Use heading-aware chunker (h2/h3 splitting, html_entity_decode, section prefixes).
 		$chunks = SiteStaffr_Content_Chunker::process_post( $post_id );
 
 		// Fallback: if Content_Chunker found nothing (e.g., content only available
@@ -1557,7 +1399,6 @@ class SiteStaffr_REST_API {
 			), 200 );
 		}
 
-		// Diagnostic mode: return results without having modified data.
 		if ( $is_diagnostic ) {
 			return new \WP_REST_Response( array(
 				'success'      => true,
@@ -1578,8 +1419,6 @@ class SiteStaffr_REST_API {
 	 * Mirrors SiteStaffr_Content_Chunker constants without loading that class.
 	 *
 	 * @since 1.7.10
-	 * @param string $text Clean plain text.
-	 * @return array Array of arrays with chunk_index and text keys.
 	 */
 	private function chunk_text_lightweight( $text ) {
 		$target_chars  = 1600; // 400 tokens * 4 chars/token.
@@ -1598,7 +1437,6 @@ class SiteStaffr_REST_API {
 		while ( $position < $text_length ) {
 			$end = min( $position + $target_chars, $text_length );
 
-			// Break at sentence boundary when possible.
 			if ( $end < $text_length ) {
 				$search_start = max( $end - 200, $position );
 				$segment      = substr( $text, $search_start, $end - $search_start );
@@ -1617,7 +1455,6 @@ class SiteStaffr_REST_API {
 				++$chunk_index;
 			}
 
-			// Reached end of text — all content covered.
 			if ( $end >= $text_length ) {
 				break;
 			}
@@ -1634,15 +1471,12 @@ class SiteStaffr_REST_API {
 	 * isolates main content area. Works with any theme or page builder.
 	 *
 	 * @since 1.7.22
-	 * @param string $html Full page HTML.
-	 * @return string Clean text content.
 	 */
 	private function extract_text_from_html( $html ) {
 		$doc = new \DOMDocument();
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- DOMDocument warns on malformed HTML.
 		@$doc->loadHTML( mb_convert_encoding( $html, 'HTML-ENTITIES', 'UTF-8' ), LIBXML_NOERROR | LIBXML_NOWARNING );
 
-		// Phase 1: Remove elements that never contain readable text.
 		$remove_tags = array( 'script', 'style', 'svg', 'iframe', 'noscript' );
 		foreach ( $remove_tags as $tag ) {
 			$elements = $doc->getElementsByTagName( $tag );
@@ -1651,7 +1485,6 @@ class SiteStaffr_REST_API {
 			}
 		}
 
-		// Phase 2: Remove SiteStaffr-specific elements only.
 		$xpath = new \DOMXPath( $doc );
 		$nodes = $xpath->query( "//*[contains(@class, 'sitestaffr')]" );
 		foreach ( $nodes as $node ) {
@@ -1660,7 +1493,6 @@ class SiteStaffr_REST_API {
 			}
 		}
 
-		// Phase 3: Try to isolate main content area.
 		$content_selectors = array(
 			'//main',
 			'//article',
@@ -1706,8 +1538,6 @@ class SiteStaffr_REST_API {
 	 * One outbound HTTP call per request — stays under WAF thresholds.
 	 *
 	 * @since 1.7.8
-	 * @param WP_REST_Request $request Request object.
-	 * @return WP_REST_Response
 	 */
 	public function knowledge_embed_chunk( $request ) {
 		$post_id     = absint( $request->get_param( 'post_id' ) );
@@ -1728,7 +1558,6 @@ class SiteStaffr_REST_API {
 		$post_title = $sync_data['post_title'];
 		$post_type  = $sync_data['post_type'];
 
-		// Send single chunk to middleware for embedding.
 		$response = $this->call_middleware_embed( array(
 			'chunks' => array(
 				array(
@@ -1753,7 +1582,6 @@ class SiteStaffr_REST_API {
 			SiteStaffr_Knowledge_Manager::delete_post_chunks( $post_id );
 		}
 
-		// Save single chunk to DB.
 		$chunk_title = isset( $response['embeddings'][0]['title'] ) ? $response['embeddings'][0]['title'] : null;
 		$saved = SiteStaffr_Knowledge_Manager::insert_chunk( $post_id, array(
 			'post_title'  => $post_title,
@@ -1768,7 +1596,6 @@ class SiteStaffr_REST_API {
 			return new \WP_REST_Response( array( 'success' => false, 'message' => 'Failed to save chunk.' ), 500 );
 		}
 
-		// Update sync timestamp and cleanup transient on last chunk.
 		if ( $is_last ) {
 			update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
 			// Records what was actually indexed, so an edit made inside a page builder
@@ -1837,7 +1664,6 @@ class SiteStaffr_REST_API {
 	 * Return ranked auto-sync candidates for wizard description generation.
 	 *
 	 * @since 1.14.0
-	 * @return WP_REST_Response
 	 */
 	public function knowledge_auto_sync_candidates() {
 		try {
@@ -1890,7 +1716,6 @@ class SiteStaffr_REST_API {
 		$post_title = $sync_data['post_title'];
 		$post_type  = $sync_data['post_type'];
 
-		// Build batch payload for middleware.
 		$mw_chunks = array();
 		foreach ( $chunk_indices as $idx ) {
 			$idx = absint( $idx );
@@ -1912,7 +1737,6 @@ class SiteStaffr_REST_API {
 		// auto-sync where we only need chunk text for description generation).
 		$text_only = (bool) $request->get_param( 'text_only' );
 
-		// Delete old chunks before inserting the first batch.
 		$min_index = min( array_map( 'absint', $chunk_indices ) );
 		if ( 0 === $min_index ) {
 			SiteStaffr_Knowledge_Manager::delete_post_chunks( $post_id );
@@ -1921,7 +1745,6 @@ class SiteStaffr_REST_API {
 		$saved_count = 0;
 
 		if ( $text_only ) {
-			// Store chunk text directly — no embedding vectors.
 			foreach ( $mw_chunks as $chunk ) {
 				$ci = isset( $chunk['chunk_index'] ) ? absint( $chunk['chunk_index'] ) : null;
 				if ( null === $ci || ! isset( $sync_data['chunks'][ $ci ] ) ) {
@@ -1949,7 +1772,6 @@ class SiteStaffr_REST_API {
 				return new \WP_REST_Response( array( 'success' => false, 'message' => 'No embeddings returned.' ), 502 );
 			}
 
-			// Save each embedding to DB.
 			foreach ( $response['embeddings'] as $emb ) {
 				if ( empty( $emb['vector'] ) ) {
 					continue;
@@ -1987,8 +1809,6 @@ class SiteStaffr_REST_API {
 	 * Call middleware embed endpoint with HMAC signing.
 	 *
 	 * @since 1.7.8
-	 * @param array $payload Request body.
-	 * @return array|WP_Error Response data or error.
 	 */
 	/**
 	 * Ask the middleware for a page card's summary and embedding.
@@ -2066,15 +1886,12 @@ class SiteStaffr_REST_API {
  * surfaced verbatim in AI responses.
  *
  * @since  1.22.17
- * @param  string $text Input text.
- * @return string       Text with phones and emails replaced by "our team".
  */
 function sitestaffr_redact_contact_info( $text ) {
 	if ( ! is_string( $text ) || '' === $text ) {
 		return $text;
 	}
 
-	// Email addresses.
 	$text = preg_replace( '/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/u', 'our team', $text );
 
 	// Phone: whole number in outer parens, e.g. (555-555-0142).

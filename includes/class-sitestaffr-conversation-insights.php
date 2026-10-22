@@ -42,6 +42,8 @@ class SiteStaffr_Conversation_Insights {
 	const MAX_TOPIC_CHARS    = 80;
 	const MAX_QUESTION_CHARS = 200;
 	const MAX_QUESTIONS      = 3;
+	/** Each business fact sent to the middleware, which caps them at 300 too. */
+	const MAX_FACT_CHARS = 300;
 
 	const KNOWN_TOPICS_LIMIT    = 40;
 	const KNOWN_QUESTIONS_LIMIT = 40;
@@ -138,6 +140,42 @@ class SiteStaffr_Conversation_Insights {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * The business facts the agent has, for the insights call: name, website, phone and hours.
+	 *
+	 * Pure. Each is a plain string or left out. The name falls back to the site title, which is
+	 * what the agent introduces itself with when Settings has no business name. Hours that are not
+	 * a string, or are one of the known corrupt values, are left out, as in the recap.
+	 *
+	 * @param mixed  $settings      The sitestaffr_settings option.
+	 * @param string $fallback_name The site title.
+	 * @param string $website       The site's address (sitestaffr_canonical_site_url()).
+	 * @return array<string,string>
+	 */
+	public static function business_facts( $settings, $fallback_name, $website ) {
+		$settings = is_array( $settings ) ? $settings : array();
+		$pick     = function ( $key ) use ( $settings ) {
+			return isset( $settings[ $key ] ) && is_string( $settings[ $key ] ) ? self::clean_text( $settings[ $key ], self::MAX_FACT_CHARS ) : '';
+		};
+
+		$name = $pick( 'business_name' );
+		if ( '' === $name ) {
+			$name = self::clean_text( $fallback_name, self::MAX_FACT_CHARS );
+		}
+		$hours = $pick( 'business_hours' );
+		if ( in_array( strtolower( $hours ), array( 'minutes seconds', 'minutes', 'seconds' ), true ) ) {
+			$hours = '';
+		}
+
+		$facts = array(
+			'name'    => $name,
+			'website' => self::clean_text( $website, self::MAX_FACT_CHARS ),
+			'phone'   => $pick( 'business_phone' ),
+			'hours'   => $hours,
+		);
+		return array_filter( $facts, 'strlen' );
 	}
 
 	/**
@@ -278,6 +316,12 @@ class SiteStaffr_Conversation_Insights {
 		if ( '' !== $visitor_name ) {
 			$body['visitor_name'] = $visitor_name;
 		}
+		// What the agent already knows about the business, so the reader never lists it as a
+		// question the agent could not answer (#473). An older middleware ignores the field.
+		$facts = self::business_facts( get_option( 'sitestaffr_settings', array() ), get_bloginfo( 'name' ), sitestaffr_canonical_site_url() );
+		if ( ! empty( $facts ) ) {
+			$body['business_facts'] = $facts;
+		}
 
 		$generator = new SiteStaffr_AI_Summary_Generator();
 		$response  = wp_remote_post(
@@ -363,6 +407,7 @@ class SiteStaffr_Conversation_Insights {
 	/**
 	 * Distinct questions already collected, so the model words a repeat the same way.
 	 * A question the owner has already answered is left out, unless it was asked again afterwards.
+	 * One the owner marked "Not needed" is always left out.
 	 *
 	 * @param int $call_id Conversation being analyzed (excluded).
 	 * @return string[]
@@ -386,6 +431,7 @@ class SiteStaffr_Conversation_Insights {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 
 		$resolved  = SiteStaffr_Coaching::resolved();
+		$dismissed = SiteStaffr_Coaching::dismissed();
 		$questions = array();
 		$seen      = array();
 		foreach ( $rows as $row ) {
@@ -405,6 +451,9 @@ class SiteStaffr_Conversation_Insights {
 					continue;
 				}
 				$seen[ $key ] = true;
+				if ( isset( $dismissed[ $key ] ) ) {
+					continue;
+				}
 				if ( isset( $resolved[ $key ] ) && $resolved[ $key ] >= $asked_ts ) {
 					continue;
 				}

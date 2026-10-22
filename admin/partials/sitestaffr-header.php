@@ -12,7 +12,8 @@
  * and drops low again.
  *
  * Usage: set $sitestaffr_page_title (and optionally $sitestaffr_page_intro, one sentence) before
- * including this partial. A page that renders its own title passes no title. The setup wizard
+ * including this partial; $sitestaffr_page_action_url and $sitestaffr_page_action_label add a button at
+ * the right of the title row. A page that renders its own title passes no title. The setup wizard
  * sets $sitestaffr_header_minimal for the logo alone.
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
@@ -32,6 +33,9 @@ if ( ! defined( 'WPINC' ) ) {
 // Page title and one-line intro passed by the including view; both optional.
 $sitestaffr_page_title = isset( $sitestaffr_page_title ) ? $sitestaffr_page_title : '';
 $sitestaffr_page_intro = isset( $sitestaffr_page_intro ) ? $sitestaffr_page_intro : '';
+// Optional button at the right of the title row (the Conversations list's export).
+$sitestaffr_page_action_url   = isset( $sitestaffr_page_action_url ) ? $sitestaffr_page_action_url : '';
+$sitestaffr_page_action_label = isset( $sitestaffr_page_action_label ) ? $sitestaffr_page_action_label : '';
 $header_minimal        = ! empty( $sitestaffr_header_minimal );
 
 $header_cache = class_exists( 'SiteStaffr_Billing_State' ) ? SiteStaffr_Billing_State::get_cache() : array();
@@ -78,7 +82,7 @@ if ( ! $header_minimal ) {
 	$header_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab highlight.
 	$header_act  = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab highlight.
 	// The Conversations list and a single conversation are also served under page=sitestaffr.
-	if ( 'sitestaffr' === $header_page && ( 'view' === $header_act || in_array( $header_view, array( 'all', 'leads', 'waiting', 'trash', 'banned' ), true ) ) ) {
+	if ( 'sitestaffr' === $header_page && ( 'view' === $header_act || in_array( $header_view, array( 'all', 'leads', 'waiting', 'followed', 'trash', 'banned' ), true ) ) ) {
 		$header_page = 'sitestaffr-view-calls';
 	}
 	// People waiting, the same number as the Dashboard's "N people are waiting" banner (one
@@ -203,43 +207,55 @@ if ( ! $_pe_suppress_alert && ! $_pe_is_free && class_exists( 'SiteStaffr_Usage_
 	$_pe_tq      = $_pe_iq + (int) $_pe_balance['purchased'];
 	$_pe_pct     = ( $_pe_tq > 0 ) ? ( $_pe_total_minutes / $_pe_tq ) * 100 : 0;
 
-	// Determine alert level.
+	// Determine alert level. Minutes are voice only, so the alerts say "voice minutes" (they
+	// used to say "AI" minutes): text chat never spends them and keeps answering at zero.
 	if ( $_pe_pct < 5 || $_pe_total_minutes < 2 ) {
 		$_pe_alert_level = 'critical';
 		if ( $_pe_total_minutes <= 0 ) {
+			// One calm notice (Usage & Billing round 1, mockup 1): it says when voice comes back,
+			// and on the Usage page it replaces the second, core-styled notice that said the same.
+			$_pe_alert_level       = 'exhausted';
 			$_pe_alert_dismiss_key = 'exhausted';
-			$_pe_alert_title = __( 'Voice minutes used up', 'sitestaffr' );
-			$_pe_alert_message = __( 'Voice is off until you have minutes again. Visitors still get text chat. Add minutes or upgrade your plan to turn voice back on.', 'sitestaffr' );
+			$_pe_alert_title       = __( 'Voice minutes used up.', 'sitestaffr' );
+			$_pe_reset_ts          = ! empty( $_pe_bcache['subscription_current_period_end'] ) ? strtotime( $_pe_bcache['subscription_current_period_end'] ) : false;
+			$_pe_alert_message     = ( $_pe_reset_ts && $_pe_reset_ts > time() && 'trial' !== $_pe_plan )
+				? sprintf(
+					/* translators: %s: the day the plan's voice minutes reset, like "November 1". */
+					__( 'Voice is off until you add minutes or they reset %s. Text chat is still answering.', 'sitestaffr' ),
+					wp_date( 'F j', $_pe_reset_ts, new DateTimeZone( 'America/New_York' ) )
+				)
+				: __( 'Voice is off until you add minutes. Text chat is still answering.', 'sitestaffr' );
+			$_pe_alert_button_text = __( 'Add voice minutes', 'sitestaffr' );
 		} else {
 			$_pe_alert_dismiss_key = 'critical';
-			$_pe_alert_title = __( 'Almost out of AI minutes', 'sitestaffr' );
+			$_pe_alert_title = __( 'Almost out of voice minutes', 'sitestaffr' );
 			$_pe_alert_message = sprintf(
 				// translators: %1$d: remaining minutes, %2$d: total quota, %3$d: percentage remaining.
-				__( 'Only %1$d of %2$d AI minutes left (%3$d%%). Voice conversations pause when the balance reaches zero.', 'sitestaffr' ),
+				__( 'Only %1$d of %2$d voice minutes left (%3$d%%). Voice conversations pause when the balance reaches zero. Text chat keeps answering.', 'sitestaffr' ),
 				$_pe_total_minutes, $_pe_tq, round( $_pe_pct )
 			);
+			$_pe_alert_button_text = __( 'Add voice minutes', 'sitestaffr' );
 		}
-		$_pe_alert_button_text = __( 'Purchase AI Minutes', 'sitestaffr' );
 	} elseif ( $_pe_pct < 15 || $_pe_total_minutes < 5 ) {
 		$_pe_alert_level = 'low';
 		$_pe_alert_dismiss_key = 'low';
-		$_pe_alert_title = __( 'Low minute balance', 'sitestaffr' );
+		$_pe_alert_title = __( 'Voice minutes running low', 'sitestaffr' );
 		$_pe_alert_message = sprintf(
 			// translators: %1$d: remaining minutes, %2$d: total quota, %3$d: percentage remaining.
-			__( 'Only %1$d of %2$d AI minutes remaining (%3$d%%). Voice conversations pause if your balance runs out.', 'sitestaffr' ),
+			__( 'Only %1$d of %2$d voice minutes left (%3$d%%). Voice conversations pause if they run out. Text chat keeps answering.', 'sitestaffr' ),
 			$_pe_total_minutes, $_pe_tq, round( $_pe_pct )
 		);
-		$_pe_alert_button_text = __( 'Purchase More AI Minutes', 'sitestaffr' );
+		$_pe_alert_button_text = __( 'Add voice minutes', 'sitestaffr' );
 	} elseif ( $_pe_pct < 25 || $_pe_total_minutes < 15 ) {
 		$_pe_alert_level = 'warning';
 		$_pe_alert_dismiss_key = 'warning';
-		$_pe_alert_title = __( 'Approaching Low Balance', 'sitestaffr' );
+		$_pe_alert_title = __( 'Voice minutes getting low', 'sitestaffr' );
 		$_pe_alert_message = sprintf(
 			// translators: %1$d: remaining minutes, %2$d: total quota, %3$d: percentage remaining.
-			__( 'You have %1$d of %2$d AI minutes remaining (%3$d%%). Consider purchasing more to avoid interruption.', 'sitestaffr' ),
+			__( 'You have %1$d of %2$d voice minutes left (%3$d%%). Add more to keep voice answering.', 'sitestaffr' ),
 			$_pe_total_minutes, $_pe_tq, round( $_pe_pct )
 		);
-		$_pe_alert_button_text = __( 'Purchase AI Minutes', 'sitestaffr' );
+		$_pe_alert_button_text = __( 'Add voice minutes', 'sitestaffr' );
 	}
 
 	$_pe_show_upgrade_cta = ( 'critical' === $_pe_alert_level )
@@ -325,6 +341,9 @@ if ( $_pe_show_global_alert ) : ?>
 			<p class="sitestaffr-page-intro"><?php echo esc_html( $sitestaffr_page_intro ); ?></p>
 		<?php endif; ?>
 	</div>
+	<?php if ( '' !== $sitestaffr_page_action_url && '' !== $sitestaffr_page_action_label ) : ?>
+		<a class="button" href="<?php echo esc_url( $sitestaffr_page_action_url ); ?>"><?php echo esc_html( $sitestaffr_page_action_label ); ?></a>
+	<?php endif; ?>
 </div>
 <?php endif; ?>
 <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>

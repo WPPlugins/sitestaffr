@@ -97,6 +97,33 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
+     * AJAX: the owner marked a Dashboard coaching question "Not needed" (#473).
+     *
+     * It leaves the coaching list for good, even if visitors ask it again. Only the question's key
+     * (letters, numbers and spaces) is stored.
+     *
+     * @return void
+     */
+    public function ajax_dismiss_coaching_question() {
+        if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
+            wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Permission denied.', 'sitestaffr' ) ) );
+            return;
+        }
+
+        $question = isset( $_POST['question'] ) && is_string( $_POST['question'] ) ? wp_unslash( $_POST['question'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- dismiss() reduces it to a question_key of letters, numbers and spaces.
+        if ( ! SiteStaffr_Coaching::dismiss( $question ) ) {
+            wp_send_json_error( array( 'message' => __( 'That question could not be found.', 'sitestaffr' ) ) );
+            return;
+        }
+        wp_send_json_success();
+    }
+
+    /**
      * Format a site-local MySQL datetime as an Eastern Time date for display.
      *
      * @param string       $datetime   Site-local MySQL datetime string.

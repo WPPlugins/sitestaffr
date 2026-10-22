@@ -26,13 +26,7 @@ class SiteStaffr_Dashboard_Print {
 	/** More bars than this and the day totals above them print smaller. */
 	const DENSE_BARS = 12;
 
-	/**
-	 * The printable report for a period. admin-post.php sits under admin_url(),
-	 * so the print frame is same-origin with the Dashboard on every site.
-	 *
-	 * @param string $period week|month|all.
-	 * @return string
-	 */
+	/** admin-post.php sits under admin_url(), so the print frame is same-origin with the Dashboard on every site. */
 	public static function page_url( $period ) {
 		return add_query_arg(
 			array(
@@ -43,12 +37,7 @@ class SiteStaffr_Dashboard_Print {
 		);
 	}
 
-	/**
-	 * admin_post_{action}: logged-in only (there is no nopriv hook), and only for
-	 * the people who can open the Dashboard.
-	 *
-	 * @return void
-	 */
+	/** admin_post_{action}: logged-in only (there is no nopriv hook). */
 	public static function render() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die(
@@ -69,14 +58,10 @@ class SiteStaffr_Dashboard_Print {
 	}
 
 	/**
-	 * Date formats for the period line, so it states real dates ("to today"
-	 * means nothing once the sheet is a week old). The year appears once, at
-	 * the end, unless the period started in an earlier year. A period that
-	 * began today is one date.
+	 * Real dates for the period line ("to today" means nothing once the sheet is a
+	 * week old). The year appears once, at the end, unless the period started in an
+	 * earlier year; a period that began today is one date.
 	 *
-	 * @param string            $period    week|month|all.
-	 * @param DateTimeImmutable $start     Period start, local.
-	 * @param DateTimeImmutable $now       Now, local.
 	 * @return array{start: string|null, end: string}
 	 */
 	public static function range_formats( $period, DateTimeImmutable $start, DateTimeImmutable $now ) {
@@ -91,23 +76,11 @@ class SiteStaffr_Dashboard_Print {
 		);
 	}
 
-	/**
-	 * Whether the chart has too many bars for full-size day totals above them.
-	 *
-	 * @param int $bars Bar count.
-	 * @return bool
-	 */
 	public static function dense_chart( $bars ) {
 		return (int) $bars > self::DENSE_BARS;
 	}
 
-	/**
-	 * The site address under the period: host (and port), plus the path of a
-	 * subsite, without the scheme, "www." or a trailing slash.
-	 *
-	 * @param string $url Home URL.
-	 * @return string
-	 */
+	/** Host (and port) plus a subsite's path, without the scheme, "www." or a trailing slash. */
 	public static function site_address( $url ) {
 		$parts = parse_url( (string) $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- plain-PHP testable; same result for a full URL.
 		if ( empty( $parts['host'] ) ) {
@@ -119,12 +92,7 @@ class SiteStaffr_Dashboard_Print {
 		return $host . $port . $path;
 	}
 
-	/**
-	 * Icon for an Attendance warning on paper: the book for knowledge, else an alert.
-	 *
-	 * @param string $dashicon The Dashboard row's dashicon class.
-	 * @return string book|alert
-	 */
+	/** Icon for an Attendance warning on paper: the book for knowledge, else an alert. */
 	public static function warning_icon( $dashicon ) {
 		return 'dashicons-book' === $dashicon ? 'book' : 'alert';
 	}

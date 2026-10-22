@@ -5,9 +5,9 @@
  * Reuses the transcript-viewer shell classes (sitestaffr-tv-*) for a consistent
  * branded look, with leads-specific table styling in sitestaffr-leads-viewer.css.
  *
- * Expects (from SiteStaffr_Leads::maybe_render_leads_page):
+ * Expects (from SiteStaffr_Leads_Page::render_table):
  *   $leads, $business_name, $logo_url, $csv_url, $cycle_label,
- *   $prev_cycle_url, $next_cycle_url, $leads_diag
+ *   $prev_cycle_url, $next_cycle_url, $leads_diag, $people_url
  *
  * @package SiteStaffr
  */
@@ -40,7 +40,11 @@ $sitestaffr_page_title = ! empty( $business_name )
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<meta name="robots" content="noindex, nofollow">
 	<title><?php echo esc_html( $sitestaffr_page_title ); ?></title>
-	<?php wp_head(); ?>
+	<?php
+	// Only this page's own styles: the site's head and footer hooks would run its analytics and
+	// session-replay scripts here, and they read the token in the address (plugin #445).
+	wp_print_styles( array( 'sitestaffr-leads-viewer' ) );
+	?>
 </head>
 <body class="sitestaffr-leads-page">
 
@@ -73,6 +77,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 		<div class="sitestaffr-tv-card">
 			<div class="sitestaffr-tv-card-header">
 				<h2><?php echo esc_html__( 'Qualified Leads', 'sitestaffr' ); ?></h2>
+				<a class="sitestaffr-leads-back" href="<?php echo esc_url( $people_url ); ?>">&larr; <?php echo esc_html__( 'People waiting', 'sitestaffr' ); ?></a>
 			</div>
 			<div class="sitestaffr-tv-card-body">
 				<div class="sitestaffr-leads-cyclenav">
@@ -185,6 +190,6 @@ $sitestaffr_page_title = ! empty( $business_name )
 			</div>
 		</div>
 	</div>
-	<?php wp_footer(); ?>
+	<?php wp_print_scripts( array( 'sitestaffr-leads-viewer' ) ); ?>
 </body>
 </html>

@@ -74,6 +74,9 @@ class SiteStaffr_Admin {
     const BUSINESS_SUMMARY_MAX_LENGTH = 2000;
     const BUSINESS_PROFILE_BODY_MAX_LENGTH = 15000;
     const CUSTOM_GREETING_MAX_LENGTH = 250;
+    // Characters per custom instruction (was 200 until #494). Ten of these joined stay under
+    // the middleware's 8,000-character cap on custom_instructions_user.
+    const CUSTOM_INSTRUCTION_MAX_LENGTH = 500;
 
     /**
      * User meta set when an owner closes the "voice minutes used up" notice. Cleared
@@ -172,7 +175,7 @@ class SiteStaffr_Admin {
     /**
      * Fix admin menu highlighting for pages routed through the Dashboard slug.
      *
-     * When viewing Conversations (view=all) or Conversation Details (action=view),
+     * When viewing Conversations (any view) or Conversation Details (action=view),
      * the URL uses ?page=sitestaffr which causes WordPress to highlight "Dashboard"
      * instead of "Conversations" in the admin nav. This filter corrects that.
      *
@@ -190,7 +193,7 @@ class SiteStaffr_Admin {
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only menu highlighting state.
             $action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
 
-            if ( 'all' === $view || 'view' === $action ) {
+            if ( in_array( $view, array( 'all', 'leads', 'waiting', 'followed', 'trash', 'banned' ), true ) || 'view' === $action ) {
                 $submenu_file = 'sitestaffr-view-calls';
                 $parent_file  = 'sitestaffr';
             }
@@ -425,6 +428,16 @@ class SiteStaffr_Admin {
      * @return string
      */
     public function get_current_plan_key() {
+        return self::current_plan_key();
+    }
+
+    /**
+     * The current plan key, for callers with no admin instance (the chat and voice paths).
+     *
+     * @since 1.62.0
+     * @return string
+     */
+    public static function current_plan_key() {
         $plan_key = '';
 
         if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
@@ -475,14 +488,17 @@ class SiteStaffr_Admin {
     /**
      * Maximum custom instructions per billing plan.
      *
+     * The trial gets Pro's allowance so an owner can try steering the agent before paying.
+     * Free, and any key not listed, gets none (#494, Mario 2026-10-20).
+     *
      * @since 1.20.0
      * @var array<string, int>
      */
     private static $custom_instructions_plan_map = array(
-        'trial'    => 0,
-        'starter'  => 0,
-        'business' => 2,
-        'pro'      => 5,
+        'trial'    => 10,
+        'starter'  => 2,
+        'business' => 5,
+        'pro'      => 10,
     );
 
     /**
@@ -636,6 +652,70 @@ class SiteStaffr_Admin {
             return self::$custom_instructions_plan_map[ $plan_key ];
         }
         return 0;
+    }
+
+    /**
+     * How many custom instructions this site's plan allows right now.
+     *
+     * Free is read from the subscription status, not the plan name: a trial that runs out
+     * becomes Free while the cached name can still say trial.
+     *
+     * @since 1.62.0
+     * @return int
+     */
+    public static function current_custom_instructions_limit() {
+        if ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan() ) {
+            return 0;
+        }
+        return self::get_custom_instructions_limit( self::current_plan_key() );
+    }
+
+    /**
+     * "Your plan includes N instructions." — the hint on a full editor's Add button.
+     *
+     * @since 1.62.0
+     * @param int $limit The plan allowance.
+     * @return string
+     */
+    public static function custom_instructions_plan_includes( $limit ) {
+        return sprintf(
+            /* translators: %d: custom instructions the plan includes */
+            _n( 'Your plan includes %d instruction.', 'Your plan includes %d instructions.', (int) $limit, 'sitestaffr' ),
+            (int) $limit
+        );
+    }
+
+    /**
+     * Fit a stored instruction list to a plan allowance without losing any of it.
+     *
+     * A smaller plan (trial ending, a downgrade) never deletes what the owner wrote: the first
+     * $limit switched-on instructions stay active and the rest come back switched off, marked
+     * `over_limit` so the editor can say why. The marker is for display; it is never stored.
+     *
+     * @since 1.62.0
+     * @param array $list  Stored instructions ({ id, text, enabled }).
+     * @param int   $limit The plan allowance.
+     * @return array
+     */
+    public static function cap_custom_instructions( $list, $limit ) {
+        $out    = array();
+        $active = 0;
+        foreach ( (array) $list as $item ) {
+            if ( ! is_array( $item ) ) {
+                continue;
+            }
+            unset( $item['over_limit'] );
+            if ( ! empty( $item['enabled'] ) ) {
+                if ( $active < (int) $limit ) {
+                    $active++;
+                } else {
+                    $item['enabled']    = false;
+                    $item['over_limit'] = true;
+                }
+            }
+            $out[] = $item;
+        }
+        return $out;
     }
 
     /**
@@ -919,9 +999,6 @@ class SiteStaffr_Admin {
             add_action( 'wp_ajax_sitestaffr_debug_auto_sync', array( $this, 'ajax_debug_auto_sync_candidates' ) );
         }
 
-        // Usage & Billing channel filters (AJAX fragment refresh).
-        add_action( 'wp_ajax_sitestaffr_filter_usage_data', array( $this, 'ajax_filter_usage_data' ) );
-
         // Widget Settings per-section AJAX save.
         add_action( 'wp_ajax_sitestaffr_save_widget_section', array( $this, 'ajax_save_widget_section' ) );
         add_action( 'wp_ajax_sitestaffr_manage_button', array( $this, 'ajax_manage_button' ) );
@@ -968,6 +1045,7 @@ class SiteStaffr_Admin {
         // Knowledge sync AJAX handlers (AI Knowledge page).
         add_action( 'wp_ajax_sitestaffr_knowledge_get_content_list', array( $this, 'ajax_knowledge_get_content_list' ) );
         add_action( 'wp_ajax_sitestaffr_dismiss_coverage_nudge', array( $this, 'ajax_dismiss_coverage_nudge' ) );
+        add_action( 'wp_ajax_sitestaffr_dismiss_coaching_question', array( $this, 'ajax_dismiss_coaching_question' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_prepare_sync', array( $this, 'ajax_knowledge_prepare_sync' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_embed_chunk', array( $this, 'ajax_knowledge_embed_chunk' ) );
         add_action( 'wp_ajax_sitestaffr_knowledge_remove_post', array( $this, 'ajax_knowledge_remove_post' ) );
@@ -1182,11 +1260,25 @@ class SiteStaffr_Admin {
         if ( $hook === 'sitestaffr_page_sitestaffr-usage' ||
              ( $screen && $screen->id === 'sitestaffr_page_sitestaffr-usage' ) ||
              'sitestaffr-usage' === $request_page_slug ) {
+            // The voice minutes block is the Dashboard's own (plugin #483), so its styles come too.
+            wp_enqueue_style(
+                $this->plugin_name . '-fonts',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-fonts.css',
+                array(),
+                self::asset_version( 'admin/css/sitestaffr-fonts.css' )
+            );
+            wp_enqueue_style(
+                $this->plugin_name . '-dashboard-report',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-dashboard-report.css',
+                array( $this->plugin_name . '-global', $this->plugin_name . '-fonts' ),
+                self::asset_version( 'admin/css/sitestaffr-dashboard-report.css' ),
+                'all'
+            );
             $usage_css_url = SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-usage-dashboard.css';
             wp_enqueue_style(
                 $this->plugin_name . '-usage-dashboard',
                 $usage_css_url,
-                array( $this->plugin_name . '-global' ),
+                array( $this->plugin_name . '-global', $this->plugin_name . '-dashboard-report' ),
                 self::asset_version( 'admin/css/sitestaffr-usage-dashboard.css' ),
                 'all'
             );
@@ -1391,7 +1483,7 @@ class SiteStaffr_Admin {
                     'learnedFromPages'        => __( 'Below is the short summary it keeps in mind at all times. The full text of those %d pages is stored too — your agent searches it whenever a visitor asks something specific. Review it any time under My AI Agent → Knowledge.', 'sitestaffr' ),
                     'selectHours'             => __( 'Please select your business hours before continuing.', 'sitestaffr' ),
                     'addDescription'          => __( 'Please add a business description before continuing.', 'sitestaffr' ),
-                    'generateDescription'     => __( 'Please generate a business description before continuing. Use the Scan My Website button above.', 'sitestaffr' ),
+                    'generateDescription'     => __( 'Please generate a business description before continuing. Use the Generate button above.', 'sitestaffr' ),
                     'saveEnhancementError'    => __( 'Error saving enhancement data. Please try again.', 'sitestaffr' ),
                     'open'                    => __( 'Open', 'sitestaffr' ),
                     'closed'                  => __( 'Closed', 'sitestaffr' ),
@@ -1479,7 +1571,7 @@ class SiteStaffr_Admin {
                     'banFailed'        => __( 'Failed to ban IP address.', 'sitestaffr' ),
                     'banFailedRetry'   => __( 'Failed to ban IP address. Please try again.', 'sitestaffr' ),
                     'banned'           => __( 'Banned', 'sitestaffr' ),
-                    'confirmDelete'    => __( 'Move this conversation to the trash? You can restore it from the Trash tab.', 'sitestaffr' ),
+                    'confirmDelete'    => __( 'Move this conversation to the trash? You can restore it from Trash.', 'sitestaffr' ),
                     'deleteFailed'     => __( 'Failed to delete conversation.', 'sitestaffr' ),
                     'deleteFailedRetry' => __( 'Failed to delete conversation. Please try again.', 'sitestaffr' ),
                     'submitReport'     => __( 'Submit Report', 'sitestaffr' ),
@@ -1597,6 +1689,7 @@ class SiteStaffr_Admin {
                         'failed'         => __( 'That did not work.', 'sitestaffr' ),
                         'off_everywhere' => __( 'off everywhere', 'sitestaffr' ),
                         'ci_delete_confirm' => __( 'Delete this instruction? It is removed from every button that inherits it.', 'sitestaffr' ),
+                        'ci_plan_includes'  => self::custom_instructions_plan_includes( self::current_custom_instructions_limit() ),
                         // Guided Forms.
                         'form_new'         => __( 'Build a new form…', 'sitestaffr' ),
                         'form_no_fields'   => __( 'No questions yet. Add one and the agent starts asking for it. No instructions needed.', 'sitestaffr' ),
@@ -1626,7 +1719,8 @@ class SiteStaffr_Admin {
                     // The business instructions are edited in a dialog on this screen, through the
                     // My AI Agent endpoints — hence that screen's nonce and plan allowance.
                     'agent_nonce'         => wp_create_nonce( 'sitestaffr_agent_nonce' ),
-                    'ci_limit'            => self::get_custom_instructions_limit( $this->get_current_plan_key() ),
+                    'ci_limit'            => self::current_custom_instructions_limit(),
+                    'ci_max_length'       => self::CUSTOM_INSTRUCTION_MAX_LENGTH,
                     'sitestaffr_icon_svg' => file_get_contents( SITESTAFFR_PLUGIN_DIR . 'assets/images/sitestaffr-icon.svg' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local plugin asset
                     'plan_name'           => class_exists( 'SiteStaffr_Billing_State' ) ? sanitize_key( isset( SiteStaffr_Billing_State::get_cache()['plan_name'] ) ? SiteStaffr_Billing_State::get_cache()['plan_name'] : 'starter' ) : 'starter',
                 )
@@ -1778,7 +1872,6 @@ class SiteStaffr_Admin {
                 'sitestaffrUsageDashboard',
                 array(
                     'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
-                    'nonce'        => wp_create_nonce( 'sitestaffr_usage_filter_nonce' ),
                     'upgradeNonce' => wp_create_nonce( 'sitestaffr_billing_upgrade' ),
                     'cycleOffset'  => $request_cycle_offset,
                     'pageUrl'      => admin_url( 'admin.php?page=sitestaffr-usage' ),
@@ -1805,24 +1898,24 @@ class SiteStaffr_Admin {
                         'ajax' => wp_create_nonce( 'sitestaffr_ajax_nonce' ),
                     ),
                 ) );
-
-                // Calls list table controls (mobile select-all, date filter toggle).
-                wp_enqueue_script(
-                    $this->plugin_name . '-calls-list-controls',
-                    SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-calls-list-controls.js',
-                    array(),
-                    self::asset_version( 'admin/js/sitestaffr-calls-list-controls.js' ),
-                    true
-                );
-                wp_localize_script( $this->plugin_name . '-calls-list-controls', 'sitestaffrCallsListData', array(
-                    'i18n' => array(
-                        'selectAll' => __( 'Select all', 'sitestaffr' ),
-                    ),
-                ) );
-
-                // The Waiting tab marks people followed up from each row (plugin #445).
-                $this->enqueue_followed_up_control();
             }
+        }
+
+        // Conversations list controls (row click, date range, Trash select-all). The list is served
+        // under both page slugs; the conversation page (call_id) has its own scripts below.
+        if ( 0 === $request_call_id && in_array( $request_page_slug, array( 'sitestaffr', 'sitestaffr-view-calls' ), true ) ) {
+            wp_enqueue_script(
+                $this->plugin_name . '-calls-list-controls',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-calls-list-controls.js',
+                array(),
+                self::asset_version( 'admin/js/sitestaffr-calls-list-controls.js' ),
+                true
+            );
+            wp_localize_script( $this->plugin_name . '-calls-list-controls', 'sitestaffrCallsListData', array(
+                'i18n' => array(
+                    'selectAll' => __( 'Select all', 'sitestaffr' ),
+                ),
+            ) );
         }
 
         // My AI Agent page scripts.
@@ -1907,11 +2000,14 @@ class SiteStaffr_Admin {
                     'saveFailed'          => __( 'Save failed.', 'sitestaffr' ),
                     'confirmDelete'       => __( 'Delete this instruction?', 'sitestaffr' ),
                     'instructionEmpty'    => __( 'Instruction cannot be empty.', 'sitestaffr' ),
-                    'instructionTooLong'  => __( 'Instruction exceeds 200 characters.', 'sitestaffr' ),
+                    /* translators: %d: characters allowed per instruction */
+                    'instructionTooLong'  => sprintf( __( 'Instruction exceeds %d characters.', 'sitestaffr' ), self::CUSTOM_INSTRUCTION_MAX_LENGTH ),
                     'limitReached'        => __( 'You have reached the maximum number of custom instructions for your plan.', 'sitestaffr' ),
+                    'planIncludes'        => self::custom_instructions_plan_includes( self::current_custom_instructions_limit() ),
                 ),
                 'customInstructions' => array(
-                    'limit' => self::get_custom_instructions_limit( $this->get_current_plan_key() ),
+                    'limit'     => self::current_custom_instructions_limit(),
+                    'maxLength' => self::CUSTOM_INSTRUCTION_MAX_LENGTH,
                 ),
             ) );
             // Blog Agent JS (GA — always loaded on the My AI Agent page).
@@ -2203,8 +2299,8 @@ class SiteStaffr_Admin {
     }
 
     /**
-     * Enqueue the Mark followed up / Undo control, used on the conversation page
-     * and on each Waiting row. Safe to call more than once.
+     * Enqueue the Mark followed up / Undo control, used on the conversation page.
+     * Safe to call more than once.
      */
     private function enqueue_followed_up_control() {
         $handle = $this->plugin_name . '-call-detail-followed-up';
@@ -2748,6 +2844,12 @@ class SiteStaffr_Admin {
             return;
         }
 
+        // Usage & Billing has the header's own "Voice minutes used up" notice, which says when
+        // voice comes back and where to add minutes. This one stacked above it said the same.
+        if ( 'sitestaffr-usage' === $request_page ) {
+            return;
+        }
+
         $user_id = get_current_user_id();
 
         // voice_exhausted(), not the raw balance: a site exempt from usage limits keeps
@@ -2848,10 +2950,7 @@ class SiteStaffr_Admin {
             $call_id = absint( wp_unslash( $_GET['call_id'] ) );
 
             $nonce_map = array(
-                'mark_read_single'        => 'sitestaffr_mark_read_' . $call_id,
-                'mark_unread_single'      => 'sitestaffr_mark_unread_' . $call_id,
                 'mark_all_read'           => 'sitestaffr_mark_all_read',
-                'delete_single'           => 'sitestaffr_delete_' . $call_id,
                 'restore_single'          => 'sitestaffr_restore_' . $call_id,
                 'permanent_delete_single' => 'sitestaffr_permanent_delete_' . $call_id,
                 'empty_trash'             => 'sitestaffr_empty_trash',
@@ -2865,16 +2964,6 @@ class SiteStaffr_Admin {
             $redirect_url = remove_query_arg( array( 'action', 'call_id', '_wpnonce' ) );
 
             switch ( $action ) {
-                case 'mark_read_single':
-                    SiteStaffr_Call_Manager::mark_as_read( array( $call_id ) );
-                    $redirect_url = add_query_arg( array( 'message' => 'marked_read', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
-                    break;
-
-                case 'mark_unread_single':
-                    SiteStaffr_Call_Manager::mark_as_unread( array( $call_id ) );
-                    $redirect_url = add_query_arg( array( 'message' => 'marked_unread', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
-                    break;
-
                 case 'mark_all_read':
                     SiteStaffr_Call_Manager::mark_all_read();
                     $redirect_url = add_query_arg( array( 'message' => 'all_marked_read', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
@@ -2895,11 +2984,6 @@ class SiteStaffr_Admin {
                         $sf_message = 'sf_retry_failed';
                     }
                     $redirect_url = add_query_arg( array( 'message' => $sf_message, '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
-                    break;
-
-                case 'delete_single':
-                    SiteStaffr_Call_Manager::trash_calls( array( $call_id ) );
-                    $redirect_url = add_query_arg( array( 'message' => 'trashed', '_wpnonce' => wp_create_nonce( 'sitestaffr_admin_notice' ) ), $redirect_url );
                     break;
 
                 case 'restore_single':
@@ -2950,21 +3034,6 @@ class SiteStaffr_Admin {
                     $message = '';
 
                     switch ( $action ) {
-                        case 'mark_read':
-                            SiteStaffr_Call_Manager::mark_as_read( $call_ids );
-                            $message = 'bulk_marked_read';
-                            break;
-
-                        case 'mark_unread':
-                            SiteStaffr_Call_Manager::mark_as_unread( $call_ids );
-                            $message = 'bulk_marked_unread';
-                            break;
-
-                        case 'delete':
-                            SiteStaffr_Call_Manager::trash_calls( $call_ids );
-                            $message = 'bulk_trashed';
-                            break;
-
                         case 'restore':
                             SiteStaffr_Call_Manager::restore_calls( $call_ids );
                             $message = 'bulk_restored';

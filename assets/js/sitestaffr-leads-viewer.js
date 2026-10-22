@@ -2,7 +2,7 @@
  * Public Qualified Leads viewer — filter tabs + mark-handled toggle.
  *
  * No-login surface: auth is the leads token already in the page URL. The toggle
- * POSTs back to the same URL (SiteStaffr_Leads::maybe_render_leads_page handles
+ * POSTs back to the same URL (SiteStaffr_Leads_Page::maybe_render handles
  * `sitestaffr_action=toggle_handled` and returns JSON). Optimistic UI with
  * revert on failure. Vanilla JS, no dependencies.
  */

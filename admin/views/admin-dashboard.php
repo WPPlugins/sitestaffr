@@ -38,7 +38,7 @@ if ( ! $sitestaffr_print_mode && 'view' === $sitestaffr_action ) {
 }
 
 $sitestaffr_view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ( isset( $sitestaffr_default_view ) ? $sitestaffr_default_view : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing; strict allowlist below.
-if ( ! $sitestaffr_print_mode && in_array( $sitestaffr_view, array( 'all', 'leads', 'waiting', 'trash', 'banned' ), true ) ) {
+if ( ! $sitestaffr_print_mode && in_array( $sitestaffr_view, array( 'all', 'leads', 'waiting', 'followed', 'trash', 'banned' ), true ) ) {
     include_once SITESTAFFR_PLUGIN_DIR . 'admin/views/admin-calls-list.php';
     return;
 }
@@ -242,7 +242,7 @@ $sitestaffr_admin_view_query_service->each_report_chunk(
 $report_totals = SiteStaffr_Dashboard_Report::tally_totals( $report_tally );
 $report_bars   = SiteStaffr_Dashboard_Report::tally_bars( $report_tally );
 $report_topics    = SiteStaffr_Dashboard_Report::tally_topics( $report_tally, 6 );
-$report_questions = SiteStaffr_Dashboard_Report::tally_questions( $report_tally, SiteStaffr_Coaching::resolved(), 3 );
+$report_questions = SiteStaffr_Dashboard_Report::tally_questions( $report_tally, SiteStaffr_Coaching::resolved(), 3, SiteStaffr_Coaching::dismissed() );
 $report_analyzed  = SiteStaffr_Dashboard_Report::tally_analyzed( $report_tally ); // 0 = nothing checked yet, so no "Nothing to coach" claim.
 unset( $report_tally );
 $report_prev = null;

@@ -48,6 +48,19 @@ class SiteStaffr_Usage_Cycle {
 			$start_raw = current_time( 'Y-m-01 00:00:00' );
 		}
 
+		/*
+		 * A Free site's month is the middleware's Free month: it ends when the 50-conversation
+		 * count resets (plugin #483). Without this a Free site fell to the local last-reset date,
+		 * and "This cycle so far" on Usage & Billing read "Oct 19 to Oct 20".
+		 */
+		$free_reset_ts = false;
+		if ( 'free' === $status_key && empty( $billing_cache['exempt_from_usage_limits'] ) && ! empty( $billing_cache['free_period_resets_at'] ) ) {
+			$free_reset_ts = strtotime( (string) $billing_cache['free_period_resets_at'] );
+			if ( false !== $free_reset_ts ) {
+				$start_raw = gmdate( 'Y-m-d H:i:s', strtotime( '-1 month', $free_reset_ts ) );
+			}
+		}
+
 		$start_ts = strtotime( $start_raw );
 		if ( false === $start_ts ) {
 			$start_ts = strtotime( current_time( 'Y-m-01 00:00:00' ) );
@@ -55,7 +68,9 @@ class SiteStaffr_Usage_Cycle {
 
 		// Cycle end.
 		$end_raw = '';
-		if ( ! empty( $billing_cache['subscription_current_period_end'] ) ) {
+		if ( false !== $free_reset_ts ) {
+			$end_raw = gmdate( 'Y-m-d H:i:s', $free_reset_ts );
+		} elseif ( ! empty( $billing_cache['subscription_current_period_end'] ) ) {
 			$end_raw = $billing_cache['subscription_current_period_end'];
 		} elseif ( 'trial_active' === $status_key && ! empty( $billing_cache['trial_expires_at'] ) ) {
 			$end_raw = $billing_cache['trial_expires_at'];

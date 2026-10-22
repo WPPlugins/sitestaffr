@@ -393,6 +393,8 @@
 .sitestaffr-rc-coach:first-of-type { border-top: 0; }
 .sitestaffr-rc-coach p { margin: 0; font-size: 15px; }
 .sitestaffr-rc-coach span { font-size: 13px; color: var(--sitestaffr-text-muted); }
+.sitestaffr-rc-coach-acts { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+.sitestaffr-rc-coach-acts .sitestaffr-rc-linkbtn { margin: 0; font-size: 14px; color: var(--sitestaffr-text-muted); }
 .sitestaffr-rc-btn--ghost {
 	background: var(--sitestaffr-surface);
 	color: var(--sitestaffr-teal-dark);

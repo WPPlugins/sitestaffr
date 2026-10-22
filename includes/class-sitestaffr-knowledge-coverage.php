@@ -31,11 +31,7 @@ class SiteStaffr_Knowledge_Coverage {
 	const DISMISS_OPTION = 'sitestaffr_coverage_nudge_dismissed_unread';
 	const SYNCED_META    = '_sitestaffr_knowledge_synced';
 
-	/**
-	 * Published pages, and how many of them the AI has read.
-	 *
-	 * @return array{read:int,total:int}
-	 */
+	/** @return array{read:int,total:int} */
 	public static function get_page_coverage() {
 		$counts = wp_count_posts( 'page' );
 		$total  = isset( $counts->publish ) ? (int) $counts->publish : 0;
@@ -68,13 +64,6 @@ class SiteStaffr_Knowledge_Coverage {
 		);
 	}
 
-	/**
-	 * Below the bar: under half read, and at least MIN_UNREAD unread.
-	 *
-	 * @param int $read  Pages read.
-	 * @param int $total Published pages.
-	 * @return bool
-	 */
 	public static function is_below_bar( $read, $total ) {
 		$read   = max( 0, (int) $read );
 		$total  = max( 0, (int) $total );
@@ -82,14 +71,7 @@ class SiteStaffr_Knowledge_Coverage {
 		return $unread >= self::MIN_UNREAD && ( $read * 2 ) < $total;
 	}
 
-	/**
-	 * Whether to show the warning row, given the coverage and any earlier dismissal.
-	 *
-	 * @param int      $read             Pages read.
-	 * @param int      $total            Published pages.
-	 * @param int|null $dismissed_unread Unread count when last dismissed, or null.
-	 * @return bool
-	 */
+	/** @param int|null $dismissed_unread Unread count when last dismissed, or null. */
 	public static function should_nudge( $read, $total, $dismissed_unread ) {
 		if ( ! self::is_below_bar( $read, $total ) ) {
 			return false;
@@ -100,13 +82,7 @@ class SiteStaffr_Knowledge_Coverage {
 		return ( (int) $total - (int) $read ) > (int) $dismissed_unread;
 	}
 
-	/**
-	 * The stored dismissal, or null. Clears it once coverage has cleared the bar.
-	 *
-	 * @param int $read  Pages read.
-	 * @param int $total Published pages.
-	 * @return int|null
-	 */
+	/** Clears the stored dismissal once coverage has cleared the bar. */
 	public static function get_dismissed_unread( $read, $total ) {
 		$stored = get_option( self::DISMISS_OPTION, null );
 		if ( null === $stored || '' === $stored ) {
@@ -119,9 +95,6 @@ class SiteStaffr_Knowledge_Coverage {
 		return (int) $stored;
 	}
 
-	/**
-	 * Dismiss at the current unread count.
-	 */
 	public static function dismiss() {
 		$coverage = self::get_page_coverage();
 		update_option( self::DISMISS_OPTION, max( 0, $coverage['total'] - $coverage['read'] ), false );

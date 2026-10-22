@@ -193,6 +193,25 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
+	 * What the subscription really charges per term, from a middleware payload (#492, middleware
+	 * #363): plan_amount_cents (unit amount x quantity) and billing_interval. Null means not known
+	 * (a trial, an older middleware, a record not re-mirrored yet), and the page then shows the
+	 * list price. Anything malformed is null too: a guessed number would be shown as their price.
+	 *
+	 * @since 1.61.1
+	 * @param array $payload Middleware payload.
+	 * @return array{plan_amount_cents:int|null,billing_interval:string|null}
+	 */
+	public static function subscription_amount_fields( $payload ) {
+		$amount   = isset( $payload['plan_amount_cents'] ) ? $payload['plan_amount_cents'] : null;
+		$interval = isset( $payload['billing_interval'] ) ? $payload['billing_interval'] : null;
+		return array(
+			'plan_amount_cents' => ( is_int( $amount ) && $amount >= 0 ) ? $amount : null,
+			'billing_interval'  => in_array( $interval, array( 'month', 'year' ), true ) ? $interval : null,
+		);
+	}
+
+	/**
 	 * The Free plan fields of a middleware payload, sanitized. Both cache writers merge this,
 	 * because the cache is a whitelist and drops anything not listed.
 	 *
@@ -456,7 +475,7 @@ class SiteStaffr_Billing_State {
 			'source'                          => sanitize_text_field( $source ),
 		);
 
-		$cache = array_merge( $cache, self::free_fields_from_payload( $payload ) );
+		$cache = array_merge( $cache, self::subscription_amount_fields( $payload ), self::free_fields_from_payload( $payload ) );
 
 		update_option( self::CACHE_OPTION, $cache, false );
 		self::maybe_record_cycle_snapshot( $cache );

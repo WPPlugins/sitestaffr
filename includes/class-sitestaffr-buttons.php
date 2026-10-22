@@ -457,7 +457,8 @@ class SiteStaffr_Buttons {
 	 * The business-wide instruction list, as stored on the My AI Agent screen.
 	 *
 	 * Returned whole, including entries switched off there: the Buttons screen must render an
-	 * owner-disabled inherited row differently from one this button excluded.
+	 * owner-disabled inherited row differently from one this button excluded. Ones over the
+	 * plan allowance come back switched off, as the My AI Agent screen shows them (#494).
 	 *
 	 * @return array<int,array{id:string,text:string,enabled:bool}>
 	 */
@@ -466,6 +467,7 @@ class SiteStaffr_Buttons {
 		$list     = isset( $settings['custom_instructions_list'] ) && is_array( $settings['custom_instructions_list'] )
 			? $settings['custom_instructions_list']
 			: array();
+		$list     = SiteStaffr_Admin::cap_custom_instructions( $list, SiteStaffr_Admin::current_custom_instructions_limit() );
 
 		$out = array();
 

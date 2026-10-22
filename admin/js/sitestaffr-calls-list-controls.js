@@ -1,8 +1,8 @@
 /**
- * SiteStaffr Calls List Table Controls
+ * SiteStaffr Conversations List Controls
  *
- * Injects mobile select-all checkboxes and date filter toggle
- * for the calls list table.
+ * Makes a whole history row open its conversation, applies the date range as soon as
+ * it is chosen, and adds a mobile select-all checkbox to the Trash bulk actions.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/admin/js
@@ -57,13 +57,28 @@
     };
 
     var initCallsListControls = function() {
+        // A date range applies as soon as it is chosen.
         var sel = document.getElementById( 'sitestaffr-filter-date' );
-        var range = document.getElementById( 'sitestaffr-custom-date-range' );
-        if ( sel && range && ! sel.dataset.sitestaffrBound ) {
+        if ( sel && ! sel.dataset.sitestaffrBound ) {
             sel.addEventListener( 'change', function() {
-                range.style.display = this.value === 'custom' ? '' : 'none';
+                if ( sel.form ) {
+                    sel.form.submit();
+                }
             } );
             sel.dataset.sitestaffrBound = '1';
+        }
+
+        // The whole row is a link to the conversation (its About title is the real one).
+        var table = document.querySelector( '.sitestaffr-htable' );
+        if ( table && ! table.dataset.sitestaffrBound ) {
+            table.addEventListener( 'click', function( e ) {
+                var row = e.target.closest( 'tr[data-href]' );
+                if ( ! row || e.target.closest( 'a, button, input, select, label' ) || window.getSelection().toString() ) {
+                    return;
+                }
+                window.location.href = row.getAttribute( 'data-href' );
+            } );
+            table.dataset.sitestaffrBound = '1';
         }
 
         injectMobileSelectAll();

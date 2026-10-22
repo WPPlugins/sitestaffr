@@ -167,6 +167,14 @@ class SiteStaffr_Email_Notifications {
             $email_data['lead_interest'] = isset( $call->lead_interest ) ? (string) $call->lead_interest : '';
         }
 
+        // The lead email's "Open in SiteStaffr" opens the leads page on this person, and its
+        // time line says how they reached out (plugin #445, 4-rev3). Only for someone the
+        // leads page lists: a qualified lead, or anyone who left a phone or email.
+        $email_data['channel'] = in_array( (string) $call->service_type, array( 'chat_widget', 'chat_button' ), true ) ? 'text' : 'voice';
+        if ( class_exists( 'SiteStaffr_Leads' ) && ( ! empty( $call->is_qualified_lead ) || '' !== trim( (string) $call->lead_phone ) || '' !== trim( (string) $call->lead_email ) ) ) {
+            $email_data['lead_url'] = SiteStaffr_Leads::get_lead_url( $call_id );
+        }
+
         // Chat-ended indicator: only forward allowlisted values; legacy rows /
         // absent column stay omitted so middleware renders nothing.
         if ( isset( $call->ended_by ) && in_array( $call->ended_by, array( 'ai_ended', 'visitor_left', 'timed_out', 'link_clicked' ), true ) ) {

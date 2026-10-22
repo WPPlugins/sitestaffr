@@ -120,7 +120,8 @@ if ( $avg_seconds > 0 ) {
 				<?php if ( empty( $daily ) ) : ?>
 					<p class="sitestaffr-tv-empty"><?php echo esc_html__( 'No conversation activity in this billing cycle yet.', 'sitestaffr' ); ?></p>
 				<?php else : ?>
-					<table class="sitestaffr-report-table">
+					<?php // Its own class: the Top Pages table below shares the base one (#485). ?>
+					<table class="sitestaffr-report-table sitestaffr-report-table--daily">
 						<thead>
 							<tr>
 								<th><?php echo esc_html__( 'Date', 'sitestaffr' ); ?></th>

@@ -28,13 +28,10 @@ class SiteStaffr_Review_Ask {
 	const MIN_CONVERSATIONS = 10;
 
 	/**
-	 * Which success moment has been reached: 'lead', 'conversations', or '' for neither.
+	 * 'lead', 'conversations', or '' for neither.
 	 *
-	 * @param bool $has_lead      The site has at least one real captured lead.
-	 * @param int  $connected_ts  When the site first connected (0 if unknown).
-	 * @param int  $conversations Real (non-test) conversations, all time.
-	 * @param int  $now           Current timestamp, same clock as $connected_ts.
-	 * @return string
+	 * @param int $connected_ts 0 if unknown.
+	 * @param int $now          Same clock as $connected_ts.
 	 */
 	public static function trigger( $has_lead, $connected_ts, $conversations, $now ) {
 		if ( $has_lead ) {
@@ -49,14 +46,7 @@ class SiteStaffr_Review_Ask {
 		return '';
 	}
 
-	/**
-	 * Paid or trial, and nothing on the dashboard is warning the owner. Free and exempt sites are
-	 * never asked.
-	 *
-	 * @param array $billing_cache SiteStaffr_Billing_State cache.
-	 * @param bool  $warning       Subscription inactive or voice minutes spent.
-	 * @return bool
-	 */
+	/** Free and exempt sites are never asked. */
 	public static function plan_eligible( $billing_cache, $warning ) {
 		if ( $warning || ! is_array( $billing_cache ) ) {
 			return false;
@@ -68,11 +58,7 @@ class SiteStaffr_Review_Ask {
 		return in_array( $status, array( 'active', 'trial_active' ), true );
 	}
 
-	/**
-	 * Stored state: done (stop for good), snoozes used, and the snooze end.
-	 *
-	 * @return array{done:bool,snoozes:int,snoozed_until:int}
-	 */
+	/** @return array{done:bool,snoozes:int,snoozed_until:int} done means stop for good. */
 	public static function get_state() {
 		$stored = get_option( self::OPTION, array() );
 		$stored = is_array( $stored ) ? $stored : array();
@@ -83,24 +69,11 @@ class SiteStaffr_Review_Ask {
 		);
 	}
 
-	/**
-	 * Not stopped and not snoozed.
-	 *
-	 * @param array $state get_state().
-	 * @param int   $now   Current timestamp.
-	 * @return bool
-	 */
 	public static function is_due( $state, $now ) {
 		return ! $state['done'] && (int) $now >= $state['snoozed_until'];
 	}
 
-	/**
-	 * Record a button press: 'review', 'later' or 'never'.
-	 *
-	 * @param string $action Button pressed.
-	 * @param int    $now    Current timestamp.
-	 * @return bool False for an unknown action.
-	 */
+	/** $action is 'review', 'later' or 'never'; false for anything else. */
 	public static function respond( $action, $now ) {
 		$state = self::get_state();
 		if ( 'review' === $action || 'never' === $action ) {
@@ -119,14 +92,7 @@ class SiteStaffr_Review_Ask {
 		return true;
 	}
 
-	/**
-	 * What the dashboard should show: '' (nothing), 'lead' or 'conversations'.
-	 * Cheap checks first, so a site that is done or snoozed never runs the lead query.
-	 *
-	 * @param array $billing_cache SiteStaffr_Billing_State cache.
-	 * @param int   $conversations Real (non-test) conversations, all time.
-	 * @return string
-	 */
+	/** Cheap checks first, so a site that is done or snoozed never runs the lead query. */
 	public static function for_dashboard( $billing_cache, $conversations ) {
 		$now = (int) current_time( 'timestamp' );
 		if ( ! self::is_due( self::get_state(), $now ) ) {

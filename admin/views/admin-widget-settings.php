@@ -583,9 +583,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 						$ci_list                   = isset( $sitestaffr_agent_settings['custom_instructions_list'] ) && is_array( $sitestaffr_agent_settings['custom_instructions_list'] )
 							? $sitestaffr_agent_settings['custom_instructions_list']
 							: array();
-						$ci_limit                  = method_exists( $this, 'get_current_plan_key' )
-							? SiteStaffr_Admin::get_custom_instructions_limit( $this->get_current_plan_key() )
-							: 0;
+						$ci_limit                  = SiteStaffr_Admin::current_custom_instructions_limit();
 						// Nothing to edit yet, or the plan has no instruction allowance: the control
 						// is dead rather than opening an empty dialog.
 						$sitestaffr_ci_editable = ! empty( $ci_list ) && $ci_limit > 0;

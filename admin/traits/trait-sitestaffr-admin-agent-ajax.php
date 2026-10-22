@@ -110,20 +110,29 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
         }
 
         $text = isset( $_POST['text'] ) ? sanitize_text_field( wp_unslash( $_POST['text'] ) ) : '';
-        if ( '' === $text || mb_strlen( $text ) > 200 ) {
-            wp_send_json_error( array( 'message' => __( 'Instruction must be 1-200 characters.', 'sitestaffr' ) ) );
+        if ( '' === $text || mb_strlen( $text ) > self::CUSTOM_INSTRUCTION_MAX_LENGTH ) {
+            /* translators: %d: characters allowed per instruction */
+            wp_send_json_error( array( 'message' => sprintf( __( 'Instruction must be 1-%d characters.', 'sitestaffr' ), self::CUSTOM_INSTRUCTION_MAX_LENGTH ) ) );
             return;
         }
 
         $settings = get_option( 'sitestaffr_settings', array() );
-        $list = isset( $settings['custom_instructions_list'] ) ? $settings['custom_instructions_list'] : array();
+        $limit    = self::current_custom_instructions_limit();
+        $list     = $this->settled_custom_instructions( $settings, $limit );
 
-        $id = isset( $_POST['id'] ) ? sanitize_key( wp_unslash( $_POST['id'] ) ) : '';
+        $id      = isset( $_POST['id'] ) ? sanitize_key( wp_unslash( $_POST['id'] ) ) : '';
+        $enabled = true;
 
         if ( '' === $id ) {
-            $limit = self::get_custom_instructions_limit( $this->get_current_plan_key() );
             if ( count( $list ) >= $limit ) {
-                wp_send_json_error( array( 'message' => __( 'Custom instruction limit reached.', 'sitestaffr' ) ) );
+                // Switched-off ones count toward the allowance, so only a delete frees a slot.
+                wp_send_json_error( array(
+                    'message' => sprintf(
+                        /* translators: %d: custom instructions the plan includes */
+                        _n( 'Your plan includes %d instruction. Delete one to add another.', 'Your plan includes %d instructions. Delete one to add another.', (int) $limit, 'sitestaffr' ),
+                        (int) $limit
+                    ),
+                ) );
                 return;
             }
             $id = 'ci_' . strtolower( wp_generate_password( 8, false ) );
@@ -137,6 +146,7 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
             foreach ( $list as &$item ) {
                 if ( strtolower( $item['id'] ) === $id ) {
                     $item['text'] = $text;
+                    $enabled      = ! empty( $item['enabled'] );
                     $found = true;
                     break;
                 }
@@ -154,8 +164,54 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
         wp_send_json_success( array(
             'id'      => $id,
             'text'    => $text,
-            'enabled' => true,
+            'enabled' => $enabled,
         ) );
+    }
+
+    /**
+     * The stored instruction list with the plan allowance written into it.
+     *
+     * Every write starts here. After a move to a smaller plan the extras are still stored as
+     * switched on and only the send path holds them back; settling them as off before the
+     * owner's change means turning one instruction off never silently wakes a hidden one.
+     *
+     * Not on a 0 allowance (Free): settling there would save every instruction as off, from a
+     * stale tab, and a later upgrade would come back with none of them on. Nothing is sent on
+     * Free regardless, and the toggle check still refuses turning one on.
+     *
+     * @since 1.62.0
+     * @param array $settings sitestaffr_settings.
+     * @param int   $limit    The plan allowance.
+     * @return array
+     */
+    private function settled_custom_instructions( $settings, $limit ) {
+        $list = isset( $settings['custom_instructions_list'] ) && is_array( $settings['custom_instructions_list'] )
+            ? $settings['custom_instructions_list']
+            : array();
+        if ( (int) $limit <= 0 ) {
+            return $list;
+        }
+        $list = self::cap_custom_instructions( $list, $limit );
+        foreach ( $list as &$item ) {
+            unset( $item['over_limit'] );
+        }
+        unset( $item );
+        return $list;
+    }
+
+    /**
+     * What an owner is told when the plan allowance is the reason something was refused.
+     *
+     * @since 1.62.0
+     * @param int $limit The plan allowance.
+     * @return string
+     */
+    private static function custom_instructions_limit_message( $limit ) {
+        return sprintf(
+            /* translators: %d: custom instructions the plan includes */
+            _n( 'Your plan includes %d instruction. Turn one off to turn this on.', 'Your plan includes %d instructions. Turn one off to turn this on.', (int) $limit, 'sitestaffr' ),
+            (int) $limit
+        );
     }
 
     /**
@@ -178,11 +234,21 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
         $value = isset( $_POST['value'] ) ? sanitize_key( wp_unslash( $_POST['value'] ) ) : '0';
 
         $settings = get_option( 'sitestaffr_settings', array() );
-        $list = isset( $settings['custom_instructions_list'] ) ? $settings['custom_instructions_list'] : array();
+        $limit    = self::current_custom_instructions_limit();
+        $list     = $this->settled_custom_instructions( $settings, $limit );
+
+        $active = count( array_filter( $list, static function ( $item ) {
+            return ! empty( $item['enabled'] );
+        } ) );
 
         $found = false;
         foreach ( $list as &$item ) {
             if ( strtolower( $item['id'] ) === $id ) {
+                if ( '1' === $value && empty( $item['enabled'] ) && $active >= $limit ) {
+                    unset( $item );
+                    wp_send_json_error( array( 'message' => self::custom_instructions_limit_message( $limit ) ) );
+                    return;
+                }
                 $item['enabled'] = ( '1' === $value );
                 $found = true;
                 break;
@@ -220,7 +286,7 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
         $id = isset( $_POST['id'] ) ? sanitize_key( wp_unslash( $_POST['id'] ) ) : '';
 
         $settings = get_option( 'sitestaffr_settings', array() );
-        $list = isset( $settings['custom_instructions_list'] ) ? $settings['custom_instructions_list'] : array();
+        $list     = $this->settled_custom_instructions( $settings, self::current_custom_instructions_limit() );
 
         $new_list = array();
         $found = false;

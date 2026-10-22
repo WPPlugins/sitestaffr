@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 $site_name   = get_bloginfo( 'name' );
 $settings    = get_option( 'sitestaffr_settings', array() );
 
-$business_name        = isset( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : $site_name;
+$business_name        = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : $site_name;
 $business_description = isset( $settings['business_context'] ) ? stripslashes( $settings['business_context'] ) : '';
 $business_phone       = isset( $settings['business_phone'] ) ? stripslashes( $settings['business_phone'] ) : '';
 $business_hours_type  = isset( $settings['business_hours_type'] ) ? stripslashes( $settings['business_hours_type'] ) : '24_7';
@@ -493,12 +493,12 @@ $setup_video_url = 'https://www.youtube.com/watch?v=X6_9uRTu6GI';
                                 name="business_description"
                                 rows="8"
                                 class="sitestaffr-textarea"
-                                maxlength="15000"
+                                maxlength="5000"
                                 placeholder="<?php esc_attr_e( 'Tell customers about your services, specialties, and what makes you unique...', 'sitestaffr' ); ?>"
                             ></textarea>
                             <p class="sitestaffr-field-helper">
                                 <span class="sitestaffr-char-count" id="char-count-wrapper">
-                                    <span id="char-count">0</span> / 15000
+                                    <span id="char-count">0</span> / 5000
                                 </span>
                             </p>
                         </div>
