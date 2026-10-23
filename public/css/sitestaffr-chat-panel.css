@@ -29,7 +29,10 @@
    =========================== */
 
 .sitestaffr-chat-panel,
-.sitestaffr-landing-card {
+.sitestaffr-landing-card,
+/* #395: the Guided Forms card takes the same brand tokens, but only on a site that renders the new
+   panel (data-ssp-look is emitted only then), so the 1.59 card is untouched. */
+.sitestaffr-button-container[data-ssp-look] .sitestaffr-onboarding-card {
 	/* The brand color. --widget-accent exists only when the widget's own background is
 	   light (the Outline preset), because there the background is white, not the brand. */
 	--ss-accent: var(--widget-accent, var(--widget-bg-color, #1FB6CC));
@@ -101,7 +104,8 @@
    Browsers without relative color syntax keep the fallbacks declared above. */
 @supports (color: rgb(from red calc(pow(r, 1)) g b)) {
 	.sitestaffr-chat-panel,
-	.sitestaffr-landing-card {
+	.sitestaffr-landing-card,
+	.sitestaffr-button-container[data-ssp-look] .sitestaffr-onboarding-card {
 		/* A mid-tone brand (L 0.179-0.30: a copper, a mid green) takes WHITE ink on a fill
 		   deepened just enough for it (L 0.175, at most ~12% darker per channel). Black on
 		   copper passed AA but read as wrong to Mario ("tough to see the orange with the

@@ -13,24 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Fired during plugin deactivation.
- *
- * This class defines all code necessary to run during the plugin's deactivation.
- *
- * @since      1.0.0
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
- */
+/** Plugin deactivation cleanup and the plugins-page billing warning. */
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Cleanup uses direct option-table transient purges during controlled deactivation lifecycle.
 class SiteStaffr_Deactivator {
-	/**
-	 * Register plugins-page warning hooks for subscription persistence.
-	 *
-	 * @since 0.14.171
-	 * @return void
-	 */
+	/** Register plugins-page warning hooks for subscription persistence. */
 	public static function register_admin_warning_hooks() {
 		if ( ! is_admin() ) {
 			return;
@@ -42,28 +28,14 @@ class SiteStaffr_Deactivator {
 		add_action( 'wp_ajax_sitestaffr_submit_deactivation_feedback', array( __CLASS__, 'ajax_submit_deactivation_feedback' ) );
 	}
 
-    /**
-     * Deactivate the plugin.
-     *
-     * Clean up temporary data and flush rewrite rules.
-     *
-     * @since    1.0.0
-     */
+    /** Clean up temporary data and flush rewrite rules. */
     public static function deactivate() {
 		self::cleanup_deactivation_runtime_data();
 
-        // Flush rewrite rules
         flush_rewrite_rules();
     }
 
-	/**
-	 * Cleanup temporary/runtime data on deactivation.
-	 *
-	 * Keeps customer history/settings intact; only removes ephemeral cache/scheduled jobs.
-	 *
-	 * @since 0.14.181
-	 * @return void
-	 */
+	/** Remove ephemeral cache and scheduled jobs only; customer history and settings stay intact. */
 	private static function cleanup_deactivation_runtime_data() {
 		global $wpdb;
 
@@ -83,11 +55,12 @@ class SiteStaffr_Deactivator {
 		// here keeps insights_at NULL, so the backfill picks it up again.
 		wp_unschedule_hook( 'sitestaffr_conversation_insights' );
 		wp_unschedule_hook( 'sitestaffr_conversation_insights_backfill' );
+		// Text-usage retries carry their session as arguments too (#453).
+		wp_unschedule_hook( 'sitestaffr_text_usage_retry' );
 		// Without the flag, reactivation starts the backfill again (SiteStaffr_Activator), and
 		// it resumes where it stopped. Its sent counter is kept, so the 150 cap still holds.
 		delete_option( 'sitestaffr_insights_backfill_started' );
 
-		// Clear known transients.
 		delete_transient( 'sitestaffr_site_registration_recent' );
 		delete_transient( 'sitestaffr_db_upgrade_completed' );
 
@@ -110,13 +83,7 @@ class SiteStaffr_Deactivator {
 		);
 	}
 
-	/**
-	 * Add billing portal quick action to plugin row links.
-	 *
-	 * @since 0.14.171
-	 * @param array $links Existing action links.
-	 * @return array
-	 */
+	/** Add billing portal quick action to plugin row links. */
 	public static function add_plugin_action_links( $links ) {
 		$portal_link = sprintf(
 			'<a href="%1$s">%2$s</a>',
@@ -129,13 +96,7 @@ class SiteStaffr_Deactivator {
 		return $links;
 	}
 
-	/**
-	 * Enqueue deactivation modal CSS and JS on plugins.php only.
-	 *
-	 * @since 1.2.3
-	 * @param string $hook The current admin page hook suffix.
-	 * @return void
-	 */
+	/** Enqueue deactivation modal CSS and JS on plugins.php only. */
 	public static function enqueue_deactivation_assets( $hook ) {
 		if ( 'plugins.php' !== $hook ) {
 			return;
@@ -194,12 +155,6 @@ class SiteStaffr_Deactivator {
 		) );
 	}
 
-	/**
-	 * Handle deactivation feedback submission.
-	 *
-	 * @since 0.14.174
-	 * @return void
-	 */
 	public static function ajax_submit_deactivation_feedback() {
 		if ( ! current_user_can( 'activate_plugins' ) ) {
 			wp_send_json_error( array( 'message' => 'forbidden' ), 403 );
@@ -239,22 +194,11 @@ class SiteStaffr_Deactivator {
 		);
 	}
 
-	/**
-	 * Build plugin basename.
-	 *
-	 * @since 0.14.171
-	 * @return string
-	 */
 	private static function get_plugin_basename() {
 		return plugin_basename( SITESTAFFR_PLUGIN_DIR . 'sitestaffr.php' );
 	}
 
-	/**
-	 * Build signed admin-post URL for billing portal.
-	 *
-	 * @since 0.14.171
-	 * @return string
-	 */
+	/** Build signed admin-post URL for billing portal. */
 	private static function get_billing_portal_url() {
 		return wp_nonce_url(
 			admin_url( 'admin-post.php?action=sitestaffr_billing_portal' ),
@@ -262,12 +206,7 @@ class SiteStaffr_Deactivator {
 		);
 	}
 
-	/**
-	 * Get API secret used for middleware HMAC signing.
-	 *
-	 * @since 0.14.175
-	 * @return string
-	 */
+	/** API secret used for middleware HMAC signing. */
 	private static function get_billing_api_secret() {
 		$site_api_secret = get_option( 'sitestaffr_site_api_secret' );
 		if ( ! empty( $site_api_secret ) ) {
@@ -282,14 +221,7 @@ class SiteStaffr_Deactivator {
 		return '';
 	}
 
-	/**
-	 * Post a signed billing request to middleware.
-	 *
-	 * @since 0.14.175
-	 * @param string $path Endpoint path.
-	 * @param array  $payload Request payload.
-	 * @return array|WP_Error
-	 */
+	/** Post a signed billing request to middleware. */
 	private static function post_billing_endpoint( $path, $payload ) {
 		$api_secret = self::get_billing_api_secret();
 		if ( empty( $api_secret ) ) {

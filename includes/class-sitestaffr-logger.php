@@ -1,38 +1,24 @@
 <?php
 /**
- * Centralized plugin logger with environment gating and redaction.
+ * Central plugin logger. Only warning and error are written, whatever the
+ * environment; debug and info are always dropped. Sensitive content is redacted
+ * before writing.
  *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      0.14.253
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Centralized logger for SiteStaffr.
- *
- * - `warning` and `error` logs are emitted.
- * - `debug` and `info` logs are suppressed in production builds.
- * - Sensitive content is redacted before writing to logs.
- */
 class SiteStaffr_Logger {
 
-	/**
-	 * Log level constants.
-	 */
 	const LEVEL_DEBUG   = 'debug';
 	const LEVEL_INFO    = 'info';
 	const LEVEL_WARNING = 'warning';
 	const LEVEL_ERROR   = 'error';
 
-	/**
-	 * Sensitive key fragments used for context redaction.
-	 *
-	 * @var string[]
-	 */
+	/** A context key containing any of these is redacted whole. */
 	private static $sensitive_key_fragments = array(
 		'token',
 		'secret',
@@ -57,71 +43,33 @@ class SiteStaffr_Logger {
 	);
 
 	/**
-	 * Backward-compatible logging adapter for legacy `error_log` call sites.
-	 *
-	 * Automatically derives a level from message content.
+	 * Adapter for former `error_log` call sites: the level is guessed from the
+	 * message wording (see classify_legacy_level()).
 	 *
 	 * @param mixed $message Message payload.
 	 * @param array $context Optional structured context.
-	 * @return void
 	 */
 	public static function legacy( $message, $context = array() ) {
 		$level = self::classify_legacy_level( $message );
 		self::log( $level, $message, $context );
 	}
 
-	/**
-	 * Log a debug message.
-	 *
-	 * @param mixed $message Message payload.
-	 * @param array $context Optional structured context.
-	 * @return void
-	 */
 	public static function debug( $message, $context = array() ) {
 		self::log( self::LEVEL_DEBUG, $message, $context );
 	}
 
-	/**
-	 * Log an info message.
-	 *
-	 * @param mixed $message Message payload.
-	 * @param array $context Optional structured context.
-	 * @return void
-	 */
 	public static function info( $message, $context = array() ) {
 		self::log( self::LEVEL_INFO, $message, $context );
 	}
 
-	/**
-	 * Log a warning message.
-	 *
-	 * @param mixed $message Message payload.
-	 * @param array $context Optional structured context.
-	 * @return void
-	 */
 	public static function warning( $message, $context = array() ) {
 		self::log( self::LEVEL_WARNING, $message, $context );
 	}
 
-	/**
-	 * Log an error message.
-	 *
-	 * @param mixed $message Message payload.
-	 * @param array $context Optional structured context.
-	 * @return void
-	 */
 	public static function error( $message, $context = array() ) {
 		self::log( self::LEVEL_ERROR, $message, $context );
 	}
 
-	/**
-	 * Emit a log entry if enabled for the requested level.
-	 *
-	 * @param string $level   Log level.
-	 * @param mixed  $message Message payload.
-	 * @param array  $context Optional structured context.
-	 * @return void
-	 */
 	public static function log( $level, $message, $context = array() ) {
 		$normalized_level = self::normalize_level( $level );
 		if ( ! self::should_log( $normalized_level ) ) {
@@ -146,22 +94,11 @@ class SiteStaffr_Logger {
 		error_log( $line ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- centralized logger sink.
 	}
 
-	/**
-	 * Determine whether logs should be emitted for a level.
-	 *
-	 * @param string $level Normalized log level.
-	 * @return bool
-	 */
 	private static function should_log( $level ) {
 		return in_array( $level, array( self::LEVEL_WARNING, self::LEVEL_ERROR ), true );
 	}
 
-	/**
-	 * Normalize level to supported values.
-	 *
-	 * @param string $level Requested level.
-	 * @return string
-	 */
+	/** Unknown levels become info, which is dropped. */
 	private static function normalize_level( $level ) {
 		$level = strtolower( (string) $level );
 		if ( in_array( $level, array( self::LEVEL_DEBUG, self::LEVEL_INFO, self::LEVEL_WARNING, self::LEVEL_ERROR ), true ) ) {
@@ -170,12 +107,6 @@ class SiteStaffr_Logger {
 		return self::LEVEL_INFO;
 	}
 
-	/**
-	 * Derive a severity for legacy string logs.
-	 *
-	 * @param mixed $message Legacy message payload.
-	 * @return string
-	 */
 	private static function classify_legacy_level( $message ) {
 		$text = strtolower( (string) $message );
 
@@ -190,12 +121,6 @@ class SiteStaffr_Logger {
 		return self::LEVEL_DEBUG;
 	}
 
-	/**
-	 * Redact sensitive fragments from a free-form log message.
-	 *
-	 * @param string $message Raw message.
-	 * @return string
-	 */
 	private static function redact_message( $message ) {
 		$message = trim( (string) $message );
 		if ( '' === $message ) {
@@ -236,12 +161,8 @@ class SiteStaffr_Logger {
 	}
 
 	/**
-	 * Recursively sanitize context values.
-	 *
-	 * @param mixed  $value Context value.
-	 * @param string $key   Context key.
-	 * @param int    $depth Current recursion depth.
-	 * @return mixed
+	 * Recursively redact context: sensitive keys whole, strings through
+	 * redact_message(), anything past depth 4 truncated.
 	 */
 	private static function sanitize_context_value( $value, $key = '', $depth = 0 ) {
 		if ( $depth > 4 ) {
@@ -280,12 +201,6 @@ class SiteStaffr_Logger {
 		return '[unserializable]';
 	}
 
-	/**
-	 * Check if a key should be redacted.
-	 *
-	 * @param string $key Context key.
-	 * @return bool
-	 */
 	private static function is_sensitive_key( $key ) {
 		$normalized_key = strtolower( (string) $key );
 		if ( '' === $normalized_key ) {

@@ -8,9 +8,7 @@
  * as before: the page is shared through the Settings email recipients list, and there
  * are no per-person accounts (Mario, 2026-10-17).
  *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.62.0
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -27,11 +25,7 @@ class SiteStaffr_Leads_Page {
 	 */
 	const MAX_IDS = 200;
 
-	/**
-	 * Route every leads-page request. Hooked to `template_redirect`.
-	 *
-	 * @return void
-	 */
+	/** Route every leads-page request. Hooked to `template_redirect`. */
 	public static function maybe_render() {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Public routes; auth is the leads token where data is involved.
 		if ( isset( $_GET['sitestaffr_leads_sw'] ) ) {
@@ -80,8 +74,6 @@ class SiteStaffr_Leads_Page {
 	/**
 	 * Headers every leads response carries. The token rides in the URL, so nothing may
 	 * cache the page or leak its address in a Referer; nothing may frame it either.
-	 *
-	 * @return void
 	 */
 	private static function send_private_headers() {
 		// The constant + action opt out of WP page-cache plugins (LiteSpeed et al.) by
@@ -104,8 +96,6 @@ class SiteStaffr_Leads_Page {
 	 * a 64-character secret, not a cookie, so another site cannot forge the request.
 	 * Every write goes through SiteStaffr_Leads::set_handled(), which is scoped to the
 	 * Waiting rule.
-	 *
-	 * @return void
 	 */
 	private static function handle_post() {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Auth is the leads token verified in maybe_render(), not a nonce (no login/session).
@@ -159,12 +149,7 @@ class SiteStaffr_Leads_Page {
 		exit;
 	}
 
-	/**
-	 * Conversation ids from a comma-separated list: positive integers, unique, capped.
-	 *
-	 * @param string $raw Comma-separated ids.
-	 * @return int[]
-	 */
+	/** Conversation ids from a comma-separated list: positive integers, unique, capped. */
 	public static function parse_ids( $raw ) {
 		$ids = array();
 		foreach ( explode( ',', (string) $raw ) as $part ) {
@@ -181,10 +166,8 @@ class SiteStaffr_Leads_Page {
 	}
 
 	/**
-	 * The people waiting, newest first, exactly as the Dashboard banner counts them,
-	 * each with the newest conversation's details for the page.
-	 *
-	 * @return array[] group_people() entries plus 'latest' (row object).
+	 * The people waiting, newest first, exactly as the Dashboard banner counts them: group_people()
+	 * entries plus 'latest', the newest conversation's row.
 	 */
 	private static function waiting_people() {
 		if ( ! class_exists( 'SiteStaffr_Admin_View_Query_Service' ) ) {
@@ -219,13 +202,7 @@ class SiteStaffr_Leads_Page {
 		return $people;
 	}
 
-	/**
-	 * The columns the page shows for some conversations, keyed by id.
-	 *
-	 * @param int[] $ids         Conversation ids.
-	 * @param bool  $with_recap  Also read the recap (only for the person in focus).
-	 * @return object[]
-	 */
+	/** The columns the page shows for some conversations, keyed by id. The recap is only read for the person in focus. */
 	private static function conversation_details( array $ids, $with_recap = false ) {
 		global $wpdb;
 
@@ -255,11 +232,7 @@ class SiteStaffr_Leads_Page {
 		return $by_id;
 	}
 
-	/**
-	 * People followed up in the last seven days, newest first, for the caught-up screen.
-	 *
-	 * @return array[] group_people() entries plus 'latest' (row object).
-	 */
+	/** People followed up in the last seven days, newest first, for the caught-up screen (same shape as waiting_people()). */
 	private static function followed_up_this_week() {
 		global $wpdb;
 
@@ -300,10 +273,6 @@ class SiteStaffr_Leads_Page {
 	/**
 	 * Which waiting person to show: the one the `lead` conversation belongs to, else the
 	 * newest. Returns -1 when nobody is waiting.
-	 *
-	 * @param array $people  waiting_people() entries.
-	 * @param int   $lead_id Conversation id from the link, 0 for none.
-	 * @return int Index into $people.
 	 */
 	public static function pick_focus( array $people, $lead_id ) {
 		if ( empty( $people ) ) {
@@ -322,9 +291,6 @@ class SiteStaffr_Leads_Page {
 	 *
 	 * The detail rows (Name, Phone, a form's fields) are left out: the page already shows
 	 * the person's name and contact as buttons.
-	 *
-	 * @param string $summary_html Stored recap HTML.
-	 * @return array{narrative:string,followup:string}
 	 */
 	public static function recap_parts( $summary_html ) {
 		$html = (string) $summary_html;
@@ -363,12 +329,7 @@ class SiteStaffr_Leads_Page {
 		);
 	}
 
-	/**
-	 * Initials for the round avatar: first letters of the first and last word.
-	 *
-	 * @param string $name Person's name.
-	 * @return string
-	 */
+	/** Initials for the round avatar: first letters of the first and last word. */
 	public static function initials( $name ) {
 		$words = preg_split( '/\s+/u', trim( (string) $name ), -1, PREG_SPLIT_NO_EMPTY );
 		if ( empty( $words ) ) {
@@ -384,11 +345,7 @@ class SiteStaffr_Leads_Page {
 
 	/**
 	 * "Today 12:40 PM", "Yesterday 7:05 PM", "Wednesday 3:20 PM" or "Oct 3, 9:15 AM", in
-	 * Eastern Time like the Waiting tab.
-	 *
-	 * @param int $ts  UTC epoch.
-	 * @param int $now UTC epoch for "now" (tests pass a fixed one).
-	 * @return string
+	 * Eastern Time like the Waiting tab. Tests pass a fixed $now.
 	 */
 	public static function format_when( $ts, $now = 0 ) {
 		$tz   = new DateTimeZone( 'America/New_York' );
@@ -410,13 +367,7 @@ class SiteStaffr_Leads_Page {
 		return $then->format( 'M j, g:i A' );
 	}
 
-	/**
-	 * The same moment inside a sentence: "today at 3:40 PM", "on Wednesday at 3:20 PM".
-	 *
-	 * @param int $ts  UTC epoch.
-	 * @param int $now UTC epoch for "now".
-	 * @return string
-	 */
+	/** The same moment inside a sentence: "today at 3:40 PM", "on Wednesday at 3:20 PM". */
 	public static function when_phrase( $ts, $now = 0 ) {
 		$tz   = new DateTimeZone( 'America/New_York' );
 		$then = ( new DateTimeImmutable( '@' . (int) $ts ) )->setTimezone( $tz );
@@ -437,13 +388,7 @@ class SiteStaffr_Leads_Page {
 		return sprintf( __( 'on %1$s at %2$s', 'sitestaffr' ), $date, $time );
 	}
 
-	/**
-	 * Short age for the "Also waiting" rows: "12 min", "3 h", "2 days".
-	 *
-	 * @param int $ts  UTC epoch.
-	 * @param int $now UTC epoch for "now".
-	 * @return string
-	 */
+	/** Short age for the "Also waiting" rows: "12 min", "3 h", "2 days". */
 	public static function format_age( $ts, $now = 0 ) {
 		$age = max( 0, ( $now ? (int) $now : time() ) - (int) $ts );
 		if ( $age < HOUR_IN_SECONDS ) {
@@ -460,11 +405,8 @@ class SiteStaffr_Leads_Page {
 	}
 
 	/**
-	 * Render the people page: one person at a time, or You're all caught up.
-	 *
-	 * @param int   $lead_id  Conversation the link was about (the lead email's person).
-	 * @param int[] $done_ids Conversations just marked followed up (for the Undo banner).
-	 * @return void
+	 * Render the people page: one person at a time, or You're all caught up. $lead_id is the
+	 * conversation the link was about; $done_ids were just marked followed up (the Undo banner).
 	 */
 	private static function render_people( $lead_id, array $done_ids ) {
 		$people = self::waiting_people();
@@ -522,13 +464,7 @@ class SiteStaffr_Leads_Page {
 		exit;
 	}
 
-	/**
-	 * Index of the person holding a conversation id, -1 when none.
-	 *
-	 * @param array $people  waiting_people() entries.
-	 * @param int   $call_id Conversation id.
-	 * @return int
-	 */
+	/** Index of the person holding a conversation id, -1 when none. */
 	private static function index_holding( array $people, $call_id ) {
 		foreach ( $people as $i => $person ) {
 			if ( in_array( (int) $call_id, $person['ids'], true ) ) {
@@ -538,11 +474,7 @@ class SiteStaffr_Leads_Page {
 		return -1;
 	}
 
-	/**
-	 * Render the Qualified leads table (or its CSV) for a billing cycle, as before.
-	 *
-	 * @return void
-	 */
+	/** Render the Qualified leads table (or its CSV) for a billing cycle. */
 	private static function render_table() {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		$format       = isset( $_GET['format'] ) ? sanitize_key( wp_unslash( $_GET['format'] ) ) : '';
@@ -606,13 +538,6 @@ class SiteStaffr_Leads_Page {
 		exit;
 	}
 
-	/**
-	 * Stream the leads CSV as a file download.
-	 *
-	 * @param array  $leads       Lead row objects.
-	 * @param string $cycle_label Optional billing-cycle label for the filename.
-	 * @return void
-	 */
 	public static function stream_csv( $leads, $cycle_label = '' ) {
 		$host       = wp_parse_url( home_url(), PHP_URL_HOST );
 		$host       = $host ? preg_replace( '/[^a-z0-9.-]/i', '', $host ) : 'site';
@@ -636,8 +561,6 @@ class SiteStaffr_Leads_Page {
 	 * Addresses of the install pieces. The service worker's scope is the leads page's own
 	 * address prefix (`/?sitestaffr_leads=1`), so it controls only leads pages and never
 	 * replaces a worker another plugin registered for the whole site.
-	 *
-	 * @return array{manifest:string,sw:string,scope:string,icon:string}
 	 */
 	public static function app_urls() {
 		$home = home_url( '/' );
@@ -655,11 +578,7 @@ class SiteStaffr_Leads_Page {
 		);
 	}
 
-	/**
-	 * The web app manifest (token-gated, because its start_url is the leads page).
-	 *
-	 * @return void
-	 */
+	/** The web app manifest (token-gated, because its start_url is the leads page). */
 	private static function serve_manifest() {
 		$settings = get_option( 'sitestaffr_settings', array() );
 		$business = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : get_bloginfo( 'name' );
@@ -700,10 +619,8 @@ class SiteStaffr_Leads_Page {
 
 	/**
 	 * The app icon: the business's square icon (Settings → Brand, else the site icon),
-	 * center-cropped to size, else the bundled SiteStaffr mark. Public, like any site icon.
-	 *
-	 * @param int $size 180, 192 or 512.
-	 * @return void
+	 * center-cropped to size (180, 192 or 512), else the bundled SiteStaffr mark. Public, like
+	 * any site icon.
 	 */
 	private static function serve_icon( $size ) {
 		$size = in_array( $size, array( 180, 192, 512 ), true ) ? $size : 192;
@@ -724,10 +641,7 @@ class SiteStaffr_Leads_Page {
 	/**
 	 * The Brand icon cropped to a square PNG, written once per icon, file version and size
 	 * under uploads and reused after that, so this public endpoint never resizes an image
-	 * per request. '' when there is no icon or it cannot be resized.
-	 *
-	 * @param int $size Pixel size.
-	 * @return string Absolute path, or ''.
+	 * per request. Returns the absolute path, or '' when there is no icon or it cannot be resized.
 	 */
 	private static function brand_icon_file( $size ) {
 		$icon_id = class_exists( 'SiteStaffr_Brand' ) ? SiteStaffr_Brand::icon_id() : 0;
@@ -754,11 +668,7 @@ class SiteStaffr_Leads_Page {
 		return ( ! is_wp_error( $saved ) && file_exists( $path ) ) ? $path : '';
 	}
 
-	/**
-	 * The service worker script. Static and secret-free; it caches nothing.
-	 *
-	 * @return void
-	 */
+	/** The service worker script. Static and secret-free; it caches nothing. */
 	private static function serve_service_worker() {
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
 			define( 'DONOTCACHEPAGE', true );

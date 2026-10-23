@@ -1,27 +1,16 @@
 <?php
 /**
- * Conversation insights: the topic of a conversation and the questions the agent could not answer.
+ * Conversation insights: topic and unanswered questions per conversation, from the middleware.
  *
- * After a conversation is saved, a WP-Cron single event asks the middleware to read it and reply
- * with a short topic and up to three questions the agent could not answer. Both are stored on the
- * call row for the Dashboard.
+ * Never inside the visitor's request: the save only schedules a WP-Cron event, so a slow or failed
+ * insights call cannot delay a save, a recap or a lead email.
  *
- * Never inside the visitor's request. The save only schedules an event; the signed call to the
- * middleware happens later, in cron, so a slow or failed insights call can never delay a save,
- * a recap or a lead email.
+ * Every path stamps `insights_at`, success or not, so the backfill never retries a failure, an older
+ * middleware's 404, or a conversation with nothing to read. Exception: a 429 (daily cap) sets it back
+ * to NULL so it is tried again later.
  *
- * Every path stamps `insights_at`, success or not. That stamp is what keeps a failure, an older
- * middleware that answers 404, or a conversation with nothing to read from being tried again in
- * a loop by the backfill. The one exception is a 429 (the site's daily insights cap): the stamp
- * is set back to NULL, so the conversation is tried again later instead of being lost.
- *
- * A clean reply always stores `ai_unanswered` as a JSON array, `[]` when the agent answered
- * everything. So NOT NULL means "analyzed", which is what lets the Dashboard say "Nothing to
- * coach" only when somebody actually checked.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.61.0
+ * A clean reply always stores `ai_unanswered` as a JSON array (`[]` when all answered), so NOT NULL
+ * means "analyzed" and the Dashboard says "Nothing to coach" only when somebody checked.
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -30,10 +19,8 @@ if ( ! defined( 'WPINC' ) ) {
 
 class SiteStaffr_Conversation_Insights {
 
-	/** Cron hook that analyzes one conversation. */
 	const HOOK = 'sitestaffr_conversation_insights';
 
-	/** Cron hook that works through the backfill, one batch at a time. */
 	const BACKFILL_HOOK = 'sitestaffr_conversation_insights_backfill';
 
 	/** Option set once the backfill has been started, so a later migration does not restart it. */
@@ -56,13 +43,12 @@ class SiteStaffr_Conversation_Insights {
 	const BACKFILL_BUDGET = 120;
 
 	/**
-	 * Most conversations the backfill sends to the middleware, ever. The middleware alerts at 200
-	 * insights a day and refuses at 500, so a large site's backfill stays under the alert. Live
-	 * conversations are not counted against it.
+	 * Most conversations the backfill ever sends. The middleware alerts at 200 insights a day and
+	 * refuses at 500. Live conversations are not counted.
 	 */
 	const BACKFILL_CAP = 150;
 
-	/** Option counting the conversations the backfill has sent so far (toward BACKFILL_CAP). */
+	/** Conversations the backfill has sent so far (toward BACKFILL_CAP). */
 	const BACKFILL_COUNT = 'sitestaffr_insights_backfill_count';
 
 	/** After a 429 the backfill resumes this many seconds into the next UTC day (00:05). */
@@ -75,16 +61,10 @@ class SiteStaffr_Conversation_Insights {
 	const SENT = 'sent';
 
 	/**
-	 * Queue the insights call for a conversation.
+	 * Queue the insights call for a conversation. Safe to call twice.
 	 *
-	 * Hooked on `sitestaffr_call_completed`, so extra arguments are ignored. Safe to call twice:
-	 * a conversation already queued is not queued again.
-	 *
-	 * @param int  $call_id Call row id.
-	 * @param bool $refresh True only for a resumed conversation, whose new turns may change the
-	 *                      topic: clears insights_at so run() looks at it again. Every other
-	 *                      caller keeps run()'s protection against a duplicate paid call.
-	 * @return void
+	 * @param bool $refresh True only for a resumed conversation: clears insights_at so run() looks again.
+	 *                      Other callers keep run()'s protection against a duplicate paid call.
 	 */
 	public static function schedule( $call_id, $refresh = false ) {
 		global $wpdb;
@@ -103,10 +83,7 @@ class SiteStaffr_Conversation_Insights {
 	}
 
 	/**
-	 * Reduce a middleware reply to the values that may be stored.
-	 *
-	 * Pure. Anything that is not a clean `success:true` reply yields empty values, which is also
-	 * what an older middleware without this endpoint produces.
+	 * Reduce a middleware reply to storable values; anything but a clean `success:true` yields empty values.
 	 *
 	 * @param mixed $decoded Decoded JSON reply.
 	 * @return array{topic:string, unanswered:string[]}
@@ -143,15 +120,9 @@ class SiteStaffr_Conversation_Insights {
 	}
 
 	/**
-	 * The business facts the agent has, for the insights call: name, website, phone and hours.
+	 * Business facts for the insights call: name (falls back to the site title), website, phone, hours.
+	 * Corrupt or non-string hours are left out, as in the recap.
 	 *
-	 * Pure. Each is a plain string or left out. The name falls back to the site title, which is
-	 * what the agent introduces itself with when Settings has no business name. Hours that are not
-	 * a string, or are one of the known corrupt values, are left out, as in the recap.
-	 *
-	 * @param mixed  $settings      The sitestaffr_settings option.
-	 * @param string $fallback_name The site title.
-	 * @param string $website       The site's address (sitestaffr_canonical_site_url()).
 	 * @return array<string,string>
 	 */
 	public static function business_facts( $settings, $fallback_name, $website ) {
@@ -178,13 +149,7 @@ class SiteStaffr_Conversation_Insights {
 		return array_filter( $facts, 'strlen' );
 	}
 
-	/**
-	 * Strip markup and control characters, collapse whitespace, cap the length.
-	 *
-	 * @param mixed $value Raw value off the wire.
-	 * @param int   $max   Maximum characters.
-	 * @return string
-	 */
+	/** Strip markup and control characters, collapse whitespace, cap the length. */
 	private static function clean_text( $value, $max ) {
 		if ( ! is_string( $value ) ) {
 			return '';
@@ -199,10 +164,8 @@ class SiteStaffr_Conversation_Insights {
 	/**
 	 * Analyze one conversation. Runs from WP-Cron.
 	 *
-	 * @param int $call_id Call row id.
-	 * @return string|null self::SENT when a request reached the middleware, self::QUOTA_EXCEEDED on
-	 *                     a 429 (insights_at is set back to NULL), null when nothing was sent.
-	 *                     WP-Cron ignores it; backfill_batch() reads it.
+	 * @return string|null self::SENT when a request reached the middleware, self::QUOTA_EXCEEDED on a 429
+	 *                     (insights_at set back to NULL), null when nothing was sent. backfill_batch() reads it.
 	 */
 	public static function run( $call_id ) {
 		global $wpdb;
@@ -257,14 +220,11 @@ class SiteStaffr_Conversation_Insights {
 		if ( null === $insights ) {
 			return null;
 		}
-		// Sent, but no clean reply: keep whatever was stored before.
 		if ( ! is_array( $insights ) ) {
 			return self::SENT;
 		}
 
-		// A clean reply. ai_unanswered is always a JSON array, '[]' when nothing went unanswered,
-		// so the Dashboard can tell "analyzed, all answered" from "never analyzed". A blank topic
-		// leaves the stored one alone.
+		// ai_unanswered is always a JSON array. A blank topic leaves the stored one alone.
 		$data   = array( 'ai_unanswered' => wp_json_encode( array_values( $insights['unanswered'] ) ) );
 		$format = array( '%s' );
 		if ( '' !== $insights['topic'] ) {
@@ -279,11 +239,8 @@ class SiteStaffr_Conversation_Insights {
 	/**
 	 * Ask the middleware about one conversation.
 	 *
-	 * @param int      $call_id Call row id.
-	 * @param stdClass $row     The call row (lead_name is used).
-	 * @return array{topic:string, unanswered:string[]}|string|false|null The cleaned values on a
-	 *         clean success:true reply; self::QUOTA_EXCEEDED on a 429; false when a request was
-	 *         sent but did not succeed; null when nothing was sent.
+	 * @return array{topic:string, unanswered:string[]}|string|false|null Cleaned values on a clean reply;
+	 *         self::QUOTA_EXCEEDED on a 429; false when sent but not successful; null when nothing was sent.
 	 */
 	private static function fetch( $call_id, $row ) {
 		$nothing = null;
@@ -316,8 +273,7 @@ class SiteStaffr_Conversation_Insights {
 		if ( '' !== $visitor_name ) {
 			$body['visitor_name'] = $visitor_name;
 		}
-		// What the agent already knows about the business, so the reader never lists it as a
-		// question the agent could not answer (#473). An older middleware ignores the field.
+		// So the reader never lists what the agent already knows as unanswered (#473). An older middleware ignores it.
 		$facts = self::business_facts( get_option( 'sitestaffr_settings', array() ), get_bloginfo( 'name' ), sitestaffr_canonical_site_url() );
 		if ( ! empty( $facts ) ) {
 			$body['business_facts'] = $facts;
@@ -357,33 +313,16 @@ class SiteStaffr_Conversation_Insights {
 		return self::apply_response( $decoded );
 	}
 
-	/**
-	 * When the backfill resumes after a 429: 00:05 UTC on the next UTC day.
-	 *
-	 * @param int $now Unix time.
-	 * @return int
-	 */
 	public static function next_utc_day_resume( $now ) {
 		return ( intdiv( (int) $now, DAY_IN_SECONDS ) + 1 ) * DAY_IN_SECONDS + self::BACKFILL_RESUME_OFFSET;
 	}
 
-	/**
-	 * Start of the look-back window, in the same site-local time `created_at` is written in.
-	 *
-	 * @param int $days Days back.
-	 * @return string
-	 */
+	/** Start of the look-back window, in the site-local time `created_at` is written in. */
 	private static function window_start( $days ) {
 		return wp_date( 'Y-m-d H:i:s', time() - ( (int) $days * DAY_IN_SECONDS ) );
 	}
 
-	/**
-	 * The most frequent topics already in use, so the model reuses a label instead of coining a
-	 * near-duplicate.
-	 *
-	 * @param int $call_id Conversation being analyzed (excluded).
-	 * @return string[]
-	 */
+	/** Most frequent topics already in use, so the model reuses a label instead of coining a near-duplicate. */
 	private static function known_topics( $call_id ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'phoneease_calls';
@@ -405,12 +344,8 @@ class SiteStaffr_Conversation_Insights {
 	}
 
 	/**
-	 * Distinct questions already collected, so the model words a repeat the same way.
-	 * A question the owner has already answered is left out, unless it was asked again afterwards.
-	 * One the owner marked "Not needed" is always left out.
-	 *
-	 * @param int $call_id Conversation being analyzed (excluded).
-	 * @return string[]
+	 * Distinct questions already collected, so the model words a repeat the same way. Answered questions
+	 * are left out unless asked again afterwards; ones marked "Not needed" are always left out.
 	 */
 	private static function known_questions( $call_id ) {
 		global $wpdb;
@@ -466,11 +401,6 @@ class SiteStaffr_Conversation_Insights {
 		return $questions;
 	}
 
-	/**
-	 * Start the one-time backfill of the last 30 days. Called when the migration adds the columns.
-	 *
-	 * @return void
-	 */
 	public static function start_backfill() {
 		if ( get_option( self::BACKFILL_FLAG ) ) {
 			return;
@@ -482,15 +412,9 @@ class SiteStaffr_Conversation_Insights {
 	}
 
 	/**
-	 * Analyze up to 20 conversations that have not been looked at, newest first. The next batch is
-	 * queued before this one starts, and an empty batch ends the chain. Runs from WP-Cron.
-	 *
-	 * Every row it reads gets `insights_at` stamped by run(), so the set shrinks each batch and the
-	 * chain ends. Two more ways it stops:
-	 * - a 429 (the site's daily insights cap): the rest waits for 00:05 UTC on the next day;
-	 * - BACKFILL_CAP conversations sent in all: the chain ends for good.
-	 *
-	 * @return void
+	 * Analyze up to 20 conversations not yet looked at, newest first, from WP-Cron. The next batch is queued
+	 * before this one starts; an empty batch ends the chain. Also stops on a 429 (resumes 00:05 UTC the
+	 * next day) or once BACKFILL_CAP conversations have been sent.
 	 */
 	public static function backfill_batch() {
 		global $wpdb;
@@ -515,15 +439,12 @@ class SiteStaffr_Conversation_Insights {
 			)
 		);
 
-		// An empty batch ends the chain: nothing is scheduled.
 		if ( empty( $ids ) ) {
 			wp_clear_scheduled_hook( self::BACKFILL_HOOK );
 			return;
 		}
 
-		// Queue the next batch BEFORE working through this one, so a host timeout or fatal
-		// mid-batch cannot stall the one-time backfill for good. Rows already stamped drop out
-		// of the next query, so the chain still shrinks to the empty batch that ends it.
+		// Queue the next batch BEFORE working through this one, so a host timeout or fatal mid-batch cannot stall the backfill.
 		if ( ! wp_next_scheduled( self::BACKFILL_HOOK ) ) {
 			wp_schedule_single_event( time() + self::BACKFILL_GAP, self::BACKFILL_HOOK );
 		}

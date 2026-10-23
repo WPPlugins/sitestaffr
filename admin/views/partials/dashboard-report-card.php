@@ -314,7 +314,7 @@ $rc_meter  = SiteStaffr_Dashboard_Report::voice_meter(
 		'cycle'     => (int) $rc_voice_cycle,
 		'exhausted' => $health_voice_exhausted,
 		'reset_ts'  => ! empty( $rc_reset_ts ) ? (int) $rc_reset_ts : 0,
-		'days_left' => $projection_days_left,
+		'pace'      => $rc_voice_pace,
 		'now_ts'    => $rc_now_ts,
 		'trial'     => 'trial' === $dashboard_plan_key,
 		'low'       => SiteStaffr_Dashboard_Triage::buy_minutes_visible( $status, $dashboard_is_free ),

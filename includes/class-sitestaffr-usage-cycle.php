@@ -3,11 +3,6 @@
  * Billing-cycle window + usage totals — the single definition shared by the
  * Usage & Billing screen and the shareable usage report.
  *
- * The two surfaces used to derive the cycle differently (one anchored on the
- * subscription period start, the other on period end minus a month) and count
- * minutes differently (billing truth vs. a FLOOR of call duration), so the same
- * cycle could report different numbers. Everything now comes from here.
- *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
  */
@@ -18,11 +13,7 @@ if ( ! defined( 'WPINC' ) ) {
 
 class SiteStaffr_Usage_Cycle {
 
-	/**
-	 * Base (current) cycle bounds, before any historical offset is applied.
-	 *
-	 * @return array{start_ts:int,end_ts:int}
-	 */
+	/** Current cycle bounds, before any historical offset. */
 	public static function get_base_window() {
 		$billing_cache = array();
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
@@ -48,11 +39,7 @@ class SiteStaffr_Usage_Cycle {
 			$start_raw = current_time( 'Y-m-01 00:00:00' );
 		}
 
-		/*
-		 * A Free site's month is the middleware's Free month: it ends when the 50-conversation
-		 * count resets (plugin #483). Without this a Free site fell to the local last-reset date,
-		 * and "This cycle so far" on Usage & Billing read "Oct 19 to Oct 20".
-		 */
+		// A Free site's month is the middleware's Free month: it ends when the 50-conversation count resets.
 		$free_reset_ts = false;
 		if ( 'free' === $status_key && empty( $billing_cache['exempt_from_usage_limits'] ) && ! empty( $billing_cache['free_period_resets_at'] ) ) {
 			$free_reset_ts = strtotime( (string) $billing_cache['free_period_resets_at'] );
@@ -66,7 +53,6 @@ class SiteStaffr_Usage_Cycle {
 			$start_ts = strtotime( current_time( 'Y-m-01 00:00:00' ) );
 		}
 
-		// Cycle end.
 		$end_raw = '';
 		if ( false !== $free_reset_ts ) {
 			$end_raw = gmdate( 'Y-m-d H:i:s', $free_reset_ts );
@@ -84,16 +70,9 @@ class SiteStaffr_Usage_Cycle {
 		 * A billing cycle is monthly, or annual at the outside. Anything longer means the
 		 * cached subscription_current_period_end is not a period end.
 		 *
-		 * ⚠️ Seen on staging 2026-09-02: a period end of 2029-12-31 against an Apr 2026
-		 * start was used verbatim, so "Billing Cycle" read "Apr 5, 2026 - Dec 31, 2029",
-		 * "Next Reset" promised 2029, and the daily chart plotted 1,366 points — mostly
-		 * zero, with the x-axis labels overlapping into an unreadable smear. Every number
-		 * on the screen was then an aggregate over three and a half years while claiming
-		 * to describe one cycle.
-		 *
-		 * Rather than clamp to an arbitrary window, roll the subscription's own anchor day
-		 * forward month by month to the cycle that contains today. That keeps the billing
-		 * day the customer actually renews on and yields a window that can be charted.
+		 * ⚠️ A bogus period end (e.g. 2029) used verbatim made every figure aggregate years
+		 * while claiming to be one cycle. Roll the subscription's own anchor day forward
+		 * month by month to the cycle containing today, keeping the real renewal day.
 		 */
 		$max_span_seconds = 400 * DAY_IN_SECONDS;
 		if ( ( $end_ts - $start_ts ) > $max_span_seconds ) {
@@ -119,11 +98,8 @@ class SiteStaffr_Usage_Cycle {
 	}
 
 	/**
-	 * Resolve a cycle window by historical offset (0 = current cycle).
-	 *
-	 * @param int $offset Cycles back from the current one.
-	 * @return array Window: start/end timestamps, MySQL datetimes (query_end_dt is
-	 *               clamped to now for the current cycle) and a display label.
+	 * Cycle window by historical offset (0 = current). query_end_dt is clamped to now
+	 * for the current cycle.
 	 */
 	public static function get_window( $offset = 0 ) {
 		$offset = max( 0, (int) $offset );
@@ -161,14 +137,33 @@ class SiteStaffr_Usage_Cycle {
 	}
 
 	/**
-	 * Usage totals for a cycle — the numbers every surface must agree on.
+	 * The current cycle's voice pace, computed as Usage & Billing does so the Dashboard
+	 * agrees with it. Measured from the cycle start, not the first conversation (that
+	 * made a site that got going mid-cycle look twice as fast as it was).
 	 *
-	 * Minutes are billing truth (what was deducted), so the report, the chart and
-	 * the Usage screen cannot drift apart.
-	 *
-	 * @param int $offset Cycles back from the current one.
-	 * @return array Totals plus the resolved window and per-day rows.
+	 * @param int $left     Voice minutes left (plan plus add-ons).
+	 * @param int $reset_ts When the minutes reset, or the trial ends; 0 or past = unknown.
+	 * @param int $now_ts   Now.
 	 */
+	public static function current_pace( $left, $reset_ts, $now_ts ) {
+		require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-keep-voice.php';
+
+		$window = self::get_window( 0 );
+		$stats  = SiteStaffr_Usage_Manager::get_instance()->get_usage_stats( $window['start_dt'], $window['query_end_dt'] );
+		$used   = ( isset( $stats['included_used'] ) ? (int) $stats['included_used'] : 0 ) + ( isset( $stats['purchased_used'] ) ? (int) $stats['purchased_used'] : 0 );
+
+		return SiteStaffr_Usage_Keep_Voice::pace(
+			array(
+				'used'     => $used,
+				'left'     => (int) $left,
+				'start_ts' => (int) $window['start_ts'],
+				'end_ts'   => (int) $reset_ts > (int) $now_ts ? (int) $reset_ts : (int) $window['end_ts'],
+				'now_ts'   => (int) $now_ts,
+			)
+		);
+	}
+
+	/** Usage totals for a cycle. Minutes are billing truth (what was deducted), not call duration. */
 	public static function get_stats( $offset = 0 ) {
 		require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin-view-query-service.php';
 

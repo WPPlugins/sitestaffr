@@ -1,31 +1,18 @@
 <?php
 /**
- * Shareable Usage & Analytics report.
- *
- * Token-authenticated, read-only standalone page (same trust model as the
- * public leads page): the owner copies the link from Usage & Billing and can
- * share it with their team or agency without a WordPress login. Print-ready.
- *
- * @since      1.34.0
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
+ * Shareable, token-authenticated, read-only usage report page (same trust model as the public
+ * leads page). No WordPress login needed.
  */
 
 if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-/**
- * Public usage report route + token.
- */
 class SiteStaffr_Usage_Report {
 
 	const TOKEN_OPTION = 'sitestaffr_usage_report_token';
 
 	/**
-	 * Get (or mint) the persistent report token.
-	 *
 	 * @return string
 	 */
 	public static function get_or_create_token() {
@@ -37,20 +24,13 @@ class SiteStaffr_Usage_Report {
 		return $token;
 	}
 
-	/**
-	 * Constant-time token check.
-	 *
-	 * @param string $token Candidate token.
-	 * @return bool
-	 */
+	/** Constant-time token check. */
 	private static function verify_token( $token ) {
 		$stored = get_option( self::TOKEN_OPTION, '' );
 		return is_string( $stored ) && strlen( $stored ) >= 32 && hash_equals( $stored, (string) $token );
 	}
 
 	/**
-	 * Shareable report URL.
-	 *
 	 * @return string
 	 */
 	public static function get_page_url() {
@@ -63,11 +43,7 @@ class SiteStaffr_Usage_Report {
 		);
 	}
 
-	/**
-	 * Intercept the public report route, verify the token, render standalone HTML.
-	 *
-	 * @return void
-	 */
+	/** Intercept the public report route, verify the token, render standalone HTML. */
 	public static function maybe_render_report_page() {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- bearer token is the credential (same model as the leads page).
 		if ( ! isset( $_GET['sitestaffr_usage_report'] ) || ! isset( $_GET['token'] ) ) {
@@ -93,14 +69,13 @@ class SiteStaffr_Usage_Report {
 		}
 
 		nocache_headers();
-		// This standalone report prints wp_footer(); keep the chat widget out of it.
+		// The standalone report prints wp_footer(); keep the chat widget out.
 		if ( class_exists( 'SiteStaffr_Widget_Auto_Display_Handler' ) ) {
 			SiteStaffr_Widget_Auto_Display_Handler::suppress();
 		}
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 
-		// One shared definition of the cycle and its totals — the Usage screen reads
-		// the exact same numbers, so the report can no longer disagree with it.
+		// Shared with the Usage screen so the two always agree.
 		require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php';
 		$stats = SiteStaffr_Usage_Cycle::get_stats( $cycle_offset );
 
@@ -115,7 +90,6 @@ class SiteStaffr_Usage_Report {
 		$avg_seconds   = $stats['avg_seconds'];
 		$total_minutes = $stats['minutes_used'];
 
-		// When & where — same shared definition the Usage screen reads.
 		$hours_state     = $stats['hours_state'];
 		$after_hours     = $stats['after_hours'];
 		$top_pages       = $stats['top_pages'];
@@ -130,7 +104,7 @@ class SiteStaffr_Usage_Report {
 			$volume_map[ (string) $row->day_key ] = (int) $row->total;
 		}
 
-		// Daily table rows spanning the cycle up to today (skip all-zero days).
+		// Skip all-zero days.
 		$daily = array();
 		$cursor = strtotime( gmdate( 'Y-m-d', strtotime( $start_dt ) ) );
 		$last   = strtotime( gmdate( 'Y-m-d', strtotime( $end_dt ) ) );

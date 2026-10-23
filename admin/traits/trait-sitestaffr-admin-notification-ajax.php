@@ -1,50 +1,31 @@
 <?php
 /**
- * Notification and contact settings AJAX handlers for SiteStaffr admin.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/admin/traits
- * @since      0.14.263
+ * Notification and contact settings AJAX handlers.
  */
 
 if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-/**
- * Encapsulates notification and business contact AJAX actions.
- */
 trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
-	/**
-	 * AJAX handler to send a test email notification.
-	 *
-	 * Sends a test email to verify that email notification settings
-	 * are configured correctly and working.
-	 *
-	 * @since 1.0.0
-	 * @return void
-	 */
 	public function ajax_send_test_email() {
 
-		// Verify nonce
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: Test email nonce verification failed' );
 			wp_send_json_error( array( 'message' => __( 'Security check failed. Please refresh the page and try again.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Verify capability
 		if ( ! current_user_can( 'manage_options' ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Admin: Test email permission denied' );
 			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Get optional custom email address from request
 		$custom_email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : null;
 
-		// Which agent the test is for, so the email itself says which one arrived.
+		// So the email itself says which agent it is for.
 		$source = isset( $_POST['source'] ) ? sanitize_key( wp_unslash( $_POST['source'] ) ) : '';
 		if ( 'blog' === $source ) {
 			$agent_label = __( 'Blog Agent', 'sitestaffr' );
@@ -54,12 +35,10 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			$agent_label = '';
 		}
 
-		// Load the email notifications class if not already loaded
 		if ( ! class_exists( 'SiteStaffr_Email_Notifications' ) ) {
 			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
 		}
 
-		// Send test email
 		$email_handler = new SiteStaffr_Email_Notifications();
 		$sent          = $email_handler->send_test_email( $custom_email, $agent_label );
 
@@ -105,32 +84,19 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 	}
 
-	/**
-	 * AJAX handler to update email notification enabled setting.
-	 *
-	 * Updates the email_notifications_enabled setting via AJAX
-	 * to allow real-time toggle on the settings page.
-	 *
-	 * @since 1.0.0
-	 * @return void
-	 */
 	public function ajax_update_email_setting() {
-		// Verify nonce
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Verify capability
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Get the enabled value from request
 		$enabled = isset( $_POST['enabled'] ) ? (bool) absint( wp_unslash( $_POST['enabled'] ) ) : true;
 
-		// Update settings
 		$settings                                 = get_option( 'sitestaffr_settings', array() );
 		$settings['email_notifications_enabled'] = $enabled;
 		$updated                                  = update_option( 'sitestaffr_settings', $settings );
@@ -151,31 +117,21 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 
 	/**
-	 * AJAX handler to update business phone number.
-	 *
-	 * Updates the business phone number setting via AJAX from the Settings page.
-	 * This is the business's main contact number (not the AI phone number).
-	 *
-	 * @since 1.2.7
-	 * @return void
+	 * Saves the business's main contact number (not the AI phone number).
 	 */
 	public function ajax_update_business_phone() {
-		// Verify nonce
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Verify capability
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Get and sanitize phone number
 		$phone = isset( $_POST['phone'] ) ? sanitize_text_field( wp_unslash( $_POST['phone'] ) ) : '';
 
-		// Update option
 		update_option( 'sitestaffr_business_phone', $phone );
 
 		// Also update in settings array for backward compatibility
@@ -200,29 +156,17 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 	}
 
-	/**
-	 * AJAX handler for updating notification email.
-	 *
-	 * Updates the notification email address that receives call notifications.
-	 * Validates email format and saves to settings.
-	 *
-	 * @since 0.5.10
-	 * @return void
-	 */
 	public function ajax_update_notification_email() {
-		// Verify nonce
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Verify capability
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Get and sanitize email
 		$email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
 
 		if ( empty( $email ) || ! is_email( $email ) ) {
@@ -230,7 +174,6 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			return;
 		}
 
-		// Update settings
 		$settings                       = get_option( 'sitestaffr_settings', array() );
 		$settings['notification_email'] = $email;
 		update_option( 'sitestaffr_settings', $settings );
@@ -245,8 +188,6 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 	/**
 	 * Parse a comma/semicolon/newline-separated email list into unique valid emails.
-	 *
-	 * @since 0.14.269
 	 *
 	 * @param string $raw_emails Raw email list.
 	 * @param array  $invalid_emails Invalid values found during parsing.
@@ -293,10 +234,8 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 	/**
 	 * The configured notification recipient set (primary + CC), deduped.
 	 *
-	 * Source of truth for the "Email Conversation" / "Email Review Link" pickers,
-	 * so those actions can only ever target addresses the owner already trusts.
+	 * Source of truth for the "Email Conversation" / "Email Review Link" pickers.
 	 *
-	 * @since 1.28.0
 	 * @return array<int,string>
 	 */
 	public function get_configured_recipients() {
@@ -307,10 +246,8 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 	/**
 	 * The Blog agent's own recipient set (primary + CC), deduped. Blog emails go
-	 * here ONLY — fully separate from conversation recipients, with NO fallback.
-	 * Empty when no blog email is configured (then no blog emails are sent).
+	 * here only, with no fallback to conversation recipients. Empty means none are sent.
 	 *
-	 * @since 1.28.0
 	 * @return array<int,string>
 	 */
 	public function get_blog_recipients() {
@@ -320,12 +257,11 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 	}
 
 	/**
-	 * Keep only requested addresses that are in a given allowed recipient set.
+	 * Keep only requested addresses that are in the allowed recipient set.
 	 *
 	 * The Email actions are not an open relay: a request can only resolve to
-	 * addresses the owner already configured (conversation set or blog set).
+	 * addresses the owner already configured.
 	 *
-	 * @since 1.28.0
 	 * @param array $requested Raw requested emails from the picker.
 	 * @param array $allowed   The allowed recipient set to validate against.
 	 * @return array<int,string>
@@ -344,14 +280,8 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 
 	/**
-	 * AJAX: save the whole Email Notifications table (default address + per event).
-	 *
-	 * Autosaves from Settings, so it takes the full table every time rather than a
-	 * delta — a partial write here would silently switch off any event that was not
-	 * in the payload.
-	 *
-	 * @since 1.42.12
-	 * @return void
+	 * Saves the whole Email Notifications table. Takes the full table, not a delta:
+	 * a partial write would silently switch off any event missing from the payload.
 	 */
 	public function ajax_save_email_notifications() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
@@ -384,9 +314,8 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			$row       = isset( $posted[ $event_key ] ) && is_array( $posted[ $event_key ] ) ? $posted[ $event_key ] : array();
 			$row_email = isset( $row['email'] ) ? sanitize_text_field( $row['email'] ) : '';
 
-			// An address that is present but unusable is a typo, not a request to
-			// fall back to the default — say so rather than silently redirecting
-			// the event to somewhere the owner did not choose.
+			// A present but invalid address is a typo, not a request for the default.
+			// Reject it rather than silently redirecting the event.
 			if ( '' !== trim( $row_email ) && ! is_email( sanitize_email( $row_email ) ) ) {
 				wp_send_json_error( array(
 					/* translators: %s: the notification event name. */
@@ -404,11 +333,8 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 
 		$saved = SiteStaffr_Email_Recipients::save( $input );
 
-		// "Which conversations email at all" still lives in sitestaffr_settings,
-		// where the sender reads it. Merged into the stored array rather than run
-		// through sanitize_settings(), which is registered on admin_init and does
-		// not fire for admin-ajax.php — the same reason the blog handler writes its
-		// own option directly.
+		// The scope stays in sitestaffr_settings, where the sender reads it. Merged
+		// directly: sanitize_settings() is on admin_init and does not fire for admin-ajax.php.
 		if ( isset( $_POST['notification_scope'] ) ) {
 			$scope    = SiteStaffr_Notification_Scope::sanitize( sanitize_text_field( wp_unslash( $_POST['notification_scope'] ) ) );
 			$settings = get_option( 'sitestaffr_settings', array() );
@@ -425,12 +351,6 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		) );
 	}
 
-	/**
-	 * AJAX: manually email a conversation's notification to selected recipients.
-	 *
-	 * @since 1.28.0
-	 * @return void
-	 */
 	public function ajax_email_conversation() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -473,12 +393,6 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 	}
 
-	/**
-	 * AJAX: manually email a draft's review link to selected recipients.
-	 *
-	 * @since 1.28.0
-	 * @return void
-	 */
 	public function ajax_email_review_link() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -521,14 +435,6 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 		}
 	}
 
-	/**
-	 * Merge a list of emails into a unique set.
-	 *
-	 * @since 0.14.269
-	 *
-	 * @param array $emails Raw email list.
-	 * @return array
-	 */
 	private function merge_unique_email_recipients( $emails ) {
 		if ( ! is_array( $emails ) || empty( $emails ) ) {
 			return array();

@@ -315,12 +315,14 @@ if ( ! $usage_metered || ! $usage_reset_ts ) {
 }
 
 // The minutes block's state, as on the Dashboard: amber when they won't last, the one warning when used up.
-$usage_minutes_state = 'ok';
-if ( $usage_metered && 0 === (int) $total ) {
-	$usage_minutes_state = 'out';
-} elseif ( $usage_metered && $usage_pace['short'] && ! $usage_payment_due ) {
-	$usage_minutes_state = 'short';
-}
+$usage_minutes_state = SiteStaffr_Usage_Keep_Voice::minutes_state(
+	array(
+		'left'        => (int) $total,
+		'pace'        => $usage_pace,
+		'metered'     => $usage_metered,
+		'payment_due' => $usage_payment_due,
+	)
+);
 
 // "Keep voice answering": only on an active paid plan that is running short or used up.
 $usage_offer = SiteStaffr_Usage_Keep_Voice::offer(

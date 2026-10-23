@@ -24,6 +24,9 @@ if ( ! defined( 'WPINC' ) ) {
 if ( ! class_exists( 'SiteStaffr_Widget_Settings_Provider' ) ) {
 	require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
 }
+if ( ! class_exists( 'SiteStaffr_Panel_Look' ) ) {
+	require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-panel-look.php';
+}
 
 $sitestaffr_chat        = SiteStaffr_Widget_Settings_Provider::chat_style( $settings );
 // The preset the owner started from and what they changed since (#332).
@@ -196,6 +199,19 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 		</div>
 
 		<div class="sitestaffr-ws-fields-col">
+			<?php
+			// The new controls exist only while the redesign is switched on (default off until
+			// Phase 8); with it off this tab is exactly the 1.59 tab.
+			$sitestaffr_panel_ui = SiteStaffr_Panel_Look::redesign_enabled();
+			if ( $sitestaffr_panel_ui ) :
+				require SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/panel-settings.php';
+				// The 1.56-1.59 presets and controls, kept until the owner moves to the new panel (#395):
+				// open while that has not happened, and hidden (not removed, so a Chat Window save posts
+				// exactly what it did before) once it has: one screen, one set of controls.
+				?>
+			<details class="sitestaffr-ws-legacy-chat"<?php echo SiteStaffr_Panel_Look::is_enabled( $settings ) ? ' hidden' : ' open'; ?>>
+			<summary><?php esc_html_e( 'Old chat window', 'sitestaffr' ); ?></summary>
+			<?php endif; ?>
 			<div class="sitestaffr-ws-presets sitestaffr-ws-chat-presets">
 				<h4 class="sitestaffr-ws-presets-title"><?php esc_html_e( 'Style presets', 'sitestaffr' ); ?></h4>
 				<div class="sitestaffr-ws-chat-preset-cards" style="--ws-preset-brand: <?php echo esc_attr( $sitestaffr_chat_brand ); ?>;" role="group" aria-label="<?php esc_attr_e( 'Chat window presets', 'sitestaffr' ); ?>">
@@ -246,6 +262,9 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 				</div>
 				<p class="description"><?php esc_html_e( 'The chat always shows your business name with "AI assistant" beside it, so visitors know they are talking to an AI. That line cannot be turned off.', 'sitestaffr' ); ?></p>
 			</div>
+			<?php if ( $sitestaffr_panel_ui ) : ?>
+			</details>
+			<?php endif; ?>
 		</div>
 	</div>
 	<div class="sitestaffr-ws-section-footer">

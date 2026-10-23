@@ -3,7 +3,7 @@ Contributors: sitestaffr
 Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.62.0
+Stable tag: 1.63.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -233,6 +233,18 @@ Visit [sitestaffr.com](https://sitestaffr.com/#pricing) for current pricing and 
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.63.0 - 2026-10-22 =
+
+* New: a redesigned chat window with five looks (Front Desk, Concierge, Workshop, Quick Sheet and Talk Now). Visitors can talk or type from the first screen, and switching between them keeps the conversation.
+* New: Match my site reads your theme's colors, font and corners, and the Chat Window screen lets you adjust everything with a live preview on your own home page.
+* New: your visitor's details appear only as they are saved, with one card to check them when the assistant asks. Long spoken answers show in full, with waves while the assistant speaks.
+* New: when a trial ends, you get one calm note that your agent still answers by text.
+* Improved: emails about your site now come from SiteStaffr in a cleaner layout and carry your own brand color, logo and name.
+* Improved: a voice chat left on mute checks in after 30 seconds and ends after a minute, offering to keep going by typing.
+* Fixed: a slow server can no longer hold up saving a text chat.
+* Fixed: the Dashboard and Usage & Billing agree on whether your voice minutes will last.
+* Existing sites keep their current chat window until the owner saves the new controls.
 
 = 1.62.0 - 2026-10-21 =
 

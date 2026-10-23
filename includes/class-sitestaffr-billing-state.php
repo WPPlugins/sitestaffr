@@ -1,11 +1,8 @@
 <?php
 /**
- * Billing State Cache Manager.
- *
- * Phase 5: Maintains WordPress-side billing cache synced from middleware.
+ * Billing State Cache Manager: WordPress-side billing cache synced from the middleware.
  *
  * @package SiteStaffr
- * @since 0.14.10
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -15,9 +12,6 @@ if ( ! defined( 'WPINC' ) ) {
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Plugin table names are internally derived from $wpdb->prefix and values are placeholder-prepared.
 class SiteStaffr_Billing_State {
 
-	/**
-	 * Cache option key.
-	 */
 	const CACHE_OPTION = 'sitestaffr_billing_cache';
 
 	/**
@@ -27,28 +21,23 @@ class SiteStaffr_Billing_State {
 
 	/**
 	 * Unix time of the first failed middleware refresh since the last good one; absent while the
-	 * service answers. Read by the header status (plugin #448).
-	 *
-	 * @since 1.61.0
+	 * service answers. Read by the header status.
 	 */
 	const UNREACHABLE_OPTION = 'sitestaffr_billing_unreachable_since';
 
-	/**
-	 * Determine if billing cutover is enabled.
-	 *
-	 * @since 0.14.10
-	 * @return bool
-	 */
+	/** Set the first time this site is seen on a paid plan; never cleared (#532). */
+	const HAD_PAID_PLAN_OPTION = 'sitestaffr_had_paid_plan';
+
+	/** The trial_expires_at of the last trial a refresh saw running (#532). */
+	const SEEN_TRIAL_OPTION = 'sitestaffr_seen_trial_expires_at';
+
+	/** Unix time of the voice minutes email's last failed send, so a failure retries hourly. */
+	const DEPLETION_EMAIL_TRIED_OPTION = 'sitestaffr_minutes_exhausted_email_tried';
+
 	public static function is_cutover_enabled() {
 		return defined( 'SITESTAFFR_BILLING_CUTOVER' ) && SITESTAFFR_BILLING_CUTOVER;
 	}
 
-	/**
-	 * Return billing cache (best effort).
-	 *
-	 * @since 0.14.10
-	 * @return array
-	 */
 	public static function get_cache() {
 		$cache = get_option( self::CACHE_OPTION, array() );
 		return is_array( $cache ) ? $cache : array();
@@ -65,13 +54,9 @@ class SiteStaffr_Billing_State {
 	 * does not apply here.
 	 *
 	 * ⚠️ Strict `true` only, and the asymmetry is deliberate — the same rule
-	 * `SiteStaffr_Agent_Health_Alerts` already applies to this flag. A cache that serialized
-	 * the flag as "1"/"true" cannot be told apart from one that serialized `false` as "0", and
-	 * reading loosely would silence a REAL low-balance warning for a paying customer, who then
-	 * loses voice with no notice. A missed suppression costs an internal account one wrong
-	 * banner; a wrong suppression costs a customer their agent.
-	 *
-	 * @since 1.54.2
+	 * `SiteStaffr_Agent_Health_Alerts` applies to this flag. Reading loosely could silence a REAL
+	 * low-balance warning for a paying customer, who then loses voice with no notice. A missed
+	 * suppression costs an internal account one wrong banner.
 	 *
 	 * @param array|null $cache Billing cache to read; null reads the stored one.
 	 * @return bool True only when the flag is boolean true.
@@ -90,10 +75,7 @@ class SiteStaffr_Billing_State {
 	 * Should the widget drop to text-only because voice minutes are spent?
 	 *
 	 * Not for an exempt site: the middleware never meters it, so its seconds counter can read
-	 * zero while voice still works. On 2026-09-25 a day of test calls ran the sandbox's inert
-	 * counter to zero and the widget hid voice from a demo site that could still take calls.
-	 *
-	 * @since 1.54.8
+	 * zero while voice still works.
 	 *
 	 * @param array|null $balance Result of get_minutes_balance(); null reads it.
 	 * @param array|null $cache   Billing cache; null reads the stored one.
@@ -113,20 +95,14 @@ class SiteStaffr_Billing_State {
 	 * Option holding the Unix time until which this Free site's business profile allowance is
 	 * used up. Written by the description generation path when the middleware refuses with
 	 * `free_profile_limit`; read by the unattended identity job so it stops spending refusals.
-	 *
-	 * @since 1.57.2
 	 */
 	const FREE_PROFILE_LIMIT_OPTION = 'sitestaffr_free_profile_limit_until';
 
 	/**
 	 * Is this site on the Free plan, as the middleware last reported it?
 	 *
-	 * The middleware derives Free (middleware #300) and enforces every limit; this only decides
+	 * The middleware derives Free and enforces every limit; this only decides
 	 * what the plugin shows. Exempt sites are never Free.
-	 *
-	 * @since 1.57.2
-	 * @param array|null $cache Billing cache; null reads the stored one.
-	 * @return bool
 	 */
 	public static function is_free_plan( $cache = null ) {
 		if ( null === $cache ) {
@@ -139,11 +115,7 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
-	 * The Free plan's monthly counts from the cache.
-	 *
-	 * @since 1.57.2
-	 * @param array|null $cache Billing cache; null reads the stored one.
-	 * @return array|null Null when the cache holds no Free counts.
+	 * The Free plan's monthly counts from the cache; null when the cache holds none.
 	 */
 	public static function free_usage( $cache = null ) {
 		if ( null === $cache ) {
@@ -167,9 +139,6 @@ class SiteStaffr_Billing_State {
 	/**
 	 * Remember that the middleware refused a business profile run because this Free site used
 	 * its monthly allowance. Lasts until the Free month resets, or a day when the reset is unknown.
-	 *
-	 * @since 1.57.2
-	 * @return void
 	 */
 	public static function record_free_profile_limit() {
 		$usage = self::free_usage();
@@ -179,12 +148,6 @@ class SiteStaffr_Billing_State {
 		update_option( self::FREE_PROFILE_LIMIT_OPTION, $until, false );
 	}
 
-	/**
-	 * Has this Free site used its monthly business profile allowance?
-	 *
-	 * @since 1.57.2
-	 * @return bool
-	 */
 	public static function free_profile_limit_reached() {
 		if ( ! self::is_free_plan() ) {
 			return false;
@@ -193,12 +156,10 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
-	 * What the subscription really charges per term, from a middleware payload (#492, middleware
-	 * #363): plan_amount_cents (unit amount x quantity) and billing_interval. Null means not known
+	 * What the subscription really charges per term, from a middleware payload: plan_amount_cents (unit amount x quantity) and billing_interval. Null means not known
 	 * (a trial, an older middleware, a record not re-mirrored yet), and the page then shows the
 	 * list price. Anything malformed is null too: a guessed number would be shown as their price.
 	 *
-	 * @since 1.61.1
 	 * @param array $payload Middleware payload.
 	 * @return array{plan_amount_cents:int|null,billing_interval:string|null}
 	 */
@@ -215,7 +176,6 @@ class SiteStaffr_Billing_State {
 	 * The Free plan fields of a middleware payload, sanitized. Both cache writers merge this,
 	 * because the cache is a whitelist and drops anything not listed.
 	 *
-	 * @since 1.57.2
 	 * @param array $payload Middleware payload.
 	 * @return array Only the fields that are present and valid.
 	 */
@@ -236,29 +196,21 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
-	 * Check if subscription status indicates an inactive plan.
-	 *
-	 * This answers one question: has the customer lost the subscription that text chat and the
-	 * widget hang off? It does NOT answer "are the voice minutes spent?" — that is
-	 * voice_exhausted(). The two are independent gates (middleware billing-entitlement-model,
-	 * "Product gates are independent"): `checkEntitlement()` applies the seconds pool to the
-	 * voice channel only and keeps text entitled on a zero balance (`non_voice_channel`).
-	 * Reading "active with 0 seconds" as inactive turned a paying site's widget into a bare
-	 * contact form (plugin #362).
+	 * Has the customer lost the subscription that text chat and the widget hang off?
+	 * It does NOT answer "are the voice minutes spent?" — that is voice_exhausted(). The two are
+	 * independent gates: `checkEntitlement()` applies the seconds pool to the voice channel only
+	 * and keeps text entitled on a zero balance (`non_voice_channel`).
 	 *
 	 * Mirrors `checkEntitlement()` for the text channel, as far as the cache can tell. One known
 	 * gap, deliberately conservative: `past_due` is entitled inside a plan-specific grace window
 	 * the cache does not carry, so it reads inactive here.
 	 *
-	 * @since 1.13.11
 	 * @return bool True if plan is inactive (trial expired, canceled with no add-on minutes, unpaid, past due).
 	 */
 	public static function is_subscription_inactive() {
 		$cache = self::get_cache();
 
-		// checkEntitlement() skips every subscription check for an exempt site. Reading one
-		// as inactive turned the sandbox's widget into a bare contact form once its inert
-		// counter hit zero (2026-09-25).
+		// checkEntitlement() skips every subscription check for an exempt site.
 		if ( self::is_exempt( $cache ) ) {
 			return false;
 		}
@@ -289,12 +241,11 @@ class SiteStaffr_Billing_State {
 	/**
 	 * Refresh cache from middleware if stale (or forced).
 	 *
-	 * @since 0.14.10
 	 * @param bool $force Force refresh regardless of age.
 	 * @return bool True when cache is fresh after call.
 	 */
 	public static function maybe_refresh_cache( $force = false ) {
-		// Allow forced refresh for admin display parity even when cutover is disabled.
+		// A forced refresh runs even when cutover is disabled (admin display parity).
 		if ( ! self::is_cutover_enabled() && ! $force ) {
 			return false;
 		}
@@ -387,11 +338,7 @@ class SiteStaffr_Billing_State {
 		/**
 		 * Fires after the billing cache is successfully refreshed from the middleware.
 		 *
-		 * Agent-health alerts piggyback this rather than adding a cron: detection
-		 * lands inside the existing TTL, which is ample for something a human takes
-		 * hours to act on.
-		 *
-		 * @since 1.40.0
+		 * Agent-health alerts piggyback this rather than adding a cron.
 		 */
 		do_action( 'sitestaffr_billing_cache_refreshed' );
 
@@ -400,13 +347,9 @@ class SiteStaffr_Billing_State {
 
 	/**
 	 * Remember whether the last refresh reached the middleware, for the header status on every
-	 * page (plugin #448). A site with no credentials counts as not reached, as on the Dashboard's
+	 * page. A site with no credentials counts as not reached, as on the Dashboard's
 	 * Attendance card, so a failure recorded before a disconnect can never outlive it unnoticed:
 	 * only a successful refresh clears it.
-	 *
-	 * @since 1.61.0
-	 * @param bool $ok Whether the refresh succeeded.
-	 * @return void
 	 */
 	private static function record_reachable( $ok ) {
 		$option = self::UNREACHABLE_OPTION;
@@ -419,14 +362,6 @@ class SiteStaffr_Billing_State {
 		}
 	}
 
-	/**
-	 * Update billing cache from middleware payload.
-	 *
-	 * @since 0.14.10
-	 * @param array  $payload Middleware payload.
-	 * @param string $source  Sync source label.
-	 * @return void
-	 */
 	public static function update_cache_from_payload( $payload, $source = 'middleware_push' ) {
 		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
 			$payload = $payload['data'];
@@ -464,11 +399,9 @@ class SiteStaffr_Billing_State {
 			'trial_expires_at'                => isset( $payload['trial_expires_at'] ) ? sanitize_text_field( $payload['trial_expires_at'] ) : null,
 			'scheduled_downgrade_plan'        => isset( $payload['scheduled_downgrade_plan'] ) ? sanitize_key( $payload['scheduled_downgrade_plan'] ) : null,
 			// This cache is an explicit whitelist, so a field the middleware sends is DROPPED
-			// unless it is listed here. Exempt sites are never paused by billing (the middleware's
-			// checkEntitlement short-circuits on this flag), and without it the agent-health check
-			// reports a false outage — which staging.sitestaffr.com did on 2026-08-11.
-			// Strict `true` matches the middleware contract: a missing or non-boolean value means
-			// NOT exempt, because failing open would silence real alerts for paying customers.
+			// unless it is listed here. Without this flag the agent-health check reports a false
+			// outage for exempt sites. Strict `true` matches the middleware contract: a missing or
+			// non-boolean value means NOT exempt, because failing open would silence real alerts.
 			'exempt_from_usage_limits'        => ( isset( $payload['exempt_from_usage_limits'] ) && true === $payload['exempt_from_usage_limits'] ),
 			'last_synced_at'                  => gmdate( 'c' ),
 			'cache_ttl'                       => self::DEFAULT_TTL,
@@ -479,13 +412,49 @@ class SiteStaffr_Billing_State {
 
 		update_option( self::CACHE_OPTION, $cache, false );
 		self::maybe_record_cycle_snapshot( $cache );
+
+		if ( self::is_paid_state( $cache['subscription_status'], $cache['plan_name'] ) && ! get_option( self::HAD_PAID_PLAN_OPTION ) ) {
+			update_option( self::HAD_PAID_PLAN_OPTION, 1, false );
+		}
+		// The trial this site was seen running, so the trial-to-Free note goes only to a trial that
+		// really ran here (see seen_trial_end()).
+		if ( 'trial_active' === $cache['subscription_status'] && ! empty( $cache['trial_expires_at'] ) && get_option( self::SEEN_TRIAL_OPTION, '' ) !== $cache['trial_expires_at'] ) {
+			update_option( self::SEEN_TRIAL_OPTION, (string) $cache['trial_expires_at'], false );
+		}
+	}
+
+	/** A status or plan only a site that subscribed can have. */
+	private static function is_paid_state( $status, $plan ) {
+		return in_array( (string) $status, array( 'active', 'past_due', 'unpaid', 'canceled' ), true )
+			|| in_array( sanitize_key( (string) $plan ), array( 'starter', 'business', 'pro' ), true );
 	}
 
 	/**
-	 * Return a balance array compatible with legacy Usage Manager output.
+	 * Has this site been seen on a paid plan (any refresh since this option was added)?
 	 *
-	 * @since 0.14.10
-	 * @return array|null Null when unavailable.
+	 * ⚠️ The billing cache cannot say. On Free the middleware reports status and plan as "free"
+	 * either way, a deleted subscription clears the period end, and the middleware's record heal
+	 * writes fresh trial dates on a record that lost them at checkout. So a former subscriber
+	 * can look exactly like a trial that just ended (#532 security review).
+	 */
+	public static function had_paid_plan() {
+		return (bool) get_option( self::HAD_PAID_PLAN_OPTION );
+	}
+
+	/**
+	 * The end (trial_expires_at) of the last trial a refresh saw running, or ''.
+	 *
+	 * The trial-to-Free note requires the Free site's trial end to equal this. A site that paid
+	 * and canceled before this version never shows a running trial with its healed dates (it was
+	 * active, then Free), and an admin Reset re-registers as trial_expired, so neither qualifies.
+	 * Neither does a trial that ended before this version: it gets no note, as it got none before.
+	 */
+	public static function seen_trial_end() {
+		return (string) get_option( self::SEEN_TRIAL_OPTION, '' );
+	}
+
+	/**
+	 * Balance array compatible with legacy Usage Manager output; null when unavailable.
 	 */
 	public static function get_minutes_balance() {
 		if ( ! self::is_cutover_enabled() ) {
@@ -515,12 +484,12 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
-	 * Send a one-time email when voice minutes hit zero.
+	 * Send a one-time email when voice minutes hit zero. A flag prevents re-sending and
+	 * clears when minutes become available again.
 	 *
-	 * Sets a flag to prevent re-sending. Clears the flag when minutes
-	 * become available again (plan renewal, addon purchase).
-	 *
-	 * @since 1.13.8
+	 * SiteStaffr sends it in the business's brand (owner emails round 1, #532), under the
+	 * "Agent stopped answering" switch. The flag is set only once the email is accepted, so a
+	 * switched-off or failed send tries again on the next refresh.
 	 */
 	private static function maybe_send_depletion_email() {
 		// Free has no voice minutes to deplete; the zero balance is how voice is turned off.
@@ -533,7 +502,8 @@ class SiteStaffr_Billing_State {
 			return;
 		}
 
-		$is_depleted = 0 === (int) $balance['total'];
+		// A comped site's counter can read zero while voice keeps working.
+		$is_depleted = self::voice_exhausted( $balance, self::get_cache() );
 		$email_sent  = (bool) get_option( 'sitestaffr_minutes_exhausted_email_sent', false );
 
 		// Minutes replenished — clear the flag so it can fire again next cycle.
@@ -542,49 +512,64 @@ class SiteStaffr_Billing_State {
 			return;
 		}
 
-		// Not depleted or already sent — nothing to do.
 		if ( ! $is_depleted || $email_sent ) {
 			return;
 		}
 
-		// Determine recipient.
-		$settings = get_option( 'sitestaffr_settings', array() );
-		$to = ! empty( $settings['notification_email'] ) ? sanitize_email( $settings['notification_email'] ) : get_option( 'admin_email' );
-		if ( empty( $to ) ) {
+		if ( ! class_exists( 'SiteStaffr_Email_Notifications' ) ) {
 			return;
 		}
 
-		// Plan-aware messaging.
-		$cache     = self::get_cache();
-		$plan_key  = isset( $cache['plan_name'] ) ? sanitize_key( $cache['plan_name'] ) : 'starter';
-		$site_name = get_bloginfo( 'name' );
-
-		if ( 'pro' === $plan_key ) {
-			$cta_line = 'Purchase add-on minutes from your Usage & Billing page to restore voice.';
-		} else {
-			$cta_line = 'Upgrade your plan from the Usage & Billing page to get more voice minutes.';
+		// A failed send retries hourly, not on every refresh: each attempt spends the site's
+		// shared email allowance at the middleware.
+		$tried = (int) get_option( self::DEPLETION_EMAIL_TRIED_OPTION, 0 );
+		if ( $tried > 0 && time() - $tried < 3600 ) {
+			return;
 		}
 
-		$subject = sprintf( '[%s] Voice AI minutes depleted', $site_name );
-		$body    = sprintf(
-			"Your voice AI minutes on %s have been used up.\n\n" .
-			"Visitors are now seeing text-only chat instead of the voice widget.\n\n" .
-			"%s\n\n" .
-			"Usage & Billing: %s",
-			$site_name,
-			$cta_line,
-			admin_url( 'admin.php?page=sitestaffr-usage' )
+		$notifier = new SiteStaffr_Email_Notifications();
+		if ( $notifier->send_usage_alert( 'voice_minutes', self::depletion_email_data( self::get_cache() ) ) ) {
+			update_option( 'sitestaffr_minutes_exhausted_email_sent', true, false );
+			delete_option( self::DEPLETION_EMAIL_TRIED_OPTION );
+		} elseif ( $notifier->get_last_mail_error() ) {
+			update_option( self::DEPLETION_EMAIL_TRIED_OPTION, time(), false );
+		}
+	}
+
+	/**
+	 * What the voice minutes email shows: the plan, its minutes and when they reset.
+	 *
+	 * @param array $cache The billing cache.
+	 * @return array
+	 */
+	public static function depletion_email_data( $cache ) {
+		$cache    = is_array( $cache ) ? $cache : array();
+		$plan_key = isset( $cache['plan_name'] ) ? sanitize_key( $cache['plan_name'] ) : '';
+		$data     = array(
+			'plan_name'   => '',
+			'billing_url' => admin_url( 'admin.php?page=sitestaffr-usage' ),
 		);
 
-		wp_mail( $to, $subject, $body );
-		update_option( 'sitestaffr_minutes_exhausted_email_sent', true, false );
+		if ( class_exists( 'SiteStaffr_Usage_Keep_Voice' ) && class_exists( 'SiteStaffr_Usage_Manager' ) ) {
+			$plans = SiteStaffr_Usage_Keep_Voice::plans( SiteStaffr_Usage_Manager::plan_quota_table() );
+			if ( isset( $plans[ $plan_key ] ) ) {
+				// Used up means all of them: the email goes out at a zero balance.
+				$data['plan_name']              = $plans[ $plan_key ]['label'];
+				$data['voice_minutes_included'] = (int) $plans[ $plan_key ]['minutes'];
+				$data['voice_minutes_used']     = (int) $plans[ $plan_key ]['minutes'];
+			}
+		}
+
+		$period_end = ! empty( $cache['subscription_current_period_end'] ) ? strtotime( (string) $cache['subscription_current_period_end'] ) : false;
+		if ( false !== $period_end && $period_end > time() ) {
+			$data['resets_on'] = wp_date( 'Y-m-d', $period_end, new DateTimeZone( 'America/New_York' ) );
+		}
+
+		return $data;
 	}
 
 	/**
 	 * Resolve API secret used for middleware HMAC signing.
-	 *
-	 * @since 0.14.10
-	 * @return string
 	 */
 	private static function get_api_secret() {
 		$site_api_secret = get_option( 'sitestaffr_site_api_secret' );
@@ -602,10 +587,6 @@ class SiteStaffr_Billing_State {
 
 	/**
 	 * Keep locally stored billing identifiers aligned with middleware-authoritative payloads.
-	 *
-	 * @since 0.14.327
-	 * @param array $payload Middleware billing payload.
-	 * @return void
 	 */
 	private static function maybe_sync_billing_identifiers( $payload ) {
 		if ( ! is_array( $payload ) ) {
@@ -644,23 +625,12 @@ class SiteStaffr_Billing_State {
 		}
 	}
 
-	/**
-	 * Validate UUID v4 format.
-	 *
-	 * @since 0.14.327
-	 * @param string $uuid UUID candidate.
-	 * @return bool
-	 */
 	private static function is_valid_uuid_v4( $uuid ) {
 		return is_string( $uuid ) && (bool) preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $uuid );
 	}
 
 	/**
 	 * Persist a billing cycle snapshot for historical analytics.
-	 *
-	 * @since 0.14.97
-	 * @param array $cache Normalized billing cache payload.
-	 * @return void
 	 */
 	private static function maybe_record_cycle_snapshot( $cache ) {
 		if ( ! is_array( $cache ) ) {

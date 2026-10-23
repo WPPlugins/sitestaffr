@@ -2,10 +2,8 @@
 /**
  * Guided Forms — a form is its own object, not a property of a button.
  *
- * Mario chose this over upgrading the button's field screen: *a form to schedule a consultation
- * is a thing, not a property of a button*. Any number of buttons point at one form, and it
- * leaves somewhere to put a form that is not attached to a button at all — embedded in a page,
- * opened from a link — without moving anything.
+ * Any number of buttons point at one form, and a form can exist without a button at all
+ * (embedded in a page, opened from a link).
  *
  * Storage mirrors {@see SiteStaffr_Buttons}: one option, sanitized on write, resolved
  * server-side. ⚠️ **A form key is never read from an unsigned request.** It is resolved from the
@@ -22,28 +20,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SiteStaffr_Forms {
 
-	/**
-	 * Option holding every stored form.
-	 */
 	const OPTION = 'sitestaffr_forms';
 
-	/**
-	 * Marks the option as already migrated from button `contact_fields`.
-	 */
+	/** Set once button `contact_fields` have been migrated into forms. */
 	const MIGRATED_OPTION = 'sitestaffr_forms_migrated';
 
-	/**
-	 * Max key length. Bounded like a button key so a form key can safely be logged and indexed
-	 * alongside one.
-	 */
+	/** Bounded like a button key so a form key can safely be logged and indexed alongside one. */
 	const MAX_KEY_LENGTH = 50;
 
 	/**
-	 * Max fields on one form.
-	 *
-	 * Every field is a question the visitor has to answer out loud on a voice call, and the
-	 * whole list is rendered into the prompt and into the tool enum. A form long enough to need
-	 * more than this is a multi-step form, which is deliberately out of v1.
+	 * Every field is a question the visitor answers out loud, and the whole list is rendered into
+	 * the prompt and the tool enum. Longer than this is a multi-step form, deliberately out of v1.
 	 */
 	const MAX_FIELDS = 20;
 
@@ -52,43 +39,26 @@ class SiteStaffr_Forms {
 	 *
 	 * ⚠️ **These replaced instructions, which were bounded — so they have to be bounded too.**
 	 * A form's `name` becomes the purpose line in all three lifecycle prompts, and a field's
-	 * label and a Choice option's text land in the field list and in the JSON schema's enum. The
-	 * `maxlength` attributes on the screen are client-side only; this AJAX handler is the actual
-	 * boundary. Unbounded, the realistic worst case is a 400 from the Responses API on schema
-	 * size plus prompt bloat crowding out the base rules the form is supposed to extend — which
-	 * is the exact reason SiteStaffr_Buttons caps instruction text.
+	 * label and a Choice option's text land in the field list and the JSON schema's enum. The
+	 * screen's `maxlength` attributes are client-side only; this handler is the real boundary.
+	 * Unbounded, the worst case is a 400 from the Responses API on schema size, plus prompt bloat
+	 * crowding out the base rules (the reason SiteStaffr_Buttons caps instruction text).
 	 */
 	const MAX_NAME = 120;
 	const MAX_GREETING = 300;
 	const MAX_COPY = 300;
 	const MAX_LABEL = 80;
 
-	/**
-	 * How the agent handles a question the form is not there to answer.
-	 *
-	 * Replaces two of the twelve instructions outright: *"you are not answering support
-	 * questions"* and *"if they ask about pricing, answer briefly and return"*.
-	 *
-	 * @var string[]
-	 */
+	/** How the agent handles a question the form is not there to answer. */
 	const OFF_TOPIC_MODES = array( 'brief', 'free', 'stay' );
 
-	/**
-	 * An empty form with every field present.
-	 *
-	 * @return array
-	 */
 	public static function blank() {
 		return array(
 			'key'          => '',
-			// Shown to the owner AND used to tell the agent what this conversation is for. This
-			// single value replaces the first of the twelve instructions, which retyped the
-			// declared field list as prose after the order had already been stored.
+			// Shown to the owner AND used to tell the agent what this conversation is for.
 			'name'         => '',
 			'fields'       => array(),
-			// Optional. Empty means the agent opens by asking the first field — see
-			// `resolved_greeting()` for why an opening line that only announces itself leaves a
-			// text visitor with nothing to answer.
+			// Optional. Empty means the agent opens by asking the first field; see `resolved_greeting()`.
 			'greeting'     => '',
 			'card_heading' => '',
 			'completion'   => array(
@@ -96,19 +66,11 @@ class SiteStaffr_Forms {
 				'message' => '',
 			),
 			'off_topic'    => 'brief',
-			// ADVANCED, and expected to stay empty. The whole point of the feature is that a
-			// working form needs none of these; the box remains as an escape hatch for the one
-			// owner in a hundred who wants something the controls do not cover.
+			// ADVANCED, and expected to stay empty: an escape hatch for what the controls do not cover.
 			'instructions' => array(),
 		);
 	}
 
-	/**
-	 * Is this key syntactically usable?
-	 *
-	 * @param string $key Candidate key.
-	 * @return true|WP_Error
-	 */
 	public static function validate_key( $key ) {
 		$key = (string) $key;
 
@@ -137,11 +99,6 @@ class SiteStaffr_Forms {
 		return true;
 	}
 
-	/**
-	 * Every stored form, keyed by key.
-	 *
-	 * @return array<string,array>
-	 */
 	public static function all() {
 		$stored = get_option( self::OPTION, array() );
 		if ( ! is_array( $stored ) ) {
@@ -157,12 +114,6 @@ class SiteStaffr_Forms {
 		return $out;
 	}
 
-	/**
-	 * One form, or null when there is no such record.
-	 *
-	 * @param string $key Form key.
-	 * @return array|null
-	 */
 	public static function get( $key ) {
 		$key    = (string) $key;
 		$stored = get_option( self::OPTION, array() );
@@ -174,12 +125,6 @@ class SiteStaffr_Forms {
 		return self::hydrate( $key, $stored[ $key ] );
 	}
 
-	/**
-	 * Create or update a form.
-	 *
-	 * @param array $record Partial or whole form; `key` is required.
-	 * @return true|WP_Error
-	 */
 	public static function save( $record ) {
 		if ( ! is_array( $record ) || ! isset( $record['key'] ) ) {
 			return new WP_Error( 'sitestaffr_form_no_key', __( 'A form needs a key.', 'sitestaffr' ) );
@@ -207,15 +152,11 @@ class SiteStaffr_Forms {
 	}
 
 	/**
-	 * Remove a form.
+	 * Remove a form. Buttons pointing at it are left alone rather than rewritten: a dangling key
+	 * resolves to null in SiteStaffr_Buttons::resolve_form(), and collected_fields() falls back to
+	 * the button's legacy contact_fields. The owner sees an empty selector, not a silent
+	 * reassignment.
 	 *
-	 * Buttons pointing at it are left alone rather than rewritten: a dangling key resolves to
-	 * null in SiteStaffr_Buttons::resolve_form(), and collected_fields() then falls back to the
-	 * button's legacy contact_fields — so a migrated button keeps collecting exactly what it
-	 * collected before Guided Forms, and one that never declared fields collects nothing. Either
-	 * way the owner sees the empty selector rather than a silent reassignment.
-	 *
-	 * @param string $key Form key.
 	 * @return bool True when a record was removed.
 	 */
 	public static function delete( $key ) {
@@ -233,15 +174,10 @@ class SiteStaffr_Forms {
 	}
 
 	/**
-	 * The buttons pointing at this form.
+	 * The buttons pointing at this form, as { key, label } in button order.
 	 *
-	 * Derived, never stored. A stored count is a second source of truth for something the
-	 * button records already answer, and it would drift the first time a button was deleted
+	 * Derived, never stored: a stored count would drift the first time a button was deleted
 	 * outside this class.
-	 *
-	 * @since 1.54.2
-	 * @param string $key Form key.
-	 * @return array<int,array> Each entry { key, label }, in button order.
 	 */
 	public static function used_by( $key ) {
 		$key = (string) $key;
@@ -263,24 +199,12 @@ class SiteStaffr_Forms {
 		return $out;
 	}
 
-	/**
-	 * The resolved field descriptors this form collects, in order.
-	 *
-	 * @param array $form Hydrated form.
-	 * @return array<int,array>
-	 */
 	public static function resolved_fields( $form ) {
 		$fields = isset( $form['fields'] ) && is_array( $form['fields'] ) ? $form['fields'] : array();
 
 		return SiteStaffr_Form_Fields::resolve_all( $fields );
 	}
 
-	/**
-	 * The enabled instructions, composed. Expected to return '' for every ordinary form.
-	 *
-	 * @param array $form Hydrated form.
-	 * @return string
-	 */
 	public static function instructions_text( $form ) {
 		if ( ! isset( $form['instructions'] ) || ! is_array( $form['instructions'] ) ) {
 			return '';
@@ -306,9 +230,6 @@ class SiteStaffr_Forms {
 	 * greeting that only announces itself leaves the visitor with nothing to answer and the
 	 * conversation never starts. Asking outright also spends the one turn where a visitor is
 	 * most willing to answer, instead of on a preamble they have to acknowledge.
-	 *
-	 * @param array $form Hydrated form.
-	 * @return string
 	 */
 	public static function resolved_greeting( $form ) {
 		$own    = isset( $form['greeting'] ) ? trim( (string) $form['greeting'] ) : '';
@@ -317,8 +238,7 @@ class SiteStaffr_Forms {
 			return $own;
 		}
 
-		// The type carries the wording, so no owner ever writes it. An owner's intro that asks
-		// nothing is completed with the first question too: see lead_into_first_question().
+		// An owner's intro that asks nothing is completed with the first question too.
 		return SiteStaffr_Buttons::lead_into_first_question(
 			'' !== $own ? $own : SiteStaffr_Buttons::DEFAULT_GREETING_OPENER,
 			$fields[0]['question']
@@ -326,13 +246,8 @@ class SiteStaffr_Forms {
 	}
 
 	/**
-	 * The card heading and completion copy, with generic defaults.
-	 *
 	 * ⚠️ Defaults may never mention SiteStaffr — see
 	 * {@see SiteStaffr_Button_Widget::card_copy()} for the incident that rule comes from.
-	 *
-	 * @param array $form Hydrated form.
-	 * @return array{heading:string,title:string,message:string}
 	 */
 	public static function card_copy( $form ) {
 		$completion = isset( $form['completion'] ) && is_array( $form['completion'] )
@@ -356,9 +271,6 @@ class SiteStaffr_Forms {
 	 * `format` is emitted alongside the new shape on purpose: a middleware revision that predates
 	 * Guided Forms reads only `format` and keeps working, so the two repos stay independently
 	 * deployable rather than needing a lockstep release.
-	 *
-	 * @param array $form Hydrated form.
-	 * @return array
 	 */
 	public static function request_payload( $form ) {
 		$wire = SiteStaffr_Form_Fields::wire( self::resolved_fields( $form ) );
@@ -374,13 +286,6 @@ class SiteStaffr_Forms {
 		);
 	}
 
-	/**
-	 * Fill a stored form out to the full shape, so callers never test for missing keys.
-	 *
-	 * @param string $key    Form key.
-	 * @param mixed  $record Stored form.
-	 * @return array
-	 */
 	private static function hydrate( $key, $record ) {
 		$record = array_merge( self::blank(), is_array( $record ) ? $record : array() );
 
@@ -393,13 +298,6 @@ class SiteStaffr_Forms {
 		return $record;
 	}
 
-	/**
-	 * Normalize and bound a form before it is written.
-	 *
-	 * @param string $key    Form key.
-	 * @param array  $record Merged form.
-	 * @return array
-	 */
 	private static function sanitize_record( $key, $record ) {
 		$clean = self::blank();
 
@@ -429,16 +327,11 @@ class SiteStaffr_Forms {
 	}
 
 	/**
-	 * Normalize a field list.
-	 *
 	 * Stored fields keep the OWNER's choices only — type, key, label, required and the type's own
 	 * settings. Everything else about a field is behavior, and behavior is resolved on read from
 	 * {@see SiteStaffr_Form_Fields}. Storing resolved behavior would freeze a form at the library
 	 * version it was created against, so improving how a type asks for a value would reach new
 	 * forms only.
-	 *
-	 * @param mixed $fields Raw list.
-	 * @return array
 	 */
 	private static function sanitize_fields( $fields ) {
 		if ( ! is_array( $fields ) ) {
@@ -495,25 +388,12 @@ class SiteStaffr_Forms {
 		return $out;
 	}
 
-	/**
-	 * Sanitize a visitor- or model-facing owner string and bound its length.
-	 *
-	 * @param mixed $value Raw value.
-	 * @param int   $limit Max characters.
-	 * @return string
-	 */
 	private static function bounded( $value, $limit ) {
 		$value = sanitize_text_field( (string) $value );
 
 		return function_exists( 'mb_substr' ) ? mb_substr( $value, 0, $limit ) : substr( $value, 0, $limit );
 	}
 
-	/**
-	 * Normalize the advanced instruction list, same shape a button's uses.
-	 *
-	 * @param mixed $instructions Raw list.
-	 * @return array<int,array{id:string,text:string,enabled:bool}>
-	 */
 	private static function sanitize_instructions( $instructions ) {
 		if ( is_string( $instructions ) ) {
 			$instructions = '' === trim( $instructions )
@@ -542,8 +422,7 @@ class SiteStaffr_Forms {
 				continue;
 			}
 
-			// Bounded by the same limits a button's instructions are, for the same reason: owner
-			// prompt text reaching a live model crowds out the base rules it is meant to extend.
+			// Same limits as a button's instructions: owner prompt text crowds out the base rules.
 			$text  = function_exists( 'mb_substr' )
 				? mb_substr( $text, 0, SiteStaffr_Buttons::MAX_INSTRUCTION )
 				: substr( $text, 0, SiteStaffr_Buttons::MAX_INSTRUCTION );
@@ -585,22 +464,18 @@ class SiteStaffr_Forms {
 		}
 
 		// ⚠️ **Claim the flag BEFORE doing the work, not after.** This runs from SiteStaffr::run()
-		// on every request, front end included, so two concurrent post-upgrade requests both saw
-		// it unset and both ran the loop — and the loop does not skip a button that already has a
-		// form, so the second minted `onboarding-2`, repointed the button at it, and orphaned the
-		// first. Nothing is lost (the content is identical) but the owner gets duplicate forms in
-		// the picker. A mid-loop fatal had the same effect. SiteStaffr_Leads::backfill_existing()
-		// already does it in this order.
+		// on every request, so two concurrent post-upgrade requests both ran the loop, and the loop
+		// does not skip a button that already has a form: the second minted a duplicate form and
+		// repointed the button at it. A mid-loop fatal did the same. Same order as
+		// SiteStaffr_Leads::backfill_existing().
 		//
-		// The trade is that a crash mid-loop leaves the remaining buttons unmigrated — which is
-		// safe, because a button that did not migrate still collects exactly what it always did
-		// from its own untouched `contact_fields`.
+		// The trade: a crash mid-loop leaves the remaining buttons unmigrated, which is safe because
+		// they still collect from their own untouched `contact_fields`.
 		update_option( self::MIGRATED_OPTION, 1 );
 
 		$created = 0;
 
 		foreach ( SiteStaffr_Buttons::all() as $button_key => $button ) {
-			// Already migrated, or the owner pointed it at a form by hand. Either way it is done.
 			if ( ! empty( $button['form'] ) ) {
 				continue;
 			}
@@ -630,8 +505,7 @@ class SiteStaffr_Forms {
 					),
 					'key'      => $key,
 					'label'    => isset( $field['label'] ) ? (string) $field['label'] : '',
-					// Every legacy field was implicitly required — the old flow had no way to
-					// mark one optional, so calling them all required preserves behavior.
+					// Legacy fields could not be marked optional, so all were implicitly required.
 					'required' => true,
 				);
 			}
@@ -647,9 +521,7 @@ class SiteStaffr_Forms {
 					'key'      => $form_key,
 					'name'     => $label,
 					'fields'   => $mapped,
-					// The button's own greeting moves with the fields it belongs to. The button
-					// keeps its copy, and `resolved_greeting()` prefers the button's when set, so
-					// nothing changes for a visitor either way.
+					// The button keeps its copy and `resolved_greeting()` prefers it, so nothing changes for a visitor.
 					'greeting' => isset( $button['greeting'] ) ? (string) $button['greeting'] : '',
 				)
 			);
@@ -671,12 +543,6 @@ class SiteStaffr_Forms {
 		return $created;
 	}
 
-	/**
-	 * A form key derived from a button key that does not collide with an existing form.
-	 *
-	 * @param string $base Candidate key.
-	 * @return string
-	 */
 	private static function unique_key( $base ) {
 		$base = sanitize_key( (string) $base );
 		$base = preg_replace( '/[^a-z0-9-]/', '-', $base );

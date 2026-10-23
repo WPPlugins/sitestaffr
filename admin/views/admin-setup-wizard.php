@@ -47,6 +47,9 @@ $setup_support_url = 'mailto:support@sitestaffr.com?subject=' . rawurlencode( 'R
 // Setup video on the SiteStaffr channel (#339). Opened in a new tab from steps 1 and 3 and from
 // the connect failure message.
 $setup_video_url = 'https://www.youtube.com/watch?v=X6_9uRTu6GI';
+
+// "Your chat window" (#395) is a fourth step only while the redesign is switched on; otherwise this is the 3-step wizard it has always been.
+$wizard_total_steps = SiteStaffr_Wizard_Look::total_steps();
 ?>
 
 <div class="wrap sitestaffr-wrap sitestaffr-setup-wizard">
@@ -62,15 +65,18 @@ $setup_video_url = 'https://www.youtube.com/watch?v=X6_9uRTu6GI';
         <!-- Progress Bar -->
         <div class="sitestaffr-wizard-progress">
             <div class="sitestaffr-progress-bar">
-                <div class="sitestaffr-progress-fill" id="progress-fill" style="width: 33%;"></div>
+                <div class="sitestaffr-progress-fill" id="progress-fill" style="width: <?php echo (int) floor( 100 / $wizard_total_steps ); ?>%;"></div>
             </div>
             <div class="sitestaffr-progress-steps">
                 <span class="sitestaffr-step active" data-step="1" id="step-indicator-1">1</span>
                 <span class="sitestaffr-step" data-step="2" id="step-indicator-2">2</span>
                 <span class="sitestaffr-step" data-step="3" id="step-indicator-3">3</span>
+                <?php if ( $wizard_total_steps > 3 ) : ?>
+                    <span class="sitestaffr-step" data-step="4" id="step-indicator-4">4</span>
+                <?php endif; ?>
             </div>
             <p class="sitestaffr-progress-text">
-                <?php esc_html_e( 'Step', 'sitestaffr' ); ?> <span id="current-step">1</span> <?php esc_html_e( 'of', 'sitestaffr' ); ?> 3
+                <?php esc_html_e( 'Step', 'sitestaffr' ); ?> <span id="current-step">1</span> <?php esc_html_e( 'of', 'sitestaffr' ); ?> <?php echo (int) $wizard_total_steps; ?>
             </p>
         </div>
 
@@ -520,6 +526,12 @@ $setup_video_url = 'https://www.youtube.com/watch?v=X6_9uRTu6GI';
                     </div>
                 </div><!-- /#wizard-step-3-content -->
             </div><!-- /#wizard-step-3 -->
+
+            <?php
+            if ( $wizard_total_steps > 3 ) {
+                include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/wizard-look-step.php';
+            }
+            ?>
 
             <!-- Navigation (Step 1 only; later steps use their own primary
                  buttons + one unified per-step back link — no dual Previous). -->

@@ -85,12 +85,23 @@ class SiteStaffr_Activator {
         // exists, so a site that already has sitestaffr_widget_settings keeps reading
         // Signature as its per-key fallback (SiteStaffr_Widget_Settings_Provider::chat_style()),
         // exactly the look it has always rendered, with no migration required.
+        //
+        // #395: the seed writes no panel_* key at all, not panel_look and never panel_version.
+        // Nothing a visitor sees changes until the owner saves: the setup wizard's "Your chat
+        // window" screen, or the owner's first save on the Chat Window tab, is the only thing
+        // that sets panel_version. A seeded panel_look would make the one-time migration
+        // (SiteStaffr_Panel_Look::maybe_migrate) skip this site, so an owner who customizes the
+        // legacy Refined panel for months would never get its Concierge mapping or have their
+        // color and corner changes kept as theirs. The migration maps Refined to Concierge
+        // (spec 4.7); a new site picks its look on the wizard's "Your chat window" screen.
         require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
         if ( false === get_option( 'sitestaffr_widget_settings' ) ) {
             add_option(
                 'sitestaffr_widget_settings',
                 array_merge(
-                    array( 'chat_preset' => 'refined' ),
+                    array(
+                        'chat_preset' => 'refined',
+                    ),
                     SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS['refined']
                 )
             );

@@ -2441,3 +2441,196 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
+
+/* Chat panel looks and controls (#395). Plain grid; Phase 7 adds tags, Reset and the live preview. */
+.sitestaffr-ws-panel {
+	margin-bottom: 20px;
+}
+
+.sitestaffr-ws-panel-looks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.sitestaffr-ws-panel-look.is-active {
+	background: #1d2327;
+	border-color: #1d2327;
+	color: #fff;
+}
+
+.sitestaffr-ws-panel [hidden] {
+	display: none !important;
+}
+
+.sitestaffr-ws-legacy-chat {
+	margin-top: 16px;
+}
+
+.sitestaffr-ws-legacy-chat > summary {
+	cursor: pointer;
+	font-weight: 600;
+	margin-bottom: 12px;
+}
+
+/* Owner screen 2 (#395, Phase 7): "yours" tags, per-control Reset, the Reset-to-look banner, the undo toast. */
+/* Each control reads label row (name, yours tag, Reset) over its input, as in the gallery's Screen 2. */
+.sitestaffr-ws-panel .sitestaffr-ws-field-row {
+	display: grid;
+	gap: 14px 24px;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.sitestaffr-ws-panel [data-panel-field] {
+	align-items: stretch;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.sitestaffr-ws-panel [data-panel-field] > label {
+	width: auto;
+}
+
+.sitestaffr-ws-panel [data-panel-field] select {
+	width: 100%;
+}
+
+.sitestaffr-ws-panel [data-panel-field="panel_questions"] textarea {
+	max-width: 480px;
+	width: 100%;
+}
+
+.sitestaffr-ws-panel-label {
+	align-items: center;
+	display: flex;
+	gap: 6px;
+	min-height: 24px;
+}
+
+.sitestaffr-ws-panel-label label {
+	font-size: 13px;
+	font-weight: 500;
+	margin-bottom: 0;
+}
+
+.sitestaffr-ws-panel-yours {
+	background: #fdf3df;
+	border-radius: 999px;
+	color: #7a5a14;
+	font-size: 11.5px;
+	font-weight: 600;
+	padding: 1px 8px;
+}
+
+.sitestaffr-ws-panel-reset {
+	font-size: 12px;
+	margin-left: auto;
+}
+
+.sitestaffr-ws-panel [data-panel-field].is-yours > .sitestaffr-ws-panel-label label::before {
+	background: #d98a1c;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px #fff;
+	content: "";
+	display: inline-block;
+	height: 7px;
+	margin-right: 6px;
+	vertical-align: middle;
+	width: 7px;
+}
+
+.sitestaffr-ws-panel-banner {
+	align-items: center;
+	background: #f5f1e8;
+	border-radius: 10px;
+	display: flex;
+	font-size: 13.5px;
+	gap: 8px;
+	margin: 10px 0 14px;
+	min-height: 42px;
+	padding: 10px 12px;
+}
+
+.sitestaffr-ws-panel-banner [data-panel-reset-all] {
+	margin-left: auto;
+	white-space: nowrap;
+}
+
+/* A live region: always rendered so screen readers announce it, collapsed while empty. */
+.sitestaffr-ws-panel-toast {
+	align-items: center;
+	background: #1d2327;
+	border-radius: 10px;
+	color: #fff;
+	display: flex;
+	font-size: 13px;
+	gap: 10px;
+	margin: 8px 0;
+	padding: 10px 12px;
+}
+
+.sitestaffr-ws-panel-toast:empty {
+	margin: 0;
+	padding: 0;
+}
+
+.sitestaffr-ws-panel-undo.button-link {
+	color: #9be0ec;
+	font-weight: 700;
+	text-decoration: underline;
+}
+
+.sitestaffr-ws-panel-undo.button-link:hover,
+.sitestaffr-ws-panel-undo.button-link:focus {
+	color: #fff;
+}
+
+/* Live preview (Task 7.3): the owner's home page at desktop or phone width, at real size (never scaled, #370). */
+.sitestaffr-ws-panel-preview {
+	border-top: 1px solid #dcdcde;
+	margin-top: 20px;
+	padding-top: 12px;
+}
+
+.sitestaffr-ws-panel-preview-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin: 8px 0;
+}
+
+.sitestaffr-ws-panel-preview-group {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.sitestaffr-ws-panel-preview-group .button.is-active {
+	background: #1d2327;
+	border-color: #1d2327;
+	color: #fff;
+}
+
+.sitestaffr-ws-panel-preview-stage {
+	background: #f0f0f1;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	max-width: 100%;
+	overflow: auto;
+}
+
+.sitestaffr-ws-panel-preview-frame {
+	background: #fff;
+	border: 0;
+	display: block;
+	margin: 0 auto;
+	/* A picture, not a page: no click reaches the home page inside, so nothing there can start a chat. */
+	pointer-events: none;
+}
+
+/* The Fixed Widget "Widget Mode" group and the legacy chat presets are hidden once the new panel is on (Task 7.4). */
+.sitestaffr-ws-group[hidden],
+.sitestaffr-ws-legacy-chat[hidden] {
+	display: none !important;
+}

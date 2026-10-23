@@ -2,16 +2,10 @@
 /**
  * Who gets which notification email.
  *
- * Before 1.42.12 this answer lived in three places and two of them were nobody's
- * decision: the AI-Visibility report silently borrowed the BLOG agent's recipient
- * list (and went nowhere at all when blog email was blank), and the health alert —
- * the one that says the agent has stopped answering — fell back to WordPress
- * `admin_email`, which on an agency-built site is the developer rather than the
- * business. Neither was configurable anywhere in wp-admin.
- *
- * There is now one option, one default address, and one row per event. The old
- * options are still written on migration but no longer read; they are left in
- * place deliberately so a rollback has something to roll back to.
+ * One option, one default address, and one row per event. The old options
+ * (sitestaffr_settings notification_email, sitestaffr_blog_notifications) are
+ * still written on migration but no longer read; they are left in place
+ * deliberately so a rollback has something to roll back to.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
@@ -47,9 +41,8 @@ class SiteStaffr_Email_Recipients {
 	/**
 	 * Every configurable event, in the order the screen shows them.
 	 *
-	 * The welcome email and the test email are deliberately absent: the first is a
-	 * one-shot lifecycle email at signup and the second is a button, not an event.
-	 * Listing them as settings would offer control over things nobody schedules.
+	 * The welcome and test emails are deliberately absent: one is a one-shot signup
+	 * email, the other a button, not an event.
 	 *
 	 * @return array<string,array{label:string,description:string,group:string}>
 	 */
@@ -86,12 +79,8 @@ class SiteStaffr_Email_Recipients {
 	/**
 	 * The two audiences these emails have, in display order.
 	 *
-	 * Not tabs. The split is real — agent email goes to whoever handles leads,
-	 * content email to whoever handles marketing, which is the separation the
-	 * migration preserves — but with five rows total, hiding half of them behind
-	 * navigation would re-hide the two events this screen exists to expose.
-	 *
-	 * @return array<string,string>
+	 * Not tabs: with five rows total, hiding half of them behind navigation would
+	 * re-hide the two events this screen exists to expose.
 	 */
 	public static function groups() {
 		return array(
@@ -113,12 +102,7 @@ class SiteStaffr_Email_Recipients {
 		return self::normalize( $stored );
 	}
 
-	/**
-	 * Fill in anything a stored config is missing, without inventing addresses.
-	 *
-	 * @param array $stored Raw stored value.
-	 * @return array
-	 */
+	/** Fill in anything a stored config is missing, without inventing addresses. */
 	private static function normalize( $stored ) {
 		$stored = is_array( $stored ) ? $stored : array();
 
@@ -161,8 +145,6 @@ class SiteStaffr_Email_Recipients {
 	 *   send drafts to whoever answers leads.
 	 * - The visibility report followed the blog list, so it migrates with the blog
 	 *   events. It has its own row now and can be pointed anywhere.
-	 *
-	 * @return array
 	 */
 	public static function migrate() {
 		$settings = get_option( 'sitestaffr_settings', array() );
@@ -201,12 +183,7 @@ class SiteStaffr_Email_Recipients {
 		return $config;
 	}
 
-	/**
-	 * Store a configuration, sanitized. Returns what was actually stored.
-	 *
-	 * @param array $input Raw input, same shape as config().
-	 * @return array
-	 */
+	/** Store a configuration, sanitized. Returns what was actually stored. */
 	public static function save( array $input ) {
 		$default_email = isset( $input['default']['email'] ) ? sanitize_email( (string) $input['default']['email'] ) : '';
 		$config        = array(
@@ -235,13 +212,7 @@ class SiteStaffr_Email_Recipients {
 		return $config;
 	}
 
-	/**
-	 * Normalize a comma-separated CC list: valid, deduped, never the primary, capped.
-	 *
-	 * @param string $raw     Raw comma-separated list.
-	 * @param string $primary Primary address to exclude.
-	 * @return string
-	 */
+	/** Normalize a comma-separated CC list: valid, deduped, never the primary, capped. */
 	private static function clean_cc( $raw, $primary ) {
 		$out     = array();
 		$seen    = array();
@@ -266,12 +237,7 @@ class SiteStaffr_Email_Recipients {
 		return implode( ', ', $out );
 	}
 
-	/**
-	 * Whether an event is switched on AND has somewhere to go.
-	 *
-	 * @param string $event Event key.
-	 * @return bool
-	 */
+	/** Whether an event is switched on AND has somewhere to go. */
 	public static function is_enabled( $event ) {
 		$config = self::config();
 		if ( empty( $config['events'][ $event ]['enabled'] ) ) {
@@ -289,7 +255,6 @@ class SiteStaffr_Email_Recipients {
 	 * "send this one somewhere else" is what an override means, and merging the two
 	 * would quietly copy the owner in on mail they redirected.
 	 *
-	 * @param string $event Event key.
 	 * @return array{0:string,1:array<int,string>}
 	 */
 	public static function resolve( $event ) {
@@ -321,9 +286,6 @@ class SiteStaffr_Email_Recipients {
 	/**
 	 * Every address an event resolves to, primary first. Used by the manual
 	 * "Email this" pickers, which only ever offer addresses already configured.
-	 *
-	 * @param string $event Event key.
-	 * @return array<int,string>
 	 */
 	public static function all_for( $event ) {
 		list( $to, $cc ) = self::resolve( $event );
@@ -333,11 +295,7 @@ class SiteStaffr_Email_Recipients {
 		return array_merge( array( $to ), $cc );
 	}
 
-	/**
-	 * The WordPress admin address, used only as the health alert's last resort.
-	 *
-	 * @return string
-	 */
+	/** The WordPress admin address, used only as the health alert's last resort. */
 	public static function wp_admin_email() {
 		$email = sanitize_email( (string) get_option( 'admin_email', '' ) );
 		return is_email( $email ) ? $email : '';
@@ -346,11 +304,10 @@ class SiteStaffr_Email_Recipients {
 	/**
 	 * Health alerts keep the WordPress-admin fallback, and the screen says so.
 	 *
-	 * Removing it outright was tempting — on an agency-built site `admin_email` is
-	 * the developer, which is the complaint. But the alternative to the wrong
-	 * person is nobody, and this is the email that says the agent has stopped
-	 * answering visitors. The defect was that the fallback was SILENT, so it is
-	 * kept and named on the screen instead.
+	 * On an agency-built site `admin_email` is the developer, but the alternative to
+	 * the wrong person is nobody, and this is the email that says the agent has
+	 * stopped answering. The defect was that the fallback was SILENT, so it stays
+	 * and is named on the screen.
 	 *
 	 * @return array{0:string,1:array<int,string>}
 	 */
@@ -365,8 +322,6 @@ class SiteStaffr_Email_Recipients {
 	/**
 	 * Whether health alerts are currently going to the WordPress admin because no
 	 * address was configured for them. Drives the warning on the settings screen.
-	 *
-	 * @return bool
 	 */
 	public static function health_is_falling_back() {
 		$config = self::config();

@@ -1,18 +1,11 @@
 <?php
 /**
- * Usage & Billing, "will your minutes last?" and "Keep voice answering" (plugin #483,
- * approved mockup 2-rev1, 2026-10-20).
+ * Usage & Billing: "will your minutes last?" and "Keep voice answering" (#483).
  *
- * Display only. Stripe is commercial truth and Firestore entitlement truth: nothing here
- * charges, grants or enforces anything. It reads the balance the billing cache already holds
- * and the minutes this cycle used, and says where the pace ends up. The prorated price of a
- * plan move is never worked out here; the page asks the middleware's upgrade preview for it.
+ * Display only: Stripe is commercial truth, Firestore entitlement truth. The prorated price of a plan
+ * move comes from the middleware's upgrade preview, never worked out here.
  *
- * Pure functions, no WordPress calls, so the rules can be pinned in a plain `php` test
- * (tests/unit/usage-keep-voice-483-test.php).
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
+ * Pure functions, no WordPress calls, so tests/unit/usage-keep-voice-483-test.php pins the rules in plain `php`.
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -25,13 +18,10 @@ class SiteStaffr_Usage_Keep_Voice {
 	const PACK_MINUTES = 60;
 	const PACK_PRICE   = 20;
 
-	/** The buy window's stepper runs 1 to 10 packs. */
 	const MAX_PACKS = 10;
 
 	/**
-	 * The paid plans, smallest first. Prices and minutes are the product's only ones
-	 * (Starter $29 / 100, Business $69 / 300, Pro $129 / 600); the middleware is
-	 * authoritative and this is display.
+	 * The paid plans, smallest first. Display only: the middleware is authoritative.
 	 *
 	 * @param array<string,int> $quotas Voice minutes per plan (SiteStaffr_Usage_Manager::plan_quota_table()).
 	 * @return array<string,array{label:string,price:int,minutes:int,rank:int}>
@@ -51,14 +41,11 @@ class SiteStaffr_Usage_Keep_Voice {
 	}
 
 	/**
-	 * The price the page says the owner pays (#492): what their subscription really charges when
-	 * the middleware sent it, else the plan's list price. A grandfathered subscriber on an older
-	 * price would otherwise read today's list price as their own.
+	 * The price the page says the owner pays (#492): the subscription's real charge when the middleware sent
+	 * it, else the list price, so a grandfathered subscriber does not read today's list price as theirs.
+	 * per_month is what the cost per lead divides; a yearly amount counts as a twelfth.
 	 *
-	 * per_month is what the cost per lead divides: a lead cycle is a month, so a yearly amount
-	 * counts as a twelfth of itself.
-	 *
-	 * @param int   $list_price The plan's list price in dollars a month; 0 when nothing is charged (Free, exempt, trial).
+	 * @param int   $list_price Dollars a month; 0 when nothing is charged (Free, exempt, trial).
 	 * @param array $cache      The billing cache (plan_amount_cents, billing_interval).
 	 * @return array{cents:int,amount:string,interval:string,per_month:float,real:bool}
 	 */
@@ -87,13 +74,7 @@ class SiteStaffr_Usage_Keep_Voice {
 		);
 	}
 
-	/**
-	 * "About N": small numbers as they are, larger ones to the nearest ten, so the page says
-	 * "about 30 short" rather than a false-precise "33".
-	 *
-	 * @param float|int $n Minutes.
-	 * @return int
-	 */
+	/** "About N": small numbers as they are, larger ones to the nearest ten, to avoid false precision. */
 	public static function about( $n ) {
 		$n = max( 0, (float) $n );
 		if ( $n < 20 ) {
@@ -103,10 +84,7 @@ class SiteStaffr_Usage_Keep_Voice {
 	}
 
 	/**
-	 * Where the pace ends up, from the minutes used so far this cycle.
-	 *
-	 * The rate is minutes used over the time the cycle has run, the same rate the page has
-	 * always used for "Runs out around". A cycle with nothing used has no pace.
+	 * Where the pace ends up. The rate is minutes used over time elapsed, as for "Runs out around"; nothing used means no pace.
 	 *
 	 * @param array $in used, left, start_ts, end_ts (the reset), now_ts.
 	 * @return array{has_pace:bool,per_day:float,month:int,need:float,runs_out_ts:?int,short:bool,shortfall:int}
@@ -140,14 +118,30 @@ class SiteStaffr_Usage_Keep_Voice {
 	}
 
 	/**
-	 * The "Keep voice answering" section: null when it does not show.
+	 * Voice minutes block state: 'out' when used up, 'short' (amber) when the pace runs out before the reset,
+	 * else 'ok'. The Dashboard reads the same pace() (#501), so the screens cannot disagree.
 	 *
-	 * It shows only on an active paid plan, in the current cycle, when the pace runs out
-	 * before the reset or the minutes are used up. Never on Free, a trial, a comped site,
-	 * past due, unpaid, canceled or an expired trial. It never offers a smaller plan: the
-	 * pack, and the next plan up unless the site is already on Pro.
+	 * @param array $in left, pace, metered, payment_due (that warning shows instead of the amber).
+	 * @return string 'ok', 'short' or 'out'.
+	 */
+	public static function minutes_state( array $in ) {
+		if ( empty( $in['metered'] ) ) {
+			return 'ok';
+		}
+		if ( 0 === max( 0, (int) $in['left'] ) ) {
+			return 'out';
+		}
+		if ( ! empty( $in['pace']['short'] ) && empty( $in['payment_due'] ) ) {
+			return 'short';
+		}
+		return 'ok';
+	}
+
+	/**
+	 * The "Keep voice answering" section, null when it does not show: only on an active paid plan, current
+	 * cycle, when the pace runs out before the reset or the minutes are used up. Never offers a smaller plan.
 	 *
-	 * @param array $in status, plan_key, is_free, is_exempt, is_current, left, pace (from pace()), plans (from plans()).
+	 * @param array $in status, plan_key, is_free, is_exempt, is_current, left, pace, plans.
 	 * @return array|null
 	 */
 	public static function offer( array $in ) {
@@ -204,15 +198,7 @@ class SiteStaffr_Usage_Keep_Voice {
 		);
 	}
 
-	/**
-	 * The same day next month, the way Stripe bills a monthly plan started on $ts: the 31st
-	 * becomes the last day of a shorter month (Oct 31 renews Nov 30), never the 1st after it,
-	 * which is what strtotime( '+1 month' ) gives.
-	 *
-	 * @param int          $ts Unix time the plan starts.
-	 * @param DateTimeZone $tz Zone the day is read in.
-	 * @return int
-	 */
+	/** Same day next month as Stripe bills it (Oct 31 renews Nov 30), not the 1st after, which strtotime( '+1 month' ) gives. */
 	public static function next_month_same_day( $ts, DateTimeZone $tz ) {
 		$start = ( new DateTimeImmutable( '@' . (int) $ts ) )->setTimezone( $tz );
 		$first = $start->modify( 'first day of next month' );
@@ -220,12 +206,7 @@ class SiteStaffr_Usage_Keep_Voice {
 		return $first->setDate( (int) $first->format( 'Y' ), (int) $first->format( 'n' ), $day )->getTimestamp();
 	}
 
-	/**
-	 * Running total of a cycle's daily minutes, one point per day, for the chart.
-	 *
-	 * @param array<int,int> $daily Minutes per day from the first day of the cycle.
-	 * @return array<int,int>
-	 */
+	/** Running total of a cycle's daily minutes, for the chart. */
 	public static function cumulative( array $daily ) {
 		$out = array();
 		$sum = 0;

@@ -102,7 +102,12 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		// reset fixed_icon (and anything else it writes outside an isset() guard)
 		// on every chat-only save.
 		$sanitized = 'chat' === $section
-			? SiteStaffr_Widget_Settings_Provider::sanitize_chat_style( $raw )
+			// `mode` is not posted from here: the Fixed Widget section owns it, and the panel's
+			// "Visitors can" is a view onto that field (decision 3).
+			? array_merge(
+				SiteStaffr_Widget_Settings_Provider::sanitize_chat_style( $raw ),
+				SiteStaffr_Panel_Look::sanitize( $raw )
+			)
 			: $this->sanitize_widget_settings( $raw );
 
 		// Merge with existing settings so the other section is preserved.
@@ -121,6 +126,119 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		wp_send_json_success( $response );
 	}
 
+	/**
+	 * The owner screen's live preview (#395, Task 7.3): what the panel would look like with the
+	 * owner's unsaved controls, computed by the same code the live page prints. Saves nothing.
+	 *
+	 * @since 1.61.0
+	 * @return void
+	 */
+	public function ajax_panel_preview() {
+		check_ajax_referer( 'sitestaffr_save_widget_settings', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		if ( ! SiteStaffr_Panel_Look::redesign_enabled() ) {
+			wp_send_json_error( array( 'message' => __( 'The chat panel preview is not available.', 'sitestaffr' ) ), 400 );
+			return;
+		}
+
+		// Only the panel's own keys, each validated by SiteStaffr_Panel_Look::sanitize(); nothing is saved.
+		$raw    = array();
+		$posted = isset( $_POST['settings'] ) && is_array( $_POST['settings'] ) ? wp_unslash( $_POST['settings'] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- check_ajax_referer() above; each key is sanitized by SiteStaffr_Panel_Look::sanitize().
+		foreach ( array_merge( array( 'panel_look', 'panel_overrides' ), SiteStaffr_Panel_Look::CONTROL_KEYS ) as $key ) {
+			if ( isset( $posted[ $key ] ) && is_scalar( $posted[ $key ] ) ) {
+				$raw[ $key ] = (string) $posted[ $key ];
+			}
+		}
+		$mode = isset( $_POST['mode'] ) && is_string( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$mode = in_array( $mode, array( 'voice', 'text', 'both' ), true ) ? $mode : null;
+
+		$stored = get_option( 'sitestaffr_widget_settings', array() );
+		wp_send_json_success( SiteStaffr_Panel_Look::preview_render( is_array( $stored ) ? $stored : array(), $raw, $mode ) );
+	}
+
+	/**
+	 * Store what the owner's browser read from the home page (Match my site, #395), the owner's
+	 * confirmation of it, or the owner cancelling it (`discard`). Only a color, a font, a radius,
+	 * a source and a confirmed flag are accepted; SiteStaffr_Site_Style::save() allow-lists each
+	 * and records the active theme. The reply carries the brand "From my site" now resolves to,
+	 * so the open screen can repaint without a reload.
+	 *
+	 * @since 1.60.0
+	 * @return void
+	 */
+	public function ajax_save_site_style() {
+		check_ajax_referer( 'sitestaffr_save_widget_settings', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		if ( ! empty( $_POST['discard'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- check_ajax_referer() above.
+			SiteStaffr_Site_Style::discard_pending();
+			wp_send_json_success( $this->site_style_reply( array(), false ) );
+			return;
+		}
+
+		$raw = array();
+		foreach ( array( 'color', 'font', 'radius', 'source', 'confirmed' ) as $key ) {
+			if ( isset( $_POST[ $key ] ) && is_scalar( $_POST[ $key ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+				$raw[ $key ] = sanitize_text_field( wp_unslash( $_POST[ $key ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			}
+		}
+
+		$style = SiteStaffr_Site_Style::save( $raw );
+		wp_send_json_success( $this->site_style_reply( $style, true ) );
+	}
+
+	/**
+	 * Read the home page on the server (Match my site, #395), for a site whose home page is on a
+	 * different origin than this screen so the owner's browser cannot read it. Same result shape
+	 * as the browser sampler; the sample is stored unconfirmed.
+	 *
+	 * @since 1.60.0
+	 * @return void
+	 */
+	public function ajax_sample_site_style() {
+		check_ajax_referer( 'sitestaffr_save_widget_settings', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		$result = SiteStaffr_Site_Style::sample_from_server();
+		if ( empty( $result['ok'] ) ) {
+			wp_send_json_success( array( 'ok' => false, 'reason' => $result['reason'] ) );
+			return;
+		}
+
+		$style = SiteStaffr_Site_Style::save( array_merge( $result['style'], array( 'source' => 'sampled', 'confirmed' => 0 ) ) );
+		wp_send_json_success( $this->site_style_reply( $style, true ) );
+	}
+
+	/**
+	 * The reply both site-style actions send. `empty` is true when the sample held nothing
+	 * usable after sanitizing; the screen then says so instead of offering to confirm it.
+	 *
+	 * @param array $style     The sanitized style.
+	 * @param bool  $with_style Whether a style was part of this request.
+	 * @return array
+	 */
+	private function site_style_reply( array $style, $with_style ) {
+		return array(
+			'ok'      => true,
+			'message' => __( 'Saved.', 'sitestaffr' ),
+			'style'   => $style,
+			'empty'   => $with_style && SiteStaffr_Site_Style::is_empty( $style ),
+			'brand'   => SiteStaffr_Panel_Look::site_brand(),
+		);
+	}
 	/**
 	 * Persist a button's behavior: its own instructions, which business instructions it opts out
 	 * of, and its two switch overrides.

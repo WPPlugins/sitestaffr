@@ -1,24 +1,16 @@
 <?php
 /**
- * The field type library — the heart of Guided Forms.
+ * The field type library for Guided Forms.
  *
- * **A type is not a validation rule; it is a bundle of behavior.** That distinction is the
- * whole feature. A type carries how to ask for the value, whether voice reads it back, how the
- * card renders it and what the owner's recap calls it, so generic form instructions disappear
- * instead of moving somewhere else.
+ * A type is a bundle of behavior (how to ask, whether voice reads it back, how the card renders
+ * it, what the owner's recap calls it), not a validation rule.
  *
- * ⚠️ **This library is the ONLY place a field's behavior is described.** The middleware is
- * deliberately kept ignorant of field names: it receives a RESOLVED descriptor per field and
- * behaves from that. Field-name lists elsewhere in the codebase each went invisible until
- * something outside the list arrived. The one thing the two repos share is the descriptor
- * itself (`wire()`): type, ask, required, options, scope.
+ * ⚠️ This library is the ONLY place a field's behavior is described. The middleware is kept
+ * ignorant of field names: it receives a RESOLVED descriptor per field (`wire()`) and behaves
+ * from that. Field-name lists elsewhere silently drop whatever falls outside the list.
  *
- * What reads it: middleware `services/prompt-sections/form-field-rules.js` (prompt rules, plus
- * Choice/Number/Date normalization for text chat), and `normalizeTypedValue()` in
- * public/js/sitestaffr-core.js for voice.
- *
- * @package SiteStaffr
- * @since   1.54.2
+ * Readers: middleware `services/prompt-sections/form-field-rules.js` and
+ * `normalizeTypedValue()` in public/js/sitestaffr-core.js.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -28,23 +20,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 class SiteStaffr_Form_Fields {
 
 	/**
-	 * The validator ids the middleware also knows.
-	 *
-	 * The middleware checks by field TYPE, and a type it does not recognize degrades to free
-	 * text rather than dropping the value, so the plugin can add a type before the middleware does.
+	 * The validator ids the middleware also knows. A type the middleware does not recognize
+	 * degrades to free text, so the plugin can add a type before the middleware does.
 	 *
 	 * @var string[]
 	 */
 	const VALIDATORS = array( 'text', 'email', 'phone', 'url', 'date', 'number', 'choice' );
 
 	/**
-	 * Types whose value voice reads back to the visitor before moving on.
+	 * Types that WOULD need a spell-back on a surface that collects without showing a card.
 	 *
-	 * ⚠️ **A record, not a switch.** `resolve()` sends `read_back => false` for every field, because
-	 * every field that reaches this library belongs to a button that shows the card, and the card is
-	 * the confirmation. This list records which types WOULD need a spell-back on a surface that
-	 * collects them without showing them: a misheard business name is cosmetic, a misheard email
-	 * is a dead lead.
+	 * ⚠️ A record, not a switch: `resolve()` sends `read_back => false` for every field, because
+	 * every field reaching this library belongs to a button that shows the card.
 	 *
 	 * @var string[]
 	 */
@@ -183,17 +170,8 @@ class SiteStaffr_Form_Fields {
 		);
 	}
 
-	/**
-	 * The fallback type for anything unrecognized.
-	 */
 	const DEFAULT_TYPE = 'text';
 
-	/**
-	 * Does this type exist?
-	 *
-	 * @param string $type Candidate type id.
-	 * @return bool
-	 */
 	public static function is_type( $type ) {
 		$types = self::types();
 
@@ -202,9 +180,6 @@ class SiteStaffr_Form_Fields {
 
 	/**
 	 * One type's definition, falling back to Custom text.
-	 *
-	 * @param string $type Type id.
-	 * @return array
 	 */
 	public static function type( $type ) {
 		$types = self::types();
@@ -216,12 +191,10 @@ class SiteStaffr_Form_Fields {
 	/**
 	 * Turn a stored field into the descriptor every consumer reads.
 	 *
-	 * ⚠️ **Everything downstream reads this and only this.** The middleware prompt, the JSON
-	 * schema, the card, the recap and the browser's contact memory are all driven by the
-	 * resolved descriptor, so none of them needs to know a field name.
+	 * ⚠️ Everything downstream (middleware prompt, JSON schema, card, recap, browser contact
+	 * memory) reads this descriptor and only this, so none of them needs a field name.
 	 *
 	 * @param array $field Stored field: { type, key, label, required, settings }.
-	 * @return array Resolved descriptor.
 	 */
 	public static function resolve( $field ) {
 		$field = is_array( $field ) ? $field : array();
@@ -242,13 +215,13 @@ class SiteStaffr_Form_Fields {
 			$raw_label = $type['label'];
 		}
 
-		// The default label gets the type's own wording. A renamed label derives from the new
-		// name instead, or "Practice name" would still be asked for as "your business name".
+		// A renamed label derives its question from the new name; otherwise "Practice name"
+		// would still be asked for as "your business name".
 		$renamed = 0 !== strcasecmp( $raw_label, $type['label'] );
 
-		// ⚠️ **The DISPLAY label is not the raw one.** Pre-Forms labels are phrased from the AI's
-		// side ("their job title"), which is nonsense on the visitor's card. The question keeps
-		// the raw wording; the card and the recap get the tidied form.
+		// ⚠️ The DISPLAY label is not the raw one: pre-Forms labels are phrased from the AI's side
+		// ("their job title"), which is nonsense on the visitor's card. The question keeps the raw
+		// wording; the card and the recap get the tidied form.
 		$label = self::display_label( $raw_label );
 
 		$settings = self::resolve_settings( $type_id, isset( $field['settings'] ) ? $field['settings'] : array() );
@@ -268,21 +241,15 @@ class SiteStaffr_Form_Fields {
 			'phrase'      => $renamed ? self::derive_phrase( $raw_label ) : $type['phrase'],
 			'question'    => $question,
 			'validate'    => $type['validate'],
-			// ⚠️ ALWAYS false, because a field that reaches this library is a field the
-			// visitor can SEE: every path that resolves a descriptor belongs to a button with
-			// declared fields, and `! empty( $preset_contact_fields )` is the same condition that
-			// renders the captured-details card (class-sitestaffr-button-widget.php). The floating
-			// widget never carries declared fields and keeps its read-backs.
-			//
-			// The card shows the value that was SAVED; a spell-back is the model re-deriving it
-			// out loud, a weaker check that costs a turn the visitor can hang up in.
-			//
-			// The middleware reads this flag and, when nothing is read back, replaces the
-			// spell-back apparatus with ONE closing check over the card (`anyReadBack()`,
-			// services/prompt-sections/contact-collection.js).
-			//
-			// The day a card-less surface declares fields, this line has to consult
-			// READ_BACK_TYPES again.
+			// ⚠️ ALWAYS false: a field reaching this library is one the visitor can SEE. Every path
+			// that resolves a descriptor belongs to a button with declared fields, which renders the
+			// captured-details card (class-sitestaffr-button-widget.php). The card shows the SAVED
+			// value; a spell-back is the model re-deriving it aloud, a weaker check that costs a turn.
+			// The middleware reads this flag and, when nothing is read back, replaces the spell-back
+			// apparatus with ONE closing check over the card (`anyReadBack()`,
+			// services/prompt-sections/contact-collection.js). The floating widget never carries
+			// declared fields and keeps its read-backs. If a card-less surface ever declares fields,
+			// this line must consult READ_BACK_TYPES again.
 			'read_back'   => false,
 			'card_render' => $type['card_render'],
 			'recap_label' => $renamed ? $label : $type['recap_label'],
@@ -290,12 +257,6 @@ class SiteStaffr_Form_Fields {
 		);
 	}
 
-	/**
-	 * Resolve a whole ordered list.
-	 *
-	 * @param mixed $fields Stored field list.
-	 * @return array<int,array>
-	 */
 	public static function resolve_all( $fields ) {
 		if ( ! is_array( $fields ) ) {
 			return array();
@@ -308,8 +269,7 @@ class SiteStaffr_Form_Fields {
 			$resolved = self::resolve( $field );
 
 			if ( '' === $resolved['key'] || isset( $seen[ $resolved['key'] ] ) ) {
-				// Two fields sharing a key would collide in the tool enum and in contact memory,
-				// where the second silently overwrites the first.
+				// A shared key would collide in the tool enum and in contact memory.
 				continue;
 			}
 
@@ -323,15 +283,11 @@ class SiteStaffr_Form_Fields {
 	/**
 	 * Resolved descriptors as the signed payload carries them.
 	 *
-	 * ⚠️ **One builder, used by both the form path and the legacy button path.** Two code paths
-	 * producing almost the same array drift, and the difference shows up as "it works on text but
-	 * not voice".
+	 * ⚠️ One builder for both the form path and the legacy button path; two paths producing almost
+	 * the same array drift into "works on text but not voice".
 	 *
 	 * `format` is emitted alongside the new keys so a middleware that predates Guided Forms keeps
-	 * working: the two repos ship on different cadences and must not need a lockstep release.
-	 *
-	 * @param array<int,array> $resolved Resolved descriptors.
-	 * @return array<int,array>
+	 * working; the two repos ship on different cadences.
 	 */
 	public static function wire( $resolved ) {
 		$legacy_format = array(
@@ -368,13 +324,8 @@ class SiteStaffr_Form_Fields {
 	}
 
 	/**
-	 * Resolve a pre-Forms button field list — `{ key, label, format }` — into descriptors.
-	 *
-	 * Lets a button that never migrated travel the same single code path as a form, so nothing
-	 * downstream has to know which of the two it is looking at.
-	 *
-	 * @param mixed $fields Legacy `contact_fields`.
-	 * @return array<int,array>
+	 * Resolve a pre-Forms button field list — `{ key, label, format }` — into descriptors, so a
+	 * button that never migrated travels the same code path as a form.
 	 */
 	public static function resolve_legacy( $fields ) {
 		if ( ! is_array( $fields ) ) {
@@ -402,13 +353,6 @@ class SiteStaffr_Form_Fields {
 		return self::resolve_all( $mapped );
 	}
 
-	/**
-	 * Bound a field's per-type settings to what its type actually understands.
-	 *
-	 * @param string $type_id Type id.
-	 * @param mixed  $raw     Stored settings.
-	 * @return array
-	 */
 	private static function resolve_settings( $type_id, $raw ) {
 		$defaults = self::type( $type_id )['settings'];
 		$raw      = is_array( $raw ) ? $raw : array();
@@ -437,12 +381,6 @@ class SiteStaffr_Form_Fields {
 		return $out;
 	}
 
-	/**
-	 * Normalize a Choice field's option list.
-	 *
-	 * @param mixed $options Raw options.
-	 * @return string[]
-	 */
 	private static function sanitize_options( $options ) {
 		if ( is_string( $options ) ) {
 			$options = preg_split( '/\r\n|\r|\n/', $options );
@@ -457,8 +395,8 @@ class SiteStaffr_Form_Fields {
 		foreach ( $options as $option ) {
 			$option = sanitize_text_field( (string) $option );
 			$option = trim( $option );
-			// Bounded as well as counted: the whole list is read aloud on a voice call AND
-			// rendered into the schema's enum, so a long option costs twice.
+			// Length-bounded as well as counted: the list is read aloud on voice AND rendered into
+			// the schema's enum, so a long option costs twice.
 			if ( function_exists( 'mb_substr' ) ) {
 				$option = mb_substr( $option, 0, 80 );
 			} else {
@@ -470,21 +408,18 @@ class SiteStaffr_Form_Fields {
 			}
 		}
 
-		// A long list is not read aloud (see LIST_ALOUD_MAX), so this bound only has to keep the
-		// prompt sane. It must still fit the 50 US states.
+		// A long list is not read aloud (LIST_ALOUD_MAX), so this only keeps the prompt sane. It must
+		// still fit the 50 US states.
 		return array_slice( $out, 0, self::MAX_OPTIONS );
 	}
 
 	/**
-	 * A label fit to show a visitor, from one written for the AI to say.
+	 * A label fit to show a visitor, from one written for the AI to say: "their job title"
+	 * becomes "Job title".
 	 *
-	 * "their job title" becomes "Job title". Only a LEADING possessive is removed and only the
-	 * first letter is capitalized, which is deliberately conservative: this runs over labels an
-	 * owner typed, and a clever rewrite that mangles "LLC number" or "Salesforce ID" costs more
-	 * than the tidy-up is worth.
-	 *
-	 * @param string $label Owner-written label.
-	 * @return string
+	 * Deliberately conservative (only a LEADING possessive is removed, only the first letter is
+	 * capitalized): a clever rewrite that mangles "LLC number" or "Salesforce ID" costs more than
+	 * the tidy-up is worth.
 	 */
 	public static function display_label( $label ) {
 		$label = trim( (string) $label );
@@ -503,13 +438,9 @@ class SiteStaffr_Form_Fields {
 	/**
 	 * A noun phrase that can follow "what's", derived from a label the owner wrote.
 	 *
-	 * ⚠️ Labels arrive written from the AI's side of the conversation ("their business name"),
-	 * because that is how the old field screen asked for them. The possessive is REWRITTEN in
-	 * place rather than stripped from the front: stripping a leading "their " produced
+	 * ⚠️ Labels arrive written from the AI's side ("their business name"). The possessive is
+	 * REWRITTEN in place, not stripped from the front: stripping a leading "their " produced
 	 * "what's your the size of their property?", because the possessive is not always first.
-	 *
-	 * @param string $label Owner-written label.
-	 * @return string
 	 */
 	public static function derive_phrase( $label ) {
 		$phrase = trim( (string) $label );
@@ -535,12 +466,8 @@ class SiteStaffr_Form_Fields {
 	}
 
 	/**
-	 * A Choice question with its options named: "Which service would you like: Repair,
-	 * Install or Maintenance?".
-	 *
-	 * @param string   $question The question.
-	 * @param string[] $options  The owner's options.
-	 * @return string
+	 * Name a Choice's options in its question: "Which service would you like: Repair, Install or
+	 * Maintenance?".
 	 */
 	public static function with_options( $question, $options ) {
 		$options = array_values( array_filter( array_map( 'trim', array_map( 'strval', (array) $options ) ) ) );
@@ -554,13 +481,6 @@ class SiteStaffr_Form_Fields {
 		return rtrim( trim( (string) $question ), '?' ) . ': ' . $list . '?';
 	}
 
-	/**
-	 * A complete question derived from a label the owner wrote.
-	 *
-	 * @param string $label   Owner-written label.
-	 * @param string $type_id The field's type.
-	 * @return string
-	 */
 	public static function derive_question( $label, $type_id = '' ) {
 		// ⚠️ A label that is already a question is the question. Prefixing "What's your" to every
 		// label produced "What's your how many locations?", and the owner has no box to fix it.
@@ -581,8 +501,7 @@ class SiteStaffr_Form_Fields {
 			return '';
 		}
 
-		// A Choice question asks the visitor to pick: "Which service would you like?", not
-		// "What's your service?".
+		// A Choice asks the visitor to pick: "Which service would you like?", not "What's your service?".
 		if ( 'choice' === $type_id ) {
 			return 'Which ' . preg_replace( '/^your\s+/i', '', $phrase ) . ' would you like?';
 		}
@@ -593,13 +512,10 @@ class SiteStaffr_Form_Fields {
 	/**
 	 * Map a legacy button `format` onto a type, for migration.
 	 *
-	 * A field's key is consulted too, because the old screen had no concept of Name or Business
-	 * name — an owner collecting either produced a formatless field whose key is the only
-	 * surviving evidence of what it was.
+	 * The key is consulted too: the old screen had no Name or Business name, so an owner
+	 * collecting either produced a formatless field whose key is the only surviving evidence.
 	 *
 	 * @param string $format Legacy format: '' | 'url' | 'email' | 'us_phone'.
-	 * @param string $key    Stored field key.
-	 * @return string Type id.
 	 */
 	public static function type_from_legacy( $format, $key ) {
 		$format = (string) $format;
@@ -615,14 +531,12 @@ class SiteStaffr_Form_Fields {
 			return $by_format[ $format ];
 		}
 
-		// ⚠️ **`email` and `phone` MUST be here.** The old field screen defaulted its "Kind"
-		// dropdown to Text, so a live button can carry `{ key: 'email', format: '' }`. Mapping
-		// that to Custom text drops the email format guard and voice read-back, and (the lead bar
-		// is judged by type) the conversation stops counting as a lead. The migration freezes the
-		// wrong type into the new form, so it never self-heals.
-		//
-		// The middleware has a shim for the same shape, but it only fires when a field carries
-		// NEITHER `validate` nor `format`, and the plugin now always sends `validate`.
+		// ⚠️ `email` and `phone` MUST be here. The old screen defaulted its "Kind" dropdown to Text,
+		// so a live button can carry `{ key: 'email', format: '' }`. Mapping that to Custom text drops
+		// the email format guard and voice read-back, and the conversation stops counting as a lead
+		// (the lead bar is judged by type). The migration freezes the wrong type, so it never
+		// self-heals. The middleware shim for this shape only fires when a field carries NEITHER
+		// `validate` nor `format`, and the plugin now always sends `validate`.
 		$by_key = array(
 			'name'          => 'name',
 			'full_name'     => 'name',

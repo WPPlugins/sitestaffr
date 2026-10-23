@@ -42,7 +42,13 @@
 		}
 		var storageKey = tablist.getAttribute( 'data-tab-storage' );
 
-		if ( storageKey ) {
+		// A link to one tab (#ws-tab-button, from the welcome email) wins over the remembered tab.
+		var hashTab = tabs.filter( function ( t ) {
+			return window.location.hash === '#' + t.getAttribute( 'aria-controls' );
+		} )[ 0 ];
+		if ( hashTab ) {
+			activate( tabs, hashTab );
+		} else if ( storageKey ) {
 			var saved = null;
 			try {
 				saved = localStorage.getItem( storageKey );

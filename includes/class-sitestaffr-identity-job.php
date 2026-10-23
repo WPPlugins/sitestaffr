@@ -1,13 +1,10 @@
 <?php
 /**
- * Background Business Identity job.
+ * Background Business Identity job. Runs on cron, one page per tick, so it finishes
+ * whether or not anyone is watching (closing the wizard tab used to abandon the work).
+ * The wizard just polls the status.
  *
- * Runs on cron, one page per tick, so it finishes whether or not anyone is watching
- * (the Setup Wizard used to loop over the REST sync endpoints, and closing the tab
- * abandoned the work). The wizard just polls the status.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -22,24 +19,16 @@ class SiteStaffr_Identity_Job {
 	/** The automatic pass, run after content changes when the owner opted in. */
 	const AUTO_HOOK = 'sitestaffr_knowledge_auto_index';
 
-	/**
-	 * How long to wait after a content change before running automatically.
-	 *
-	 * Each save pushes this out again, so a burst of edits produces one run at the end.
-	 */
+	/** Each save pushes this out again, so a burst of edits produces one run at the end. */
 	const AUTO_DEBOUNCE_SECONDS = 300;
 
-	/** Chunks embedded per middleware call (mirrors the old browser loop). */
+	/** Chunks embedded per middleware call. */
 	const BATCH_SIZE = 10;
 
 	/** A job with no progress for this long is treated as dead and can be restarted. */
 	const STALL_SECONDS = 600;
 
-	/**
-	 * Current job state (never null; an absent job reads as idle).
-	 *
-	 * @return array
-	 */
+	/** Never empty: an absent job reads as idle. */
 	public static function get_state() {
 		$state = get_option( self::STATE_OPTION, array() );
 		if ( ! is_array( $state ) || empty( $state['status'] ) ) {
@@ -48,11 +37,7 @@ class SiteStaffr_Identity_Job {
 		return $state;
 	}
 
-	/**
-	 * Whether a job is currently in flight (and has not stalled).
-	 *
-	 * @return bool
-	 */
+	/** In flight and not stalled. */
 	public static function is_running() {
 		$state = self::get_state();
 		if ( ! in_array( $state['status'], array( 'queued', 'syncing', 'generating' ), true ) ) {
@@ -63,7 +48,7 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Persist state and stamp it (the stamp is how a stalled job is detected).
+	 * Merge and stamp; the stamp is how a stalled job is detected.
 	 *
 	 * @param array $changes Keys to merge into the current state.
 	 * @return array The stored state.
@@ -78,10 +63,10 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * Queue the job and start it server-side immediately.
 	 *
-	 * @param bool   $force Restart even if a job is already in flight.
-	 * @param string $scope 'all' — every page the agent should learn from (the
-	 *                      wizard's first run). 'changed' — only pages never
-	 *                      indexed or edited since their last index.
+	 * @param bool   $force  Restart even if a job is already in flight.
+	 * @param string $scope  'all' (every page, the wizard's first run) or 'changed'
+	 *                       (pages never indexed or edited since their last index).
+	 * @param string $target Which identity text the run may write; see sanitize_target().
 	 * @return array Job state.
 	 */
 	public static function start( $force = false, $scope = 'all', $target = 'both' ) {
@@ -148,12 +133,7 @@ class SiteStaffr_Identity_Job {
 		return $state;
 	}
 
-	/**
-	 * Schedule the next tick and nudge cron so the work starts now, not on the
-	 * next visitor's page load.
-	 *
-	 * @return void
-	 */
+	/** Nudge cron so the work starts now, not on the next visitor's page load. */
 	private static function schedule_tick() {
 		if ( ! wp_next_scheduled( self::TICK_HOOK ) ) {
 			wp_schedule_single_event( time(), self::TICK_HOOK );
@@ -162,12 +142,9 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Self-heal an in-flight job whose cron event went missing.
-	 *
+	 * Re-arm an in-flight job whose cron event went missing, on every admin page load.
 	 * First-time setup may have no visitors to trigger cron, and some hosts drop WP-Cron
-	 * events outright. Every admin page load re-arms an unfinished job; work is only delayed.
-	 *
-	 * @return void
+	 * events outright.
 	 */
 	public static function ensure_scheduled() {
 		if ( ! self::is_running() ) {
@@ -180,12 +157,8 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Retire the daily pass that 1.42.10 put on the schedule.
-	 *
-	 * There is no recurring run any more. A site upgraded from 1.42.10 still carries the
-	 * daily event, so it has to be cleared rather than merely no longer scheduled.
-	 *
-	 * @return void
+	 * Clear the daily pass 1.42.10 scheduled. There is no recurring run any more, but an
+	 * upgraded site still carries the event.
 	 */
 	public static function retire_daily_auto_index() {
 		$event = wp_get_scheduled_event( self::AUTO_HOOK );
@@ -198,10 +171,8 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Which identity text a run is allowed to write.
+	 * Which identity text a run may write.
 	 *
-	 * @since 1.42.17
-	 * @param string $target Raw target.
 	 * @return string One of 'both', 'summary', 'profile', 'none'.
 	 */
 	public static function sanitize_target( $target ) {
@@ -210,14 +181,6 @@ class SiteStaffr_Identity_Job {
 		return in_array( $target, array( 'both', 'summary', 'profile', 'none' ), true ) ? $target : 'both';
 	}
 
-	/**
-	 * Whether a target includes a given field.
-	 *
-	 * @since 1.42.17
-	 * @param string $target 'both', 'summary', 'profile' or 'none'.
-	 * @param string $field  'summary' or 'profile'.
-	 * @return bool
-	 */
 	public static function target_includes( $target, $field ) {
 		$target = self::sanitize_target( $target );
 
@@ -225,17 +188,12 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Whether the owner asked for the AGENT SUMMARY to be updated without them.
+	 * Whether the owner asked for the AGENT SUMMARY to be updated without them. Off by
+	 * default, deliberately: an update rewrites the owner's own words about their business.
 	 *
-	 * Off by default, deliberately: an update rewrites the owner's own words about their
-	 * business, and replacing them unasked is not a feature.
-	 *
-	 * Falls back to `auto_update_profile` when unset: before 1.42.17 one opt-in covered both
-	 * boxes, so the per-box flag inherits rather than switching half of it off on upgrade.
-	 * The inheritance is read-time, not a migration pass.
-	 *
-	 * @since 1.42.17
-	 * @return bool
+	 * Falls back to `auto_update_profile` when unset: before 1.42.17 one opt-in covered
+	 * both boxes, so the per-box flag inherits (at read time) rather than switching half
+	 * of it off on upgrade.
 	 */
 	public static function auto_summary_updates_enabled() {
 		$settings = get_option( 'sitestaffr_settings', array() );
@@ -249,24 +207,14 @@ class SiteStaffr_Identity_Job {
 		return ! empty( $settings['auto_update_profile'] );
 	}
 
-	/**
-	 * Whether the owner asked for the DETAILED PROFILE to be updated without them.
-	 *
-	 * @since 1.42.10
-	 * @return bool
-	 */
+	/** Whether the owner asked for the DETAILED PROFILE to be updated without them. */
 	public static function auto_profile_updates_enabled() {
 		$settings = get_option( 'sitestaffr_settings', array() );
 
 		return is_array( $settings ) && ! empty( $settings['auto_update_profile'] );
 	}
 
-	/**
-	 * The target an unattended run should use, from the two per-box opt-ins.
-	 *
-	 * @since 1.42.17
-	 * @return string 'both', 'summary', 'profile' or 'none'.
-	 */
+	/** The target an unattended run should use, from the two per-box opt-ins. */
 	public static function auto_target() {
 		$summary = self::auto_summary_updates_enabled();
 		$profile = self::auto_profile_updates_enabled();
@@ -284,12 +232,6 @@ class SiteStaffr_Identity_Job {
 		return 'none';
 	}
 
-	/**
-	 * Whether ANY automatic update is switched on.
-	 *
-	 * @since 1.42.17
-	 * @return bool
-	 */
 	public static function auto_updates_enabled() {
 		return 'none' !== self::auto_target();
 	}
@@ -297,10 +239,8 @@ class SiteStaffr_Identity_Job {
 	/**
 	 * Content changed: queue an automatic update, if the owner asked for one.
 	 *
-	 * @since 1.42.11
 	 * @param int      $post_id Post that changed.
 	 * @param \WP_Post $post    Post object.
-	 * @return void
 	 */
 	public static function on_content_changed( $post_id, $post = null ) {
 		if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
@@ -314,23 +254,15 @@ class SiteStaffr_Identity_Job {
 			return;
 		}
 
-		// Debounce: each save pushes the run further out.
 		wp_clear_scheduled_hook( self::AUTO_HOOK );
 		wp_schedule_single_event( time() + self::AUTO_DEBOUNCE_SECONDS, self::AUTO_HOOK );
 	}
 
-	/**
-	 * The automatic update: same operation the button runs, without the button.
-	 *
-	 * Fires a few minutes after content changes, and only for owners who turned it on.
-	 *
-	 * @return void
-	 */
+	/** The button's operation, run a few minutes after content changes for owners who opted in. */
 	public static function auto_index() {
 		/**
 		 * Filter whether the automatic update runs.
 		 *
-		 * @since 1.42.10
 		 * @param bool $enabled Default true.
 		 */
 		if ( ! apply_filters( 'sitestaffr_auto_index_enabled', true ) ) {
@@ -364,12 +296,7 @@ class SiteStaffr_Identity_Job {
 		self::start( false, 'changed', $target );
 	}
 
-	/**
-	 * Process one unit of work: sync the next page, or — when the queue is empty —
-	 * generate and store the identity.
-	 *
-	 * @return void
-	 */
+	/** One unit of work: sync the next page or, once the queue is empty, generate the identity. */
 	public static function tick() {
 		$state = self::get_state();
 		if ( ! in_array( $state['status'], array( 'queued', 'syncing', 'generating' ), true ) ) {
@@ -452,8 +379,6 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Pages the agent should learn from.
-	 *
 	 * @param string $scope 'all' or 'changed'.
 	 * @return array|WP_Error List of {id,title}.
 	 */
@@ -503,11 +428,10 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Chunk + embed one post, in-process (the same REST handlers the browser used
-	 * to call, invoked directly — no HTTP hop, no logged-in session needed).
+	 * Chunk and embed one post by calling the REST handlers directly: no HTTP hop, no
+	 * logged-in session needed.
 	 *
-	 * @param int $post_id Post to sync.
-	 * @return bool Whether the post produced any embedded chunks.
+	 * @return bool Whether the post produced any chunks to embed.
 	 */
 	private static function sync_post( $post_id ) {
 		if ( $post_id <= 0 ) {

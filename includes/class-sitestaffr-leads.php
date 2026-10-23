@@ -3,9 +3,7 @@
  * Qualified Leads — server-side flagging, rotatable token, cycle query and CSV rows.
  * The token-authenticated leads page itself is SiteStaffr_Leads_Page.
  *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.27.0
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -15,9 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter
 class SiteStaffr_Leads {
 
-	/**
-	 * WordPress option holding the rotatable leads-page bearer token.
-	 */
+	/** Option holding the rotatable leads-page bearer token. */
 	const TOKEN_OPTION = 'sitestaffr_leads_token';
 
 	/**
@@ -28,25 +24,14 @@ class SiteStaffr_Leads {
 	const CACHE_GEN_OPTION = 'sitestaffr_leads_cache_gen';
 
 	/**
-	 * Determine whether captured contact fields qualify as a lead.
-	 *
 	 * Bar: name non-empty AND (phone non-empty OR valid email). Identical to the
 	 * client-side `sitestaffr_qualified_lead` dataLayer event.
 	 *
-	 * ⚠️ **`$declared` is how a Guided Form gets counted at all.** This used to look for the
-	 * literal keys `name`, `phone` and `email`, which is the same enumerate-by-field-name trap
-	 * that has now bitten this feature thirteen times: a form collecting `work_email` and
-	 * `mobile` captured a perfect lead and was scored as no lead, because none of its keys were
-	 * spelled the way this function expected. It would have shown up as "the dashboard says we
-	 * got nothing" long after the conversations happened.
-	 *
-	 * Passing the form's resolved descriptors lets the bar be read off TYPES instead: any field
-	 * of type Name satisfies the name half, any Phone or Email satisfies the contact half.
-	 * Without them the literal keys still apply, which is exactly right for the standard flow.
-	 *
-	 * @param array      $contact_fields Function-call contact fields, keyed by field key.
-	 * @param array|null $declared       Resolved descriptors from SiteStaffr_Buttons::collected_fields().
-	 * @return bool
+	 * ⚠️ **`$declared` is how a Guided Form gets counted at all.** Looking only for the literal
+	 * keys `name`, `phone` and `email` scored a form collecting `work_email` and `mobile` as no
+	 * lead. With the form's resolved descriptors (SiteStaffr_Buttons::collected_fields()) the bar
+	 * is read off TYPES: any Name field satisfies the name half, any Phone or Email the contact
+	 * half. Without them the literal keys apply, which is right for the standard flow.
 	 */
 	public static function is_qualified( $contact_fields, $declared = null ) {
 		if ( ! is_array( $contact_fields ) ) {
@@ -88,13 +73,10 @@ class SiteStaffr_Leads {
 				}
 			}
 
-			// ⚠️ **Per half, fall back to the literal key when the form declares no field of that
-			// type at all.** Judging purely by type meant a form whose name question happens to be
-			// a Custom text field — or one migrated from a button whose Kind dropdown was left on
-			// Text — scored ZERO leads forever, silently, which is the same class of failure this
-			// parameter was added to fix. Falling back only when the type is ABSENT keeps the
-			// guarantee that matters: a form that DOES declare an Email field is judged on that
-			// field, not on some unrelated captured key that happens to be called `email`.
+			// ⚠️ **Per half, fall back to the literal key only when the form declares no field of that
+			// type at all.** Judging purely by type scored ZERO leads, silently, for a form whose name
+			// question is a Custom text field. A form that DOES declare an Email field is still judged
+			// on that field, not on an unrelated captured key called `email`.
 			if ( '' === $name && ! $declares['name'] ) {
 				$name = $value( 'name' );
 			}
@@ -124,9 +106,6 @@ class SiteStaffr_Leads {
 	 * beginning, after whitespace, a hyphen, an apostrophe, or a period) and
 	 * collapses runs of whitespace. Never lowercases, so "McDonald", "MIKE",
 	 * and "DeShawn" pass through untouched: "mike C." → "Mike C.".
-	 *
-	 * @param string $name Captured name.
-	 * @return string
 	 */
 	public static function normalize_name( $name ) {
 		$collapsed = preg_replace( '/\s+/u', ' ', (string) $name );
@@ -153,9 +132,6 @@ class SiteStaffr_Leads {
 	 * Ten digits (optionally behind a +1 / leading 1) format as XXX-XXX-XXXX;
 	 * anything else — international numbers, extensions, short input — is
 	 * returned as entered so no detail is lost to formatting.
-	 *
-	 * @param string $phone Captured phone number.
-	 * @return string
 	 */
 	public static function normalize_phone( $phone ) {
 		$phone  = trim( (string) $phone );
@@ -174,10 +150,7 @@ class SiteStaffr_Leads {
 	 *
 	 * Null rather than an empty array when the button declares nothing: the callers treat null as
 	 * "use the standard name/phone/email keys", which is exactly right for the standard flow.
-	 *
-	 * @since 1.54.2
-	 * @param string $persona Conversation's persona, i.e. the button key.
-	 * @return array|null
+	 * $persona is the button key.
 	 */
 	private static function declared_fields_for_persona( $persona ) {
 		$persona = sanitize_key( (string) $persona );
@@ -199,14 +172,8 @@ class SiteStaffr_Leads {
 	/**
 	 * Does this conversation qualify, judged against the form its button actually used?
 	 *
-	 * For any caller that holds a call id but not the button. Costs one indexed lookup, which is
-	 * the price of not scoring a Guided Form's lead by literal field name — a form collecting
-	 * `work_email` and `mobile` is a perfect lead and was being thrown away.
-	 *
-	 * @since 1.54.2
-	 * @param int   $call_id        Saved call record ID.
-	 * @param array $contact_fields Captured values.
-	 * @return bool
+	 * For any caller that holds a call id but not the button. Costs one indexed lookup, the price
+	 * of not scoring a Guided Form's lead by literal field name.
 	 */
 	public static function qualifies_for_call( $call_id, $contact_fields ) {
 		global $wpdb;
@@ -233,13 +200,7 @@ class SiteStaffr_Leads {
 	 * ⚠️ The point of this helper is that the caller never spells a field name. `lead_email`
 	 * should be filled by whichever field IS the email — `email`, `work_email`, `contacto` —
 	 * and the type is the only thing that knows which. With no descriptors it falls back to the
-	 * literal key, preserving the standard flow byte for byte.
-	 *
-	 * @since 1.54.2
-	 * @param array      $contact_fields Captured values, keyed by field key.
-	 * @param array|null $declared       Resolved descriptors, or null.
-	 * @param string     $type           Type id to look for.
-	 * @return string Trimmed value, or ''.
+	 * literal key, preserving the standard flow byte for byte. Returns the trimmed value, or ''.
 	 */
 	private static function value_of_type( $contact_fields, $declared, $type ) {
 		if ( ! is_array( $contact_fields ) ) {
@@ -269,11 +230,9 @@ class SiteStaffr_Leads {
 			}
 		}
 
-		// A form that declares a field of this type and captured nothing for it means the column
-		// stays empty — that is the answer, not a reason to go looking under the literal key.
-		// A form that declares NO field of this type never had an opinion, so the literal key is
-		// still the best guess and keeping it is what stops `lead_email` going blank on a form
-		// whose email question is a Custom text field. Mirrors is_qualified()'s per-half fallback.
+		// Declared but not captured: the column stays empty. Not declared at all: the literal key
+		// is still the best guess, which keeps `lead_email` from going blank on a form whose email
+		// question is a Custom text field. Mirrors is_qualified()'s per-half fallback.
 		if ( $declares_this_type ) {
 			return '';
 		}
@@ -286,12 +245,7 @@ class SiteStaffr_Leads {
 	 *
 	 * Hooked to `sitestaffr_call_completed`. Excludes test
 	 * conversations. Stores the authoritative function-call contact fields so the
-	 * leads list and CSV never re-parse the AI narrative.
-	 *
-	 * @param int    $call_id        Saved call record ID.
-	 * @param string $status         Final call status (unused; signature parity).
-	 * @param array  $contact_fields Function-call contact fields.
-	 * @return void
+	 * leads list and CSV never re-parse the AI narrative. $status is unused (hook signature).
 	 */
 	public static function maybe_flag_qualified_lead( $call_id, $status = '', $contact_fields = array() ) {
 		$call_id = absint( $call_id );
@@ -302,10 +256,9 @@ class SiteStaffr_Leads {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 
-		// ⚠️ The row is read BEFORE the qualification check, not after, because the button this
-		// conversation came from is what says which captured field is the name and which is the
-		// email. Qualifying first meant qualifying by literal key, and a Guided Form collecting
-		// `work_email` and `mobile` was scored as no lead at all.
+		// ⚠️ The row is read BEFORE the qualification check: the conversation's button says which
+		// captured field is the name and which the email. Qualifying first meant qualifying by
+		// literal key, and Guided Form leads were scored as no lead at all.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				'SELECT persona, is_test_call, ai_summary FROM %i WHERE id = %d',
@@ -363,11 +316,7 @@ class SiteStaffr_Leads {
 		}
 	}
 
-	/**
-	 * Get the leads-page bearer token, generating one on first use.
-	 *
-	 * @return string 64-char hex token.
-	 */
+	/** The leads-page bearer token (64-char hex), generated on first use. */
 	public static function get_or_create_token() {
 		$token = get_option( self::TOKEN_OPTION, '' );
 		if ( empty( $token ) ) {
@@ -377,12 +326,7 @@ class SiteStaffr_Leads {
 		return $token;
 	}
 
-	/**
-	 * Timing-safe verification of a supplied leads token.
-	 *
-	 * @param string $token Token from the request.
-	 * @return bool
-	 */
+	/** Timing-safe check of a supplied leads token. */
 	public static function verify_token( $token ) {
 		$token = (string) $token;
 		if ( '' === $token ) {
@@ -395,22 +339,13 @@ class SiteStaffr_Leads {
 		return hash_equals( $stored, $token );
 	}
 
-	/**
-	 * Rotate the leads token, invalidating all previously distributed links.
-	 *
-	 * @return string The new token.
-	 */
+	/** Rotate the leads token, invalidating every link already sent. */
 	public static function reset_token() {
 		$token = bin2hex( random_bytes( 32 ) );
 		update_option( self::TOKEN_OPTION, $token, false );
 		return $token;
 	}
 
-	/**
-	 * Build the public leads-page URL.
-	 *
-	 * @return string
-	 */
 	public static function get_page_url() {
 		return add_query_arg(
 			array(
@@ -424,20 +359,11 @@ class SiteStaffr_Leads {
 	/**
 	 * The leads page opened on the person a conversation belongs to (the lead email's
 	 * "Open in SiteStaffr"). Same token as the page; `lead` only picks who shows first.
-	 *
-	 * @since 1.62.0
-	 * @param int $call_id Conversation id.
-	 * @return string
 	 */
 	public static function get_lead_url( $call_id ) {
 		return add_query_arg( 'lead', absint( $call_id ), self::get_page_url() );
 	}
 
-	/**
-	 * Build the CSV-download URL.
-	 *
-	 * @return string
-	 */
 	public static function get_csv_url() {
 		return add_query_arg(
 			array(
@@ -449,13 +375,8 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * Fetch all qualified leads, newest first (all-time, not cycle-scoped).
-	 *
-	 * Showing the full history means the list is never empty just because the
-	 * billing cycle rolled over — early in a cycle the owner still sees the
-	 * leads they captured previously.
-	 *
-	 * @return array Row objects.
+	 * All qualified leads, newest first. All-time, so the list is never empty just because the
+	 * billing cycle rolled over.
 	 */
 	public static function get_all_leads() {
 		global $wpdb;
@@ -480,8 +401,6 @@ class SiteStaffr_Leads {
 	 * Cascade: Stripe period start in the billing cache → the customer's real
 	 * renewal that Blog Agent syncs from middleware (`budget_reset_date` minus one
 	 * month) → first of the current month. This anchors the per-cycle navigation.
-	 *
-	 * @return string MySQL datetime.
 	 */
 	public static function get_current_cycle_start() {
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
@@ -509,11 +428,8 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * Compute the [start, end) window + display label for the billing cycle
-	 * `$offset` cycles before the current one (offset 0 = current cycle).
-	 *
-	 * @param int $offset Cycles back from the current one.
-	 * @return array { start_ts, end_ts, start_dt, end_dt, label }
+	 * The [start, end) window and display label for the billing cycle `$offset` cycles before
+	 * the current one (0 = current).
 	 */
 	public static function get_cycle_window( $offset = 0 ) {
 		$offset    = max( 0, (int) $offset );
@@ -534,13 +450,7 @@ class SiteStaffr_Leads {
 		);
 	}
 
-	/**
-	 * Fetch qualified leads created within [start_dt, end_dt), newest first.
-	 *
-	 * @param string $start_dt MySQL datetime (inclusive).
-	 * @param string $end_dt   MySQL datetime (exclusive).
-	 * @return array Row objects.
-	 */
+	/** Qualified leads created within [start_dt, end_dt), newest first. */
 	public static function get_leads_between( $start_dt, $end_dt ) {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
@@ -563,18 +473,11 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * Whether a call row counts as a captured lead (the single PHP-side
-	 * definition).
+	 * Whether a call row counts as a captured lead (the single PHP-side definition).
 	 *
-	 * ⚠️ `onboarding` used to be excluded here and in every lead query, from the days when it was
-	 * OUR hardcoded persona on OUR marketing site. It is an ordinary button key now, which any
-	 * site owner can choose — and excluding it meant their signup conversations were captured,
-	 * stored, and then missing from the dashboard that exists to show them (Mario, 2026-08-27).
-	 * If we ever want our own signups kept out of our own numbers, that is a per-button flag,
-	 * not a magic key.
-	 *
-	 * @param object $call Call row (needs is_qualified_lead).
-	 * @return bool
+	 * ⚠️ Do not exclude `onboarding` here. It is an ordinary button key any owner can choose, and
+	 * excluding it hid their signup conversations from the dashboard (Mario, 2026-08-27). Keeping
+	 * our own signups out of our numbers would be a per-button flag, not a magic key.
 	 */
 	public static function is_captured( $call ) {
 		return ! empty( $call->is_qualified_lead );
@@ -585,9 +488,6 @@ class SiteStaffr_Leads {
 	 *
 	 * `handled_at` is a nullable datetime — non-empty (and not the zero date)
 	 * means someone tapped "Mark handled". Distinct from `is_read` ("viewed").
-	 *
-	 * @param object $lead Lead row (needs handled_at).
-	 * @return bool
 	 */
 	public static function is_handled( $lead ) {
 		if ( ! isset( $lead->handled_at ) ) {
@@ -597,13 +497,7 @@ class SiteStaffr_Leads {
 		return '' !== $handled_at && '0000-00-00 00:00:00' !== $handled_at;
 	}
 
-	/**
-	 * Count qualified leads created within [start_dt, end_dt).
-	 *
-	 * @param string $start_dt MySQL datetime (inclusive).
-	 * @param string $end_dt   MySQL datetime (exclusive).
-	 * @return int
-	 */
+	/** Count qualified leads created within [start_dt, end_dt). */
 	public static function get_lead_count_between( $start_dt, $end_dt ) {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
@@ -626,8 +520,6 @@ class SiteStaffr_Leads {
 	/**
 	 * Earliest qualified-lead timestamp (Unix), or 0 if none. Used to decide
 	 * whether an older billing cycle exists to navigate to.
-	 *
-	 * @return int
 	 */
 	public static function get_earliest_lead_ts() {
 		global $wpdb;
@@ -646,11 +538,6 @@ class SiteStaffr_Leads {
 		return $ts ? (int) $ts : 0;
 	}
 
-	/**
-	 * Current leads cache generation.
-	 *
-	 * @return int
-	 */
 	public static function get_cache_generation() {
 		return (int) get_option( self::CACHE_GEN_OPTION, 0 );
 	}
@@ -658,8 +545,6 @@ class SiteStaffr_Leads {
 	/**
 	 * Invalidate all cached completed-cycle results. Cheap (one option write);
 	 * caches simply miss and rebuild on next view.
-	 *
-	 * @return void
 	 */
 	public static function bump_cache_generation() {
 		update_option( self::CACHE_GEN_OPTION, self::get_cache_generation() + 1, false );
@@ -675,10 +560,8 @@ class SiteStaffr_Leads {
 	 * qualified lead; never a test or trashed row), the same set the leads page
 	 * lists, so a leaked token can never flip an ordinary conversation.
 	 *
-	 * @param int  $call_id Lead (call row) id.
-	 * @param bool $handled True to mark handled (now), false to clear.
-	 * @return bool False only on a DB error; true otherwise (idempotent no-ops
-	 *              on a non-lead id or an already-current state count as success).
+	 * Returns false only on a DB error; a no-op on a non-lead id or an already-current state
+	 * counts as success.
 	 */
 	public static function set_handled( $call_id, $handled ) {
 		$call_id = absint( $call_id );
@@ -741,10 +624,6 @@ class SiteStaffr_Leads {
 	/**
 	 * Fetch a billing cycle's leads, caching completed (past) cycles since their
 	 * data never changes again. The current cycle (offset 0) is always live.
-	 *
-	 * @param array $window Window from get_cycle_window().
-	 * @param int   $offset Cycle offset (0 = current).
-	 * @return array Row objects.
 	 */
 	public static function get_cycle_leads_cached( $window, $offset ) {
 		if ( (int) $offset <= 0 ) {
@@ -772,10 +651,6 @@ class SiteStaffr_Leads {
 	 * returned verbatim. For older conversations that predate the reason field we
 	 * fall back to the recap's opening narrative sentence (a complete thought).
 	 * Stored once at flag/backfill time — never parsed on render.
-	 *
-	 * @param string $reason      Captured reason field (authoritative when set).
-	 * @param string $ai_summary  Stored recap HTML (fallback source).
-	 * @return string
 	 */
 	public static function derive_interest( $reason, $ai_summary = '' ) {
 		$reason = trim( (string) $reason );
@@ -786,18 +661,14 @@ class SiteStaffr_Leads {
 			return '';
 		}
 
-		// ⚠️ A disputed-contact notice is prose the middleware asked us to show a HUMAN, prepended
-		// to the recap. Read as data it is a narrative opening line, so it becomes the lead's
-		// interest — "Please check the email address before replying." — and that value is what the
-		// leads viewer shows, the CSV exports and Salesforce receives. Strip it before parsing.
+		// ⚠️ A disputed-contact notice is prose for a HUMAN, prepended to the recap. Read as data it
+		// becomes the lead's interest ("Please check the email address before replying.") in the
+		// leads viewer, the CSV and Salesforce. Strip it before parsing.
 		$text = self::without_dispute_notice( $ai_summary );
 		$text = stripslashes( $text );
-		// ⚠️ Cell boundaries must become a separator BEFORE tags are stripped. The recap is a
-		// table now, and `</td>` was not in this list, so a row's two cells were concatenated
-		// with nothing between them: a recap whose first row is Name / Priya Raman produced the
-		// line "NamePriya Raman", which no colon-anchored label test could recognise, so it was
-		// returned as the visitor's interest and rendered under "Interested in" (staging,
-		// 2026-08-30 — and the same string was reported from production earlier).
+		// ⚠️ Cell boundaries must become a separator BEFORE tags are stripped. The recap is a table,
+		// and without `</td>` here a Name / value row became one word ("NameJane Doe") that no
+		// label test recognized, so it showed as the visitor's interest (2026-08-30).
 		$text = preg_replace( '/<\s*\/\s*(td|th)\s*>/i', "\t", $text );
 		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
 		$text = wp_strip_all_tags( $text );
@@ -808,10 +679,9 @@ class SiteStaffr_Leads {
 			if ( '' === $line ) {
 				continue;
 			}
-			// A label/value row carries no narrative intent, whatever the label is called. Testing
-			// the SHAPE rather than a list of known labels is deliberate: the old list had to be
-			// kept in step with the recap's wording, and a button declaring its own fields emits
-			// labels ("Business website address") that no such list would ever contain.
+			// A label/value row carries no narrative intent, whatever the label. Testing the SHAPE is
+			// deliberate: a button declaring its own fields emits labels ("Business website address")
+			// that no list of known labels would contain.
 			if ( false !== strpos( $line, "\t" ) ) {
 				continue;
 			}
@@ -834,9 +704,6 @@ class SiteStaffr_Leads {
 	 * Wrapped rather than called directly so this file keeps working when the summary generator is
 	 * not loaded — the lead backfill runs from contexts that do not pull in the whole plugin, and a
 	 * missing class must not be the reason a backfill fatals.
-	 *
-	 * @param string $summary_html Stored recap HTML.
-	 * @return string
 	 */
 	private static function without_dispute_notice( $summary_html ) {
 		if ( method_exists( 'SiteStaffr_AI_Summary_Generator', 'strip_disputed_contact_notice' ) ) {
@@ -845,12 +712,7 @@ class SiteStaffr_Leads {
 		return (string) $summary_html;
 	}
 
-	/**
-	 * Guard a CSV cell against spreadsheet formula injection.
-	 *
-	 * @param string $value Raw cell value.
-	 * @return string
-	 */
+	/** Guard a CSV cell against spreadsheet formula injection. */
 	public static function csv_safe_cell( $value ) {
 		$value = (string) $value;
 		if ( '' !== $value && in_array( $value[0], array( '=', '+', '-', '@' ), true ) ) {
@@ -859,12 +721,7 @@ class SiteStaffr_Leads {
 		return $value;
 	}
 
-	/**
-	 * Format a call's date in Eastern Time for display/CSV.
-	 *
-	 * @param object $lead Lead row with started_at / created_at.
-	 * @return string
-	 */
+	/** A call's date in Eastern Time, for display and the CSV. */
 	public static function format_lead_date( $lead ) {
 		$timestamp = 0;
 		if ( ! empty( $lead->started_at ) && (int) $lead->started_at > 0 ) {
@@ -888,12 +745,7 @@ class SiteStaffr_Leads {
 		}
 	}
 
-	/**
-	 * Build CSV rows (header + one row per lead).
-	 *
-	 * @param array $leads Lead row objects.
-	 * @return array Array of string arrays.
-	 */
+	/** CSV rows: a header, then one row per lead. */
 	public static function build_csv_rows( $leads ) {
 		$rows   = array();
 		$rows[] = array( 'Date', 'Name', 'Phone', 'Email', 'Interest', 'Handled', 'Transcript URL' );
@@ -921,18 +773,7 @@ class SiteStaffr_Leads {
 	 */
 	const BACKFILL_OPTION = 'sitestaffr_leads_backfill_done';
 
-	/**
-	 * Current backfill version. v2 made recap parsing tag-aware; v3 flags all
-	 * historical qualified conversations; v4 adds prose fallbacks (email anywhere,
-	 * leading proper-noun name); v5 derives a "what they wanted" interest from the
-	 * recap when no explicit reason was captured; v6 backfills that interest onto
-	 * already-flagged leads whose interest was left empty by an earlier version;
-	 * v7 re-derives interest in full (earlier versions stored a truncated value);
-	 * v8 re-scans all unqualified rows to recover voice + text leads whose
-	 * contact was captured in the recap but never flagged (P0 HIPAA lead recovery);
-	 * v9 normalizes already-stored lead names/phones (title-case, XXX-XXX-XXXX) so
-	 * historic rows match the write-time normalization added alongside it.
-	 */
+	/** Bump to re-run the backfill once. v9 normalized stored lead names and phones. */
 	const BACKFILL_VERSION = 9;
 
 	/**
@@ -941,9 +782,6 @@ class SiteStaffr_Leads {
 	 * Mirrors the label parsing in the transcript viewer. Only used by the
 	 * one-time backfill — forward-looking flagging uses authoritative
 	 * function-call fields.
-	 *
-	 * @param string $summary_html Stored ai_summary HTML.
-	 * @return array { name, phone, email, reason }
 	 */
 	public static function parse_contact_from_summary( $summary_html ) {
 		$data = array( 'name' => '', 'phone' => '', 'email' => '', 'reason' => '' );
@@ -951,13 +789,10 @@ class SiteStaffr_Leads {
 			return $data;
 		}
 
-		// Recaps are stored as HTML — either plain "Label: value" lines or list/
-		// table markup, and labels are sometimes wrapped in <strong>. Convert
-		// block separators to newlines FIRST (so adjacent <li> items don't run
-		// together), then strip tags, so "<li><strong>Name:</strong> Jane</li>"
-		// becomes the plain line "Name: Jane" the regexes below can read.
-		// See derive_interest: the same notice makes the first non-empty line "Please check the …",
-		// and the name fallback below reads a proper noun off that line — producing lead_name "Please".
+		// Block separators become newlines BEFORE tags are stripped, so adjacent <li> items don't
+		// run together and "<li><strong>Name:</strong> Jane</li>" becomes "Name: Jane".
+		// The dispute notice goes first (see derive_interest), or the name fallback reads
+		// lead_name "Please" off it.
 		$text = self::without_dispute_notice( $summary_html );
 		$text = stripslashes( $text );
 		$text = preg_replace( '/<\s*(br|\/li|\/p|\/tr|\/h[1-6])\s*\/?>/i', "\n", $text );
@@ -1014,8 +849,6 @@ class SiteStaffr_Leads {
 	 * aggregate counts — never any contact value — so it is safe to surface on
 	 * the (token-authenticated) leads page via ?diag=1. Helps pinpoint whether
 	 * the gap is recap format (no name/contact detected) vs. a stale flag.
-	 *
-	 * @return array { scanned, has_name, has_email, has_phone, qualifies, flagged, version }
 	 */
 	public static function scan_counts() {
 		global $wpdb;
@@ -1067,9 +900,8 @@ class SiteStaffr_Leads {
 	/**
 	 * One-time backfill: flag qualified leads among existing conversations that
 	 * predate the flag, parsing their stored recaps. All-time (not cycle-scoped),
-	 * so the full lead history is available. Runs once per BACKFILL_VERSION.
-	 *
-	 * @return int Number of conversations newly flagged.
+	 * so the full lead history is available. Runs once per BACKFILL_VERSION. Returns how many
+	 * conversations were newly flagged.
 	 */
 	public static function backfill_existing() {
 		if ( (int) get_option( self::BACKFILL_OPTION, 0 ) >= self::BACKFILL_VERSION ) {
@@ -1115,10 +947,8 @@ class SiteStaffr_Leads {
 			++$flagged;
 		}
 
-		// Second pass: (re)derive "what they wanted" for already-flagged leads whose
-		// interest is empty OR was stored truncated by an earlier version (ends with
-		// the ellipsis marker). Re-derives the full intent from the stored recap.
-		// Captured short reasons (no ellipsis) are left untouched.
+		// Second pass: re-derive "what they wanted" where it is empty or was stored truncated
+		// (ends with the ellipsis). Captured short reasons are left untouched.
 		$ellipsis_like = '%' . $wpdb->esc_like( '…' ) . '%';
 		$missing_interest = $wpdb->get_results(
 			$wpdb->prepare(
@@ -1144,10 +974,8 @@ class SiteStaffr_Leads {
 			);
 		}
 
-		// Third pass (v9): normalize already-stored lead names/phones so historic
-		// rows match write-time normalization. Both helpers are idempotent and
-		// conservative (ambiguous phones pass through as-entered), so re-running
-		// on clean rows is a no-op; only changed values are written back.
+		// Third pass: normalize stored names and phones. Both helpers are idempotent, so only
+		// changed values are written back.
 		$flagged_rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT id, lead_name, lead_phone FROM %i

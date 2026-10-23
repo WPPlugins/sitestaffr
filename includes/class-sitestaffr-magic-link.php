@@ -1,77 +1,38 @@
 <?php
 /**
- * Magic Link URL Generator and Verifier
+ * HMAC-signed URLs that open no-login surfaces (transcripts, blog review) from an
+ * owner's email.
  *
- * Generates HMAC-signed URLs for public transcript viewing without login.
- * Business owners receive these links in email notifications.
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      1.2.0
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Magic Link class for generating and verifying signed transcript URLs.
- *
- * Uses HMAC-SHA256 to sign call IDs, allowing secure public access
- * to conversation transcripts without WordPress authentication.
- *
- * @since      1.2.0
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
- */
 class SiteStaffr_Magic_Link {
 
 	/**
-	 * Point at which the legacy non-expiring link shape stops being honoured.
-	 *
-	 * 2026-09-30 23:59:59 UTC. Emails sent before 1.40.0 carry bare
-	 * `?sitestaffr_transcript={id}&sig={hmac(id)}` URLs with no expiry. They are
-	 * honored until this moment so inbox links do not break on update, then refused
-	 * with a distinct 410.
-	 *
-	 * A fixed timestamp, not a rolling window: it stores no state and fails closed.
-	 *
-	 * @since 1.40.0
-	 * @var int
+	 * 2026-09-30 23:59:59 UTC: after this the legacy non-expiring
+	 * `?sitestaffr_transcript={id}&sig={hmac(id)}` links from pre-1.40.0 emails are
+	 * refused with a distinct 410. A fixed timestamp stores no state and fails closed.
 	 */
 	const LEGACY_LINK_CUTOFF = 1790812799;
 
-	/**
-	 * Default lifetime of an owner-facing transcript link.
-	 *
-	 * @since 1.40.0
-	 * @var int
-	 */
 	const TRANSCRIPT_TTL = 2592000; // 30 days.
 
-	/**
-	 * Option holding the link revocation epoch.
-	 *
-	 * @since 1.40.0
-	 * @var string
-	 */
 	const EPOCH_OPTION = 'sitestaffr_link_revocation_epoch';
 
 	/**
-	 * Verify a legacy, non-expiring HMAC signature for a call ID.
+	 * Verify a legacy, non-expiring signature over the bare call id.
 	 *
-	 * LEGACY: kept only to honor links already in inboxes until LEGACY_LINK_CUTOFF.
-	 * Nothing mints this shape; the generator was removed in 1.40.0 so a permanent
-	 * transcript URL cannot be reintroduced by accident. Callers must check
-	 * legacy_links_expired() first. Delete this method once the cutoff has passed.
+	 * LEGACY: nothing mints this shape any more, so a permanent transcript URL cannot
+	 * come back by accident. Callers must check legacy_links_expired() first. Delete
+	 * this method once the cutoff has passed.
 	 *
-	 * @since  1.2.0
-	 * @param  int    $call_id    The call record ID.
-	 * @param  string $signature  The HMAC signature to verify.
-	 * @return bool               True if signature is valid, false otherwise.
+	 * @param  int    $call_id   The call record ID.
+	 * @param  string $signature The HMAC signature to verify.
+	 * @return bool
 	 */
 	public static function verify( $call_id, $signature ) {
 		$call_id = absint( $call_id );
@@ -92,13 +53,9 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Retrieve the HMAC signing secret from WordPress options.
+	 * Per-site secret, else the global one, else ''. Never generates a secret.
 	 *
-	 * Checks per-site secret first, falls back to global secret.
-	 * Does NOT auto-generate a secret if none exists.
-	 *
-	 * @since  1.2.0
-	 * @return string  The secret key, or empty string if not configured.
+	 * @return string
 	 */
 	private static function get_secret() {
 		$secret = get_option( 'sitestaffr_site_api_secret', '' );
@@ -117,11 +74,8 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Build a scoped, expiring signed URL for a mutating no-login surface.
+	 * Build a scoped, expiring signed URL. The only shape the plugin mints.
 	 *
-	 * Since 1.40.0 this is the only shape the plugin mints, transcripts included.
-	 *
-	 * @since 1.28.0
 	 * @param  string $scope     Action scope, e.g. 'blog-review'.
 	 * @param  int    $id        Record id (e.g. WP post ID).
 	 * @param  string $query_key Query var carrying the id, e.g. 'sitestaffr_blog_review'.
@@ -159,12 +113,9 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Verify a scoped, expiring signature.
+	 * Verify a scoped, expiring signature. The scope is part of the signed message,
+	 * so a signature minted for one surface cannot be replayed against another.
 	 *
-	 * The scope string is part of the signed message, so a signature minted for one
-	 * surface cannot be replayed against another.
-	 *
-	 * @since 1.28.0
 	 * @param  string $scope Action scope used when signing.
 	 * @param  int    $id    Record id.
 	 * @param  int    $exp   Expiry timestamp from the URL.
@@ -199,14 +150,10 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Build a scoped, expiring URL for viewing a call transcript.
-	 *
-	 * Replaces generate_url(), which signed the bare call id with no scope or expiry.
 	 * Transcripts can hold health data, so an owner link must age out.
 	 *
-	 * @since  1.40.0
 	 * @param  int $call_id The call record ID.
-	 * @param  int $ttl     Lifetime in seconds. Defaults to 30 days.
+	 * @param  int $ttl     Lifetime in seconds.
 	 * @return string       Signed URL, or '' if no secret is configured.
 	 */
 	public static function generate_transcript_url( $call_id, $ttl = self::TRANSCRIPT_TTL ) {
@@ -214,13 +161,11 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Whether the legacy non-expiring link shape has passed its sunset.
+	 * Whether the legacy link shape has passed its sunset.
 	 *
-	 * Revoking also ends the grace immediately. A legacy signature covers only the
-	 * bare call id, so bumping the epoch cannot invalidate it; ending the grace is
-	 * what makes revocation cover these permanent links.
+	 * Revoking ends the grace immediately: a legacy signature covers only the bare
+	 * call id, so bumping the epoch cannot invalidate it.
 	 *
-	 * @since  1.40.0
 	 * @param  int|null $now Timestamp to evaluate against. Defaults to now.
 	 * @return bool
 	 */
@@ -235,20 +180,14 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Invalidate every outstanding no-login link at once.
+	 * Invalidate every outstanding no-login link at once, for a forwarded or leaked
+	 * link that has not yet expired. Bumping the epoch changes the signed message.
 	 *
-	 * Incident-response tool for a forwarded or leaked link that has not yet expired.
-	 * Bumping the epoch changes the signed message, so every earlier signature stops
-	 * verifying immediately.
-	 *
-	 * Also rotates the leads-page bearer token. The leads page re-mints transcript
-	 * links on every render, so leaving that token alone would let a holder of the
-	 * leads URL keep minting after a revocation.
-	 *
-	 * The owner's leads URL therefore changes. Support can read the new one with
+	 * Also rotates the leads-page token: that page re-mints transcript links on every
+	 * render, so a holder of the old leads URL could otherwise keep minting. The
+	 * owner's leads URL therefore changes; support can read the new one with
 	 * `wp eval 'echo SiteStaffr_Leads::get_page_url();'`.
 	 *
-	 * @since  1.40.0
 	 * @return int The new epoch.
 	 */
 	public static function revoke_all_links() {
@@ -262,24 +201,14 @@ class SiteStaffr_Magic_Link {
 		return $epoch;
 	}
 
-	/**
-	 * Current link revocation epoch.
-	 *
-	 * @since  1.40.0
-	 * @return int
-	 */
 	private static function current_epoch() {
 		return absint( get_option( self::EPOCH_OPTION, 0 ) );
 	}
 
 	/**
-	 * Whether a scope would corrupt the signed message.
-	 *
 	 * The signed message is pipe-delimited, so a scope containing a pipe could make
 	 * two different tuples hash identically and let a signature cross surfaces.
-	 * Scopes are hardcoded literals today; this guards against one derived from data.
 	 *
-	 * @since  1.40.0
 	 * @param  string $scope Action scope.
 	 * @return bool
 	 */
@@ -288,13 +217,9 @@ class SiteStaffr_Magic_Link {
 	}
 
 	/**
-	 * Build the message a scoped signature covers.
+	 * At epoch 0 (never revoked) the message is exactly the historical `scope|id|exp`,
+	 * so links already in inboxes keep working. The epoch is appended once bumped.
 	 *
-	 * At epoch 0 (nothing has ever been revoked) the message is exactly the
-	 * historical `scope|id|exp`, so every link already in an inbox keeps working.
-	 * The epoch is appended only once it has been bumped.
-	 *
-	 * @since  1.40.0
 	 * @param  string $scope Action scope.
 	 * @param  int    $id    Record id.
 	 * @param  int    $exp   Expiry timestamp.

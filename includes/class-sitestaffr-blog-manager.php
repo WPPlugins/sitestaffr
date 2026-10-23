@@ -1,12 +1,6 @@
 <?php
 /**
- * Blog Agent manager.
- *
- * Handles blog post job CRUD and WordPress draft creation.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.21.0
+ * Blog Agent manager: blog post job CRUD and WordPress draft creation.
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -21,11 +15,6 @@ class SiteStaffr_Blog_Manager {
         return $wpdb->prefix . 'sitestaffr_blog_posts';
     }
 
-    /**
-     * Create a new blog post job.
-     *
-     * @return int|false Insert ID on success, false on failure.
-     */
     public static function create_job( $job_id, $topic, $keyword, $request_payload = array() ) {
         global $wpdb;
 
@@ -45,11 +34,7 @@ class SiteStaffr_Blog_Manager {
         return $result ? $wpdb->insert_id : false;
     }
 
-    /**
-     * Update a job's status and response.
-     *
-     * @param string $status New status (generating|complete|failed).
-     */
+    /** Status is one of generating|complete|failed. */
     public static function update_job( $id, $status, $data = array() ) {
         global $wpdb;
 
@@ -123,11 +108,7 @@ class SiteStaffr_Blog_Manager {
         );
     }
 
-    /**
-     * Format created_at for Eastern Time display.
-     *
-     * created_at is site-local (current_time('mysql')), so parse it in the site timezone first.
-     */
+    /** created_at is site-local, so parse it in the site timezone before converting to Eastern. */
     public static function format_job_created_at( $created_at ) {
         if ( '' === (string) $created_at ) {
             return ''; // DateTime('') would silently mean "now".
@@ -160,7 +141,6 @@ class SiteStaffr_Blog_Manager {
      * caller authenticates. Idempotent per job_id: a job that already produced a draft returns it
      * without duplicating or draining budget twice.
      *
-     * @since 1.32.0
      * @return array|WP_Error array( wp_post_id, status, duplicate ) or error.
      */
     public static function import_delivered_post( $data ) {
@@ -173,9 +153,8 @@ class SiteStaffr_Blog_Manager {
 
         $existing = '' !== $job_id ? self::get_job_by_job_id( $job_id ) : null;
 
-        // The autopilot flag comes from OUR job row, never the middleware payload, which has no
-        // authority over publish behavior. The payload flag is a fallback for in-flight jobs from
-        // older versions.
+        // Autopilot comes from OUR job row, never the middleware payload (no authority over publish
+        // behavior); the payload flag is only a fallback for in-flight jobs from older versions.
         $is_autopilot = ! empty( $data['autopilot'] );
         if ( $existing && ! empty( $existing->request_payload ) ) {
             $request_payload = json_decode( $existing->request_payload, true );
@@ -202,8 +181,8 @@ class SiteStaffr_Blog_Manager {
             return new WP_Error( 'job_record_failed', 'Failed to save job record.' );
         }
 
-        // Autopilot posts publish on arrival when auto_publish is on; everything else lands as a
-        // draft. Autopilot is the only path that publishes-on-arrival or emails.
+        // Only autopilot publishes on arrival (when auto_publish is on) or emails; everything else
+        // lands as a draft.
         $blog_settings = self::get_settings();
         $auto_publish  = isset( $blog_settings['auto_publish'] ) ? (bool) $blog_settings['auto_publish'] : true;
         $review_mode   = ! empty( $blog_settings['review_by_email'] );
@@ -223,12 +202,10 @@ class SiteStaffr_Blog_Manager {
             return $wp_post_id;
         }
 
-        // Post budget is NOT drained here: the middleware is the source of truth and
-        // sync_budget_from_middleware() syncs it from each blog response. Incrementing locally
-        // double-counted. Topic budget is drained when suggestions are fetched.
+        // Post budget is NOT drained here: the middleware is the source of truth
+        // (sync_budget_from_middleware()); incrementing locally double-counted.
 
-        // Persist the job record without the raw image bytes (already in the media library; the
-        // multi-MB data URL would bloat the database).
+        // Store the job record without the multi-MB image data URL (already in the media library).
         $stored = $data;
         if ( isset( $stored['post']['featured_image_url'] ) ) {
             $stored['post']['featured_image_url'] = '';
@@ -255,11 +232,6 @@ class SiteStaffr_Blog_Manager {
         );
     }
 
-    /**
-     * Create a WordPress draft post from middleware response.
-     *
-     * @return int|WP_Error WordPress post ID on success, WP_Error on failure.
-     */
     public static function create_wp_draft( $job_id_row, $post_data, $post_status = 'draft', $publish_at = null ) {
         if ( empty( $post_data['title'] ) || empty( $post_data['body_html'] ) ) {
             return new WP_Error( 'missing_post_data', 'Post title and body are required.' );
@@ -305,8 +277,7 @@ class SiteStaffr_Blog_Manager {
                 if ( '' === $cat_name ) {
                     continue;
                 }
-                // Skip an explicit "Uncategorized" so WP's default stays rather than being
-                // legitimized.
+                // Skip an explicit "Uncategorized" so WP's default stays.
                 if ( preg_match( '/^uncategorized$/i', $cat_name ) ) {
                     continue;
                 }
@@ -325,10 +296,8 @@ class SiteStaffr_Blog_Manager {
                 wp_set_post_categories( $wp_post_id, $cat_ids );
             }
         }
-        // One-time cleanup of the temporary category diagnostic (bug closed 2026-06-12).
         delete_option( 'sitestaffr_blog_category_diag' );
 
-        // Same snapping for tags.
         if ( ! empty( $post_data['tags'] ) && is_array( $post_data['tags'] ) ) {
             $existing_tags = get_terms( array( 'taxonomy' => 'post_tag', 'hide_empty' => false, 'number' => 200 ) );
             $existing_tags = is_wp_error( $existing_tags ) ? array() : $existing_tags;
@@ -343,8 +312,7 @@ class SiteStaffr_Blog_Manager {
         $meta_desc  = ! empty( $post_data['meta_description'] ) ? sanitize_text_field( $post_data['meta_description'] ) : '';
         $focus_kw   = ! empty( $post_data['target_keyword'] ) ? sanitize_text_field( $post_data['target_keyword'] ) : '';
 
-        // Meta description goes through the shared resolver (also used by the no-login review
-        // handler); title and focus keyword are written only here.
+        // Description uses the resolver shared with the no-login review handler.
         if ( $meta_desc ) {
             self::set_seo_meta_description( $wp_post_id, $meta_desc );
         }
@@ -384,10 +352,9 @@ class SiteStaffr_Blog_Manager {
             if ( ! $has_seo_schema && is_array( $schema_data ) ) {
                 $schema_html = "\n" . '<script type="application/ld+json">' . wp_json_encode( $schema_data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . '</script>';
 
-                // Cron-driven pull imports run with no user, so kses strips <script> and leaves raw
-                // JSON visible in the post body (sandbox draft 75, 2026-07-07). The push path
-                // imports as an admin and never filtered; bypass here for parity. Safe:
-                // server-generated JSON on an HMAC-authenticated path.
+                // Cron-driven pull imports run with no user, so kses would strip <script> and leave
+                // raw JSON in the body. Bypass it (the push path runs as admin); safe because the
+                // JSON is server-generated on an HMAC-authenticated path.
                 kses_remove_filters();
                 wp_update_post( array(
                     'ID'           => $wp_post_id,
@@ -401,19 +368,19 @@ class SiteStaffr_Blog_Manager {
             $image_url  = $post_data['featured_image_url'];
             $image_alt  = isset( $post_data['featured_image_alt'] ) ? $post_data['featured_image_alt'] : '';
 
-            // Keyword-rich filename (image SEO signal) derived from the post slug.
+            // Keyword-rich filename (image SEO signal) from the post slug.
             $image_basename = sanitize_title( ! empty( $post_data['slug'] ) ? $post_data['slug'] : $post_data['title'] );
 
             if ( 0 === strpos( $image_url, 'data:image/' ) ) {
-                // gpt-image models return the PNG inline as a base64 data URL; attach the bytes
-                // directly (no remote URL to retry, so no pending meta or cron fallback).
+                // gpt-image returns the PNG inline as a data URL: nothing to retry, so no pending
+                // meta or cron fallback.
                 $image_result = self::attach_featured_image_from_data_url( $wp_post_id, $image_url, $image_alt, $image_basename );
                 if ( is_wp_error( $image_result ) ) {
                     error_log( 'SiteStaffr Blog: Featured image decode/attach failed: ' . $image_result->get_error_message() );
                 }
             } else {
-                // Legacy DALL-E remote URL. Persist it before downloading so a cron retry can
-                // recover if PHP times out mid-download.
+                // Legacy DALL-E remote URL: persist it first so a cron retry can recover from a
+                // mid-download timeout.
                 update_post_meta( $wp_post_id, '_sitestaffr_pending_image_url', esc_url_raw( $image_url ) );
                 update_post_meta( $wp_post_id, '_sitestaffr_pending_image_alt', sanitize_text_field( $image_alt ) );
 
@@ -442,13 +409,9 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Resolve the post-meta key for the SEO meta description (Yoast, then RankMath, then SiteStaffr
-     * fallback).
+     * Meta-description key for the active SEO plugin (Yoast, Rank Math, else SiteStaffr).
      *
-     * Single source of the detection chain, shared with the no-login review handler so the mapping
-     * never drifts.
-     *
-     * @since 1.28.0
+     * Shared with the no-login review handler so the mapping never drifts.
      */
     public static function seo_meta_description_key() {
         if ( defined( 'WPSEO_VERSION' ) ) {
@@ -464,7 +427,7 @@ class SiteStaffr_Blog_Manager {
         return (string) get_post_meta( (int) $post_id, self::seo_meta_description_key(), true );
     }
 
-    /** Resolve the SEO meta TITLE key for the active SEO plugin (Yoast, then RankMath, then SiteStaffr fallback). */
+    /** Same detection chain as seo_meta_description_key(). */
     public static function seo_meta_title_key() {
         if ( defined( 'WPSEO_VERSION' ) ) {
             return '_yoast_wpseo_title';
@@ -493,7 +456,6 @@ class SiteStaffr_Blog_Manager {
      * Reuses an existing term only when slug/stem/alias equivalent. Deliberately strict so distinct
      * terms do not merge (Marketing must not collapse into Market).
      *
-     * @since 1.23.0
      * @return string Existing term name to reuse, or the original term unchanged.
      */
     public static function snapTaxonomy( $term_name, $existing_terms ) {
@@ -532,7 +494,6 @@ class SiteStaffr_Blog_Manager {
         return $term_name;
     }
 
-    /** Build conservative match keys for a taxonomy term. */
     private static function taxonomy_match_keys( $name ) {
         $slug = strtolower( trim( (string) $name ) );
         $slug = preg_replace( '/[^a-z0-9]+/', '-', $slug );
@@ -557,11 +518,6 @@ class SiteStaffr_Blog_Manager {
         return array_values( array_unique( array_filter( $keys ) ) );
     }
 
-    /**
-     * Download an image URL and attach as featured image.
-     *
-     * @return int|WP_Error Attachment ID on success, WP_Error on failure.
-     */
     public static function attach_featured_image( $post_id, $image_url, $alt_text = '', $basename = '' ) {
         self::load_media_dependencies();
 
@@ -575,14 +531,7 @@ class SiteStaffr_Blog_Manager {
         return self::sideload_tmp_file( $post_id, $tmp_file, $filename, $alt_text );
     }
 
-    /**
-     * Decode a base64 data URL and attach the bytes as the featured image.
-     *
-     * gpt-image output arrives inline as data:image/<type>;base64,<data> instead of a remote URL.
-     *
-     * @since 1.22.3
-     * @return int|WP_Error Attachment ID on success, WP_Error on failure.
-     */
+    /** Decode a gpt-image data URL (data:image/<type>;base64,<data>) and attach it as the featured image. */
     public static function attach_featured_image_from_data_url( $post_id, $data_url, $alt_text = '', $basename = '' ) {
         if ( ! preg_match( '#^data:image/([a-z0-9.+-]+);base64,(.+)$#is', $data_url, $matches ) ) {
             return new WP_Error( 'invalid_data_url', 'Featured image is not a valid base64 image data URL.' );
@@ -613,23 +562,14 @@ class SiteStaffr_Blog_Manager {
         return self::sideload_tmp_file( $post_id, $tmp_file, $filename, $alt_text );
     }
 
-    /**
-     * Sideload a local temp file as a post's featured image.
-     *
-     * Shared by attach_featured_image() and attach_featured_image_from_data_url(). Deletes the temp
-     * file on failure.
-     *
-     * @since 1.22.3
-     * @return int|WP_Error Attachment ID on success, WP_Error on failure.
-     */
+    /** Sideload a temp file as the featured image; deletes the temp file on failure. */
     private static function sideload_tmp_file( $post_id, $tmp_file, $filename, $alt_text = '' ) {
         $file_array = array(
             'name'     => $filename,
             'tmp_name' => $tmp_file,
         );
 
-        // Third arg becomes the attachment title (media-library SEO signal); the alt text reads
-        // better than a raw filename.
+        // Third arg is the attachment title; alt text reads better than the raw filename.
         $attachment_id = media_handle_sideload( $file_array, $post_id, $alt_text ? sanitize_text_field( $alt_text ) : null );
         if ( is_wp_error( $attachment_id ) ) {
             @unlink( $tmp_file );
@@ -651,12 +591,7 @@ class SiteStaffr_Blog_Manager {
         require_once ABSPATH . 'wp-admin/includes/image.php';
     }
 
-    /**
-     * WP-Cron callback: retry attaching a pending featured image after create_wp_draft()'s inline
-     * sideload failed.
-     *
-     * @since 1.22.2
-     */
+    /** WP-Cron callback: retry the featured image when create_wp_draft()'s inline sideload failed. */
     public static function process_pending_blog_image( $post_id ) {
         $url = get_post_meta( $post_id, '_sitestaffr_pending_image_url', true );
         $alt = get_post_meta( $post_id, '_sitestaffr_pending_image_alt', true );
@@ -676,16 +611,12 @@ class SiteStaffr_Blog_Manager {
      * Assemble the full generation payload from the site's own database.
      *
      * Single source for BOTH manual generation and the autopilot tick, so scheduled posts get the
-     * same business context, link candidates and taxonomy as manual ones. Nothing is persisted
-     * outside WordPress.
-     *
-     * @since 1.24.0
+     * same business context, link candidates and taxonomy as manual ones.
      */
     public static function build_generation_payload( $topic, $keyword, $preferences ) {
         $settings = get_option( 'sitestaffr_settings', array() );
 
-        // Brand accent: reuse the widget's configured color so generated images echo the site
-        // palette.
+        // Brand accent: reuse the widget's color so generated images echo the site palette.
         $widget_settings = get_option( 'sitestaffr_widget_settings', array() );
         $brand_color     = '';
         if ( is_array( $widget_settings ) && ! empty( $widget_settings['fixed_background_color'] ) ) {
@@ -707,7 +638,7 @@ class SiteStaffr_Blog_Manager {
         if ( ! is_wp_error( $category_terms ) ) {
             foreach ( $category_terms as $cat_term ) {
                 // Never advertise the default category as reusable: the AI takes it literally and
-                // returns "Uncategorized" verbatim (the June 12 uncategorized-post root cause).
+                // returns "Uncategorized" verbatim.
                 if ( 'uncategorized' === $cat_term->slug ) {
                     continue;
                 }
@@ -746,15 +677,10 @@ class SiteStaffr_Blog_Manager {
      * Merge the site-level featured-image settings into a generation request.
      *
      * Done here, not at each caller, so manual generation, generate-from-topic and the autopilot
-     * tick cannot drift apart: ratio and branding are site-level brand decisions. Only
-     * `image_generation` is the caller's to decide.
+     * tick cannot drift apart. Only `image_generation` is the caller's to decide.
      *
-     * A caller MAY override `image_style` for a single run (the New Post form does). The override
-     * is read BEFORE the saved value and validated the same way, so an unknown style falls back to
-     * the site default rather than reaching the model.
-     *
-     * @since 1.43.0
-     * @param array $preferences Caller preferences (tone / word count / language / image_generation / optional image_style).
+     * A caller MAY override `image_style` for one run; it is validated like the saved value, so an
+     * unknown style falls back to the site default rather than reaching the model.
      */
     private static function add_image_preferences( $preferences ) {
         $blog_settings = self::get_settings();
@@ -787,8 +713,7 @@ class SiteStaffr_Blog_Manager {
             $colors = array_slice( $colors, 0, self::MAX_BRAND_COLORS );
         }
 
-        // Resolve and encode the logo only when the toggle is on: a site with it off never pays the
-        // resize or ships its logo.
+        // Encode the logo only when the toggle is on: a site with it off never ships its logo.
         $use_logo = ! empty( $blog_settings['image_use_logo'] );
         $logo     = $use_logo
             ? self::get_logo_data_url( isset( $blog_settings['image_logo_id'] ) ? (int) $blog_settings['image_logo_id'] : 0 )
@@ -800,8 +725,8 @@ class SiteStaffr_Blog_Manager {
         $preferences['image_use_brand_colors']     = $use_colors;
         $preferences['image_brand_colors']         = $colors;
         $preferences['image_brand_color_primary']  = self::resolve_brand_color_primary( $blog_settings, $colors );
-        // A toggle with no logo behind it degrades to the unbranded path with the hard text
-        // exclusions, never to an edit call with nothing attached.
+        // A toggle with no logo degrades to the unbranded path, never to an edit call with nothing
+        // attached.
         $preferences['image_use_logo']         = $use_logo && '' !== $logo;
         $preferences['image_logo']             = $logo;
 
@@ -815,7 +740,6 @@ class SiteStaffr_Blog_Manager {
      * Drafts count: with review-by-email, recent generations sit unpublished, and rotation must see
      * their links too or consecutive drafts pick the same pages.
      *
-     * @since 1.33.0
      * @return string[] Up to 30 own-site URLs.
      */
     public static function get_recently_linked_urls() {
@@ -858,9 +782,6 @@ class SiteStaffr_Blog_Manager {
      *
      * Every PUBLIC type, so the planner can de-dup against and link to custom post types, minus
      * WordPress internals (attachments, menu items, block/template types).
-     *
-     * @since 1.29.4
-     * @return array<int,string> Post-type slugs.
      */
     public static function get_indexable_post_types() {
         $public_types = get_post_types( array( 'public' => true ), 'names' );
@@ -889,13 +810,12 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Cached index of ALL published content ({ title, type, url }, titles only) across every public
-     * post type, so topic de-dup sees CPTs.
+     * Cached index of ALL published content ({ title, type, url }) across every public post type,
+     * so topic de-dup sees CPTs.
      *
      * Cached in a WP option; invalidated on save_post/transition_post_status and rebuilt by a daily
-     * cron backstop. Titles never leave the WP DB beyond the title string (content-privacy).
+     * cron backstop. Titles only (content-privacy).
      *
-     * @since 1.29.4
      * @return array<int,array{title:string,type:string,url:string}>
      */
     public static function get_published_content_index() {
@@ -906,12 +826,6 @@ class SiteStaffr_Blog_Manager {
         return self::rebuild_content_index();
     }
 
-    /**
-     * Rebuild and cache the site-content index.
-     *
-     * @since 1.29.4
-     * @return array<int,array{title:string,type:string,url:string}>
-     */
     public static function rebuild_content_index( $limit = 500 ) {
         $limit = max( 1, (int) $limit );
         $posts = get_posts(
@@ -949,11 +863,10 @@ class SiteStaffr_Blog_Manager {
     const LINK_CANDIDATE_POST_LIMIT = 50;
 
     /**
-     * How many recent pages / CPT entries the candidate list carries, queried separately from posts
-     * so a daily-publishing site cannot push its marketing pages out of the window.
+     * Recent pages / CPT entries in the candidate list, queried separately from posts so a
+     * daily-publishing site cannot push its marketing pages out of the window.
      *
-     * 50 so a page per industry or service fits (sitestaffr.com has 20+ /for/ pages alone). Posts +
-     * pages must stay within the middleware's 100-item existing_content cap.
+     * Posts + pages must stay within the middleware's 100-item existing_content cap.
      */
     const LINK_CANDIDATE_PAGE_LIMIT = 50;
 
@@ -961,10 +874,7 @@ class SiteStaffr_Blog_Manager {
      * Build the internal-link candidate list (published content + signals).
      *
      * Posts and pages/CPTs are queried separately: a single shared window let evergreen marketing
-     * pages age out within weeks on a site that publishes daily.
-     *
-     * @since 1.24.0
-     * @return array<int,array>
+     * pages age out on a site that publishes daily.
      */
     public static function get_existing_content_candidates() {
         $existing_content = array();
@@ -1000,18 +910,17 @@ class SiteStaffr_Blog_Manager {
 
         $page_ids = wp_list_pluck( $posts_pages, 'ID' );
 
-        // Prime post-meta cache for all IDs in one query.
         update_postmeta_cache( $page_ids );
 
-        // Which of these pages are parents of published children (any public type).
+        // Which pages are parents of published children (any type).
         global $wpdb;
         $placeholders   = implode( ',', array_fill( 0, count( $page_ids ), '%d' ) );
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $raw_parents    = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_parent != 0 AND post_parent IN ({$placeholders})", $page_ids ) );
         $parent_ids_map = array_flip( array_map( 'intval', $raw_parents ) );
 
-        // Template-rendered pages report an empty post_content, so one batched lookup pulls their
-        // text from the knowledge rows the sync pipeline already wrote.
+        // Template-rendered pages have empty post_content; pull their text from the knowledge rows
+        // the sync pipeline already wrote.
         $synced_excerpts = self::get_synced_excerpts_for_empty_posts( $posts_pages );
 
         foreach ( $posts_pages as $post_obj ) {
@@ -1028,11 +937,9 @@ class SiteStaffr_Blog_Manager {
                 ? wp_strip_all_tags( $post_obj->post_excerpt )
                 : $stripped_content;
 
-            // A page rendered entirely by a PHP template stores no post_content, so it reported 0
-            // words and the middleware dropped it as a sub-50-word stub, making it unlinkable. Send
-            // word_count as null instead: the middleware only filters on `typeof word_count ===
-            // 'number'`, so null keeps the page eligible. A genuinely empty page (no template,
-            // never synced) is a real stub and keeps reporting 0.
+            // A template-rendered page reports 0 words and the middleware drops it as a stub. Send
+            // word_count null instead: the middleware only filters on `typeof word_count ===
+            // 'number'`. A genuinely empty page (no template, never synced) keeps reporting 0.
             if ( '' === trim( $stripped_content ) ) {
                 $recovered = isset( $synced_excerpts[ $pid ] ) ? $synced_excerpts[ $pid ] : '';
                 if ( '' === $recovered ) {
@@ -1065,10 +972,8 @@ class SiteStaffr_Blog_Manager {
     /**
      * First synced knowledge chunk for every candidate whose post_content is empty.
      *
-     * The sync pipeline already extracts template-rendered text into `chunk_text`; reading it back
-     * is one indexed query with no HTTP fetch.
+     * Reads back the template-rendered text the sync pipeline already extracted into `chunk_text`.
      *
-     * @since 1.37.1
      * @return array<int,string> post_id => excerpt text.
      */
     private static function get_synced_excerpts_for_empty_posts( $posts ) {
@@ -1111,13 +1016,7 @@ class SiteStaffr_Blog_Manager {
         return $excerpts;
     }
 
-    /**
-     * Yoast / Rank Math meta description for a post, when there is one.
-     *
-     * Last-resort excerpt for a template-rendered page not yet synced to the knowledge base.
-     *
-     * @since 1.37.1
-     */
+    /** Last-resort excerpt for a template-rendered page not yet synced to the knowledge base. */
     private static function get_meta_description( $post_id ) {
         foreach ( array( '_yoast_wpseo_metadesc', 'rank_math_description' ) as $meta_key ) {
             $value = get_post_meta( $post_id, $meta_key, true );
@@ -1129,12 +1028,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Whether a post's content is rendered by a PHP template rather than stored in post_content.
-     *
-     * Mirrors the knowledge sync's check: an explicitly assigned page template, or an automatic
-     * `page-{slug}.php`.
-     *
-     * @since 1.37.1
+     * Whether a PHP template, not post_content, renders the page. Mirrors the knowledge sync's
+     * check: an assigned page template or an automatic `page-{slug}.php`.
      */
     private static function has_rendering_template( $post_obj ) {
         $template_slug = get_page_template_slug( $post_obj->ID );
@@ -1154,13 +1049,9 @@ class SiteStaffr_Blog_Manager {
     /**
      * All published titles across the site, for topic de-dup.
      *
-     * Derived from the content index so it spans EVERY public post type.
-     * get_existing_content_candidates() is capped at 50 posts + 25 pages, so older content falls
-     * outside its window and the planner could re-suggest a covered topic. Titles only
-     * (content-privacy).
-     *
-     * @since 1.29.4
-     * @return array<int,string>
+     * Derived from the content index so it spans EVERY public post type:
+     * get_existing_content_candidates() is windowed, so older content falls outside it and the
+     * planner could re-suggest a covered topic. Titles only (content-privacy).
      */
     public static function get_all_published_titles( $limit = 200 ) {
         $limit = max( 1, (int) $limit );
@@ -1177,12 +1068,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Get the local topic queue (all statuses, newest last).
-     *
-     * Stored in the site's own database so SiteStaffr infrastructure holds no per-site content.
-     *
-     * @since 1.24.0
-     * @return array<int,array>
+     * The local topic queue (all statuses, newest last), kept in the site's own database so
+     * SiteStaffr infrastructure holds no per-site content.
      */
     public static function get_topic_queue() {
         $blog_settings = self::get_settings();
@@ -1195,8 +1082,6 @@ class SiteStaffr_Blog_Manager {
     /**
      * Persist the topic queue. Actionable and reserve rows are never trimmed; consumed history
      * (used/skipped/superseded) is capped at the newest 40 to bound previous-topic dedup context.
-     *
-     * @since 1.24.0
      */
     private static function save_topic_queue( $queue ) {
         $queue   = array_values( $queue );
@@ -1219,10 +1104,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Visible slate size: 8 for every plan (display only; the post budget gates generation).
-     * Reservoir rows sit behind it as status 'reserve' and are promoted instantly on Skip/Generate.
-     *
-     * @since 1.32.0
+     * Visible slate size, the same for every plan (display only; the post budget gates generation).
+     * Reservoir rows sit behind it as status 'reserve' and are promoted on Skip/Generate.
      */
     const VISIBLE_SLATE = 8;
 
@@ -1243,14 +1126,11 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Promote reserve topics into the visible slate (the free path that replaced the per-skip
-     * middleware call).
+     * Promote reserve topics into the visible slate.
      *
      * Each candidate is deduped against the site's CURRENT published titles (content published
      * after the batch was planned must not be re-covered); colliding rows are marked superseded and
      * the next reserve is tried.
-     *
-     * @since 1.32.0
      */
     public static function promote_from_reserve( $count = 1 ) {
         $count = max( 1, (int) $count );
@@ -1261,8 +1141,8 @@ class SiteStaffr_Blog_Manager {
             $published[ strtolower( trim( (string) $title ) ) ] = true;
         }
 
-        // Promoted topics are MOVED to the end of the queue so replacements render at the bottom of
-        // Upcoming Topics (storage order) and never jump ahead of topics the owner has seen.
+        // Promoted topics MOVE to the end of the queue so replacements render at the bottom of
+        // Upcoming Topics and never jump ahead of topics the owner has seen.
         $promoted_rows = array();
         $promoted      = 0;
         $changed       = false;
@@ -1312,14 +1192,7 @@ class SiteStaffr_Blog_Manager {
         return $found;
     }
 
-    /**
-     * Edit one topic's title and/or keyword in the local queue.
-     *
-     * Local only, so it costs no topic credit. Status is preserved, keeping the entry actionable.
-     *
-     * @since 1.25.0
-     * @return bool Whether the topic was found.
-     */
+    /** Edit one topic's title and/or keyword. Local only (no topic credit); status is preserved. */
     public static function update_topic( $topic_id, $topic, $keyword ) {
         $queue = self::get_topic_queue();
         $found = false;
@@ -1345,7 +1218,6 @@ class SiteStaffr_Blog_Manager {
      * back to the FRONT of the reserve so it is promoted first again. Pure: returns the new queue,
      * or null when the id is not a live row.
      *
-     * @since 1.55.0
      * @return array|null
      */
     public static function reorder_write_next( $queue, $topic_id, $slate ) {
@@ -1389,9 +1261,8 @@ class SiteStaffr_Blog_Manager {
     public static function write_topic_next( $topic_id ) {
         $queue = self::get_topic_queue();
 
-        // A reserve topic can get published through another path before Write next picks it
-        // (promote_from_reserve guards draw time only). Supersede it rather than put a duplicate
-        // into the slate.
+        // A reserve topic may have been published another way since promote_from_reserve() last
+        // checked; supersede it rather than put a duplicate into the slate.
         $published = array();
         foreach ( self::get_all_published_titles( 300 ) as $title ) {
             $published[ strtolower( trim( (string) $title ) ) ] = true;
@@ -1400,8 +1271,8 @@ class SiteStaffr_Blog_Manager {
             if ( ! isset( $row['id'] ) || $row['id'] !== $topic_id ) {
                 continue;
             }
-            // Only a live row can be superseded this way: a stale click on a history row must not
-            // flip it, which would drop it from previous-topics dedup.
+            // Only a live row: a stale click must not flip a history row, which would drop it from
+            // previous-topics dedup.
             $status = isset( $row['status'] ) ? $row['status'] : '';
             if ( ! in_array( $status, array( 'queued', 'approved', 'reserve' ), true ) ) {
                 break;
@@ -1427,10 +1298,8 @@ class SiteStaffr_Blog_Manager {
     /**
      * Pop the oldest actionable topic, marking it used.
      *
-     * Legacy 'queued' entries (removed manual-approval mode) count as actionable; Skip is the
-     * rejection mechanism.
+     * Legacy 'queued' entries (removed manual-approval mode) count as actionable.
      *
-     * @since 1.24.0
      * @return array|null Topic entry or null when none actionable.
      */
     public static function pop_next_approved_topic() {
@@ -1452,27 +1321,22 @@ class SiteStaffr_Blog_Manager {
     /**
      * Keep the upcoming-topics queue topped up to the plan's slate size.
      *
-     * Fetches only the shortfall, so steady-state it stays one-for-one (replace_consumed_topic is
-     * the snappy path) but it self-heals if the queue falls short (failed replacement, race), which
-     * a one-time seed could not. The topic budget (3x posts) is the hard cap; the middleware clamps
-     * each fetch to what remains.
+     * Self-heals when the queue falls short (failed replacement, race), which a one-time seed could
+     * not. The topic budget is the hard cap; the middleware clamps each fetch to what remains.
      *
-     * @since 1.24.0
-     * @return bool Whether new topics were added.
+     * @return bool Whether the visible slate is full.
      */
     public static function replenish_topics() {
         self::maybe_reset_budgets();
 
-        // Instant path first: fill the visible slate from the reserve.
-        $pool      = self::count_topic_pool();
+        $pool     = self::count_topic_pool();
         $shortfall = self::VISIBLE_SLATE - $pool['actionable'];
         if ( $shortfall > 0 && $pool['reserve'] > 0 ) {
             self::promote_from_reserve( $shortfall );
             $pool = self::count_topic_pool();
         }
 
-        // Reservoir low: plan a fresh batch in the background (takes ~30-60s; page loads and skips
-        // must never wait on it).
+        // Replan in the background (~30-60s); page loads and skips must never wait on it.
         if ( $pool['actionable'] + $pool['reserve'] < self::VISIBLE_SLATE ) {
             self::schedule_reservoir_refill();
         }
@@ -1481,12 +1345,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Replace a consumed (skipped or used) topic instantly from the reserve: free, no API call.
-     *
-     * Tops up the whole visible slate and schedules a background replan when the reservoir runs
-     * low.
-     *
-     * @since 1.29.1
+     * Replace a consumed (skipped or used) topic from the reserve with no API call; tops up the
+     * whole visible slate and schedules a background replan when the reservoir runs low.
      */
     public static function replace_consumed_topic() {
         $pool      = self::count_topic_pool();
@@ -1509,14 +1369,10 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Fetch a planned reservoir batch (up to 40 topics, planned server-side in one session) and
-     * store it: the visible slate fills first, the rest lands as reserve. Old un-promoted reserve
-     * rows are superseded.
+     * Fetch a planned reservoir batch (up to 40 topics) and store it: the visible slate fills
+     * first, the rest lands as reserve. Old un-promoted reserve rows are superseded.
      *
-     * The middleware rate-limits batch replans (~20h apart, waived when the reservoir is empty)
-     * instead of metering per-topic draws.
-     *
-     * @since 1.32.0
+     * The middleware rate-limits batch replans (~20h apart, waived when the reservoir is empty).
      */
     public static function fetch_reservoir_batch() {
         $blog_settings = self::get_settings();
@@ -1527,8 +1383,7 @@ class SiteStaffr_Blog_Manager {
         $args['count']           = 40;
         $args['batch']           = true;
         // reservoir_low waives the server's 20h replan limit (30min floor still applies) whenever
-        // the pool can't fill the visible slate; a draining queue must never sit starved (live
-        // 2026-07-08).
+        // the pool can't fill the visible slate; a draining queue must never sit starved.
         $args['reservoir_low']   = ( $pool['actionable'] + $pool['reserve'] < self::VISIBLE_SLATE );
         $args['reservoir_empty'] = ( 0 === $pool['actionable'] + $pool['reserve'] );
 
@@ -1538,17 +1393,14 @@ class SiteStaffr_Blog_Manager {
             return 0;
         }
 
-        // The AI call takes 30-60s. Re-read the queue and pool counts rather than reuse the
-        // pre-call copy: a Write next / Skip / Edit made meanwhile would be reverted by the stale
-        // write-back (and a just-picked reserve row could be marked superseded).
-        // sitestaffr_settings is autoloaded, so flush the alloptions cache first or the re-read
-        // returns the same pre-call copy.
+        // The AI call takes 30-60s. Re-read the queue rather than reuse the pre-call copy: a Write
+        // next / Skip / Edit made meanwhile would be reverted by the stale write-back. The settings
+        // option is autoloaded, so flush its caches or the re-read returns the pre-call copy.
         wp_cache_delete( 'alloptions', 'options' );
         wp_cache_delete( 'sitestaffr_settings', 'options' );
         $queue = self::get_topic_queue();
         $pool  = self::count_topic_pool();
 
-        // The new plan supersedes any stale reserve rows (visible topics stay).
         foreach ( $queue as &$stale ) {
             if ( isset( $stale['status'] ) && 'reserve' === $stale['status'] ) {
                 $stale['status'] = 'superseded';
@@ -1587,18 +1439,16 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * The business description CONTENT features should use: the rich Business Profile when present,
-     * else the lean identity (which stays reserved for the live receptionist prompt).
-     *
-     * @since 1.29.0
+     * The business description CONTENT features use: the rich Business Profile when present, else
+     * the lean identity (reserved for the live receptionist prompt).
      */
     private static function get_content_business_description() {
         $settings = get_option( 'sitestaffr_settings', array() );
         if ( ! is_array( $settings ) ) {
             $settings = array();
         }
-        // Storage is split: business_context = SUMMARY, business_profile = BODY only. Recombine the
-        // full profile for content features. (Defensively strip a legacy SUMMARY from the body.)
+        // Storage is split: business_context = SUMMARY, business_profile = BODY only. Recombine,
+        // stripping any legacy SUMMARY from the body.
         $summary = isset( $settings['business_context'] ) ? trim( (string) $settings['business_context'] ) : '';
         $body    = isset( $settings['business_profile'] ) ? trim( (string) $settings['business_profile'] ) : '';
         if ( '' !== $body && class_exists( 'SiteStaffr_Admin' ) ) {
@@ -1619,7 +1469,7 @@ class SiteStaffr_Blog_Manager {
     public static function topic_row_extras( $suggestion ) {
         $audience = isset( $suggestion['audience'] ) ? sanitize_text_field( $suggestion['audience'] ) : '';
         $hub      = isset( $suggestion['hub'] ) ? esc_url_raw( (string) $suggestion['hub'] ) : '';
-        // The real Google search a topic was built on (#307), shown as "From Google searches".
+        // The real Google search a topic was built on, shown as "From Google searches".
         $search_query = isset( $suggestion['search_query'] ) ? sanitize_text_field( $suggestion['search_query'] ) : '';
         return array(
             'audience'     => function_exists( 'mb_substr' ) ? mb_substr( $audience, 0, 60, 'UTF-8' ) : substr( $audience, 0, 60 ),
@@ -1649,12 +1499,9 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Existing-content items for the topic planner: title, url, type, excerpt.
-     *
-     * The planner treats pages (any non-post type) as hubs to link posts back to, so it needs the
-     * type and an excerpt (a bare title like "Pest Control" is ambiguous).
-     *
-     * @param array $candidates Rows from get_existing_content_candidates().
+     * Existing-content items for the topic planner. It treats pages (any non-post type) as hubs to
+     * link posts back to, so it needs the type and an excerpt (a bare title like "Pest Control" is
+     * ambiguous).
      */
     public static function topic_existing_payload( $candidates ) {
         $existing = array();
@@ -1669,13 +1516,7 @@ class SiteStaffr_Blog_Manager {
         return $existing;
     }
 
-    /**
-     * Shared request context for the middleware's stateless topic suggester.
-     *
-     * @since 1.24.0
-     * @param array $blog_settings Blog settings (tone, language).
-     * @return array { business_context, existing_content, previous_topics, preferences }.
-     */
+    /** Shared request context for the middleware's stateless topic suggester. */
     private static function build_topic_request_args( $blog_settings, $queue ) {
         $settings = get_option( 'sitestaffr_settings', array() );
 
@@ -1683,9 +1524,8 @@ class SiteStaffr_Blog_Manager {
 
         $previous = array();
         foreach ( $queue as $topic ) {
-            // SUPERSEDED rows are excluded: the owner never saw them, and blocking new suggestions
-            // on them starves every batch (live 2026-07-08, keep-rates collapsed 15 to 2).
-            // Everything the owner saw (visible, skipped, used) and the live reserve still dedup.
+            // SUPERSEDED rows are excluded: the owner never saw them, and deduping against them
+            // starves every batch. Everything the owner saw and the live reserve still dedup.
             if ( isset( $topic['status'] ) && 'superseded' === $topic['status'] ) {
                 continue;
             }
@@ -1694,8 +1534,7 @@ class SiteStaffr_Blog_Manager {
                 'keyword' => isset( $topic['keyword'] ) ? $topic['keyword'] : '',
             );
         }
-        // The middleware rejects previous_topics above 50 entries; send the newest 50, which covers
-        // everything still relevant for dedup.
+        // The middleware rejects previous_topics above 50 entries; send the newest 50.
         if ( count( $previous ) > 50 ) {
             $previous = array_slice( $previous, -50 );
         }
@@ -1708,7 +1547,7 @@ class SiteStaffr_Blog_Manager {
             'existing_content' => $existing,
             'existing_titles'  => self::get_all_published_titles( 200 ),
             'previous_topics'  => $previous,
-            // The site's own Google searches via Site Kit (#307); empty without it.
+            // The site's own Google searches via Site Kit; empty without it.
             'search_demand'    => SiteStaffr_Google_Searches::rows_for_request(),
             'preferences'      => array(
                 'tone'           => isset( $blog_settings['tone'] ) ? $blog_settings['tone'] : 'professional',
@@ -1721,20 +1560,17 @@ class SiteStaffr_Blog_Manager {
     /**
      * One on-demand topic suggestion for the New Post form (free).
      *
-     * Draws instantly from the reservoir when a reserve topic is available
-     * (consuming it), falling back to a single middleware suggestion for
-     * re-rolls or an empty reservoir. Never touches the visible slate.
+     * Consumes a reserve topic when one is available, else asks the middleware for one (re-rolls,
+     * empty reservoir). Never touches the visible slate. `$extra_previous` is the topics already
+     * shown in the form, so a re-roll doesn't repeat them.
      *
-     * @since 1.24.0
-     * @param array $extra_previous Topics already shown in the form, so a
-     *                              re-roll doesn't repeat them.
      * @return array|WP_Error { topic, keyword, rationale } or error.
      */
     public static function suggest_single_topic( $extra_previous = array() ) {
         self::maybe_reset_budgets();
         $blog_settings = self::get_settings();
 
-        // Instant path: hand out the next reserve topic, skipping any the caller has already seen.
+        // Skip reserve topics the caller has already seen.
         $seen = array();
         foreach ( (array) $extra_previous as $prev ) {
             if ( ! empty( $prev['topic'] ) ) {
@@ -1775,7 +1611,6 @@ class SiteStaffr_Blog_Manager {
         }
 
         // topic_budget_used is written by sync_topic_budget_from_middleware(); no local increment.
-
         return array(
             'topic'     => sanitize_text_field( $topics[0]['topic'] ),
             'keyword'   => isset( $topics[0]['keyword'] ) ? sanitize_text_field( $topics[0]['keyword'] ) : '',
@@ -1784,15 +1619,12 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Sync the post counter and billing-cycle reset date from a middleware budget snapshot.
+     * Sync the post counter and billing-cycle reset date from a middleware budget snapshot
+     * ({ limit, used, resets_at }).
      *
-     * The middleware is the source of truth (it enforces plan + grant via countPostsSince) and this
-     * is the ONLY writer of `post_budget_used`; there is no local metering, so no double-count.
-     * `resets_at` replaces the cold-start "first of next month" fallback with the real renewal.
-     * Display only; the cap is enforced server-side.
-     *
-     * @since 1.24.1
-     * @param array $budget { limit, used, resets_at } from a blog API response.
+     * The middleware is the source of truth and this is the ONLY writer of `post_budget_used`;
+     * there is no local metering, so no double-count. `resets_at` replaces the cold-start "first of
+     * next month" fallback with the real renewal. Display only; the cap is enforced server-side.
      */
     public static function sync_budget_from_middleware( $budget ) {
         if ( ! is_array( $budget ) ) {
@@ -1810,8 +1642,7 @@ class SiteStaffr_Blog_Manager {
             }
         }
 
-        // Effective limit (plan + manual grant), stored so get_settings() surfaces the granted
-        // total in the display and the soft pre-check gate.
+        // Effective limit (plan + manual grant), so get_settings() surfaces the granted total.
         if ( isset( $budget['limit'] ) && is_numeric( $budget['limit'] ) ) {
             $synced_limit = max( 0, (int) $budget['limit'] );
             if ( $synced_limit !== (int) $blog_settings['post_budget_synced'] ) {
@@ -1842,8 +1673,6 @@ class SiteStaffr_Blog_Manager {
      *
      * `topics_budget` on each /topics/suggest response: null means the site is exempt (unlimited);
      * an array is { limit, used, resets_at }.
-     *
-     * @since 1.29.0
      */
     public static function sync_topic_budget_from_middleware( $topics ) {
         $blog_settings = self::get_settings();
@@ -1897,8 +1726,6 @@ class SiteStaffr_Blog_Manager {
      *
      * The date is the billing renewal once the middleware supplies one; "first day of next month"
      * is only the cold-start fallback.
-     *
-     * @since 1.24.0
      */
     public static function maybe_reset_budgets() {
         $blog_settings = self::get_settings();
@@ -1913,12 +1740,9 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Compute the next autopilot due timestamp (UTC) from the saved schedule.
+     * Next autopilot due timestamp (UTC) strictly after `$after_ts` (default now). Days/time are
+     * interpreted in America/New_York per product rule.
      *
-     * Days/time are interpreted in America/New_York per product rule.
-     *
-     * @since 1.24.0
-     * @param int|null $after_ts Find the first slot strictly after this UTC timestamp (default now).
      * @return int|null UTC timestamp or null when no valid schedule.
      */
     public static function get_next_due_timestamp( $blog_settings, $after_ts = null ) {
@@ -1960,7 +1784,6 @@ class SiteStaffr_Blog_Manager {
         return null;
     }
 
-    /** (Re)schedule the autopilot cron event to the next due slot. */
     public static function reschedule_autopilot() {
         wp_clear_scheduled_hook( 'sitestaffr_blog_autopilot_tick' );
 
@@ -1976,22 +1799,11 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Autopilot cron tick: generate the next scheduled post.
-     *
-     * Owns the scheduled flow locally (budget, topic replenish + pop, payload, request). The
-     * finished post arrives via the signed webhook, which publishes or drafts per this job's stored
-     * autopilot flag.
-     *
-     * @since 1.24.0
-     */
-    /**
      * Pull-delivery poller: import posts whose middleware push could not land (host
      * bot-protection).
      *
      * Runs every 5 minutes via WP-Cron; a silent no-op when nothing is parked or the site token is
      * missing (fail-closed). ACK deletes the parked payload middleware-side.
-     *
-     * @since 1.32.0
      */
     public static function pickup_poll() {
         // Re-entrancy guard, same pattern as the autopilot tick.
@@ -2028,12 +1840,9 @@ class SiteStaffr_Blog_Manager {
     /**
      * Fail job rows stuck 'generating' past the timeout.
      *
-     * The middleware pipeline is a background promise; a Cloud Run deploy or crash mid-generation
-     * kills it silently and the row would sit 'generating' forever (live case 2026-07-09). Safe
-     * with late deliveries: the import path finds the row by job_id and completes it, so a
-     * surviving payload still self-heals a swept row.
-     *
-     * @since 1.33.0
+     * A middleware deploy or crash mid-generation kills the pipeline silently, leaving the row
+     * 'generating' forever. Safe with late deliveries: the import path finds the row by job_id and
+     * completes it, so a surviving payload still self-heals a swept row.
      */
     public static function sweep_stuck_jobs() {
         global $wpdb;
@@ -2041,9 +1850,7 @@ class SiteStaffr_Blog_Manager {
         $cutoff = gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - 30 * MINUTE_IN_SECONDS );
 
         // Read the doomed rows BEFORE failing them: an autopilot row's topic was popped when
-        // generation started, and a row that produced no post must give that topic back. A row
-        // stuck this long is an interruption by definition (documented cause: a middleware restart
-        // killing the pipeline).
+        // generation started, and a row that produced no post must give that topic back.
         $stuck = $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT * FROM {$wpdb->prefix}sitestaffr_blog_posts WHERE status = 'generating' AND created_at < %s",
@@ -2079,8 +1886,6 @@ class SiteStaffr_Blog_Manager {
      *
      * Only `retryable` failures give the topic back. A genuine generation failure must NOT return
      * to the queue, or autopilot would retry it forever.
-     *
-     * @since 1.40.1
      */
     public static function recover_interrupted_jobs() {
         global $wpdb;
@@ -2131,13 +1936,8 @@ class SiteStaffr_Blog_Manager {
     /**
      * Put an interrupted autopilot job's topic back on the queue.
      *
-     * Autopilot consumes a topic the moment generation starts (pop_next_approved_topic,
-     * replace_consumed_topic), so a generation that dies would lose the post. Capped at one retry:
-     * a topic that keeps getting interrupted stops being worth the credit, and an uncapped return
-     * could loop.
-     *
-     * @since 1.40.1
-     * @return bool Whether a topic was returned to the queue.
+     * Autopilot consumes a topic the moment generation starts, so a generation that dies would lose
+     * the post. Capped at one retry: an uncapped return could loop.
      */
     private static function restore_topic_for_job( $row ) {
         if ( empty( $row->request_payload ) ) {
@@ -2146,7 +1946,7 @@ class SiteStaffr_Blog_Manager {
 
         $payload = json_decode( $row->request_payload, true );
         if ( ! is_array( $payload ) || empty( $payload['autopilot'] ) ) {
-            // Manual generations don't consume a queue topic — nothing to give back.
+            // Manual generations don't consume a queue topic.
             return false;
         }
 
@@ -2157,16 +1957,15 @@ class SiteStaffr_Blog_Manager {
         $restored = false;
 
         foreach ( $queue as &$entry ) {
-            // Prefer the recorded id; fall back to the title for rows created
-            // before topic_id was stored.
+            // Prefer the recorded id; fall back to the title for rows created before topic_id was
+            // stored.
             $matches = ( '' !== $topic_id && isset( $entry['id'] ) && $entry['id'] === $topic_id )
                 || ( '' === $topic_id && '' !== $topic_title && isset( $entry['topic'] ) && $entry['topic'] === $topic_title );
 
             if ( ! $matches ) {
                 continue;
             }
-            // Only a consumed topic can be given back; if it is already
-            // actionable again something else restored it.
+            // Only a consumed topic can be given back; otherwise something else restored it.
             if ( ! isset( $entry['status'] ) || 'used' !== $entry['status'] ) {
                 break;
             }
@@ -2192,6 +1991,12 @@ class SiteStaffr_Blog_Manager {
         return $restored;
     }
 
+    /**
+     * Autopilot cron tick: generate the next scheduled post.
+     *
+     * The finished post arrives via the signed webhook, which publishes or drafts per this job's
+     * stored autopilot flag.
+     */
     public static function run_autopilot_tick() {
         // Re-entrancy guard: WP-Cron can fire concurrently under traffic.
         if ( get_transient( 'sitestaffr_autopilot_lock' ) ) {
@@ -2258,8 +2063,7 @@ class SiteStaffr_Blog_Manager {
                 'autopilot'   => true,
             ) );
 
-            // The topic became a post and left the queue, so pull a fresh one one-for-one (same as
-            // a skip), up to the cycle's topic budget.
+            // The topic left the queue, so refill one-for-one (same as a skip).
             self::replace_consumed_topic();
         } finally {
             delete_transient( 'sitestaffr_autopilot_lock' );
@@ -2268,12 +2072,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Enqueue spacing styles for generated FAQ sections on the front end.
-     *
-     * Most themes render the .sitestaffr-blog-faq dl/dt/dd with no margins. Inline style on a dummy
-     * handle (no extra HTTP request), only on singular views whose content contains the class.
-     *
-     * @since 1.23.11
+     * Spacing styles for generated FAQ sections: most themes render the .sitestaffr-blog-faq
+     * dl/dt/dd with no margins. Inline on a dummy handle, only on singular views containing it.
      */
     public static function enqueue_faq_styles() {
         if ( ! is_singular( 'post' ) ) {
@@ -2306,9 +2106,7 @@ class SiteStaffr_Blog_Manager {
 
     /**
      * Monthly post budget per plan. DISPLAY values only: the middleware enforces the same limits
-     * (Firestore is entitlement truth; WordPress is a display cache). Topic credits are 2x posts.
-     *
-     * @since 1.24.0
+     * (Firestore is entitlement truth; WordPress is a display cache).
      */
     public static function get_plan_post_budget() {
         $limits = array(
@@ -2332,36 +2130,28 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Whether the cached plan includes Autopilot (Business and Pro).
-     *
-     * The feature is simply not rendered for other plans: never shown locked, grayed out, or with
-     * upgrade copy (WP.org guideline 5).
-     *
-     * @since 1.24.0
+     * Whether the cached plan includes Autopilot (Business and Pro). Other plans never see it
+     * locked, grayed out, or with upgrade copy (WP.org guideline 5): it is simply not rendered.
      */
     public static function is_autopilot_allowed() {
         return in_array( self::get_plan_name(), array( 'business', 'pro' ), true );
     }
 
-    /** Longest edge (px) the logo is downscaled to before base64 encoding; the model needs only enough detail to reproduce the mark. */
+    /** Longest edge (px) the logo is downscaled to before base64 encoding. */
     const LOGO_MAX_EDGE = 512;
 
-    /** Brand-color swatch cap. Functional: past roughly five colors the image model stops honoring the palette, so more swatches make output LESS predictable. The middleware caps at five too. */
+    /** Brand-color swatch cap: past roughly five the image model stops honoring the palette. The middleware caps at five too. */
     const MAX_BRAND_COLORS = SiteStaffr_Brand::MAX_COLORS;
 
     /**
      * Featured-image style presets.
      *
-     * ONE AXIS: every preset varies the rendering MEDIUM. 'Warm Lifestyle' was removed 2026-08-29
-     * because it varied the SUBJECT (whether people appear), which made it look identical to
-     * Photographic. Whether people appear is content direction; the Image direction box carries it.
+     * ONE AXIS: every preset varies the rendering MEDIUM, never the SUBJECT (whether people
+     * appear); that is content direction, carried by the Image direction box.
      *
      * Only the KEY is stored and sent. The style text lives in the middleware
-     * (services/blog-image-generator.js) and is injected into the image prompt verbatim, never
-     * paraphrased by a model, which makes a preset reproducible across posts.
-     *
-     * @since 1.43.0
-     * @return array key => translated label.
+     * (services/blog-image-generator.js) and is injected into the image prompt verbatim, which
+     * makes a preset reproducible across posts.
      */
     public static function get_image_style_options() {
         return array(
@@ -2373,16 +2163,7 @@ class SiteStaffr_Blog_Manager {
         );
     }
 
-    /**
-     * One-line "best for" hint per style preset, shown in the hover preview.
-     *
-     * Presets are named after their MEDIUM, which keeps the set coherent but does not help someone
-     * choose; these map each medium to the business it suits. Keys must match
-     * get_image_style_options() exactly.
-     *
-     * @since 1.52.12
-     * @return array key => translated hint.
-     */
+    /** "Best for" hint per style preset (hover preview). Keys must match get_image_style_options(). */
     public static function get_image_style_hints() {
         return array(
             'photographic' => __( 'Local services, medical, legal — trust-focused', 'sitestaffr' ),
@@ -2394,13 +2175,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Featured-image aspect ratios, stored as the literal size string.
-     *
-     * All five satisfy gpt-image-2's constraints: edges multiples of 16, ratio under 3:1, 655,360
-     * to 8,294,400 total pixels.
-     *
-     * @since 1.43.0
-     * @return array size => translated label.
+     * Featured-image aspect ratios, stored as the literal size string. All satisfy gpt-image-2's
+     * constraints: edges multiples of 16, ratio under 3:1, 655,360 to 8,294,400 total pixels.
      */
     public static function get_image_aspect_ratio_options() {
         return array(
@@ -2416,7 +2192,7 @@ class SiteStaffr_Blog_Manager {
     /**
      * Which swatch the middleware is told to build the image on.
      *
-     * Dominance used to be array position, which was invisible and uneditable. It is now an explicit choice, so three states must stay distinct:
+     * Three states must stay distinct:
      *   key absent -> site has not saved since this shipped; keep positional behavior.
      *   ''         -> the owner chose Balanced.
      *   a hex      -> the owner chose that color.
@@ -2425,10 +2201,8 @@ class SiteStaffr_Blog_Manager {
      * key with '' and silently flip every existing site to balanced. Leaving it out lets
      * array_key_exists() tell "never saved" from "explicitly balanced", so no migration is needed.
      *
-     * A hex no longer among the swatches was deleted after being marked; fall back to positional
-     * rather than name a color the site no longer claims.
+     * A hex no longer among the swatches was deleted after being marked; fall back to positional.
      *
-     * @since 1.53.0
      * @return string Hex to lead with, or '' for a balanced palette.
      */
     public static function resolve_brand_color_primary( $blog_settings, $colors ) {
@@ -2449,13 +2223,7 @@ class SiteStaffr_Blog_Manager {
         return ( $primary && in_array( $primary, $colors, true ) ) ? $primary : $colors[0];
     }
 
-    /**
-     * The swatches the images are painted with: the brand's (Settings -> Brand), or the blog's own
-     * when the owner chose different colors for images.
-     *
-     * @since 1.57.0
-     * @return string[] Hex colors, in order.
-     */
+    /** The swatches images are painted with: the brand's (Settings -> Brand), or the blog's own when chosen. */
     public static function image_palette( $blog_settings ) {
         if ( 'brand' === SiteStaffr_Brand::blog_colors_source( $blog_settings ) ) {
             return SiteStaffr_Brand::colors();
@@ -2467,13 +2235,9 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Resolve the attachment ID of the logo to send with image generation.
+     * Attachment ID of the logo to send with image generation: an explicit override (the Replace
+     * button in Blog Agent settings) wins, then the brand logo, the Customizer logo, the site icon.
      *
-     * An explicit override wins (the Replace button in Blog Agent settings; a control the resolver
-     * ignored would silently do nothing). Then the brand logo, the Customizer logo, then the site
-     * icon.
-     *
-     * @since 1.43.0
      * @return int Attachment ID, or 0 when the site has no usable logo.
      */
     public static function resolve_logo_attachment_id( $override_id = 0 ) {
@@ -2489,12 +2253,8 @@ class SiteStaffr_Blog_Manager {
     }
 
     /**
-     * Whether an attachment is a raster image the image editor can resize.
-     *
-     * SVG is excluded: WP_Image_Editor cannot rasterize it and the image API will not accept it, so
-     * an SVG logo counts as no logo rather than a broken one.
-     *
-     * @since 1.43.0
+     * Whether an attachment is a raster image the image editor can resize. SVG is excluded:
+     * WP_Image_Editor cannot rasterize it and the image API will not accept it.
      */
     private static function is_usable_logo_attachment( $attachment_id ) {
         if ( 'attachment' !== get_post_type( $attachment_id ) ) {
@@ -2509,9 +2269,8 @@ class SiteStaffr_Blog_Manager {
      *
      * Sent under `preferences`, NOT signed business_info: that channel is for identity-bearing
      * fields, and a base64 blob would bloat the signed payload for no security benefit. No logo_url
-     * is offered: the middleware fetching arbitrary customer sites is an SSRF surface for no gain.
+     * is offered: the middleware fetching arbitrary customer sites is an SSRF surface.
      *
-     * @since 1.43.0
      * @return string data:image/<type>;base64,<data>, or '' when unavailable.
      */
     public static function get_logo_data_url( $override_id = 0 ) {
@@ -2525,9 +2284,8 @@ class SiteStaffr_Blog_Manager {
             return '';
         }
 
-        // wp_tempnam() lives in wp-admin/includes/file.php, which is NOT loaded on the front end or
-        // during WP-Cron, and the autopilot tick runs in exactly that context. Without this the
-        // logo toggle fatals on every scheduled post while working in wp-admin.
+        // wp_tempnam() lives in wp-admin/includes/file.php, which is NOT loaded during WP-Cron, where
+        // the autopilot tick runs. Without this the logo toggle fatals on every scheduled post.
         self::load_media_dependencies();
 
         $editor = wp_get_image_editor( $path );
@@ -2554,12 +2312,7 @@ class SiteStaffr_Blog_Manager {
         return 'data:image/png;base64,' . base64_encode( $bytes );
     }
 
-    /**
-     * Get Blog Agent settings.
-     *
-     * Budgets are derived from the cached plan on every read, so plan changes reflect immediately;
-     * only the used counters persist.
-     */
+    /** Budgets are derived from the cached plan on every read; only the used counters persist. */
     public static function get_settings() {
         $settings = get_option( 'sitestaffr_settings', array() );
         if ( ! is_array( $settings ) ) {
@@ -2573,15 +2326,12 @@ class SiteStaffr_Blog_Manager {
             'auto_publish'       => true,
             'review_by_email'    => false,
             'image_generation'   => false,
-            // Every default is today's behavior or better: a site that never opens this section
-            // gets a 16:9 photographic hero with branding off.
-            'image_style'            => 'photographic',
+            'image_style'          => 'photographic',
             'image_aspect_ratio'     => '1536x864',
             'image_direction'        => '',
             'image_use_brand_colors' => false,
-            // The blog's OWN swatches, used only when image_colors_source is 'custom', seeded with
-            // the brand. image_colors_source is deliberately NOT defaulted:
-            // SiteStaffr_Brand::blog_colors_source() decides from these.
+            // The blog's OWN swatches, used only when image_colors_source is 'custom'. That key is
+            // deliberately NOT defaulted: SiteStaffr_Brand::blog_colors_source() decides from these.
             'image_brand_colors'     => SiteStaffr_Brand::colors(),
             'image_use_logo'         => false,
             'image_logo_id'          => 0,
@@ -2602,10 +2352,9 @@ class SiteStaffr_Blog_Manager {
             $defaults
         );
 
-        // post_budget is the EFFECTIVE limit (plan + any manual grant), synced from the
-        // middleware's budget.limit into post_budget_synced; fall back to the plan limit before the
-        // first sync. Topics work the same way (3x posts fallback); topic_unlimited (exempt sites)
-        // means no cap at all.
+        // post_budget is the EFFECTIVE limit (plan + manual grant) synced from the middleware; fall
+        // back to the plan limit before the first sync. Topics work the same way (3x posts
+        // fallback); topic_unlimited (exempt sites) means no cap.
         $plan_budget                    = self::get_plan_post_budget();
         $synced_budget                  = (int) $blog_settings['post_budget_synced'];
         $blog_settings['post_budget']   = $synced_budget > 0 ? $synced_budget : $plan_budget;

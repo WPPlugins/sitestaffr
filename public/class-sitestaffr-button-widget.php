@@ -96,6 +96,11 @@ class SiteStaffr_Button_Widget {
 	 * @return   string            Button HTML.
 	 */
 	public function render_button( $atts ) {
+		// The owner's browser is sampling this page for Match my site: leave our own buttons out of it.
+		if ( SiteStaffr_Site_Style::is_sampling_request() ) {
+			return '';
+		}
+
 		// Get saved widget settings
 		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
 		$default_button_border_radius = $this->get_button_border_radius_default( $widget_settings );
@@ -370,10 +375,15 @@ class SiteStaffr_Button_Widget {
 		// panel and chooser are the same element regardless of which button opened
 		// them, so they read the global widget settings ($widget_settings, from
 		// line ~100 of this method), not this button's own style record.
-		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( $widget_settings );
+		// The #395 panel's data-ssp-* attributes and vars are ADDED to the legacy ones, never
+		// swapped for them, so no state exists in which the live chat window has no styling.
+		// Until the owner saves the new controls (panel_version, behind the redesign filter)
+		// the 1.59 output is byte-for-byte unchanged.
+		$panel_on         = SiteStaffr_Panel_Look::is_enabled( $widget_settings );
+		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( $widget_settings ) + ( $panel_on ? SiteStaffr_Panel_Look::attr_map( $widget_settings ) : array() );
 		$chat_title       = SiteStaffr_Widget_Settings_Provider::chat_title();
 		$chat_accent_vars = SiteStaffr_Widget_Settings_Provider::accent_style_vars( $background_color, $text_color, $widget_settings, 'button' );
-		$chat_style_vars = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings );
+		$chat_style_vars  = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings ) . ( $panel_on ? SiteStaffr_Panel_Look::vars( $widget_settings ) : '' );
 
 		// Build CSS class list
 		$classes = array( 'sitestaffr-button-widget' );
@@ -930,6 +940,10 @@ class SiteStaffr_Button_Widget {
 			true
 		);
 
+		// The #395 panel: configured and loaded only for a site that has saved its controls.
+		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
+		$panel_on        = SiteStaffr_Panel_Look::is_enabled( $widget_settings );
+
 		// Pass PHP data to JavaScript
 		wp_localize_script(
 			'sitestaffr-button-widget',
@@ -947,6 +961,7 @@ class SiteStaffr_Button_Widget {
 				'chat_greeting'          => SiteStaffr_Widget::get_chat_greeting(),
 				'mode'           => $mode,
 				'sounds_enabled' => $sounds_enabled,
+				'panel'          => $panel_on ? SiteStaffr_Panel_Look::client_config( $widget_settings, $mode ) : null,
 				'entitlement'    => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ) ? 'inactive' : 'active',
 				'strings'        => array(
 					'error'      => __( 'Error - Please try again', 'sitestaffr' ),
@@ -963,6 +978,14 @@ class SiteStaffr_Button_Widget {
 			// Depends on core: the chat module reads `window._sitestaffrGTM` on every
 			// dataLayer push, and core is what defines it.
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
+		}
+
+		// The new panel needs the chat stylesheet even when the legacy gate above would skip
+		// it (its first screen renders in voice-only mode too).
+		if ( $panel_on ) {
+			wp_enqueue_style( 'sitestaffr-chat-panel', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css', array(), SITESTAFFR_VERSION );
+			wp_enqueue_style( 'sitestaffr-panel-looks', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-panel-looks.css', array( 'sitestaffr-chat-panel' ), SITESTAFFR_VERSION );
+			wp_enqueue_script( 'sitestaffr-panel', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-panel.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
 		// Neon skin after the button stylesheet, whose tokens it overrides. It styles

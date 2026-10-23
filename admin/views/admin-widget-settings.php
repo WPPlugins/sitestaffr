@@ -103,6 +103,14 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 
 		<?php $fixed_mode = isset( $settings['mode'] ) ? sanitize_key( $settings['mode'] ) : 'both'; ?>
 		<?php
+		// Once the new chat panel is on, its "Visitors can" (Chat Window tab) is the one place the owner
+		// sets who can talk or type (#395, decision 3). The Mode group below is hidden, not removed: #fixed_mode
+		// still owns the `mode` key and this section's autosave still saves it, so there is one write path.
+		if ( ! class_exists( 'SiteStaffr_Panel_Look' ) ) {
+			require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-panel-look.php';
+		}
+		?>
+		<?php
 		$fixed_border_style = isset( $settings['fixed_border_style'] ) ? sanitize_key( $settings['fixed_border_style'] ) : 'none';
 		$fixed_preset       = isset( $settings['fixed_preset'] ) ? sanitize_key( $settings['fixed_preset'] ) : '';
 		?>
@@ -334,7 +342,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 				<h4 class="sitestaffr-ws-intent-title"><?php esc_html_e( 'Placement & Behavior', 'sitestaffr' ); ?></h4>
 
 				<!-- Mode -->
-				<div class="sitestaffr-ws-group">
+				<div class="sitestaffr-ws-group" <?php echo SiteStaffr_Panel_Look::is_enabled( $settings ) ? 'hidden' : ''; ?>>
 					<h4><?php esc_html_e( 'Mode', 'sitestaffr' ); ?></h4>
 					<div class="sitestaffr-ws-field">
 						<label for="fixed_mode"><?php esc_html_e( 'Widget Mode', 'sitestaffr' ); ?></label>

@@ -25,12 +25,8 @@ class SiteStaffr_Dashboard_Report {
 	}
 
 	/**
-	 * Window for a period, plus the same elapsed slice of the previous one.
-	 *
-	 * @param string            $period    week|month|all.
-	 * @param DateTimeImmutable $now_local Now, in the site timezone.
-	 * @param int               $first_ts  First real conversation (UTC epoch), for all time.
-	 * @return array
+	 * Window for a period, plus the same elapsed slice of the previous one. $first_ts is the
+	 * first real conversation (UTC epoch), used only for 'all'.
 	 */
 	public static function period_window( $period, DateTimeImmutable $now_local, $first_ts = 0 ) {
 		$end = $now_local->getTimestamp();
@@ -79,9 +75,6 @@ class SiteStaffr_Dashboard_Report {
 	 * email-only conversation joins the person who left that email on a
 	 * phone-and-email conversation, whichever of them came first. Joined as
 	 * connected groups, the same way tally_add() counts the people tile.
-	 *
-	 * @param array $rows Objects with id, ts, lead_name, lead_phone, lead_email, is_qualified_lead.
-	 * @return array
 	 */
 	public static function group_people( array $rows ) {
 		usort(
@@ -149,13 +142,7 @@ class SiteStaffr_Dashboard_Report {
 		return array_values( $people );
 	}
 
-	/**
-	 * The waiting banner: total, up to $max_names names, and "N others".
-	 *
-	 * @param array $people   From group_people().
-	 * @param int   $max_names Names to show.
-	 * @return array
-	 */
+	/** The waiting banner: total, up to $max_names names, and "N others". */
 	public static function banner( array $people, $max_names = 2 ) {
 		$names = array();
 		foreach ( $people as $person ) {
@@ -173,29 +160,14 @@ class SiteStaffr_Dashboard_Report {
 		);
 	}
 
-	/**
-	 * Headline numbers for a window's rows.
-	 *
-	 * @param array        $rows      Rows already inside the window (with ts, call_duration).
-	 * @param DateTimeZone $tz        Site timezone.
-	 * @param callable     $is_closed function( DateTimeImmutable $local ): bool.
-	 * @return array
-	 */
+	/** Headline numbers for a window's rows. $is_closed: function( DateTimeImmutable $local ): bool. */
 	public static function totals( array $rows, DateTimeZone $tz, $is_closed ) {
 		$tally = self::tally_start( $tz, $is_closed );
 		self::tally_add( $tally, $rows );
 		return self::tally_totals( $tally );
 	}
 
-	/**
-	 * Chart bars: one per day (week, month) or per month (all time), split open/closed.
-	 *
-	 * @param array             $rows      Rows inside the window.
-	 * @param array             $window    From period_window().
-	 * @param DateTimeImmutable $now_local Now, local.
-	 * @param callable          $is_closed function( DateTimeImmutable $local ): bool.
-	 * @return array
-	 */
+	/** Chart bars: one per day (week, month) or per month (all time), split open/closed. */
 	public static function buckets( array $rows, array $window, DateTimeImmutable $now_local, $is_closed ) {
 		$tally = self::tally_start( $now_local->getTimezone(), $is_closed, $window, $now_local );
 		self::tally_add( $tally, $rows );
@@ -209,12 +181,7 @@ class SiteStaffr_Dashboard_Report {
 	 * Dashboard never holds them all at once: the query service hands over one
 	 * chunk at a time and only these counters (plus a small key index for the
 	 * people count) are kept. totals() and buckets() are this tally over one chunk.
-	 *
-	 * @param DateTimeZone           $tz        Site timezone.
-	 * @param callable               $is_closed function( DateTimeImmutable $local ): bool.
-	 * @param array|null             $window    From period_window(), when bars are wanted.
-	 * @param DateTimeImmutable|null $now_local Now, local, when bars are wanted.
-	 * @return array
+	 * Pass $window and $now_local only when bars are wanted.
 	 */
 	public static function tally_start( DateTimeZone $tz, $is_closed, $window = null, $now_local = null ) {
 		$bars   = array();
@@ -232,7 +199,6 @@ class SiteStaffr_Dashboard_Report {
 				$bars = array_slice( $bars, -self::MAX_MONTH_BARS, null, true );
 			} else {
 				$cursor = $start->setTime( 0, 0, 0 );
-				// A week shows all seven days; a month shows every day of that month.
 				$days = (int) $window['days'];
 				for ( $i = 0; $i < $days; $i++ ) {
 					$day                             = $cursor->modify( '+' . $i . ' days' );
@@ -264,10 +230,6 @@ class SiteStaffr_Dashboard_Report {
 	 * People are joined the way group_people() joins them (phone digits or
 	 * email; a row with both links the two) and counted as connected groups,
 	 * so the count does not depend on which chunk a conversation arrived in.
-	 *
-	 * @param array $tally From tally_start(), updated in place.
-	 * @param array $rows  Rows with id, ts, call_duration, lead_phone, lead_email, is_qualified_lead.
-	 * @return void
 	 */
 	public static function tally_add( array &$tally, array $rows ) {
 		foreach ( $rows as $row ) {
@@ -303,12 +265,8 @@ class SiteStaffr_Dashboard_Report {
 	}
 
 	/**
-	 * Join one conversation's keys into a single group (union-find).
-	 *
-	 * @param array    $index  Key => node, updated in place.
-	 * @param array    $parent Node => parent node, updated in place.
-	 * @param string[] $keys   From person_keys(), or an 'id:N' key.
-	 * @return int How the number of groups changed: +1 per new key, -1 per merge.
+	 * Join one conversation's keys into a single group (union-find). Returns how the number of
+	 * groups changed: +1 per new key, -1 per merge.
 	 */
 	private static function link_keys( array &$index, array &$parent, array $keys ) {
 		$change = 0;
@@ -331,13 +289,7 @@ class SiteStaffr_Dashboard_Report {
 		return $change;
 	}
 
-	/**
-	 * Count one conversation's topic and unanswered questions (per-key counters only).
-	 *
-	 * @param array  $tally From tally_start(), updated in place.
-	 * @param object $row   Row that may carry ai_topic and ai_unanswered (JSON array of strings).
-	 * @return void
-	 */
+	/** Count one conversation's topic and unanswered questions (ai_unanswered: a JSON array of strings). */
 	private static function tally_insights( array &$tally, $row ) {
 		$topic = isset( $row->ai_topic ) ? trim( (string) $row->ai_topic ) : '';
 		if ( '' !== $topic ) {
@@ -378,12 +330,7 @@ class SiteStaffr_Dashboard_Report {
 		}
 	}
 
-	/**
-	 * What makes two questions "the same": lowercase, only letters, digits and spaces, spaces collapsed.
-	 *
-	 * @param mixed $question Question text.
-	 * @return string
-	 */
+	/** What makes two questions "the same": lowercase, only letters, digits and spaces, spaces collapsed. */
 	public static function question_key( $question ) {
 		$text = mb_strtolower( (string) $question, 'UTF-8' );
 		$text = preg_replace( '/[^\p{L}\p{N}\s]+/u', '', $text );
@@ -391,13 +338,7 @@ class SiteStaffr_Dashboard_Report {
 		return null === $text ? '' : trim( $text );
 	}
 
-	/**
-	 * Most common topics from a tally, with the rest rolled into one number.
-	 *
-	 * @param array $tally From tally_start() and tally_add().
-	 * @param int   $max   Topics to list.
-	 * @return array{rows: array<int, array{label:string,count:int}>, rest:int, total:int}
-	 */
+	/** Most common topics from a tally, with the rest rolled into one number. */
 	public static function tally_topics( array $tally, $max = 6 ) {
 		$all   = array();
 		$total = 0;
@@ -426,11 +367,8 @@ class SiteStaffr_Dashboard_Report {
 	 * Most-asked questions the agent could not answer, minus the ones the owner has answered since
 	 * and the ones the owner marked "Not needed".
 	 *
-	 * @param array $tally     From tally_start() and tally_add().
 	 * @param array $resolved  question_key => resolved timestamp. Hidden unless asked again after it.
-	 * @param int   $max       Questions to list.
 	 * @param array $dismissed question_key => dismissed timestamp. Hidden for good.
-	 * @return array<int, array{text:string,count:int,last_ts:int}>
 	 */
 	public static function tally_questions( array $tally, array $resolved, $max = 3, array $dismissed = array() ) {
 		$out = array();
@@ -458,12 +396,6 @@ class SiteStaffr_Dashboard_Report {
 		return array_slice( $out, 0, max( 0, (int) $max ) );
 	}
 
-	/**
-	 * Headline numbers from a tally.
-	 *
-	 * @param array $tally From tally_start() and tally_add().
-	 * @return array
-	 */
 	public static function tally_totals( array $tally ) {
 		return array(
 			'conversations' => $tally['conversations'],
@@ -474,26 +406,13 @@ class SiteStaffr_Dashboard_Report {
 	}
 
 	/**
-	 * How many conversations in a tally the insights call actually read.
-	 *
-	 * Zero means nobody has checked yet, so the Dashboard must not claim the agent answered
-	 * everything.
-	 *
-	 * @param array $tally From tally_start() and tally_add().
-	 * @return int
+	 * How many conversations in a tally the insights call actually read. Zero means nobody has
+	 * checked yet, so the Dashboard must not claim the agent answered everything.
 	 */
 	public static function tally_analyzed( array $tally ) {
 		return isset( $tally['analyzed'] ) ? (int) $tally['analyzed'] : 0;
 	}
 
-	/**
-	 * Which day a question was last asked, relative to now, in the site timezone.
-	 *
-	 * @param int          $ts     When it was last asked (unix).
-	 * @param int          $now_ts Now (unix).
-	 * @param DateTimeZone $tz     Site timezone.
-	 * @return string 'today', 'yesterday' (any time on the previous calendar day) or 'earlier'.
-	 */
 	public static function question_day( $ts, $now_ts, DateTimeZone $tz ) {
 		$day   = ( new DateTimeImmutable( '@' . (int) $ts ) )->setTimezone( $tz )->format( 'Y-m-d' );
 		$today = ( new DateTimeImmutable( '@' . (int) $now_ts ) )->setTimezone( $tz );
@@ -506,23 +425,12 @@ class SiteStaffr_Dashboard_Report {
 		return 'earlier';
 	}
 
-	/**
-	 * Chart bars from a tally (empty when tally_start() had no window).
-	 *
-	 * @param array $tally From tally_start() and tally_add().
-	 * @return array
-	 */
+	/** Empty when tally_start() had no window. */
 	public static function tally_bars( array $tally ) {
 		return array_values( $tally['bars'] );
 	}
 
-	/**
-	 * Union-find root, halving the path on the way.
-	 *
-	 * @param array $parent Node => parent node, updated in place.
-	 * @param int   $node   Node.
-	 * @return int
-	 */
+	/** Union-find root, halving the path on the way. */
 	private static function tally_find( array &$parent, $node ) {
 		while ( $parent[ $node ] !== $node ) {
 			$parent[ $node ] = $parent[ $parent[ $node ] ];
@@ -531,14 +439,7 @@ class SiteStaffr_Dashboard_Report {
 		return $node;
 	}
 
-	/**
-	 * The keys a conversation joins a person by: the last ten phone digits
-	 * (seven or more), and the email.
-	 *
-	 * @param string $phone Trimmed phone.
-	 * @param string $email Trimmed, lowercased email.
-	 * @return string[]
-	 */
+	/** The keys a conversation joins a person by. $email arrives trimmed and lowercased. */
 	private static function person_keys( $phone, $email ) {
 		$digits = preg_replace( '/\D+/', '', $phone );
 		$digits = strlen( $digits ) > 10 ? substr( $digits, -10 ) : $digits;
@@ -558,11 +459,6 @@ class SiteStaffr_Dashboard_Report {
 	 * SiteStaffr_Blog_Manager::maybe_reset_budgets() zeroes the stored count
 	 * once the reset date has passed, but only when something runs it; until
 	 * then the stored count is last month's. Read it the way the reset leaves it.
-	 *
-	 * @param int    $used       Stored post_budget_used.
-	 * @param string $reset_date Stored budget_reset_date ('' when never set).
-	 * @param int    $now        Now, UTC epoch.
-	 * @return int
 	 */
 	public static function blog_budget_used( $used, $reset_date, $now ) {
 		$reset_date = (string) $reset_date;
@@ -572,13 +468,7 @@ class SiteStaffr_Dashboard_Report {
 		return max( 0, (int) $used );
 	}
 
-	/**
-	 * A saved name as plain text: what wp_strip_all_tags() gives for a name,
-	 * without depending on WordPress (keeps this class testable in plain PHP).
-	 *
-	 * @param string $text Raw name.
-	 * @return string
-	 */
+	/** wp_strip_all_tags() without WordPress, so this class stays testable in plain PHP. */
 	private static function strip_name( $text ) {
 		$text = preg_replace( '@<(script|style)[^>]*?>.*?</\\1>@si', '', $text );
 		return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( $text ) ) );
@@ -589,11 +479,8 @@ class SiteStaffr_Dashboard_Report {
 	 *
 	 * The Blog Agent schedules in New York time, so for a site far from New
 	 * York a Tuesday slot can be a Wednesday locally. Derive the days from the
-	 * actual slots in the site timezone so they agree with "Next post due".
-	 *
-	 * @param int[]        $slot_ts UTC timestamps of upcoming slots.
-	 * @param DateTimeZone $tz      The site timezone.
-	 * @return int[] Unique ISO weekday numbers (1 = Monday), Monday first.
+	 * actual slots in the site timezone so they agree with "Next post due". Returns ISO
+	 * weekday numbers (1 = Monday), Monday first.
 	 */
 	public static function post_weekdays( array $slot_ts, DateTimeZone $tz ) {
 		$days = array();
@@ -612,9 +499,6 @@ class SiteStaffr_Dashboard_Report {
 	 * A slot is skipped silently by run_autopilot_tick() when the month's
 	 * posts are used or no topic is approved, so the strip never promises a
 	 * date in those cases.
-	 *
-	 * @param array $in See plan Task 5.
-	 * @return array|null
 	 */
 	public static function blog_panel( array $in ) {
 		if ( empty( $in['enabled'] ) || empty( $in['allowed'] ) ) {
@@ -648,26 +532,27 @@ class SiteStaffr_Dashboard_Report {
 	 * run out before they reset; 'out' when voice is used up, the column's one
 	 * warning. A trial has no reset, so it never projects a run-out date.
 	 *
-	 * @param array $in left, cycle, exhausted, reset_ts (0 = unknown), days_left
-	 *                  (null = no pace), now_ts, trial, low (the balance itself is low:
-	 *                  SiteStaffr_Dashboard_Triage::buy_minutes_visible()).
-	 * @return array{state:string,arc:float,runs_out_ts:?int,on_pace:bool,buy:bool,urgent:bool}
+	 * The pace is Usage & Billing's (SiteStaffr_Usage_Keep_Voice::pace() over the billing
+	 * cycle), so the two screens never disagree on whether the minutes last (plugin #501).
+	 *
+	 * $in['reset_ts'] is 0 when unknown, $in['pace'] is null when there is no pace, and $in['low']
+	 * is SiteStaffr_Dashboard_Triage::buy_minutes_visible().
 	 */
 	public static function voice_meter( array $in ) {
-		$left      = max( 0, (int) $in['left'] );
-		$cycle     = max( $left, (int) $in['cycle'] );
-		$reset_ts  = (int) $in['reset_ts'];
-		$now_ts    = (int) $in['now_ts'];
-		$days_left = isset( $in['days_left'] ) ? $in['days_left'] : null;
-		$renews    = empty( $in['trial'] ) && $reset_ts > $now_ts;
+		$left     = max( 0, (int) $in['left'] );
+		$cycle    = max( $left, (int) $in['cycle'] );
+		$reset_ts = (int) $in['reset_ts'];
+		$now_ts   = (int) $in['now_ts'];
+		$pace     = isset( $in['pace'] ) && is_array( $in['pace'] ) ? $in['pace'] : null;
+		$renews   = empty( $in['trial'] ) && $reset_ts > $now_ts;
 
 		$state       = 'ok';
 		$runs_out_ts = null;
 		if ( ! empty( $in['exhausted'] ) || 0 === $left ) {
 			$state = 'out';
-		} elseif ( $renews && null !== $days_left && $days_left < ( $reset_ts - $now_ts ) / 86400 ) {
+		} elseif ( $renews && null !== $pace && ! empty( $pace['short'] ) && ! empty( $pace['runs_out_ts'] ) ) {
 			$state       = 'short';
-			$runs_out_ts = $now_ts + (int) round( $days_left * 86400 );
+			$runs_out_ts = (int) $pace['runs_out_ts'];
 		}
 
 		return array(

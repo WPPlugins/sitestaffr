@@ -156,6 +156,9 @@ class SiteStaffr_Chat_Message_Handler {
 			$fields_to_collect = null;
 		}
 
+		// The voice conversation this text chat continues, sent once with its first message (#504).
+		$prior_turns = self::sanitize_prior_turns( self::get_prior_turns_field() );
+
 		// 6. Build JSON body
 		$account_id      = sanitize_text_field( get_option( 'sitestaffr_account_id', '' ) );
 		$installation_id = sanitize_text_field( get_option( 'sitestaffr_installation_id', '' ) );
@@ -171,6 +174,7 @@ class SiteStaffr_Chat_Message_Handler {
 			'installation_id'      => $installation_id,
 			'contact_fields'       => is_array( $contact_fields ) ? $contact_fields : null,
 			'fields_to_collect'    => $fields_to_collect,
+			'prior_turns'          => $prior_turns,
 		) );
 
 		// 7. Sign with HMAC (same pattern as WebRTC handler)
@@ -243,6 +247,51 @@ class SiteStaffr_Chat_Message_Handler {
 		}
 
 		die(); // Standard WordPress AJAX termination
+	}
+
+	/**
+	 * The raw prior_turns field. Not run through wp_kses like the other raw fields: a single "<" in a
+	 * turn would cut the JSON short and silently drop the whole handoff. sanitize_prior_turns strips
+	 * tags per turn instead.
+	 *
+	 * @return string
+	 */
+	private static function get_prior_turns_field() {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON decoded and sanitized per turn in sanitize_prior_turns().
+		return isset( $_POST['prior_turns'] ) && is_string( $_POST['prior_turns'] ) ? wp_unslash( $_POST['prior_turns'] ) : '';
+	}
+
+	/**
+	 * The turns a voice conversation hands to the text chat that follows it (#504), as the widget
+	 * sent them (JSON). Only visitor and assistant turns with words in them pass, the last 40, each
+	 * cut to 600 characters with tags stripped; the middleware applies its own cap as well.
+	 *
+	 * @param string $raw JSON-encoded list of { role, text }.
+	 * @return array<int,array{role:string,text:string}>
+	 */
+	public static function sanitize_prior_turns( $raw ) {
+		$decoded = ( is_string( $raw ) && '' !== $raw ) ? json_decode( $raw, true ) : null;
+		if ( ! is_array( $decoded ) || ( array() !== $decoded && array_keys( $decoded ) !== range( 0, count( $decoded ) - 1 ) ) ) {
+			return array();
+		}
+		$turns = array();
+		foreach ( $decoded as $turn ) {
+			if ( ! is_array( $turn ) || ! isset( $turn['role'], $turn['text'] ) || ! is_string( $turn['text'] ) ) {
+				continue;
+			}
+			if ( 'user' !== $turn['role'] && 'assistant' !== $turn['role'] ) {
+				continue;
+			}
+			$text = trim( preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', strip_tags( $turn['text'] ) ) );
+			if ( '' === $text ) {
+				continue;
+			}
+			$turns[] = array(
+				'role' => $turn['role'],
+				'text' => mb_substr( $text, 0, 600, 'UTF-8' ),
+			);
+		}
+		return array_slice( $turns, -40 );
 	}
 
 	/**

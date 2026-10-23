@@ -1,11 +1,5 @@
 <?php
-/**
- * Blog Agent AJAX handlers.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/admin/traits
- * @since      1.21.0
- */
+/** Blog Agent AJAX handlers. */
 
 if ( ! defined( 'WPINC' ) ) {
     die;
@@ -13,11 +7,6 @@ if ( ! defined( 'WPINC' ) ) {
 
 trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
-    /**
-     * Generate a blog post via middleware.
-     *
-     * @since 1.21.0
-     */
     public function ajax_blog_generate_post() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -32,8 +21,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $topic = isset( $_POST['topic'] ) ? sanitize_text_field( wp_unslash( $_POST['topic'] ) ) : '';
         $keyword = isset( $_POST['keyword'] ) ? sanitize_text_field( wp_unslash( $_POST['keyword'] ) ) : '';
 
-        // Generate-from-topic: an Upcoming Topics row supplies topic/keyword
-        // and is marked used once the job is accepted.
         $topic_id   = isset( $_POST['topic_id'] ) ? sanitize_text_field( wp_unslash( $_POST['topic_id'] ) ) : '';
         $from_queue = null;
         if ( '' !== $topic_id ) {
@@ -64,11 +51,9 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         SiteStaffr_Blog_Manager::maybe_reset_budgets();
         $blog_settings = SiteStaffr_Blog_Manager::get_settings();
 
-        // Check post budget.
         $post_budget = isset( $blog_settings['post_budget'] ) ? (int) $blog_settings['post_budget'] : 8;
         $post_used   = isset( $blog_settings['post_budget_used'] ) ? (int) $blog_settings['post_budget_used'] : 0;
-        // On Free the middleware refuses with its own Free message; a local "budget reached"
-        // would replace it with a reason that is not the real one.
+        // On Free the middleware refuses with its own message; a local "budget reached" would hide the real reason.
         if ( $post_used >= $post_budget && $post_budget > 0 && ! SiteStaffr_Billing_State::is_free_plan() ) {
             $reset_raw = isset( $blog_settings['budget_reset_date'] ) ? (string) $blog_settings['budget_reset_date'] : '';
             $reset_ts  = '' !== $reset_raw ? strtotime( $reset_raw ) : false;
@@ -115,9 +100,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             $language = $saved_language;
         }
 
-        // Manual posts: the form toggle is the sole authority (absent/0 → no
-        // image; never fall back to the saved default). Generate-from-topic
-        // has no form, so it follows the saved setting like autopilot does.
+        // Manual posts: the form toggle alone decides (absent = no image, never the
+        // saved default). Generate-from-topic has no form and follows the saved setting.
         $image_generation = $from_queue ? ! empty( $blog_settings['image_generation'] ) : ! empty( $_POST['image_generation'] );
 
         $preferences = array(
@@ -127,10 +111,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             'image_generation'  => $image_generation,
         );
 
-        // Per-run style override from the New Post form, like tone/word count
-        // above. Validated here AND again in add_image_preferences(), which
-        // falls back to the saved default for anything it does not recognise.
-        // Generate-from-topic has no form, so it keeps the saved style.
+        // Per-run style override. Validated again in add_image_preferences(), which
+        // falls back to the saved default. Generate-from-topic keeps the saved style.
         if ( ! $from_queue && isset( $_POST['image_style'] ) ) {
             $run_style     = sanitize_key( wp_unslash( $_POST['image_style'] ) );
             $style_options = SiteStaffr_Blog_Manager::get_image_style_options();
@@ -139,7 +121,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             }
         }
 
-        // Shared payload builder — identical context for manual and autopilot posts.
+        // Same builder as autopilot, so both get identical context.
         $payload = SiteStaffr_Blog_Manager::build_generation_payload( $topic, $keyword, $preferences );
 
         $ai_client = new SiteStaffr_AI_Client();
@@ -170,8 +152,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         if ( $from_queue ) {
             SiteStaffr_Blog_Manager::update_topic_status( $topic_id, 'used' );
-            // The topic became a post — replace it one-for-one (same as a skip),
-            // up to the cycle's topic budget.
+            // Replace the consumed topic one-for-one, same as a skip.
             SiteStaffr_Blog_Manager::replace_consumed_topic();
         }
 
@@ -184,11 +165,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         ) );
     }
 
-    /**
-     * Check blog post generation status.
-     *
-     * @since 1.21.0
-     */
     public function ajax_blog_check_status() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -219,17 +195,14 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $status = isset( $result['status'] ) ? $result['status'] : 'generating';
 
         if ( 'complete' === $status ) {
-            // The signed push (or the pull poller, when the host blocks the push)
-            // is the content channel: the draft is created there, never by this
-            // poll. The status response carries no post or image content —
-            // completion is detected via the local row's wp_post_id.
+            // The signed push (or the pull poller, when the host blocks it) creates the
+            // draft, never this poll. The status response has no content, so completion
+            // is the local row's wp_post_id.
             $row        = SiteStaffr_Blog_Manager::get_job( $row_id );
             $wp_post_id = ( $row && ! empty( $row->wp_post_id ) ) ? (int) $row->wp_post_id : 0;
 
-            // Push failed but the post is parked middleware-side (pull-fallback):
-            // pick it up NOW instead of waiting for the 5-minute cron, so the
-            // in-browser flow (progress → preview lightbox) works identically on
-            // hosts whose bot protection blocks the push.
+            // Push failed but the post is parked middleware-side: pick it up now
+            // instead of waiting for the 5-minute cron.
             if ( ! $wp_post_id && empty( $result['delivered'] ) ) {
                 SiteStaffr_Blog_Manager::pickup_poll();
                 $row        = SiteStaffr_Blog_Manager::get_job( $row_id );
@@ -237,15 +210,13 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             }
 
             if ( $wp_post_id ) {
-                // Title/word count/image state come from the delivered payload stored
-                // locally by the webhook — never from the (content-free) poll response.
+                // Title, word count and image state come from the stored delivered
+                // payload, not the content-free poll response.
                 $delivered_row = ( $row && ! empty( $row->response_payload ) ) ? json_decode( $row->response_payload, true ) : null;
                 $delivered_post = isset( $delivered_row['post'] ) ? $delivered_row['post'] : array();
 
-                // The body HTML is retained in the stored payload (only the raw
-                // image bytes are stripped), so the preview can be rebuilt here
-                // without re-fetching from the middleware. The image is pulled
-                // from the media library it was just attached to.
+                // The stored payload keeps the body HTML (only raw image bytes are
+                // stripped), so the preview is rebuilt without the middleware.
                 $featured_image = get_the_post_thumbnail_url( $wp_post_id, 'large' );
 
                 wp_send_json_success( array(
@@ -261,17 +232,10 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
                 return;
             }
 
-            // No local draft yet. A failed push is NOT necessarily terminal: since
-            // 1.32.0 the middleware parks the finished post and the 5-minute pickup
-            // cron pulls it in. When the middleware reports a pickup is pending, keep
-            // the row generating and keep polling — sweep_stuck_jobs() fails it at 30
-            // minutes if the pickup never lands, so it cannot loop forever.
-            //
-            // Before this branch existed the row was marked failed on any delivery
-            // error and the raw error was shown to the user, while the poller imported
-            // the post ~3 min later regardless (live case 2026-07-24, job
-            // blog_1784931140_07ac47: host bot-protection answered the push with a
-            // "Checking your browser…" interstitial).
+            // No local draft yet. A failed push is not necessarily terminal: since 1.32.0
+            // the middleware parks the finished post and the 5-minute pickup cron pulls it
+            // in. While a pickup is pending, keep the row generating; sweep_stuck_jobs()
+            // fails it at 30 minutes, so it cannot loop forever.
             $delivery_error  = isset( $result['delivery_error'] ) ? (string) $result['delivery_error'] : '';
             $awaiting_pickup = ! empty( $result['awaiting_pickup'] );
 
@@ -301,8 +265,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
                 return;
             }
 
-            // Generation is done but the push has not landed yet — keep polling so the
-            // "finalizing" state shows until the webhook creates the draft.
             wp_send_json_success( array(
                 'status'   => 'generating',
                 'step'     => __( 'Finalizing…', 'sitestaffr' ),
@@ -331,11 +293,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         ) );
     }
 
-    /**
-     * Get blog drafts list.
-     *
-     * @since 1.21.0
-     */
     public function ajax_blog_get_drafts() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -350,7 +307,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $jobs = SiteStaffr_Blog_Manager::get_all_jobs();
         $drafts = array();
 
-        // Warm the post cache once for the whole list (title/status/permalink).
         $job_post_ids = array_filter( array_map( function ( $j ) {
             return (int) $j->wp_post_id;
         }, $jobs ) );
@@ -362,10 +318,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             $wp_post_id  = $job->wp_post_id ? (int) $job->wp_post_id : 0;
             $post_status = $wp_post_id ? (string) get_post_status( $wp_post_id ) : '';
 
-            // Once a post exists for this job, drop it from the list if it has
-            // since been trashed or hard-deleted (from WP admin, the no-login
-            // review page's Discard, anywhere) so deleted posts don't linger in
-            // the Ready/Drafts list. Still-generating jobs (no post yet) stay.
+            // Drop jobs whose post was trashed or deleted (WP admin, review page
+            // Discard). Still-generating jobs have no post yet and stay.
             if ( $wp_post_id && ( '' === $post_status || 'trash' === $post_status ) ) {
                 continue;
             }
@@ -390,10 +344,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
     }
 
     /**
-     * Human-readable failure reason for a failed generation job.
-     *
-     * Prefers an error/message field from the stored middleware payload;
-     * falls back to the stuck-job-sweep explanation.
+     * Failure reason from the stored middleware payload, else the stuck-job-sweep text.
      *
      * @param object $job Job row.
      * @return string
@@ -412,11 +363,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         return __( 'Generation didn\'t finish — it timed out or the service was interrupted. Retry to try again.', 'sitestaffr' );
     }
 
-    /**
-     * Delete a blog post job and its WordPress draft.
-     *
-     * @since 1.21.0
-     */
     public function ajax_blog_delete_post() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -441,8 +387,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         }
 
         if ( ! empty( $job->wp_post_id ) ) {
-            // Trash, never force-delete: published posts carry live URLs and
-            // SEO equity; WordPress's 30-day trash window is the safety net.
+            // Trash, never force-delete: published posts carry live URLs and SEO equity.
             wp_trash_post( (int) $job->wp_post_id );
         }
 
@@ -451,11 +396,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         wp_send_json_success();
     }
 
-    /**
-     * Publish a generated Blog Agent draft.
-     *
-     * @since 1.23.7
-     */
     public function ajax_blog_publish_post() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -520,11 +460,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         ) );
     }
 
-    /**
-     * Save Blog Agent settings (including autopilot config).
-     *
-     * @since 1.21.0
-     */
     public function ajax_blog_save_settings() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -560,20 +495,16 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         $blog_settings['word_count_target'] = $wc_target;
         $blog_settings['language']          = $language;
 
-        // Autopilot settings. (Topic approval mode removed 1.23.14 — every
-        // suggested topic is actionable; Skip is the rejection mechanism.)
-        // Autopilot follows the custom-greeting pattern: the section simply is
-        // not rendered for plans without it, and the field is only honored
-        // when the plan includes it — never shown locked or upsold.
+        // Honored only when the plan includes autopilot; the section is not rendered
+        // otherwise, never shown locked or upsold.
         if ( SiteStaffr_Blog_Manager::is_autopilot_allowed() ) {
             $blog_settings['autopilot_enabled'] = ! empty( $_POST['autopilot_enabled'] );
         } else {
             $blog_settings['autopilot_enabled'] = false;
         }
-        // Autopilot delivery is a single mutually-exclusive choice (Autopilot-only):
-        //  - 'publish' → auto-publish + a "post published" preview email.
-        //  - 'review'  → save as draft + a no-login review/edit/publish email.
-        // Manual posts never trigger an automatic email regardless of this setting.
+        // Autopilot delivery is one exclusive choice: 'publish' auto-publishes and
+        // emails a preview; 'review' saves a draft and emails a no-login review link.
+        // Manual posts never email.
         $delivery = isset( $_POST['autopilot_delivery'] ) ? sanitize_key( wp_unslash( $_POST['autopilot_delivery'] ) ) : 'publish';
         if ( 'review' === $delivery ) {
             $blog_settings['review_by_email'] = true;
@@ -584,8 +515,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         }
         $blog_settings['image_generation']   = ! empty( $_POST['image_generation'] );
 
-        // Featured-image settings. Site-level only — brand consistency is the
-        // point of a style preset, and a per-post override works against it.
+        // Site-level only: a per-post override works against a style preset's brand consistency.
         $style_options = SiteStaffr_Blog_Manager::get_image_style_options();
         $style         = isset( $_POST['image_style'] ) ? sanitize_key( wp_unslash( $_POST['image_style'] ) ) : '';
         $blog_settings['image_style'] = isset( $style_options[ $style ] ) ? $style : 'photographic';
@@ -599,9 +529,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         $blog_settings['image_use_brand_colors'] = ! empty( $_POST['image_use_brand_colors'] );
 
-        // Brand colors (Settings → Brand) or the blog's own. Only a posted choice is
-        // stored: unset, SiteStaffr_Brand::blog_colors_source() decides from whether
-        // the saved swatches already match the brand, so an old cached script that
+        // Brand colors or the blog's own. Only a posted choice is stored; unset,
+        // SiteStaffr_Brand::blog_colors_source() decides, so a stale cached script that
         // posts nothing cannot flip a site into either mode.
         if ( isset( $_POST['image_colors_source'] ) ) {
             $source = sanitize_key( wp_unslash( $_POST['image_colors_source'] ) );
@@ -610,29 +539,23 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             }
         }
 
-        // Anything that isn't a hex color is dropped rather than stored — a
-        // malformed swatch is prompt noise, not a color. The brand's own sanitizer,
-        // so the same colors in both lists compare equal.
+        // Non-hex values are dropped. Uses the brand's sanitizer so the same colors
+        // in both lists compare equal.
         $blog_settings['image_brand_colors'] = SiteStaffr_Brand::sanitize_colors(
             isset( $_POST['image_brand_colors'] ) && is_array( $_POST['image_brand_colors'] )
                 ? array_map( 'sanitize_text_field', wp_unslash( $_POST['image_brand_colors'] ) )
                 : array()
         );
 
-        // Which swatch leads. Stored as the HEX, never an index, so adding or
-        // removing a color cannot silently reassign dominance.
+        // Which swatch leads. Stored as the hex, never an index, so adding or
+        // removing a color cannot reassign dominance.
         //
-        // The literal 'balanced' is why this posts a sentinel rather than an
-        // empty string: a stale cached copy of admin-blog-agent.js posts no
-        // field at all, and silence must not read as the owner deliberately
-        // choosing a balanced palette. Nothing posted leaves the stored value
-        // exactly as it was — which keeps an existing Balanced choice AND lets
-        // a site that has never saved this fall through to its first swatch.
+        // The 'balanced' sentinel exists because a stale cached admin-blog-agent.js
+        // posts no field, and silence must not read as choosing a balanced palette.
+        // Nothing posted leaves the stored value as it was.
         //
-        // Only the sentinel is decoded here. Whether a hex is still a member of
-        // the palette — and what happens when it is not — is one rule, and it
-        // lives in resolve_brand_color_primary() so the save and read paths
-        // cannot drift apart.
+        // Only the sentinel is decoded here. Palette membership is one rule in
+        // resolve_brand_color_primary(), so save and read paths cannot drift apart.
         if ( isset( $_POST['image_brand_color_primary'] ) ) {
             $primary_raw = strtolower( sanitize_text_field( wp_unslash( $_POST['image_brand_color_primary'] ) ) );
             $blog_settings['image_brand_color_primary'] = ( 'balanced' === $primary_raw ) ? '' : $primary_raw;
@@ -649,7 +572,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             ? sanitize_textarea_field( wp_unslash( $_POST['image_direction'] ) )
             : '';
 
-        // Schedule.
         if ( isset( $_POST['schedule_days'] ) && is_array( $_POST['schedule_days'] ) ) {
             $valid_days = array( 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday' );
             $blog_settings['schedule_days'] = array_values( array_intersect(
@@ -665,8 +587,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         // Blog Agent scheduling is fixed to Eastern time for Autopilot.
         $blog_settings['schedule_timezone'] = 'America/New_York';
 
-        // Autopilot is plugin-owned: budgets initialize locally and the schedule
-        // is a WP-Cron event — nothing about this site is stored server-side.
+        // Autopilot is plugin-owned: budgets live locally and the schedule is a
+        // WP-Cron event; nothing is stored server-side.
         if ( empty( $blog_settings['budget_reset_date'] ) ) {
             $blog_settings['budget_reset_date'] = gmdate( 'Y-m-d\TH:i:s\Z', strtotime( 'first day of next month midnight' ) );
         }
@@ -684,13 +606,12 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
     }
 
     /**
-     * Resolve the shared secret used to verify middleware delivery pushes.
+     * Shared secret for verifying delivery pushes.
      *
-     * Mirrors SiteStaffr_AI_Client::get_api_secret(): prefer the per-site secret
-     * issued at registration, then the locally generated fallback. The middleware
-     * signs delivery with the matching secret (per-site, else PHONEEASE_API_SECRET).
+     * Mirrors SiteStaffr_AI_Client::get_api_secret(): per-site secret first, then the
+     * local fallback. The middleware signs with the matching one (per-site, else
+     * PHONEEASE_API_SECRET).
      *
-     * @since 1.22.15
      * @return string Shared HMAC secret, or '' if none is configured.
      */
     private function get_delivery_secret() {
@@ -705,11 +626,10 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
     /**
      * Verify an HMAC signature over a raw delivery body.
      *
-     * Pure (no WordPress dependencies) so it can be unit-tested directly. Mirrors
-     * the middleware signer: base64( HMAC-SHA256( "<timestamp>.<raw_body>", secret ) ),
-     * with a 5-minute replay window matching authenticate.js.
+     * Pure so it can be unit-tested. Mirrors the middleware signer:
+     * base64( HMAC-SHA256( "<timestamp>.<raw_body>", secret ) ), with the 5-minute
+     * replay window from authenticate.js.
      *
-     * @since 1.22.15
      * @param string      $raw_body         Exact request body bytes that were signed.
      * @param string      $timestamp_header X-SiteStaffr-Timestamp header value.
      * @param string      $signature_header X-SiteStaffr-Signature header value (base64).
@@ -740,21 +660,17 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
     }
 
     /**
-     * Receive a completed blog post pushed from the middleware (server-to-server).
+     * Receive a completed post pushed from the middleware (server-to-server).
      *
-     * Sole creator of the WordPress draft for BOTH manual and autopilot posts, so
-     * completion never depends on the admin browser staying open. The featured
-     * image arrives inline in this push and is sideloaded into the media library;
-     * it is never stored on SiteStaffr infrastructure. Idempotent per job_id.
-     *
-     * @since 1.22.0
+     * Sole creator of the draft for manual and autopilot posts, so completion does
+     * not depend on the admin browser staying open. The featured image arrives
+     * inline and is sideloaded; it is never stored on SiteStaffr infrastructure.
+     * Idempotent per job_id.
      */
     public function ajax_blog_receive_post() {
-        // Authenticate the server-to-server push via HMAC over the EXACT raw body,
-        // mirroring the plugin's own outbound signing in class-sitestaffr-ai-client.php
-        // and the middleware's inbound verification in authenticate.js. The old
-        // plaintext site_token comparison has been removed — the signature is the
-        // sole credential.
+        // HMAC over the exact raw body, mirroring outbound signing in
+        // class-sitestaffr-ai-client.php and the middleware's authenticate.js.
+        // The signature is the sole credential.
         $raw_body         = file_get_contents( 'php://input' );
         $signature_header = isset( $_SERVER['HTTP_X_SITESTAFFR_SIGNATURE'] ) ? wp_unslash( $_SERVER['HTTP_X_SITESTAFFR_SIGNATURE'] ) : '';
         $timestamp_header = isset( $_SERVER['HTTP_X_SITESTAFFR_TIMESTAMP'] ) ? wp_unslash( $_SERVER['HTTP_X_SITESTAFFR_TIMESTAMP'] ) : '';
@@ -767,9 +683,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
 
         $data = json_decode( $raw_body, true );
 
-        // The import core lives in SiteStaffr_Blog_Manager::import_delivered_post()
-        // — shared with the pull-delivery poller. This handler only authenticates
-        // (above) and translates the result to a JSON response.
+        // Import core is shared with the pull poller; this handler only authenticates.
         $result = SiteStaffr_Blog_Manager::import_delivered_post( is_array( $data ) ? $data : array() );
 
         if ( is_wp_error( $result ) ) {
@@ -780,11 +694,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         wp_send_json_success( $result );
     }
 
-    /**
-     * Get the local upcoming-topics queue (with projected publish slots).
-     *
-     * @since 1.22.0
-     */
     public function ajax_blog_get_topics() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -796,9 +705,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // Local queue is the source of truth; top it up when few actionable
-        // topics remain (replenish self-limits on the topic budget). Runs with
-        // or without autopilot — topics also feed one-click Generate.
+        // The local queue is the source of truth; top it up when few topics remain.
+        // Runs with or without autopilot, since topics also feed one-click Generate.
         $blog_settings = SiteStaffr_Blog_Manager::get_settings();
         SiteStaffr_Blog_Manager::replenish_topics();
 
@@ -815,9 +723,8 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             }
         }
 
-        // Project each approved topic onto its future publish slot so owners
-        // can see when each one will go live. The first approved topic takes
-        // the live cron slot; the rest take consecutive schedule slots.
+        // Project each approved topic onto its publish slot: the first takes the live
+        // cron slot, the rest consecutive schedule slots.
         if ( ! empty( $blog_settings['autopilot_enabled'] ) ) {
             $slot = wp_next_scheduled( 'sitestaffr_blog_autopilot_tick' );
             if ( ! $slot ) {
@@ -837,12 +744,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         wp_send_json_success( array( 'topics' => $topics, 'reserve' => $reserve ) );
     }
 
-    /**
-     * Suggest one topic for the New Post form (free — drawn from the reservoir
-     * when available).
-     *
-     * @since 1.24.0
-     */
+    /** Suggest one topic for the New Post form; free when the reservoir has one. */
     public function ajax_blog_suggest_topic() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -854,8 +756,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // A re-roll passes the suggestion currently in the form so the AI
-        // doesn't hand the same one back.
+        // A re-roll passes the current suggestion so the AI doesn't repeat it.
         $extra_previous = array();
         $current_topic  = isset( $_POST['current_topic'] ) ? sanitize_text_field( wp_unslash( $_POST['current_topic'] ) ) : '';
         if ( '' !== $current_topic ) {
@@ -878,11 +779,6 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         ) );
     }
 
-    /**
-     * Skip/delete an upcoming topic.
-     *
-     * @since 1.22.0
-     */
     public function ajax_blog_skip_topic() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -905,19 +801,13 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
             return;
         }
 
-        // Skips are free: the replacement promotes instantly from the local
-        // reservoir (no API call); a background batch replan is scheduled when
-        // the reservoir runs low.
+        // Skips are free: the replacement comes from the local reservoir (no API
+        // call); a background replan is scheduled when it runs low.
         SiteStaffr_Blog_Manager::replace_consumed_topic();
 
         wp_send_json_success();
     }
 
-    /**
-     * Move a topic (visible or reserve) to the front of the queue.
-     *
-     * @since 1.55.0
-     */
     public function ajax_blog_write_next() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -938,15 +828,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         wp_send_json_success();
     }
 
-    /**
-     * Edit an upcoming topic's title and/or keyword in place.
-     *
-     * Local-only edit: no middleware call, so it costs no topic credit. Lets
-     * owners fix wording (title length, keyword phrasing) without skipping and
-     * spending a credit on a replacement.
-     *
-     * @since 1.25.0
-     */
+    /** Edit a topic's title/keyword in place. Local only, so it costs no topic credit. */
     public function ajax_blog_update_topic() {
         if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );

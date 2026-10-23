@@ -135,6 +135,8 @@
 	})();
 
 	document.addEventListener('sitestaffr:panel-opening', () => {
+		// An open phone half sheet is never closed by someone else opening (#358): ignore the request.
+		if (window.SiteStaffrPanel && window.SiteStaffrPanel.openPhoneSheet && window.SiteStaffrPanel.openPhoneSheet()) return;
 		if (floatingWidgetInstance) {
 			// Close own panels if open
 			if (floatingWidgetInstance.chatPanelOpen) {
@@ -226,6 +228,10 @@
 			this.landingCardEl = null;
 			this.chatPanelOpen = false;
 			this.landingCardOpen = false;
+			// The #395 panel (null while the owner has not turned it on): one element that replaces
+			// both the chooser and the legacy chat panel.
+			this.panel = null;
+			this.panelConfig = (typeof sitestaffr_widget_data !== 'undefined' && sitestaffr_widget_data.panel) ? sitestaffr_widget_data.panel : null;
 			this._streamingBubble = null;
 			this._isOpeningOwnPanel = false;
 
@@ -262,8 +268,15 @@
 					onConversationEnd: (reason) => this.handleConversationEnd(reason),
 					onSearchStart: (query) => this.showSearchIndicator(query),
 					onSearchEnd: () => this.hideSearchIndicator(),
+					onAgentSaid: (text) => this._panelCall({ agentText: text }),
+					onVisitorSaid: (text) => this._panelCall({ visitorText: text }),
+					onFieldUpdate: (field, value) => { if (this.panel) this.panel.setContactField(field, value); },
+					onFieldRemove: (field) => { if (this.panel) this.panel.removeContactField(field); },
+					onReadBack: () => { if (this.panel) this.panel.showDetails(); },
 					onMicDenied: () => this.handleMicDenied(),
 					onMinutesExhausted: () => this.handleMinutesExhausted(),
+					onMutedCheckIn: () => this._panelCall({ notice: 'Still there? Unmute to keep talking, or tap Type.' }),
+					onMutedLimit: () => { this._mutedEnded = true; },
 				});
 			} else {
 				this.core = null;
@@ -324,6 +337,16 @@
 		 * Handle button click — mode-aware routing
 		 */
 		async handleButtonClick() {
+			this._panelAvailable();
+
+			// A phone half sheet closes only from its close button (#358). The page above it is live, so a tap on
+			// this button while it is open expands it, and a tap on any other SiteStaffr button is ignored.
+			const sheet = window.SiteStaffrPanel && window.SiteStaffrPanel.openPhoneSheet && window.SiteStaffrPanel.openPhoneSheet();
+			if (sheet) {
+				if (sheet === this.panel) sheet.expandSheet();
+				return;
+			}
+
 			// Inactive plan — always show contact form
 			if (sitestaffr_widget_data.entitlement === 'inactive') {
 				if (this.chatPanelOpen) {
@@ -344,6 +367,18 @@
 				sitestaffr_mode: this.mode,
 				sitestaffr_widget_type: 'floating',
 			}, window._sitestaffrGTM.pageContext()));
+
+			if (this.panelConfig) {
+				// A click during a call shows the call screen (End is on it); it never hangs up.
+				if (this._callActive()) {
+					this._showCall();
+				} else if (this.chatPanelOpen) {
+					this.closeChatPanel();
+				} else {
+					this.openPanelStart();
+				}
+				return;
+			}
 
 			if (this.mode === 'voice') {
 				await this.core.toggleConversation();
@@ -468,6 +503,7 @@
 
 		createChatPanel() {
 			if (this.panelEl) return this.panelEl;
+			if (this._panelAvailable()) return this._createPanel();
 
 			const panel = document.createElement('div');
 			panel.className = `sitestaffr-chat-panel position-${this.position}`;
@@ -554,6 +590,243 @@
 			return panel;
 		}
 
+		/** The #395 panel: built once, shown on its first screen, drives the same conversation code. */
+		_createPanel() {
+			const cfg = this.panelConfig;
+			const speakerOn = window.SiteStaffrPanel.icon('vol', 18);
+			const speakerOff = window.SiteStaffrPanel.icon('volOff', 18);
+			// A legacy Voice only site has no text chat to type into; the first screen offers Talk alone.
+			const canTalk = !!this.core && cfg.mode !== 'text';
+			const canType = cfg.mode !== 'voice';
+			this.panel = new window.SiteStaffrPanel.Panel({
+				root: this.widget,
+				config: cfg,
+				canTalk,
+				canType,
+				soundsEnabled: this.soundsEnabled,
+				position: this.position,
+				onTalk: () => this._panelTalk(),
+				onType: () => this._panelType(),
+				onAsk: (question) => this._panelAsk(question),
+				onCallMute: (muted) => { if (this.core) this.core.setVisitorMuted(muted); },
+				onCallType: () => this._panelCallType(),
+				onCallEnd: () => this._panelCallEnd(),
+				onTellUs: () => this._panelType(),
+				onClose: () => this.closeChatPanel(),
+				onMute: (btn) => {
+					if (!this.chatInstance) return;
+					const muted = this.chatInstance.toggleMute();
+					btn.innerHTML = muted ? speakerOff : speakerOn;
+					btn.classList.toggle('is-muted', muted);
+				},
+				onSend: () => this._panelSend(),
+				onInput: () => this.updateCharCount(),
+				onContactEdit: (key, value) => {
+					// contactMemory already rides on every message and the final save (no new submit path).
+					if (this.chatInstance && Object.prototype.hasOwnProperty.call(this.chatInstance.contactMemory, key)) {
+						this.chatInstance.contactMemory[key] = value;
+					}
+				},
+			});
+			this.panelEl = this.panel.el;
+			this._bindChatLinkClicks(this.panelEl);
+			return this.panelEl;
+		}
+
+		/** Open the panel on its first screen (or straight to the contact form when the plan is inactive). */
+		openPanelStart() {
+			// An inactive plan and a reached daily cap both skip the first screen: the contact form replaces the chat.
+			if (sitestaffr_widget_data.entitlement === 'inactive' || this._dailyCapToday()) {
+				this.openChatPanel();
+				return;
+			}
+			this._showPanel('start');
+		}
+
+		/** Whether today's conversation cap was reached (kept in sessionStorage so it survives page loads). */
+		_dailyCapToday() {
+			if (!this._dailyCapReached) {
+				try {
+					if (sessionStorage.getItem('sitestaffr_daily_cap') === new Date().toISOString().slice(0, 10)) {
+						this._dailyCapReached = true;
+					}
+				} catch (e) { /* private browsing */ }
+			}
+			return !!this._dailyCapReached;
+		}
+
+		/** The panel script loads after this one; if it never arrived, the 1.59 panel serves the visitor. */
+		_panelAvailable() {
+			if (this.panelConfig && !(window.SiteStaffrPanel && window.SiteStaffrPanel.Panel)) this.panelConfig = null;
+			return !!this.panelConfig;
+		}
+
+		_showPanel(screen) {
+			const panel = this.createChatPanel();
+			this.panel.show(screen);
+			this.widget.classList.add('panel-open');
+			void panel.offsetWidth;
+			this._isOpeningOwnPanel = true;
+			document.dispatchEvent(new CustomEvent('sitestaffr:panel-opening'));
+			this._isOpeningOwnPanel = false;
+			this.panel.open();
+			this.chatPanelOpen = true;
+		}
+
+		/** A second tap while the first is still starting a conversation does nothing: no second call, no second send. */
+		async _panelOnce(start) {
+			if (this._panelStarting) return;
+			this._panelStarting = true;
+			try {
+				await start();
+			} finally {
+				this._panelStarting = false;
+			}
+		}
+
+		/* ===== CALL SCREEN (Front Desk, #395 Phase 3) ===== */
+
+		_callActive() {
+			return !!(this.core && this.core.isInConversation());
+		}
+
+		/** Talk, or the mic in the message box: the call happens on the panel's call screen. */
+		async _panelTalk() {
+			if (!this.core || this.mode === 'text') return;
+			if (this._callActive()) {
+				this.panel.show('call');
+				return;
+			}
+			// Held only while this start is in flight: End (or the call ending) frees it at once, so
+			// End during Connecting followed by Talk is never ignored.
+			if (this._callStarting) return;
+			const token = this._callStarting = {};
+			try {
+				// One live channel at a time: a text chat in progress ends when the call starts.
+				if (this.chatInstance && !this.chatInstance.ended) this.chatInstance.endConversation('visitor_close');
+				const handoff = this._handoffFromText();
+				this._callCardKept = false;
+				this._typeAfterCall = false;
+				this._mutedEnded = false;
+				// Talk pressed from the typed conversation is a switch, not a call opening: no open sound.
+				if (this.panel.screen === 'text') this.core.skipNextSound('open');
+				this.panel.beginCall({ resumed: !!(handoff && handoff.turns.length) });
+				if (handoff) {
+					this.core.setHandoff(handoff);
+					Object.keys(handoff.contact).forEach((k) => this.panel.setContactField(k, handoff.contact[k], { silent: true }));
+				}
+				await this.core.toggleConversation();
+			} finally {
+				if (this._callStarting === token) this._callStarting = null;
+			}
+		}
+
+		/* ===== TALK <-> TYPE HANDOFF (#504) =====
+		   Switching modes keeps the conversation: the turns so far (this._carryTurns, in order, across
+		   any number of switches) and the captured contact details travel to the other mode, so the AI
+		   continues instead of greeting again. Closing the panel starts over. */
+
+		/** Talk pressed: what the text chat so far hands the call, or null when there is nothing to carry. */
+		_handoffFromText() {
+			if (!this.panel) return null;
+			this._carryTurns = this._carryTurns || [];
+			const chat = this.chatInstance;
+			if (chat && !chat._turnsCarried && Array.isArray(chat.transcript)) {
+				chat._turnsCarried = true;
+				this._carryTurns = this._carryTurns.concat(chat.transcript.map((t) => ({ role: t.role, text: t.text })));
+			}
+			const contact = {};
+			[this.panel.contact || {}, (chat && chat.contactMemory) || {}].forEach((src) => {
+				Object.keys(src).forEach((k) => { if (typeof src[k] === 'string' && src[k].trim()) contact[k] = src[k]; });
+			});
+			if (!this._carryTurns.length && !Object.keys(contact).length) return null;
+			return { turns: this._carryTurns.slice(), contact };
+		}
+
+		/** The call ended with the panel open on the conversation: its turns join the transcript there. */
+		_carryCallTurns() {
+			if (!this.panel || !this.panel.isOpen || this.panel.screen !== 'text' || !this.core) return;
+			const turns = this.core.handoffTurns();
+			this._carryTurns = (this._carryTurns || []).concat(turns);
+			// The call's turns stay in the conversation as messages, under dividers that say how it moved (#510).
+			if (!turns.length) return;
+			this.panel.addDivider('talked', this.panel.lastCallSeconds);
+			turns.forEach((t) => this.appendMessage(t.role, t.text));
+			this.panel.addDivider(this._typeAfterCall ? 'typing' : 'ended');
+		}
+
+		/** Forward what the call is doing to the call screen; a no-op off the call screen. */
+		_panelCall(update) {
+			if (this.panel && this.panel.screen === 'call') this.panel.setCall(update);
+		}
+
+		/** The panel was closed or hidden mid-call and the launcher was pressed: show the call again. */
+		_showCall() {
+			if (this.chatPanelOpen) this.panel.show('call');
+			else this._showPanel('call');
+		}
+
+		/** Type during a call: end the call, then open Type (never two live channels). */
+		_panelCallType() {
+			if (this._callActive()) {
+				this._typeAfterCall = true;
+				// Type during a call is a switch, not the call ending: no close sound.
+				this.core.skipNextSound('close');
+				this.core.toggleConversation();
+			} else {
+				this.panel.abortCall();
+				this._panelType();
+			}
+		}
+
+		_panelCallEnd() {
+			if (this._callActive()) this.core.toggleConversation();
+			else this.panel.abortCall();
+		}
+
+		/** The call never got going (mic refused, limit, connection error): the first screen again. */
+		_abortCallScreen() {
+			this._callStarting = null;
+			this._typeAfterCall = false;
+			this.inConversation = false;
+			if (this.panel) this.panel.abortCall();
+		}
+
+		/** Send from the composer; with no live text chat behind it (after a call), start one first, keeping the contact card. */
+		_panelSend() {
+			// No live text chat behind the screen (a call that captured nothing, a chat that ended): start one.
+			if (this.chatInstance && !this.chatInstance.ended) return this.handleSendClick();
+			return this._panelOnce(async () => {
+				await this._startText();
+				this.handleSendClick();
+			});
+		}
+
+		_startText() {
+			this.panel.show('text');
+			return this.openChatPanel();
+		}
+
+		_panelType() {
+			return this._panelOnce(() => this._startText());
+		}
+
+		_panelAsk(question) {
+			return this._panelOnce(async () => {
+				await this._startText();
+				const textarea = this.panelEl.querySelector('.sitestaffr-chat-textarea');
+				if (!textarea || !this.chatInstance || !question) return;
+				// The question goes out through the composer; whatever the visitor had typed there stays theirs.
+				const draft = textarea.value;
+				textarea.value = question;
+				this.handleSendClick();
+				textarea.value = draft;
+				textarea.style.height = 'auto';
+				if (draft) textarea.style.height = Math.min(textarea.scrollHeight, 100) + 'px';
+				this.updateCharCount();
+			});
+		}
+
 		/**
 		 * Links in AI messages open in a new tab, so following one leaves this
 		 * conversation running. Record the click and let the browser do the rest.
@@ -573,6 +846,7 @@
 		}
 
 		async openChatPanel() {
+			this._panelAvailable();
 			// Inactive plan — always show contact form
 			if (sitestaffr_widget_data.entitlement === 'inactive') {
 				this._entitlementInactive = true;
@@ -589,6 +863,13 @@
 			}
 
 			if (this._dailyCapReached || this._entitlementInactive) {
+				if (this.panelConfig) {
+					// Skip the first screen: the contact form replaces the conversation, as it always has.
+					if (!this.chatPanelOpen) this._showPanel('text');
+					this.panel.show('text');
+					this.showContactForm();
+					return;
+				}
 				const panel = this.createChatPanel();
 				this.widget.classList.add('panel-open');
 				void panel.offsetWidth;
@@ -602,14 +883,21 @@
 			}
 
 			const panel = this.createChatPanel();
-			this.widget.classList.add('panel-open');
-			// Force reflow
-			void panel.offsetWidth;
-			this._isOpeningOwnPanel = true;
-			document.dispatchEvent(new CustomEvent('sitestaffr:panel-opening'));
-			this._isOpeningOwnPanel = false;
-			panel.classList.add('is-open');
-			this.chatPanelOpen = true;
+			if (this.panel) {
+				// The new panel is usually open on its first screen already: switch screens, never
+				// re-announce (the announcement closes this widget's own open panel).
+				if (!this.chatPanelOpen) this._showPanel('text');
+				this.panel.show('text');
+			} else {
+				this.widget.classList.add('panel-open');
+				// Force reflow
+				void panel.offsetWidth;
+				this._isOpeningOwnPanel = true;
+				document.dispatchEvent(new CustomEvent('sitestaffr:panel-opening'));
+				this._isOpeningOwnPanel = false;
+				panel.classList.add('is-open');
+				this.chatPanelOpen = true;
+			}
 
 			// Refresh nonces for page-cached environments before creating chat instance
 			if (this.core) {
@@ -618,7 +906,16 @@
 
 			// Initialize chat instance
 			if (!this.chatInstance || this.chatInstance.ended) {
-				this._clearMessages();
+				// What a call captured rides into the text chat that follows it (read before the clear resets it).
+				const carried = this.panel && this._callCardKept ? Object.assign({}, this.panel.contact) : null;
+				// After a switch from talking the transcript is already on screen and stays (#504).
+				const priorTurns = this.panel && this._carryTurns && this._carryTurns.length ? this._carryTurns.slice() : null;
+				if (priorTurns) {
+					this._callCardKept = false;
+					this._streamingBubble = null;
+				} else {
+					this._clearMessages();
+				}
 
 				this.chatInstance = new SiteStaffrTextChat({
 					ajaxUrl: this.config.ajaxUrl,
@@ -629,12 +926,13 @@
 					finalizeNonce: sitestaffr_widget_data.finalize_nonce || '',
 					chatNonce: sitestaffr_widget_data.chat_nonce || '',
 					soundsEnabled: this.soundsEnabled,
+					priorTurns: priorTurns || undefined,
 				}, {
 					onMessage: (role, text) => this.appendMessage(role, text),
 					onTextDelta: (delta) => this.appendStreamDelta(delta),
 					onStreamStart: () => this.showTypingIndicator(),
 					onStreamEnd: () => { this.hideTypingIndicator(); this.finalizeStreamMessage(); },
-					onFieldUpdate: (field, value) => { /* future: show capture card */ },
+					onFieldUpdate: (field, value) => { if (this.panel) this.panel.setContactField(field, value); },
 					onEndSession: (reason) => {
 						if (reason === 'inactivity') {
 							this.appendNotice('This conversation has ended due to inactivity.');
@@ -650,9 +948,20 @@
 				onError: (message) => this.appendNotice(message),
 				});
 
-				// Display greeting instantly (no API call needed)
-				const greeting = sitestaffr_widget_data.chat_greeting || 'Hi! How can I help you today?';
-				this.appendMessage('assistant', greeting);
+				if (carried) {
+					Object.keys(carried).forEach((k) => {
+						if (!carried[k]) return;
+						this.chatInstance.contactMemory[k] = carried[k];
+						// The card was not on screen (the visitor tapped Type before the read-back): the panel still holds them.
+						this.panel.setContactField(k, carried[k], { silent: true });
+					});
+				}
+
+				// Display greeting instantly (no API call needed); a conversation carried over from talking was greeted already.
+				if (!priorTurns) {
+					const greeting = sitestaffr_widget_data.chat_greeting || 'Hi! How can I help you today?';
+					this.appendMessage('assistant', greeting);
+				}
 				this.chatInstance.start();
 			}
 
@@ -667,11 +976,23 @@
 			if (this.chatInstance && !this.chatInstance.ended) {
 				this.chatInstance.endConversation('visitor_close');
 			}
-			if (this.panelEl) {
+			// Closing the panel hangs up, like closing a text chat ends it: no call keeps listening behind a closed panel.
+			if (this.panel && this._callActive()) {
+				this._typeAfterCall = false;
+				this.core.toggleConversation();
+			}
+			if (this.panel) {
+				this.panel.close();
+			} else if (this.panelEl) {
 				this.panelEl.classList.remove('is-open');
 			}
 			this.widget.classList.remove('panel-open');
 			this.chatPanelOpen = false;
+			if (this.panel) {
+				this._callCardKept = false;
+				this._carryTurns = [];
+				if (!this.chatInstance || this.chatInstance.ended) this.panel.resetContact();
+			}
 		}
 
 		toggleChatPanel() {
@@ -704,6 +1025,13 @@
 
 		appendMessage(role, text) {
 			if (!this.panelEl) return;
+			if (role !== 'user' && this.panel) this.panel.noteAgentText(text);
+			// Concierge labels every turn with who is speaking; the shared panel builds that markup.
+			if (this.panel && this.panel.labelsTurns()) {
+				this.panel.addMessage(role, role === 'user' ? text : this._renderMarkdown(text));
+				this.scrollToBottom();
+				return;
+			}
 			const messagesEl = this.panelEl.querySelector('.sitestaffr-chat-messages');
 			const bubble = document.createElement('div');
 			bubble.className = `sitestaffr-chat-message sitestaffr-chat-message--${role === 'user' ? 'visitor' : 'assistant'}`;
@@ -722,6 +1050,9 @@
 			if (!this.panelEl) return;
 			const messagesEl = this.panelEl.querySelector('.sitestaffr-chat-messages');
 
+			if (!this._streamingBubble && this.panel && this.panel.labelsTurns()) {
+				this._streamingBubble = this.panel.addMessage('assistant', '', 'sitestaffr-chat-message--streaming');
+			}
 			if (!this._streamingBubble) {
 				this._streamingBubble = document.createElement('div');
 				this._streamingBubble.className = 'sitestaffr-chat-message sitestaffr-chat-message--assistant sitestaffr-chat-message--streaming';
@@ -735,9 +1066,12 @@
 
 		finalizeStreamMessage() {
 			if (this._streamingBubble) {
-				this._streamingBubble.innerHTML = this._renderMarkdown(this._streamingBubble.textContent);
+				const said = this._streamingBubble.textContent;
+				this._streamingBubble.innerHTML = this._renderMarkdown(said);
 				this._streamingBubble.classList.remove('sitestaffr-chat-message--streaming');
 				this._streamingBubble = null;
+				// A reply that asks the visitor to check what was saved is the read-back: the details card appears with it.
+				if (this.panel) this.panel.noteAgentText(said);
 			}
 		}
 
@@ -987,8 +1321,12 @@
 			if (!messagesEl) return;
 			// Remove all children except typing indicator
 			const typing = messagesEl.querySelector('.sitestaffr-chat-typing');
+			const callCard = this.panel && this._callCardKept ? messagesEl.querySelector('.sitestaffr-panel-contact') : null;
 			messagesEl.innerHTML = '';
 			if (typing) messagesEl.appendChild(typing);
+			if (callCard) messagesEl.insertBefore(callCard, typing || null);
+			else if (this.panel) this.panel.resetContact();
+			this._callCardKept = false;
 			this._streamingBubble = null;
 		}
 
@@ -1010,6 +1348,11 @@
 			this.currentState = state;
 			this.widget.classList.add(`state-${this.currentState}`);
 			this.updateTooltip();
+			if (this.panel) {
+				// A start that failed leaves the core out of the conversation in the error state: back to the first screen.
+				if (state === 'error' && !this._callActive()) this._abortCallScreen();
+				else this._panelCall({ state, query: this.searchQuery || '' });
+			}
 		}
 
 		/**
@@ -1017,10 +1360,13 @@
 		 */
 		handleError(message) {
 			showSiteStaffrGlobalNotice(message, message && message.includes('Too many attempts') ? 10000 : 6000);
+			// An error with no live call behind it (a start that failed): leave the call screen.
+			if (this.panel && !this._callActive()) this._abortCallScreen();
 
 			if (this.tooltip) {
+				// Back to the idle wording the owner set (the Front Desk welcome line), not the stock string.
 				const strings = sitestaffr_widget_data.strings || {};
-				this.tooltip.textContent = strings.idle || 'Click to start conversation';
+				this.tooltip.textContent = this.idleText || strings.idle || 'Click to start conversation';
 			}
 
 			const isRateLimitError = message && message.includes('Too many attempts');
@@ -1041,6 +1387,7 @@
 		 * Handle microphone permission denied — fall back to text or show recovery.
 		 */
 		handleMicDenied() {
+			this._abortCallScreen();
 			if (this.mode === 'both') {
 				// Text is available — switch to it
 				this.mode = 'text';
@@ -1095,6 +1442,12 @@
 		 * Handle minutes exhausted — silently fall back to text chat.
 		 */
 		handleMinutesExhausted() {
+			// Out of voice minutes, or the site's daily voice cap: the call screen never got going, and the
+			// panel stops offering Talk anywhere (a visitor must never end a live text chat for a call that cannot start).
+			if (this.panel) {
+				this._abortCallScreen();
+				this.panel.setCanTalk(false);
+			}
 			this.mode = 'text';
 			this.openChatPanel();
 		}
@@ -1121,17 +1474,32 @@
 		handleConversationEnd(reason) {
 			this.inConversation = false;
 			this.updateTooltip();
+			this._callStarting = null;
+			if (!this.panel) return;
+			// The notepad becomes the contact card; Type during the call opens the conversation behind it.
+			this._callCardKept = this.panel.endCall({ typing: !!this._typeAfterCall });
+			this._carryCallTurns();
+			if (this._mutedEnded) {
+				this._mutedEnded = false;
+				if (this.panel.isOpen) this.appendNotice('We stopped the voice chat after a minute on mute. You can keep going by typing here.');
+			}
+			if (this._typeAfterCall) {
+				this._typeAfterCall = false;
+				this._startText();
+			}
 		}
 
 		showSearchIndicator(query) {
 			var displayQuery = query && query.length > 40 ? query.slice(0, 40) + '...' : query;
 			this.searchQuery = displayQuery || '';
 			this.updateTooltip();
+			this._panelCall({ query: this.searchQuery });
 		}
 
 		hideSearchIndicator() {
 			this.searchQuery = null;
 			this.updateTooltip();
+			this._panelCall({ query: '' });
 		}
 
 		updateTooltip() {
@@ -1191,6 +1559,9 @@
 	 */
 	function initializeWidget() {
 		const widgetElement = document.getElementById('sitestaffr-widget');
+
+		// The owner's live preview (Task 7.3): the panel module draws the picture, and no conversation can start.
+		if (window.parent !== window && window.sitestaffr_widget_data && window.sitestaffr_widget_data.preview && window.sitestaffr_widget_data.preview.on === true) return;
 
 		if (widgetElement) {
 			// Core is needed for voice modes

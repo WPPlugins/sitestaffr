@@ -2,64 +2,28 @@
 /**
  * Usage Manager for minute-based quota management.
  *
- * Handles all minute quota operations including balance tracking,
- * deductions, monthly resets, and blocked call recording.
- *
  * Legacy local billing path (pre-cutover). When SITESTAFFR_BILLING_CUTOVER
  * is enabled, get_minutes_balance() reads from middleware-backed cache instead.
  *
- * - Consumption order: Use included minutes FIRST, then purchased (add-on)
+ * - Consumption order: included minutes first, then purchased (add-on)
  * - 30-second free threshold (calls <30s don't deduct minutes)
- * - When exhausted: Entitlement gate blocks at middleware level
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      1.0.0
+ * - When exhausted: the entitlement gate blocks at middleware level
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
- */
-
-/**
- * Usage Manager class for minute quota management.
- *
- * Implements singleton pattern to ensure single instance across plugin.
- * Provides methods for checking balance, deducting minutes, purchasing minutes,
- * and handling monthly billing cycle resets.
- *
- * @since      1.0.0
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
  */
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin table names are internally derived from $wpdb->prefix and values are sanitized/prepared before query execution.
 class SiteStaffr_Usage_Manager {
 
-    /**
-     * Singleton instance.
-     *
-     * @since    1.0.0
-     * @access   private
-     * @var      SiteStaffr_Usage_Manager    $instance    Singleton instance.
-     */
     private static $instance = null;
 
     /**
      * Free threshold in seconds.
      *
      * Calls shorter than this don't deduct minutes.
-     *
-     * @since    1.0.0
-     * @access   private
-     * @var      int    $free_threshold    Free threshold in seconds.
      */
     private $free_threshold = 30;
 
-    /**
-     * Get singleton instance.
-     *
-     * @since    1.0.0
-     * @return   SiteStaffr_Usage_Manager    Singleton instance.
-     */
     public static function get_instance() {
         if ( self::$instance === null ) {
             self::$instance = new self();
@@ -67,57 +31,24 @@ class SiteStaffr_Usage_Manager {
         return self::$instance;
     }
 
-    /**
-     * Private constructor to prevent direct instantiation.
-     *
-     * @since    1.0.0
-     */
     private function __construct() {
-        // Private constructor for singleton pattern
     }
 
-    /**
-     * Prevent cloning of the instance.
-     *
-     * @since    1.0.0
-     */
     private function __clone() {
-        // Prevent cloning
     }
 
-    /**
-     * Prevent unserialization of the instance.
-     *
-     * @since    1.0.0
-     */
     public function __wakeup() {
         throw new Exception( 'Cannot unserialize singleton' );
     }
 
-    /**
-     * Get the included-minutes quota for the current plan.
-     *
-     * Returns the correct per-plan quota instead of a hardcoded value.
-     * Reads plan name from the middleware billing cache first; falls back to
-     * the sitestaffr_subscription option; defaults to Starter (60) when unknown.
-     *
-     * @since    0.14.44
-     * @return   int    Included minutes quota for the active plan.
-     */
     public static function plan_quota_table() {
         /*
          * THE ONLY COPY. Mirrors config/billing.js `included_seconds` in the middleware,
          * which is the authority, and the pricing published on sitestaffr.com.
          *
-         * ⚠️ On 2026-09-02 this table existed FIVE times in the plugin and four copies
-         * were stale at the pre-repricing starter=60 / pro=700. The repricing of
-         * 2026-08-10 (starter 60 -> 100, pro 700 -> 600) reached the middleware and the
-         * website and only one of the five plugin copies. The visible symptom was the
-         * header banner reading "57 of 700 AI minutes" directly above a tile reading
-         * "117 of 600 minutes" for the same plan on the same screen.
-         *
-         * Every consumer must call this. tests/unit/plan-quota-single-source.test.js
-         * fails if a second copy appears or if these values drift from what is sold.
+         * ⚠️ Stale duplicate copies once showed two different quotas for the same plan on
+         * one screen after a repricing. Every consumer must call this; the
+         * plan-quota-single-source test fails if a second copy appears or values drift.
          */
         return array(
             'trial'    => 30,
@@ -128,10 +59,7 @@ class SiteStaffr_Usage_Manager {
     }
 
     /**
-     * Included voice minutes for a plan.
-     *
-     * @param  string|null $plan Plan key; null resolves the site's active plan.
-     * @return int               Included minutes, defaulting to Starter when unknown.
+     * Included voice minutes for a plan; null resolves the site's active plan, unknown falls back to Starter.
      */
     public static function plan_quota_minutes( $plan = null ) {
         $quotas = self::plan_quota_table();
@@ -144,8 +72,6 @@ class SiteStaffr_Usage_Manager {
 
     /**
      * The site's active plan key, from the middleware billing cache when available.
-     *
-     * @return string Plan key.
      */
     public static function resolve_active_plan() {
         $plan_name = '';
@@ -165,12 +91,8 @@ class SiteStaffr_Usage_Manager {
     }
 
     /**
-     * Get current minutes balance.
+     * Current balance; runs the monthly reset check first.
      *
-     * Returns current balance for both included and purchased minutes.
-     * Automatically checks if monthly reset is needed and performs it.
-     *
-     * @since    1.0.0
      * @return   array    Balance array with keys: included, purchased, total.
      */
     public function get_minutes_balance() {
@@ -182,13 +104,11 @@ class SiteStaffr_Usage_Manager {
             }
         }
 
-        // Check if monthly reset needed (this modifies the balance if needed)
+        // Modifies the balance when a reset is due.
         $this->check_monthly_reset();
 
-        // Get current balance from wp_options
         $balance = get_option( 'sitestaffr_minute_balance', array() );
 
-        // Ensure all required keys exist with defaults
         $balance = wp_parse_args(
             $balance,
             array(
@@ -200,7 +120,6 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // Return formatted balance
         return array(
             'included'  => (int) $balance['included_minutes_remaining'],
             'purchased' => (int) $balance['purchased_minutes_remaining'],
@@ -208,39 +127,20 @@ class SiteStaffr_Usage_Manager {
         );
     }
 
-    /**
-     * Check if minutes are available.
-     *
-     * @since    1.0.0
-     * @param    int    $required_minutes    Number of minutes required (default: 1).
-     * @return   bool                        True if sufficient minutes available, false otherwise.
-     */
     public function has_minutes_available( $required_minutes = 1 ) {
         $balance = $this->get_minutes_balance();
         return $balance['total'] >= $required_minutes;
     }
 
     /**
-     * Deduct minutes from balance based on call duration.
+     * Deduct minutes for a call: under 30 seconds is free, otherwise ROUND(duration / 60)
+     * from included minutes first, then purchased.
      *
-     * Implements business logic:
-     * - Calls < 30 seconds: No deduction
-     * - Calculate billable_minutes: ROUND(duration / 60) — full duration counts
-     * - Deduct from included minutes first
-     * - If included exhausted, deduct from purchased
-     * - Update balance option
-     * - Update deducted_from column in calls table
-     * - Log transaction
-     *
-     * @since    1.0.0
-     * @param    int    $call_id           Call ID from database.
-     * @param    int    $duration_seconds  Call duration in seconds.
      * @return   array|WP_Error            Success array or WP_Error on failure.
      */
     public function deduct_minutes( $call_id, $duration_seconds ) {
         global $wpdb;
 
-        // Validate inputs
         if ( ! is_numeric( $call_id ) || $call_id <= 0 ) {
             return new WP_Error(
                 'invalid_call_id',
@@ -255,7 +155,6 @@ class SiteStaffr_Usage_Manager {
             );
         }
 
-        // If duration < 30 seconds, no deduction
         if ( $duration_seconds < $this->free_threshold ) {
             $calls_table = $wpdb->prefix . 'phoneease_calls';
             $classification_update = $wpdb->update(
@@ -281,19 +180,15 @@ class SiteStaffr_Usage_Manager {
             );
         }
 
-        // Calculate billable minutes: ROUND(duration / 60)
         // Calls >= 30s are billed for the full duration (the threshold only exempts sub-30s calls).
         $billable_seconds = $duration_seconds;
         $billable_minutes = (int) round( $billable_seconds / 60 );
 
-        // Start transaction for atomic operation
         $wpdb->query( 'START TRANSACTION' );
 
         try {
-            // Get current balance (with fresh monthly reset check)
             $balance = get_option( 'sitestaffr_minute_balance', array() );
 
-            // Ensure all required keys exist with defaults
             $balance = wp_parse_args(
                 $balance,
                 array(
@@ -308,7 +203,6 @@ class SiteStaffr_Usage_Manager {
             $included_remaining  = (int) $balance['included_minutes_remaining'];
             $purchased_remaining = (int) $balance['purchased_minutes_remaining'];
 
-            // Check if sufficient balance available
             $total_available = $included_remaining + $purchased_remaining;
             if ( $total_available < $billable_minutes ) {
                 $wpdb->query( 'ROLLBACK' );
@@ -344,18 +238,15 @@ class SiteStaffr_Usage_Manager {
                 $deducted_from = 'included+purchased';
             }
 
-            // Update usage counters
             $balance['total_included_used_this_period'] = (int) $balance['total_included_used_this_period'] + $minutes_from_included;
             $balance['total_purchased_used_lifetime'] = (int) $balance['total_purchased_used_lifetime'] + $minutes_from_purchased;
 
-            // Update balance option
             $update_result = update_option( 'sitestaffr_minute_balance', $balance );
 
             if ( ! $update_result && get_option( 'sitestaffr_minute_balance' ) !== $balance ) {
                 throw new Exception( 'Failed to update minute balance option' );
             }
 
-            // Update calls table with billable_minutes and deducted_from
             $calls_table = $wpdb->prefix . 'phoneease_calls';
 
             $update_call_result = $wpdb->update(
@@ -373,7 +264,6 @@ class SiteStaffr_Usage_Manager {
                 throw new Exception( 'Failed to update call record: ' . $wpdb->last_error );
             }
 
-            // Log transaction in billing_transactions table
             $billing_table = $wpdb->prefix . 'phoneease_billing_transactions';
 
             $transaction_result = $wpdb->insert(
@@ -398,7 +288,6 @@ class SiteStaffr_Usage_Manager {
                 throw new Exception( 'Failed to log billing transaction: ' . $wpdb->last_error );
             }
 
-            // Commit transaction
             $wpdb->query( 'COMMIT' );
 
             SiteStaffr_Logger::legacy( "SiteStaffr Usage Manager: Successfully deducted {$billable_minutes} minutes for call ID {$call_id}" );
@@ -414,7 +303,6 @@ class SiteStaffr_Usage_Manager {
             );
 
         } catch ( Exception $e ) {
-            // Rollback on any error
             $wpdb->query( 'ROLLBACK' );
 
             SiteStaffr_Logger::legacy( 'SiteStaffr Usage Manager: Deduction failed - ' . $e->getMessage() );
@@ -431,13 +319,8 @@ class SiteStaffr_Usage_Manager {
     }
 
     /**
-     * Purchase additional minutes.
+     * Add purchased minutes to the balance ($10 = 100 minutes) and record the transaction.
      *
-     * Adds purchased minutes to balance ($10 = 100 minutes).
-     * Records in billing_transactions table.
-     * Updates minute_balance option.
-     *
-     * @since    1.0.0
      * @param    float     $amount                  Amount paid (e.g., 10.00).
      * @param    string    $stripe_transaction_id   Stripe transaction ID (optional).
      * @return   array|WP_Error                     Success array or WP_Error on failure.
@@ -445,7 +328,6 @@ class SiteStaffr_Usage_Manager {
     public function purchase_minutes( $amount, $stripe_transaction_id = null ) {
         global $wpdb;
 
-        // Validate amount
         if ( ! is_numeric( $amount ) || $amount <= 0 ) {
             return new WP_Error(
                 'invalid_amount',
@@ -465,14 +347,11 @@ class SiteStaffr_Usage_Manager {
 
         SiteStaffr_Logger::legacy( "SiteStaffr Usage Manager: Processing purchase of {$minutes_purchased} minutes for \${$amount}" );
 
-        // Start transaction
         $wpdb->query( 'START TRANSACTION' );
 
         try {
-            // Get current balance
             $balance = get_option( 'sitestaffr_minute_balance', array() );
 
-            // Ensure all required keys exist with defaults
             $balance = wp_parse_args(
                 $balance,
                 array(
@@ -484,17 +363,14 @@ class SiteStaffr_Usage_Manager {
                 )
             );
 
-            // Add to purchased minutes
             $balance['purchased_minutes_remaining'] = (int) $balance['purchased_minutes_remaining'] + $minutes_purchased;
 
-            // Update balance option
             $update_result = update_option( 'sitestaffr_minute_balance', $balance );
 
             if ( ! $update_result && get_option( 'sitestaffr_minute_balance' ) !== $balance ) {
                 throw new Exception( 'Failed to update minute balance option' );
             }
 
-            // Record transaction in billing_transactions table
             $billing_table = $wpdb->prefix . 'phoneease_billing_transactions';
 
             $transaction_result = $wpdb->insert(
@@ -519,7 +395,6 @@ class SiteStaffr_Usage_Manager {
                 throw new Exception( 'Failed to log billing transaction: ' . $wpdb->last_error );
             }
 
-            // Commit transaction
             $wpdb->query( 'COMMIT' );
 
             SiteStaffr_Logger::legacy( "SiteStaffr Usage Manager: Successfully purchased {$minutes_purchased} minutes" );
@@ -535,7 +410,6 @@ class SiteStaffr_Usage_Manager {
             );
 
         } catch ( Exception $e ) {
-            // Rollback on any error
             $wpdb->query( 'ROLLBACK' );
 
             SiteStaffr_Logger::legacy( 'SiteStaffr Usage Manager: Purchase failed - ' . $e->getMessage() );
@@ -552,24 +426,14 @@ class SiteStaffr_Usage_Manager {
     }
 
     /**
-     * Check if monthly reset is needed and perform it.
+     * Reset included minutes to the plan quota when the billing cycle has rolled over.
+     * Never touches purchased minutes.
      *
-     * Called automatically in get_minutes_balance().
-     * Checks if billing cycle has rolled over.
-     * If yes:
-     * - Reset included_minutes_remaining to plan quota (get_plan_included_minutes())
-     * - Update last_reset_date
-     * - Reset total_included_used_this_period to 0
-     * - Log reset in billing_transactions
-     * - DO NOT touch purchased minutes
-     *
-     * @since    1.0.0
      * @return   bool    True if reset occurred, false otherwise.
      */
     public function check_monthly_reset() {
         global $wpdb;
 
-        // Get subscription settings
         $subscription = get_option( 'sitestaffr_subscription', array() );
 
         $subscription = wp_parse_args(
@@ -580,7 +444,6 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // Get current balance
         $balance = get_option( 'sitestaffr_minute_balance', array() );
 
         $balance = wp_parse_args(
@@ -597,40 +460,30 @@ class SiteStaffr_Usage_Manager {
         $last_reset_date = $balance['last_reset_date'];
         $current_date = current_time( 'Y-m-d' );
 
-        // Check if we've passed the next billing date
         if ( $current_date < $subscription['next_billing_date'] ) {
-            // No reset needed
             return false;
         }
 
         SiteStaffr_Logger::legacy( "SiteStaffr Usage Manager: Monthly reset triggered (last reset: {$last_reset_date}, current: {$current_date})" );
 
-        // Start transaction
         $wpdb->query( 'START TRANSACTION' );
 
         try {
             $previous_included_remaining = $balance['included_minutes_remaining'];
             $previous_included_used = $balance['total_included_used_this_period'];
 
-            // Reset included minutes to the plan quota
             $balance['included_minutes_remaining'] = self::get_plan_included_minutes();
-
-            // Update last reset date
             $balance['last_reset_date'] = $current_date;
-
-            // Reset included usage counter for new period
             $balance['total_included_used_this_period'] = 0;
 
-            // DO NOT touch purchased minutes or purchased usage counter
+            // DO NOT touch purchased minutes or the purchased usage counter.
 
-            // Update balance option
             $update_result = update_option( 'sitestaffr_minute_balance', $balance );
 
             if ( ! $update_result && get_option( 'sitestaffr_minute_balance' ) !== $balance ) {
                 throw new Exception( 'Failed to update minute balance option' );
             }
 
-            // Update subscription next billing date (advance by 1 month)
             $subscription['billing_cycle_start'] = $current_date;
             $current_cycle_date                 = date_create_immutable( $current_date, wp_timezone() );
             $subscription['next_billing_date'] = $current_cycle_date instanceof DateTimeImmutable
@@ -643,7 +496,6 @@ class SiteStaffr_Usage_Manager {
                 throw new Exception( 'Failed to update subscription option' );
             }
 
-            // Log reset in billing_transactions table
             $billing_table = $wpdb->prefix . 'phoneease_billing_transactions';
 
             $transaction_result = $wpdb->insert(
@@ -668,7 +520,6 @@ class SiteStaffr_Usage_Manager {
                 throw new Exception( 'Failed to log reset transaction: ' . $wpdb->last_error );
             }
 
-            // Commit transaction
             $wpdb->query( 'COMMIT' );
 
             SiteStaffr_Logger::legacy( "SiteStaffr Usage Manager: Monthly reset completed successfully (next reset: {$subscription['next_billing_date']})" );
@@ -676,7 +527,6 @@ class SiteStaffr_Usage_Manager {
             return true;
 
         } catch ( Exception $e ) {
-            // Rollback on any error
             $wpdb->query( 'ROLLBACK' );
 
             SiteStaffr_Logger::legacy( 'SiteStaffr Usage Manager: Monthly reset failed - ' . $e->getMessage() );
@@ -686,15 +536,9 @@ class SiteStaffr_Usage_Manager {
     }
 
     /**
-     * Record blocked call (when no minutes available).
+     * Record a blocked call (no minutes available) for analytics:
+     * minute_quota_exceeded = 1, call_status = 'blocked-no-minutes', billable_minutes = 0.
      *
-     * CEO DECISION: Record blocked calls in database for analytics.
-     * Creates call record with:
-     * - minute_quota_exceeded = 1
-     * - call_status = 'blocked-no-minutes'
-     * - billable_minutes = 0
-     *
-     * @since    1.0.0
      * @param    string    $phone_number    Caller phone number.
      * @param    string    $session_id      Session identifier (optional).
      * @return   int|WP_Error               Call ID on success, WP_Error on failure.
@@ -702,7 +546,6 @@ class SiteStaffr_Usage_Manager {
     public function record_blocked_call( $phone_number, $session_id = null ) {
         global $wpdb;
 
-        // Validate phone number
         if ( empty( $phone_number ) ) {
             return new WP_Error(
                 'invalid_phone_number',
@@ -712,12 +555,10 @@ class SiteStaffr_Usage_Manager {
 
         $to_number = '';
 
-        // Generate session_id if not provided
         if ( empty( $session_id ) ) {
             $session_id = 'BLOCKED_' . uniqid();
         }
 
-        // Insert blocked call record
         $calls_table = $wpdb->prefix . 'phoneease_calls';
 
         $result = $wpdb->insert(
@@ -761,12 +602,8 @@ class SiteStaffr_Usage_Manager {
     }
 
     /**
-     * Get usage statistics for reporting.
+     * Usage statistics for a date range; defaults to the current billing period.
      *
-     * Returns usage statistics for a given date range.
-     * If no dates provided, returns stats for current billing period.
-     *
-     * @since    1.0.0
      * @param    string    $start_date    Start date (Y-m-d format, optional).
      * @param    string    $end_date      End date (Y-m-d format, optional).
      * @return   array                    Usage statistics array.
@@ -776,7 +613,6 @@ class SiteStaffr_Usage_Manager {
 
         $calls_table = $wpdb->prefix . 'phoneease_calls';
 
-        // If no date range provided, use current billing period
         if ( empty( $start_date ) || empty( $end_date ) ) {
             $balance = get_option( 'sitestaffr_minute_balance', array() );
             $start_date = isset( $balance['last_reset_date'] ) ? $balance['last_reset_date'] : current_time( 'Y-m-d' );
@@ -806,7 +642,6 @@ class SiteStaffr_Usage_Manager {
          */
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-        // Get total calls in period (excluding test calls and blocked calls).
         $total_calls = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$calls_table}
@@ -817,7 +652,6 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // Get blocked calls in period (excluding test calls).
         $blocked_calls = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$calls_table}
@@ -828,7 +662,6 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // Get billable calls in period.
         $billable_calls = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$calls_table}
@@ -854,7 +687,6 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // Get included minutes used (deducted_from = 'included')
         $included_used = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}
@@ -866,7 +698,6 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // Get purchased minutes used (deducted_from contains 'purchased')
         $purchased_used = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}
@@ -879,8 +710,7 @@ class SiteStaffr_Usage_Manager {
             )
         );
 
-        // For 'included+purchased' calls, we need to subtract the included portion
-        // This is a simplification - in production you'd want to track this more precisely
+        // Simplification: the included portion of mixed calls is not tracked separately.
         $mixed_calls_total = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COALESCE(SUM({$effective_minutes_expr}), 0) FROM {$calls_table}

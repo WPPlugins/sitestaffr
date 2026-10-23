@@ -1,9 +1,6 @@
 <?php
 /**
  * Billing actions and middleware integration helpers for SiteStaffr admin.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/admin
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -13,13 +10,7 @@ if ( ! defined( 'WPINC' ) ) {
 trait SiteStaffr_Admin_Billing_Trait {
 
     /**
-     * Handle explicit admin-requested billing cache refresh.
-     *
-     * Uses a nonce-protected admin-post action so cache refresh is on-demand
-     * instead of forced on every render path request.
-     *
-     * @since 0.14.256
-     * @return void
+     * Handle explicit admin-requested billing cache refresh (on demand, not on every render).
      */
     public function handle_refresh_billing_cache_action() {
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -58,12 +49,7 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * Handle Usage page billing checkout requests.
-     *
-     * Creates a Stripe Checkout session via middleware and redirects admin to Stripe.
-     *
-     * @since 0.14.12
-     * @return void
+     * Create a Stripe Checkout session via middleware and redirect the admin to Stripe.
      */
     public function handle_billing_checkout_action() {
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -112,7 +98,7 @@ trait SiteStaffr_Admin_Billing_Trait {
             }
             $payload['addon_type'] = $addon_type;
 
-            // Optional quantity (1–10). Defaults to 1 when not supplied or out of range.
+            // Optional quantity, clamped to 1-10.
             $quantity = isset( $_POST['quantity'] ) ? absint( wp_unslash( $_POST['quantity'] ) ) : 1;
             $quantity = max( 1, min( 10, $quantity ) );
             if ( $quantity > 1 ) {
@@ -143,12 +129,7 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * Handle Usage page billing portal requests.
-     *
-     * Creates a Stripe Customer Portal session via middleware and redirects admin.
-     *
-     * @since 0.14.12
-     * @return void
+     * Create a Stripe Customer Portal session via middleware and redirect the admin.
      */
     public function handle_billing_portal_action() {
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -195,12 +176,8 @@ trait SiteStaffr_Admin_Billing_Trait {
     /**
      * Handle cancel-downgrade form submission.
      *
-     * Proxies to middleware `POST /api/billing/cancel-downgrade` which reverts
-     * the Stripe subscription price and clears `scheduled_downgrade_plan` in
-     * Firestore. Redirects back to Usage & Billing page.
-     *
-     * @since 0.14.257
-     * @return void
+     * Middleware `POST /api/billing/cancel-downgrade` reverts the Stripe subscription price
+     * and clears `scheduled_downgrade_plan` in Firestore.
      */
     public function handle_cancel_downgrade_action() {
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -230,7 +207,6 @@ trait SiteStaffr_Admin_Billing_Trait {
             exit;
         }
 
-        // Force-refresh billing cache so the page shows updated state
         if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
             SiteStaffr_Billing_State::maybe_refresh_cache( true );
         }
@@ -240,9 +216,8 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * Build Usage page redirect URL for billing actions.
+     * Build the nonce-signed Usage page redirect URL for billing actions.
      *
-     * @since 0.14.12
      * @param array $query_args Optional query args.
      * @return string
      */
@@ -256,12 +231,7 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * AJAX handler: create a Stripe hosted Checkout session for the Setup Wizard.
-     *
-     * Expected POST fields: nonce, plan_name.
-     *
-     * @since 0.14.195
-     * @return void Sends JSON response and exits.
+     * AJAX: create a Stripe hosted Checkout session for the Setup Wizard.
      */
     public function ajax_create_wizard_checkout() {
         $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
@@ -317,16 +287,7 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * AJAX handler: fetch a proration preview for a plan upgrade.
-     *
-     * Proxies to middleware `POST /api/billing/preview-upgrade` and returns the
-     * preview data (proration amount, next renewal figures, minutes delta) as a
-     * JSON success payload for the frontend upgrade modal.
-     *
-     * Expected POST fields: nonce, plan_name (starter|business|pro).
-     *
-     * @since 0.14.89
-     * @return void Sends JSON response and exits.
+     * AJAX: fetch a proration preview for a plan upgrade via middleware `POST /api/billing/preview-upgrade`.
      */
     public function ajax_preview_upgrade() {
         $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
@@ -369,22 +330,15 @@ trait SiteStaffr_Admin_Billing_Trait {
             return;
         }
 
-        // Strip the outer success wrapper — pass only the data object to the frontend.
         $preview = isset( $result['data'] ) ? $result['data'] : $result;
         wp_send_json_success( $preview );
     }
 
     /**
-     * AJAX handler: initiate upgrade via Stripe Checkout session.
+     * AJAX: start an upgrade via a new Stripe Checkout session for the target plan.
      *
-     * Creates a new Stripe Checkout session for the target plan. The middleware
-     * calculates prorated credit and applies it to the customer balance. On
-     * checkout completion, the webhook cancels the old subscription.
-     *
-     * Expected POST fields: nonce, plan_name (starter|business|pro).
-     *
-     * @since 0.14.248
-     * @return void Sends JSON response and exits.
+     * Middleware applies the prorated credit to the customer balance; on checkout
+     * completion the webhook cancels the old subscription.
      */
     public function ajax_execute_upgrade() {
         $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
@@ -449,16 +403,9 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * AJAX handler: execute an instant subscription downgrade.
+     * AJAX: instant downgrade via middleware `POST /api/billing/downgrade-subscription`.
      *
-     * Proxies to middleware `POST /api/billing/downgrade-subscription`. The plan
-     * changes immediately via Stripe API with no proration. Customer keeps current
-     * included minutes until the next renewal.
-     *
-     * Expected POST fields: nonce, plan_name (starter|business|pro).
-     *
-     * @since 0.14.248
-     * @return void Sends JSON response and exits.
+     * No proration; the customer keeps current included minutes until renewal.
      */
     public function ajax_execute_downgrade() {
         $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
@@ -505,9 +452,8 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * Post a signed billing request to middleware.
+     * Post an HMAC-signed billing request to middleware.
      *
-     * @since 0.14.12
      * @param string $path    Endpoint path.
      * @param array  $payload Request payload.
      * @return array|WP_Error
@@ -582,11 +528,8 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * Redirect to Stripe-hosted billing URL with host validation.
+     * Redirect to a Stripe-hosted billing URL via wp_safe_redirect with a per-request host allowlist.
      *
-     * Uses wp_safe_redirect with an explicit per-request host allowlist.
-     *
-     * @since 0.14.14
      * @param string $url Destination URL from middleware.
      * @return void
      */
@@ -595,7 +538,6 @@ trait SiteStaffr_Admin_Billing_Trait {
         $host      = wp_parse_url( $clean_url, PHP_URL_HOST );
         $host      = is_string( $host ) ? strtolower( $host ) : '';
 
-        // Allow Stripe-hosted checkout/portal links only.
         if ( ! empty( $host ) && preg_match( '/(^|\\.)stripe\\.com$/', $host ) ) {
             $allow_stripe_host = static function( $allowed_hosts ) use ( $host ) {
                 if ( ! is_array( $allowed_hosts ) ) {
@@ -625,9 +567,8 @@ trait SiteStaffr_Admin_Billing_Trait {
     }
 
     /**
-     * Resolve API secret used for middleware HMAC signing.
+     * Resolve the API secret used for middleware HMAC signing.
      *
-     * @since 0.14.12
      * @return string
      */
     private function get_billing_api_secret() {

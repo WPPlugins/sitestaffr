@@ -1,19 +1,12 @@
 <?php
 /**
- * Blog Review & Publish — no-login route to review, edit, and publish a Blog
- * Agent draft from an emailed scoped magic link.
+ * No-login route to review, edit, and publish a Blog Agent draft from an emailed
+ * scoped magic link.
  *
- * This surface MUTATES data (it edits, publishes, and trashes a post), so it
- * layers a one-time CSRF token and per-IP rate limiting on top of the scoped,
- * expiring HMAC link. Possession of the emailed link IS the authorization —
- * there is no logged-in user, so WordPress capability checks are intentionally
- * bypassed, exactly as the leads page trusts its bearer token. The action is
- * scoped to a single Blog Agent post and to save/publish/trash only; discard is
- * a reversible trash, never a hard delete.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.28.0
+ * Possession of the link is the authorization (no logged-in user, so capability
+ * checks are bypassed on purpose). It mutates data, so it adds a one-time CSRF
+ * token and per-IP rate limiting. Scoped to one Blog Agent post; discard is a
+ * reversible trash, never a hard delete.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -28,9 +21,9 @@ class SiteStaffr_Blog_Review {
 	const RL_WINDOW = 600; // 10 minutes.
 
 	/**
-	 * Whether a post id belongs to a Blog Agent post (only those are reviewable).
+	 * Whether a post is a Blog Agent post (only those are reviewable).
 	 *
-	 * @param int $post_id WordPress post ID.
+	 * @param int $post_id Post ID.
 	 * @return bool
 	 */
 	public static function is_blog_agent_post( $post_id ) {
@@ -43,7 +36,7 @@ class SiteStaffr_Blog_Review {
 	/**
 	 * Mint a one-time CSRF token bound to this post (1 hour TTL).
 	 *
-	 * @param int $post_id WordPress post ID.
+	 * @param int $post_id Post ID.
 	 * @return string
 	 */
 	public static function mint_csrf( $post_id ) {
@@ -72,11 +65,6 @@ class SiteStaffr_Blog_Review {
 		return $ok;
 	}
 
-	/**
-	 * MD5 of the requester IP (for keying the rate-limit transient).
-	 *
-	 * @return string
-	 */
 	private static function ip_hash() {
 		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '0';
 		return md5( $ip );
@@ -98,7 +86,6 @@ class SiteStaffr_Blog_Review {
 	 * Record a failed verification for this IP.
 	 *
 	 * @param string|null $ip_hash Optional precomputed IP hash (tests).
-	 * @return void
 	 */
 	public static function note_failure( $ip_hash = null ) {
 		$ip_hash = $ip_hash ? $ip_hash : self::ip_hash();
@@ -109,14 +96,11 @@ class SiteStaffr_Blog_Review {
 
 	/**
 	 * template_redirect entry point. Renders the edit page (GET) or handles a
-	 * save/publish/discard write (POST), then exits.
-	 *
-	 * @return void
+	 * write (POST), then exits.
 	 */
 	public static function maybe_render_review() {
-		// No logged-in user on this public surface, so a WP nonce is unavailable —
-		// the scoped HMAC signature plus a one-time CSRF token are the anti-tampering
-		// controls (signature verified below, CSRF in handle_write()).
+		// No logged-in user, so no WP nonce: the scoped HMAC signature (below) plus
+		// the one-time CSRF token (handle_write()) are the anti-tampering controls.
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		if ( ! isset( $_GET[ self::QUERY_KEY ] ) || ! isset( $_GET['exp'] ) || ! isset( $_GET['sig'] ) ) {
 			return;
@@ -161,7 +145,7 @@ class SiteStaffr_Blog_Review {
 		$notice = '';
 		if ( 'POST' === $method ) {
 			$notice = self::handle_write( $post_id );
-			$post   = get_post( $post_id ); // Refresh after the write.
+			$post   = get_post( $post_id );
 		}
 
 		self::render_page( $post, $exp, $notice );
@@ -169,14 +153,10 @@ class SiteStaffr_Blog_Review {
 	}
 
 	/**
-	 * Apply a save/publish/discard action.
-	 *
-	 * @param int $post_id WordPress post ID.
 	 * @return string Status key: 'saved'|'published'|'discarded'|'error'|'csrf'|''.
 	 */
 	private static function handle_write( $post_id ) {
-		// One-time CSRF token (verified below) stands in for the WP nonce that a
-		// logged-out request cannot carry.
+		// The one-time CSRF token stands in for the WP nonce a logged-out request cannot carry.
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		$action = isset( $_POST['review_action'] ) ? sanitize_key( wp_unslash( $_POST['review_action'] ) ) : '';
 		$csrf   = isset( $_POST['csrf'] ) ? sanitize_text_field( wp_unslash( $_POST['csrf'] ) ) : '';
@@ -209,8 +189,7 @@ class SiteStaffr_Blog_Review {
 				$update['post_title'] = $title;
 			}
 			if ( '' !== $body ) {
-				// The editor never shows the JSON-LD schema block (stripped for
-				// display); re-append the existing one so saving here can't drop it.
+				// The editor never shows the JSON-LD schema block; re-append it so saving can't drop it.
 				$update['post_content'] = $body . self::extract_schema_block( get_post_field( 'post_content', $post_id ) );
 			}
 			if ( 'publish' === $action ) {
@@ -223,8 +202,7 @@ class SiteStaffr_Blog_Review {
 				return 'error';
 			}
 
-			// Optional featured-image replacement. Non-fatal: a bad upload is logged
-			// but the text edits still save/publish.
+			// Non-fatal: a bad upload is logged but the text edits still save.
 			if ( ! empty( $_FILES['featured_image']['name'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
 				$img = self::handle_featured_image_upload( $post_id );
 				if ( is_wp_error( $img ) ) {
@@ -232,7 +210,6 @@ class SiteStaffr_Blog_Review {
 				}
 			}
 
-			// SEO meta title + description via the shared Blog Manager resolvers.
 			if ( '' !== $meta_title ) {
 				SiteStaffr_Blog_Manager::set_seo_meta_title( $post_id, $meta_title );
 			}
@@ -250,19 +227,15 @@ class SiteStaffr_Blog_Review {
 	/**
 	 * Return the trailing JSON-LD schema block from post content, or ''.
 	 *
-	 * Blog Agent appends the schema to post_content (for sites without an SEO
-	 * plugin). On the live post it is a hidden `<script type="application/ld+json">`
-	 * that renders nothing, but wp_kses_post() strips the `<script>` wrapper and
-	 * would leave the raw JSON visible in the review surface — so we pull it out
-	 * for display and re-attach it on save.
+	 * Blog Agent appends the schema to post_content. wp_kses_post() strips the
+	 * `<script>` wrapper and would leave raw JSON visible in the review page, so it
+	 * is pulled out for display and re-attached on save.
 	 *
-	 * Matching is deliberately tolerant because the stored form varies:
-	 *   1. A `<script type="application/ld+json">…</script>` block, with the type
-	 *      attribute in any quoting/position and alongside other attributes.
-	 *   2. A bare trailing JSON-LD array/object (`[{"@context":…}]` / `{"@context":…}`)
-	 *      — what remains when the `<script>` wrapper was stripped by wp_kses_post()
-	 *      at save time on a site whose writer lacked `unfiltered_html`.
-	 * A strict exact-string regex missed both real variants and let raw schema leak.
+	 * Matching is tolerant because the stored form varies:
+	 *   1. A `<script type="application/ld+json">…</script>` block, any attribute
+	 *      quoting/order.
+	 *   2. A bare trailing JSON-LD array/object, left when wp_kses_post() stripped
+	 *      the wrapper at save time (writer lacked `unfiltered_html`).
 	 *
 	 * @param string $content Post content.
 	 * @return string The schema block (with its leading whitespace) or ''.
@@ -270,15 +243,13 @@ class SiteStaffr_Blog_Review {
 	public static function extract_schema_block( $content ) {
 		$content = (string) $content;
 
-		// 1. Wrapped <script type="application/ld+json"> … </script> (tolerant of
-		//    attribute order, quoting, and surrounding whitespace).
+		// 1. Wrapped script block.
 		if ( preg_match( '#\s*<script\b[^>]*\btype\s*=\s*["\']?application/ld\+json["\']?[^>]*>.*?</script\s*>#is', $content, $m ) ) {
 			return $m[0];
 		}
 
-		// 2. Bare trailing JSON-LD (wrapper stripped). Anchored to the end of the
-		//    content and confined to a tag-free run ([^<]) so body text containing
-		//    braces can never be mistaken for the schema block.
+		// 2. Bare trailing JSON-LD. Anchored to the end and confined to a tag-free
+		//    run ([^<]) so body text with braces is never mistaken for it.
 		if ( preg_match( '#\s*[\[{][^<]*?"@context"[^<]*?[\]}]\s*$#is', $content, $m ) ) {
 			return $m[0];
 		}
@@ -287,13 +258,10 @@ class SiteStaffr_Blog_Review {
 	}
 
 	/**
-	 * Validate and sideload an uploaded featured image, then set it as the post
-	 * thumbnail. Image-only (extension + MIME), size-capped, and run through
-	 * WordPress's media handler — the upload is authenticated by the scoped link
-	 * plus the one-time CSRF token already verified in handle_write().
+	 * Validate and sideload an uploaded image as the thumbnail. Authenticated by the
+	 * scoped link plus the CSRF token verified in handle_write().
 	 *
-	 * @param int $post_id WordPress post ID.
-	 * @return int|WP_Error Attachment ID on success, WP_Error on failure.
+	 * @return int|WP_Error Attachment ID on success.
 	 */
 	private static function handle_featured_image_upload( $post_id ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- CSRF token already verified by the caller.
@@ -303,12 +271,10 @@ class SiteStaffr_Blog_Review {
 			return new WP_Error( 'no_file', 'No image uploaded.' );
 		}
 
-		// Size cap (8 MB).
 		if ( (int) $file['size'] > 8 * MB_IN_BYTES ) {
 			return new WP_Error( 'too_large', 'Image is too large (max 8 MB).' );
 		}
 
-		// Image-only by extension + resolved MIME.
 		$check   = wp_check_filetype( sanitize_file_name( $file['name'] ) );
 		$ext     = $check['ext'] ? strtolower( $check['ext'] ) : '';
 		$allowed = array( 'jpg', 'jpeg', 'png', 'gif', 'webp' );
@@ -340,12 +306,7 @@ class SiteStaffr_Blog_Review {
 	}
 
 	/**
-	 * Render the branded no-login edit page.
-	 *
-	 * @param WP_Post $post   Post being reviewed.
-	 * @param int     $exp    Expiry from the current link (re-used to re-sign the form action).
-	 * @param string  $notice Status key from a prior write, if any.
-	 * @return void
+	 * @param int $exp Expiry from the current link, re-used to re-sign the form action.
 	 */
 	private static function render_page( $post, $exp, $notice ) {
 		nocache_headers();
@@ -362,15 +323,13 @@ class SiteStaffr_Blog_Review {
 		$meta_title  = SiteStaffr_Blog_Manager::get_seo_meta_title( $post->ID );
 		$meta_desc   = SiteStaffr_Blog_Manager::get_seo_meta_description( $post->ID );
 
-		// Body for display/editing WITHOUT the JSON-LD schema block (which would
-		// otherwise show as raw JSON once wp_kses_post strips its <script> wrapper).
+		// Body without the JSON-LD block, which would show as raw JSON once wp_kses_post strips its wrapper.
 		$schema_block = self::extract_schema_block( $post->post_content );
 		$body_html    = '' !== $schema_block
 			? str_replace( $schema_block, '', $post->post_content )
 			: $post->post_content;
 
-		// Re-sign a fresh form action so the page can also be bookmarked and so the
-		// POST round-trips the same scope/expiry that was just verified.
+		// Re-sign the form action so the POST round-trips the verified scope and expiry.
 		$form_action = SiteStaffr_Magic_Link::generate_scoped_url( self::SCOPE, $post->ID, self::QUERY_KEY, max( 60, $exp - time() ) );
 
 		wp_enqueue_style(
@@ -386,10 +345,9 @@ class SiteStaffr_Blog_Review {
 			SITESTAFFR_VERSION
 		);
 
-		// Load WordPress's bundled editor (TinyMCE/Quicktags) so wp.editor.initialize()
-		// can mount the Classic editor on the body field. Enqueued here, before the
-		// template prints wp_footer(), where the editor's footer scripts are emitted.
-		// The body field degrades to a plain textarea if these fail to load.
+		// Enqueue the bundled editor so wp.editor.initialize() can mount on the body
+		// field. Must happen before the template prints wp_footer(), which emits the
+		// editor's footer scripts. The field degrades to a plain textarea.
 		if ( in_array( $post_status, array( 'draft', 'pending' ), true ) ) {
 			wp_enqueue_editor();
 		}

@@ -1,11 +1,6 @@
 <?php
 /**
- * Chunk source attribution helpers.
- *
- * sitestaffr_sanitize_source_chunks(): validate/cap an attribution array for storage.
- * sitestaffr_render_source_chunks(): render a collapsed <details> disclosure for display.
- *
- * @package SiteStaffr
+ * Chunk source attribution helpers: sanitize for storage, render a collapsed Source disclosure.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -24,8 +19,7 @@ if ( ! defined( 'SITESTAFFR_SOURCE_CHUNKS_MAX' ) ) {
 if ( ! defined( 'SITESTAFFR_SOURCE_CHUNK_CONTENT_MAX' ) ) {
     define( 'SITESTAFFR_SOURCE_CHUNK_CONTENT_MAX', 8000 );
 }
-// Display-only "match" band thresholds (raw cosine on ~400-token chunks runs small;
-// a banded label is friendlier than a scary 0.30). Tunable.
+// Display-only match bands: raw cosine on ~400-token chunks runs small. Tunable.
 if ( ! defined( 'SITESTAFFR_SOURCE_MATCH_HIGH' ) ) {
     define( 'SITESTAFFR_SOURCE_MATCH_HIGH', 0.35 );
 }
@@ -34,7 +28,7 @@ if ( ! defined( 'SITESTAFFR_SOURCE_MATCH_MED' ) ) {
 }
 
 /**
- * Validate and cap an attribution array; return a JSON string for storage, or null.
+ * Validate and cap an attribution array for storage.
  *
  * @param mixed $raw Decoded array of chunk objects (from the saved transcript turn).
  * @return string|null JSON string, or null when there is nothing valid to store.
@@ -75,7 +69,7 @@ function sitestaffr_sanitize_source_chunks( $raw ) {
 }
 
 /**
- * JSON encode that works under CLI self-test (no WP) and inside WP.
+ * JSON encode that also works under the CLI self-test (no WP).
  *
  * @param mixed $data
  * @return string
@@ -88,8 +82,6 @@ function sitestaffr_source_chunks_json_encode( $data ) {
 }
 
 /**
- * Map a raw relevance score to a friendly "match" band for display.
- *
  * @param float|null $score
  * @return string|null 'high' | 'medium' | 'low', or null when no score.
  */
@@ -108,28 +100,24 @@ function sitestaffr_source_match_band( $score ) {
 }
 
 /**
- * Build a "scroll-to-text-fragment" deep link to the exact spot on the source
- * page (https://example.com/page/#:~:text=<snippet>). Modern browsers scroll to
- * and highlight the matched text; older ones land at the top of the page.
- *
- * Returns '' when no distinctive link can be built (caller falls back).
+ * Build a scroll-to-text-fragment deep link (url#:~:text=<snippet>) to the matched spot on the
+ * source page. Older browsers land at the top of the page.
  *
  * @param string $permalink Source page URL.
  * @param string $content   Chunk content to derive the snippet from.
- * @return string Deep link URL, or '' to decline.
+ * @return string Deep link URL, or '' when no distinctive link can be built (caller falls back).
  */
 function sitestaffr_source_text_fragment_url( $permalink, $content ) {
     $permalink = (string) $permalink;
     if ( $permalink === '' ) {
         return '';
     }
-    // Collapse whitespace and drop a leading markdown-ish heading marker.
     $text = trim( preg_replace( '/\s+/', ' ', (string) $content ) );
     $text = preg_replace( '/^#+\s*/', '', $text );
     if ( $text === '' ) {
         return '';
     }
-    // Take the first ~8 words / ~60 chars on a word boundary as a distinctive anchor.
+    // Anchor on the first ~8 words / ~60 chars, cut at a word boundary.
     $snippet = $text;
     if ( strlen( $snippet ) > 60 ) {
         $snippet = substr( $snippet, 0, 60 );
@@ -146,8 +134,7 @@ function sitestaffr_source_text_fragment_url( $permalink, $content ) {
     if ( strlen( $snippet ) < 12 ) {
         return '';
     }
-    // Text Fragments percent-encode the directive value; '-' is reserved as the
-    // range separator, so encode it too.
+    // '-' is the text-fragment range separator, so encode it too.
     $encoded = str_replace( '-', '%2D', rawurlencode( $snippet ) );
     return $permalink . '#:~:text=' . $encoded;
 }
@@ -155,10 +142,8 @@ function sitestaffr_source_text_fragment_url( $permalink, $content ) {
 /**
  * Render a collapsed <details> "Source" disclosure for an AI message.
  *
- * Shows only the single highest-relevance retrieved chunk (the most likely
- * source of the answer). See the design doc / wiki for why we don't show all
- * retrieved chunks: the middleware feeds every retrieved chunk to the model and
- * does not track which one(s) it actually used.
+ * Shows only the highest-relevance chunk: the middleware feeds every retrieved chunk to the
+ * model and does not track which one(s) it actually used.
  *
  * @param string|null $json The stored source_chunks JSON, or null.
  * @return string HTML (empty string when there is nothing to show).
@@ -172,8 +157,7 @@ function sitestaffr_render_source_chunks( $json ) {
         return '';
     }
 
-    // Pick the top chunk by relevance. The stored array is already sorted
-    // descending, but choose defensively in case an older row is unsorted.
+    // Stored array is sorted descending; pick defensively for older unsorted rows.
     $top = $chunks[0];
     foreach ( $chunks as $chunk ) {
         if ( ! is_array( $chunk ) ) {

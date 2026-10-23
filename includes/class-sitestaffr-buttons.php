@@ -2,14 +2,10 @@
 /**
  * Named button records — styling and instructions per button.
  *
- * A button is one record whose key doubles as the `persona` value that already travels from
- * the shortcode to the middleware. The key is therefore bounded by the conversations table's
- * `persona VARCHAR(50)` column, and is validated at creation rather than truncated at insert:
- * truncating would let `agency-inquiries-...-north` and `...-south` collide at 50 characters
- * and silently merge two buttons' analytics.
- *
- * @package SiteStaffr
- * @since   1.46.0
+ * A button's key doubles as the `persona` value that travels from the shortcode to the
+ * middleware, so it is bounded by `conversations.persona VARCHAR(50)` and validated at
+ * creation rather than truncated at insert: truncating would let two long keys collide at
+ * 50 characters and silently merge two buttons' analytics.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -18,45 +14,29 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SiteStaffr_Buttons {
 
-	/**
-	 * Option holding every stored button record.
-	 */
 	const OPTION = 'sitestaffr_buttons';
 
-	/**
-	 * The reserved key every preset-less shortcode resolves to.
-	 */
+	/** The reserved key every preset-less shortcode resolves to. */
 	const DEFAULT_KEY = 'default';
 
-	/**
-	 * Max key length — the width of `conversations.persona`.
-	 *
-	 * @see SiteStaffr_Database, calls table, `persona VARCHAR(50)`.
-	 */
+	/** Width of `conversations.persona`. */
 	const MAX_KEY_LENGTH = 50;
 
-	/**
-	 * Max characters across all of a button's instructions, once composed.
-	 *
-	 * Capped because an unbounded section crowds out the base rules it extends.
-	 */
+	/** Max characters across a button's composed instructions: an unbounded section crowds out the base rules it extends. */
 	const MAX_INSTRUCTIONS = 8000;
 
 	/**
-	 * Max characters in ONE instruction.
-	 *
-	 * 2000 rather than the business profile's 200: the onboarding prompt this feature replaced
-	 * is ~1500 characters and has to fit in ONE entry. Do not split longer text across entries;
-	 * the seams land where the author did not choose and read as text being eaten.
+	 * Max characters in ONE instruction. 2000 rather than the business profile's 200: the
+	 * onboarding prompt this feature replaced is ~1500 characters and has to fit in one
+	 * entry. Do not split longer text across entries; the seams read as text being eaten.
 	 */
 	const MAX_INSTRUCTION = 2000;
 
 	/**
-	 * Persona values that predate button records and must keep working.
-	 *
-	 * `informational` no longer changes the prompt (middleware `builder.js`), but sites still
-	 * pass it and it is still written to the conversations table. Falling through to `default`
-	 * would rewrite the persona column and break their existing analytics.
+	 * Persona values that predate button records and must keep working. `informational`
+	 * no longer changes the prompt (middleware `builder.js`), but sites still pass it and it
+	 * is still written to the conversations table; falling through to `default` would
+	 * rewrite the persona column and break their analytics.
 	 */
 	const LEGACY_KEYS = array( 'informational' );
 
@@ -75,15 +55,12 @@ class SiteStaffr_Buttons {
 	/**
 	 * Complete an opening line with the form's first question: "<opening> To start, <question>".
 	 *
-	 * One place builds this, for the automatic greeting and for an owner's own intro that asks
-	 * nothing, so the form, the button and the admin preview cannot word it three ways.
+	 * One place builds this, so the form, the button and the admin preview cannot word it
+	 * three ways. An intro that already ends in a question is the owner's own ask and is
+	 * returned untouched.
 	 *
-	 * An intro that already ends in a question is the owner's own ask and is returned untouched.
-	 *
-	 * @since 1.54.2
 	 * @param string $opening  Opening words (the default opener or the owner's intro).
 	 * @param string $question The first field's question; '' when its type cannot phrase one.
-	 * @return string
 	 */
 	public static function lead_into_first_question( $opening, $question ) {
 		$opening  = trim( (string) $opening );
@@ -106,76 +83,63 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * The presentation attributes a preset carries.
+	 * The presentation attributes a preset carries, as attribute => array( settings key,
+	 * fallback, type ).
 	 *
 	 * Must mirror the shortcode's own defaults in `class-sitestaffr-button-widget.php` exactly
 	 * (settings key, fallback, on/off coercion), so a preset-less shortcode renders
-	 * byte-identically after upgrade.
-	 *
-	 * Shape: attribute => array( settings key, fallback, type ).
-	 *
-	 * @return array
+	 * byte-identically.
 	 */
 	public static function style_fields() {
 		return array(
-			// Text.
 			'text'             => array( 'button_text', 'Contact Us', 'str' ),
 			'font_size'        => array( 'button_font_size', '16px', 'str' ),
 			'font_weight'      => array( 'button_font_weight', '600', 'str' ),
 			'text_color'       => array( 'button_text_color', '#ffffff', 'str' ),
 			'text_transform'   => array( 'button_text_transform', 'none', 'str' ),
 
-			// Background. `fill` off is a border-only button: Outline turns it off once (#367).
-			'fill'             => array( 'button_fill', 'on', 'bool' ),
+			// `fill` off is a border-only button (Outline).
+			'fill'            => array( 'button_fill', 'on', 'bool' ),
 			'background_color' => array( 'button_background_color', '#1FB6CC', 'str' ),
 			'hover_background' => array( 'button_hover_background', '#17A2B8', 'str' ),
 			'gradient'         => array( 'button_gradient', 'on', 'bool' ),
 			'gradient_end'     => array( 'button_gradient_end', '#10b981', 'str' ),
 
-			// Border.
-			//
-			// `border_radius` is 'computed': a shorthand assembled from four sub-settings, not a
-			// single lookup. Default leaves it empty so the shortcode's
-			// get_button_border_radius_default() still produces it (keeps the radius
-			// byte-identical). A named preset stores a concrete value and overrides it.
-			'border_radius'    => array( '', '', 'computed' ),
+			// `border_radius` is 'computed': a shorthand assembled from four sub-settings. Default
+			// leaves it empty so the shortcode's get_button_border_radius_default() still produces
+			// it; a named preset stores a concrete value and overrides it.
+			'border_radius'   => array( '', '', 'computed' ),
 			'border_width'     => array( 'button_border_width', '0', 'str' ),
 			'border_color'     => array( 'button_border_color', '#1FB6CC', 'str' ),
 			'border_style'     => array( 'button_border_style', 'solid', 'str' ),
 
-			// Shadow.
-			'box_shadow'       => array( 'button_box_shadow', 'on', 'bool' ),
+			'box_shadow'      => array( 'button_box_shadow', 'on', 'bool' ),
 			'shadow_color'     => array( 'button_shadow_color', 'rgba(0,0,0,0.2)', 'str' ),
 			'shadow_blur'      => array( 'button_shadow_blur', '10px', 'str' ),
 			'shadow_offset'    => array( 'button_shadow_offset', '4px', 'str' ),
 
-			// Size.
-			'padding_x'        => array( 'button_padding_x', '24px', 'str' ),
+			'padding_x'       => array( 'button_padding_x', '24px', 'str' ),
 			'padding_y'        => array( 'button_padding_y', '12px', 'str' ),
 			'full_width'       => array( 'button_full_width', 'off', 'bool' ),
 
-			// Icon.
-			'icon'             => array( 'button_icon', 'sitestaffr', 'str' ),
+			'icon'            => array( 'button_icon', 'sitestaffr', 'str' ),
 			'icon_position'    => array( 'button_icon_position', 'left', 'str' ),
 			'icon_size'        => array( 'button_icon_size', '18px', 'str' ),
 			'icon_color'       => array( 'button_icon_color', '#ffffff', 'str' ),
 			'hover_icon_color' => array( 'button_hover_icon_color', '', 'str' ),
 
-			// Animation.
 			'hover_animation'  => array( 'button_hover_animation', 'none', 'str' ),
 
-			// States.
-			'listening_text'   => array( 'button_listening_text', 'Listening...', 'str' ),
+			'listening_text'  => array( 'button_listening_text', 'Listening...', 'str' ),
 			'listening_color'  => array( 'button_listening_color', '#e74c3c', 'str' ),
 
-			// Style preset and its glow.
-			//
-			// ⚠️ These belong to the BUTTON, not the site. Other presets are pure pre-fills, but
-			// Neon also restyles the button itself, so the preset name has to survive to render
-			// time. Held only in the global settings, Neon on one button skinned EVERY button.
+			// ⚠️ The preset and glow belong to the BUTTON, not the site. Other presets are pure
+			// pre-fills, but Neon also restyles the button itself, so the preset name has to
+			// survive to render time. Held only in the global settings, Neon on one button
+			// skinned EVERY button.
 			'preset'           => array( 'button_preset', '', 'str' ),
-			// Glow on any style (#377). Empty = follow the preset: Neon glows, the rest do not.
-			'glow'             => array( 'button_glow', '', 'bool' ),
+			// Empty = follow the preset: Neon glows, the rest do not.
+			'glow'            => array( 'button_glow', '', 'bool' ),
 			'glow_color'       => array( 'button_glow_color', '#1FB6CC', 'str' ),
 			'glow_strength'    => array( 'button_glow_strength', '60', 'str' ),
 			// Empty = follow glow_strength, which is what the icon did before it had its own.
@@ -207,10 +171,8 @@ class SiteStaffr_Buttons {
 	 * ⚠️ **Matching by exact name is not enough.** `border_radius` is posted as FOUR sub-fields
 	 * (`button_border_radius_top|right|bottom|left`, plus a `_locked` affordance), none of which
 	 * match the attribute name, so a named button stored no radius and fell back to the SITE's.
-	 *
 	 * `tests/dev/button-style-coverage-test.php` fails on any posted field this whitelist misses.
 	 *
-	 * @since 1.49.1
 	 * @param array $raw Raw `sitestaffr_widget_settings` fields as posted.
 	 * @return array Style attributes, ready to store on a record.
 	 */
@@ -230,7 +192,7 @@ class SiteStaffr_Buttons {
 				continue;
 			}
 
-			// The three on/off attributes arrive as '1'/'' from checkboxes.
+			// On/off attributes arrive as '1'/'' from checkboxes.
 			if ( 'bool' === $allowed[ $att ][2] ) {
 				$style[ $att ] = '' !== $value && '0' !== $value ? 'on' : 'off';
 				continue;
@@ -238,7 +200,7 @@ class SiteStaffr_Buttons {
 
 			$value = sanitize_text_field( (string) $value );
 
-			// Number inputs post "18"; store "18px". A bare "18" is not a CSS length.
+			// Number inputs post "18"; store "18px", a valid CSS length.
 			if ( in_array( $att, self::PX_LENGTHS, true ) && is_numeric( $value ) ) {
 				$value = max( 0, intval( $value ) ) . 'px';
 			}
@@ -256,13 +218,8 @@ class SiteStaffr_Buttons {
 
 	/**
 	 * The four posted corners as one `border-radius` shorthand, or '' when none were posted.
-	 *
-	 * Returning '' matters: Default's radius is deliberately stored empty so the shortcode keeps
-	 * computing it from the widget settings. Inventing a value here would pin it.
-	 *
-	 * @since 1.49.1
-	 * @param array $raw Raw posted fields.
-	 * @return string
+	 * '' matters: Default's radius is stored empty so the shortcode keeps computing it from
+	 * the widget settings; inventing a value here would pin it.
 	 */
 	public static function radius_shorthand( $raw ) {
 		$parts = array();
@@ -274,18 +231,13 @@ class SiteStaffr_Buttons {
 				return '';
 			}
 
-			// Store the unit so the value matches the computed fallback.
 			$parts[] = absint( $raw[ $key ] ) . 'px';
 		}
 
 		return implode( ' ', $parts );
 	}
 
-	/**
-	 * An empty record with every field present.
-	 *
-	 * @return array
-	 */
+	/** An empty record with every field present. */
 	public static function blank() {
 		return array(
 			'key'             => '',
@@ -293,12 +245,10 @@ class SiteStaffr_Buttons {
 			'enabled'         => true,
 			'mode'            => 'both',
 			'style'           => array(),
-			// A list of { id, text, enabled }, same shape as the business profile's
-			// custom_instructions_list.
+			// A list of { id, text, enabled }, same shape as the business profile's custom_instructions_list.
 			'instructions'    => array(),
-			// The Guided Form this button opens, by key. Many buttons can point at one form.
-			// Empty means this button collects nothing, unless it still carries the pre-Forms
-			// `contact_fields` list below.
+			// The Guided Form this button opens, by key. Empty means this button collects nothing,
+			// unless it still carries the pre-Forms `contact_fields` list.
 			'form'            => '',
 			// ⚠️ SUPERSEDED BY `form`, and deliberately still here: it keeps the migration
 			// reversible, so a site can roll back a version without losing what its buttons
@@ -312,7 +262,7 @@ class SiteStaffr_Buttons {
 			// Business instructions this button opts OUT of, by id. Opt-out, so a new business
 			// instruction reaches every button without being re-approved.
 			'excluded'        => array(),
-			// 'inherit' | 'on' | 'off'. The site's own switch stands unless a button overrides.
+			// 'inherit' | 'on' | 'off'.
 			'collect_contact' => 'inherit',
 			'disregard_pii'   => 'inherit',
 		);
@@ -321,7 +271,6 @@ class SiteStaffr_Buttons {
 	/**
 	 * Is this key syntactically usable?
 	 *
-	 * @param string $key Candidate key.
 	 * @return true|WP_Error
 	 */
 	public static function validate_key( $key ) {
@@ -357,8 +306,6 @@ class SiteStaffr_Buttons {
 	 *
 	 * ⚠️ Deliberately NOT a stored snapshot: a copy would stop following the owner's later
 	 * widget settings edits. The global widget settings stay the single source of truth.
-	 *
-	 * @return array
 	 */
 	public static function default_style() {
 		$settings = class_exists( 'SiteStaffr_Widget_Settings_Provider' )
@@ -371,7 +318,7 @@ class SiteStaffr_Buttons {
 			list( $settings_key, $fallback, $type ) = $spec;
 
 			if ( 'computed' === $type ) {
-				// Left empty on purpose — the shortcode computes it. See style_fields().
+				// Left empty on purpose; see style_fields().
 				$style[ $att ] = '';
 				continue;
 			}
@@ -389,11 +336,7 @@ class SiteStaffr_Buttons {
 		return $style;
 	}
 
-	/**
-	 * Every button, keyed by key, with Default always present and first.
-	 *
-	 * @return array
-	 */
+	/** Every button, keyed by key, with Default always present and first. */
 	public static function all() {
 		$stored = get_option( self::OPTION, array() );
 		if ( ! is_array( $stored ) ) {
@@ -412,12 +355,7 @@ class SiteStaffr_Buttons {
 		return $out;
 	}
 
-	/**
-	 * One button, or null when there is no such record.
-	 *
-	 * @param string $key Button key.
-	 * @return array|null
-	 */
+	/** One button, or null when there is no such record. */
 	public static function get( $key ) {
 		$key = (string) $key;
 
@@ -435,13 +373,8 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * Resolve a key to a usable record. Never returns null.
-	 *
-	 * A shortcode naming a deleted or disabled preset renders the Default button, not an error
-	 * and not nothing.
-	 *
-	 * @param string $key Button key, possibly unknown.
-	 * @return array
+	 * Resolve a key to a usable record. Never returns null: a shortcode naming a deleted or
+	 * disabled preset renders the Default button, not an error and not nothing.
 	 */
 	public static function resolve( $key ) {
 		$record = self::get( (string) $key );
@@ -457,8 +390,8 @@ class SiteStaffr_Buttons {
 	 * The business-wide instruction list, as stored on the My AI Agent screen.
 	 *
 	 * Returned whole, including entries switched off there: the Buttons screen must render an
-	 * owner-disabled inherited row differently from one this button excluded. Ones over the
-	 * plan allowance come back switched off, as the My AI Agent screen shows them (#494).
+	 * owner-disabled inherited row differently from one this button excluded. Entries over the
+	 * plan allowance come back switched off, as the My AI Agent screen shows them.
 	 *
 	 * @return array<int,array{id:string,text:string,enabled:bool}>
 	 */
@@ -491,9 +424,6 @@ class SiteStaffr_Buttons {
 	 *
 	 * Inheritance is opt-OUT: a button takes every enabled business instruction unless its id is
 	 * in `excluded`, so a new instruction applies everywhere immediately.
-	 *
-	 * @param array $record Hydrated record.
-	 * @return string
 	 */
 	public static function business_instructions_text( $record ) {
 		$excluded = isset( $record['excluded'] ) && is_array( $record['excluded'] ) ? $record['excluded'] : array();
@@ -513,13 +443,7 @@ class SiteStaffr_Buttons {
 		return implode( "\n", $lines );
 	}
 
-	/**
-	 * Resolve a tri-state override against the site's own switch.
-	 *
-	 * @param string $value    'inherit' | 'on' | 'off'.
-	 * @param bool   $site     What the site setting says.
-	 * @return bool
-	 */
+	/** Resolve a tri-state override ('inherit' | 'on' | 'off') against the site's own switch. */
 	private static function resolve_override( $value, $site ) {
 		if ( 'on' === $value ) {
 			return true;
@@ -537,9 +461,6 @@ class SiteStaffr_Buttons {
 	 * `SiteStaffr_Widget_Settings_Provider` reads neon and glow from a `button_*` settings
 	 * array. Passing it the global settings makes the skin site-wide, so this synthesizes the
 	 * same shape from one record to answer per button.
-	 *
-	 * @param array $record Hydrated record.
-	 * @return array
 	 */
 	public static function widget_settings_shape( $record ) {
 		$style = isset( $record['style'] ) && is_array( $record['style'] ) ? $record['style'] : array();
@@ -554,12 +475,9 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * Does any button on this site use the neon skin?
-	 *
-	 * The neon stylesheet is enqueued once per page but each button picks its own skin, so the
-	 * enqueue cannot be gated on the global setting alone.
-	 *
-	 * @return bool
+	 * Does any button on this site use the neon skin? The neon stylesheet is enqueued once per
+	 * page but each button picks its own skin, so the enqueue cannot be gated on the global
+	 * setting alone.
 	 */
 	public static function any_neon() {
 		foreach ( self::all() as $record ) {
@@ -604,26 +522,12 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * The button fields that ride along in the signed `business_info` payload.
-	 *
-	 * ⚠️ Instruction text is resolved HERE, server-side, from the site's own stored records and
-	 * never read from the request; the browser sends a key and nothing else. It travels in the
-	 * HMAC-signed `business_info` request, so a visitor cannot reach or alter it.
-	 *
-	 * @param string $raw Untrusted persona from the request.
-	 * @return array Fields to merge into business_info.
-	 */
-	/**
 	 * The opening line this button should actually use.
 	 *
 	 * One resolver for both channels: text renders it into a data attribute and voice sends it
-	 * in the signed payload, and they must not drift apart.
-	 *
-	 * Returns '' when the button has nothing of its own to say and is not a collection button,
-	 * which leaves the site-wide greeting in charge.
-	 *
-	 * @param array $record Sanitized button record.
-	 * @return string
+	 * in the signed payload, and they must not drift apart. Returns '' when the button has
+	 * nothing of its own to say and is not a collection button, leaving the site-wide greeting
+	 * in charge.
 	 */
 	public static function resolved_greeting( $record ) {
 		$own = isset( $record['greeting'] ) ? trim( (string) $record['greeting'] ) : '';
@@ -643,7 +547,7 @@ class SiteStaffr_Buttons {
 			return $own;
 		}
 
-		// ⚠️ The opening line must END IN A QUESTION. Text chat renders its greeting client-side
+		// ⚠️ The opening line must END IN A QUESTION: text chat renders its greeting client-side
 		// and makes no server call until the visitor sends something, so a greeting that only
 		// announces itself never starts the conversation.
 		$question = $fields[0]['question'];
@@ -651,16 +555,6 @@ class SiteStaffr_Buttons {
 		return self::lead_into_first_question( '' !== $own ? $own : self::DEFAULT_GREETING_OPENER, $question );
 	}
 
-	/**
-	 * The Guided Form this button opens, or null.
-	 *
-	 * A dangling key (deleted or not yet built form) is not an error: it resolves to null and
-	 * the button falls back to its legacy field list.
-	 *
-	 * @since 1.54.2
-	 * @param array $record Hydrated button record.
-	 * @return array|null
-	 */
 	/**
 	 * Does this button open the conversation in collection?
 	 *
@@ -675,10 +569,6 @@ class SiteStaffr_Buttons {
 	 * ⚠️ Derived from the FORM POINTER, not from "declares any fields". Pre-Forms buttons with a
 	 * legacy `contact_fields` list and the toggle off are live and deliberate; widening this
 	 * would flip every one of them into opening with a question.
-	 *
-	 * @since 1.54.2
-	 * @param array $record Hydrated button record.
-	 * @return bool
 	 */
 	public static function starts_in_collection( $record ) {
 		if ( ! empty( $record['start_in_collection'] ) ) {
@@ -689,11 +579,15 @@ class SiteStaffr_Buttons {
 			return false;
 		}
 
-		// The middleware requires a non-empty field list alongside the flag, and a dangling
-		// form key must not put the session into a mode with nothing to ask for.
+		// The middleware requires a non-empty field list alongside the flag; a dangling form
+		// key must not put the session into a mode with nothing to ask for.
 		return ! empty( self::collected_fields( $record ) );
 	}
 
+	/**
+	 * The Guided Form this button opens, or null. A dangling key (deleted or not yet built
+	 * form) resolves to null and the button falls back to its legacy field list.
+	 */
 	public static function resolve_form( $record ) {
 		$key = isset( $record['form'] ) ? (string) $record['form'] : '';
 
@@ -712,8 +606,6 @@ class SiteStaffr_Buttons {
 	 * to know whether a button is on a Guided Form or its pre-Forms field list. Do not add
 	 * another list of field names.
 	 *
-	 * @since 1.54.2
-	 * @param array $record Hydrated button record.
 	 * @return array<int,array> Resolved descriptors, possibly empty.
 	 */
 	public static function collected_fields( $record ) {
@@ -731,6 +623,13 @@ class SiteStaffr_Buttons {
 		return SiteStaffr_Form_Fields::resolve_legacy( $legacy );
 	}
 
+	/**
+	 * The button fields that ride along in the signed `business_info` payload.
+	 *
+	 * ⚠️ Instruction text is resolved HERE, server-side, from the site's own stored records and
+	 * never read from the request; the browser sends a key and nothing else. It travels in the
+	 * HMAC-signed `business_info` request, so a visitor cannot reach or alter it.
+	 */
 	public static function request_payload( $raw ) {
 		$key    = self::resolve_key( $raw );
 		$record = self::resolve( $key );
@@ -739,25 +638,24 @@ class SiteStaffr_Buttons {
 
 		$form = self::resolve_form( $record );
 
-		// ⚠️ RESOLVED descriptors, never the stored shape. The middleware is deliberately kept
-		// ignorant of field names: it reads `{ key, type, label, ask, required, read_back,
-		// validate, options }` and behaves from that.
+		// ⚠️ RESOLVED descriptors, never the stored shape: the middleware is deliberately
+		// ignorant of field names and reads `{ key, type, label, ask, required, read_back,
+		// validate, options }`.
 		$fields = SiteStaffr_Form_Fields::wire( self::collected_fields( $record ) );
 
 		$payload = array(
 			'persona'               => $key,
-			// The middleware takes one string, so instructions are composed here.
+			// The middleware takes one string.
 			'button_instructions'   => self::composed_instructions( $record, $form ),
 			'button_contact_fields' => $fields,
-			// State, not a suggestion: the middleware opens in collection mode when this is set.
+			// The middleware opens in collection mode when this is set.
 			'button_start_in_collection' => self::starts_in_collection( $record ),
-			// ⚠️ OVERRIDES the unfiltered list the handler already put in business_info. The
-			// caller merges this payload last for exactly that reason: a button that opted out
-			// of a business instruction must not have it arrive by the other route.
+			// ⚠️ OVERRIDES the unfiltered list the handler already put in business_info; the
+			// caller merges this payload last for that reason. A button that opted out of a
+			// business instruction must not have it arrive by the other route.
 			'custom_instructions_user' => self::business_instructions_text( $record ),
 		);
 
-		// What this conversation is FOR, and what to do with a question it is not for.
 		if ( ! empty( $fields ) ) {
 			$payload['form_name'] = null !== $form && '' !== $form['name']
 				? (string) $form['name']
@@ -765,12 +663,11 @@ class SiteStaffr_Buttons {
 
 			$payload['form_off_topic'] = null !== $form ? (string) $form['off_topic'] : 'brief';
 
-			// The site's date in its timezone: a Date question has to turn "tomorrow" into a real
-			// date, and the agent otherwise does not know what day it is.
+			// Site-timezone date: a Date question has to turn "tomorrow" into a real date.
 			$payload['site_today'] = wp_date( 'l, F j, Y' );
 		}
 
-		// Tri-state switches: only emitted when the button overrides the site's value.
+		// Tri-state switches are emitted only when the button overrides the site's value.
 		if ( 'inherit' !== $record['collect_contact'] ) {
 			$payload['collect_contact'] = self::resolve_override(
 				$record['collect_contact'],
@@ -778,9 +675,9 @@ class SiteStaffr_Buttons {
 			);
 		}
 
-		// The button's own opening line, emitted only when set. TEXT reads it off a data
-		// attribute; VOICE speaks first from the prompt, so the override has to travel in the
-		// payload or a voice call opens with the site's generic greeting.
+		// Emitted only when set. TEXT reads it off a data attribute; VOICE speaks first from the
+		// prompt, so the override has to travel in the payload or voice opens with the site's
+		// generic greeting.
 		$resolved_greeting = self::resolved_greeting( $record );
 		if ( '' !== $resolved_greeting ) {
 			$payload['custom_greeting'] = $resolved_greeting;
@@ -829,11 +726,8 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * Remove a record.
+	 * Remove a record. Default is not deletable: every preset-less shortcode resolves to it.
 	 *
-	 * Default is not deletable — every preset-less shortcode on the site resolves to it.
-	 *
-	 * @param string $key Button key.
 	 * @return bool True when a record was removed.
 	 */
 	public static function delete( $key ) {
@@ -855,25 +749,13 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * Seed the records an upgraded site needs. Idempotent.
-	 *
-	 * Nothing is written: Default is computed, so there is nothing to store for it.
-	 * An existing record is never overwritten, so an owner who has edited Onboarding keeps
-	 * their edit across upgrades.
-	 *
-	 * @return void
+	 * No-op: Default is computed, so there is nothing to seed. Kept because the upgrade
+	 * routine calls it on every load.
 	 */
 	public static function seed() {
-		// Nothing is seeded: Default is computed. Kept as a no-op because the upgrade routine
-		// calls it on every load.
 	}
 
-	/**
-	 * Build the computed Default record, honoring any stored non-style fields.
-	 *
-	 * @param array $stored The whole stored option.
-	 * @return array
-	 */
+	/** Build the computed Default record, honoring any stored non-style fields. */
 	private static function default_record( $stored ) {
 		$saved = isset( $stored[ self::DEFAULT_KEY ] ) && is_array( $stored[ self::DEFAULT_KEY ] )
 			? $stored[ self::DEFAULT_KEY ]
@@ -885,7 +767,7 @@ class SiteStaffr_Buttons {
 		$record['enabled'] = true;
 		$record['style']   = self::default_style();
 
-		// Like style, Default's mode reads through to the widget settings, not a copy.
+		// Like style, mode reads through to the widget settings, not a copy.
 		$settings = class_exists( 'SiteStaffr_Widget_Settings_Provider' )
 			? SiteStaffr_Widget_Settings_Provider::get_widget_settings()
 			: get_option( 'sitestaffr_widget_settings', array() );
@@ -899,13 +781,7 @@ class SiteStaffr_Buttons {
 		return $record;
 	}
 
-	/**
-	 * Fill a stored record out to the full shape, so callers never test for missing keys.
-	 *
-	 * @param string $key    Button key.
-	 * @param mixed  $record Stored record.
-	 * @return array
-	 */
+	/** Fill a stored record out to the full shape, so callers never test for missing keys. */
 	private static function hydrate( $key, $record ) {
 		$record = array_merge( self::blank(), is_array( $record ) ? $record : array() );
 
@@ -914,19 +790,13 @@ class SiteStaffr_Buttons {
 		// Records saved before a style field existed inherit it from Default.
 		$record['style'] = array_merge( self::default_style(), is_array( $record['style'] ) ? $record['style'] : array() );
 
-		// Instructions were a single string before 1.47.0; normalize on read.
+		// Instructions were once a single string.
 		$record['instructions'] = self::sanitize_instructions( $record['instructions'] );
 
 		return $record;
 	}
 
-	/**
-	 * Normalize and bound a record before it is written.
-	 *
-	 * @param string $key    Button key.
-	 * @param array  $record Merged record.
-	 * @return array
-	 */
+	/** Normalize and bound a record before it is written. */
 	private static function sanitize_record( $key, $record ) {
 		$clean = self::blank();
 
@@ -961,17 +831,15 @@ class SiteStaffr_Buttons {
 			isset( $record['contact_fields'] ) ? $record['contact_fields'] : array()
 		);
 
-		// Stored even when no such form exists yet; `resolve_form()` treats a dangling key as
-		// no form.
+		// Stored even when no such form exists yet; `resolve_form()` treats a dangling key as no form.
 		//
 		// ⚠️ Validated by SiteStaffr_Forms' OWN rule, not by sanitize_key(): sanitize_key permits
 		// an underscore and the form store does not, so `book_a_call` would be stored and then
-		// resolve to no form silently.
+		// silently resolve to no form.
 		$form          = isset( $record['form'] ) ? sanitize_key( (string) $record['form'] ) : '';
 		$clean['form'] = ( '' !== $form && true === SiteStaffr_Forms::validate_key( $form ) ) ? $form : '';
 
 		// Forced off when there is nothing to collect.
-		//
 		// ⚠️ Tested against the FORM as well as the legacy list: checking only `contact_fields`
 		// would force the flag off on every button whose fields moved to a form.
 		$clean['start_in_collection'] = ! empty( $record['start_in_collection'] )
@@ -996,11 +864,9 @@ class SiteStaffr_Buttons {
 	}
 
 	/**
-	 * Normalize an instruction list.
+	 * Normalize an instruction list. A plain string (pre-list records) becomes a single entry,
+	 * not dropped.
 	 *
-	 * Accepts a plain string too (pre-list records); it becomes a single entry, not dropped.
-	 *
-	 * @param mixed $instructions List, or a legacy string.
 	 * @return array<int,array{id:string,text:string,enabled:bool}>
 	 */
 	private static function sanitize_instructions( $instructions ) {
@@ -1033,7 +899,6 @@ class SiteStaffr_Buttons {
 				continue;
 			}
 
-			// Bounded, never split.
 			$text = self::truncate( $text, self::MAX_INSTRUCTION );
 
 			$seen += strlen( $text );
@@ -1056,12 +921,8 @@ class SiteStaffr_Buttons {
 
 	/**
 	 * The enabled instructions, composed into the single string the middleware receives.
-	 *
 	 * Switched-off entries are omitted, not sent with a "do not follow" note: a model reads
 	 * everything in its prompt.
-	 *
-	 * @param array $record Hydrated record.
-	 * @return string
 	 */
 	public static function instructions_text( $record ) {
 		if ( ! isset( $record['instructions'] ) || ! is_array( $record['instructions'] ) ) {
@@ -1085,11 +946,6 @@ class SiteStaffr_Buttons {
 	 *
 	 * ⚠️ Both are expected to be EMPTY. If something needs an instruction to work, that is a
 	 * missing control, not a missing sentence; do not add a default instruction string here.
-	 *
-	 * @since 1.54.2
-	 * @param array      $record Hydrated button record.
-	 * @param array|null $form   Resolved form, or null.
-	 * @return string
 	 */
 	public static function composed_instructions( $record, $form = null ) {
 		$parts = array();
@@ -1109,13 +965,7 @@ class SiteStaffr_Buttons {
 		return self::truncate( implode( "\n\n", $parts ), self::MAX_INSTRUCTIONS );
 	}
 
-	/**
-	 * Bound a string without splitting a multi-byte character.
-	 *
-	 * @param string $text  Input.
-	 * @param int    $limit Max characters.
-	 * @return string
-	 */
+	/** Bound a string to $limit characters without splitting a multi-byte character. */
 	private static function truncate( $text, $limit ) {
 		if ( function_exists( 'mb_substr' ) ) {
 			return mb_substr( $text, 0, $limit );
@@ -1124,12 +974,7 @@ class SiteStaffr_Buttons {
 		return substr( $text, 0, $limit );
 	}
 
-	/**
-	 * Normalize the contact-field list a button collects.
-	 *
-	 * @param mixed $fields Raw list.
-	 * @return array
-	 */
+	/** Normalize the legacy contact-field list a button collects. */
 	private static function sanitize_contact_fields( $fields ) {
 		if ( ! is_array( $fields ) ) {
 			return array();

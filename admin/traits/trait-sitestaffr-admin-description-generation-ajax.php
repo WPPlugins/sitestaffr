@@ -17,19 +17,13 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
     /**
      * Save the Business Identity summary and stamp when it last changed.
      *
-     * `sitestaffr_business_description_updated` used to be written only when the
-     * profile was *generated*, so a hand-edited profile read as never-updated —
-     * and the staleness nudge below would have called it permanently stale. Every
-     * write site goes through here instead.
+     * The timestamp used to be written only on generation, so a hand-edited profile
+     * read as never-updated and the staleness nudge would call it permanently stale.
+     * Every write site goes through here.
      *
-     * Stamped only when the text actually changes, so saving an unrelated setting
-     * on the same form does not silently reset the signal. The epoch is UTC
-     * (`time()`, not `current_time()`) to match the browser-supplied `since` the
-     * generation recovery poll compares it against.
-     *
-     * @since 1.37.1
-     * @param string $description Sanitized business description.
-     * @return void
+     * Stamped only when the text actually changes, so saving an unrelated setting on
+     * the same form does not reset the signal. UTC (`time()`, not `current_time()`)
+     * to match the browser-supplied `since` the generation recovery poll compares it to.
      */
     public static function save_business_description_option( $description ) {
         $description = (string) $description;
@@ -50,12 +44,11 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * allowed to run — that decision belongs to the caller, and keeping it there
      * is why this stayed a plain write instead of growing a guard.
      *
-     * @since 1.42.10
      * @param string $summary Summary text (also mirrored into business_context).
      * @param string $profile Detailed profile body; empty leaves the stored one alone.
      * @param string $target  Which boxes this run may write: 'both', 'summary' or 'profile'.
-     *                        Since 1.42.17 each box is updated from the screen it lives on,
-     *                        so a run started from one screen must not rewrite the other's text.
+     *                        Each box is updated from the screen it lives on, so a run
+     *                        started from one screen must not rewrite the other's text.
      * @return string The profile body as stored.
      */
     private static function commit_identity_text( $summary, $profile, $target = 'both' ) {
@@ -107,7 +100,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * and what the button does cannot drift apart. A page the job would never
      * index can therefore never make the site look permanently out of date.
      *
-     * @since 1.42.10
      * @return array<int,array{id:int,title:string,post_type:string}>
      */
     public function get_candidates_needing_index() {
@@ -139,7 +131,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * or when the agent reads something, so it is invalidated from exactly
      * those two places rather than recomputed per page load.
      *
-     * @since 1.42.10
      * @return int Pages needing an index pass, capped at IDENTITY_STALENESS_COUNT_CAP.
      */
     public function count_content_needing_index() {
@@ -155,21 +146,11 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return $count;
     }
 
-    /**
-     * Forget the cached count. Hooked to content edits and run after indexing.
-     *
-     * @since 1.42.10
-     * @return void
-     */
+    /** Forget the cached count. Hooked to content edits and run after indexing. */
     public static function clear_needs_index_count_cache() {
         delete_transient( self::NEEDS_INDEX_COUNT_TRANSIENT );
     }
 
-    /**
-     * AJAX handler for saving business description.
-     *
-     * @since    1.4.8
-     */
     public function ajax_save_business_description() {
         // Verify nonce
         $nonce = isset( $_POST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) : '';
@@ -184,7 +165,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             return;
         }
 
-        // Get and sanitize description
         $description = isset( $_POST['description'] ) ? sanitize_textarea_field( wp_unslash( $_POST['description'] ) ) : '';
 
         if ( strlen( $description ) > self::BUSINESS_DESCRIPTION_MAX_LENGTH ) {
@@ -198,10 +178,8 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             return;
         }
 
-        // Save to database
         self::save_business_description_option( $description );
 
-        // Return success
         wp_send_json_success( array(
             'message' => __( 'Description saved successfully', 'sitestaffr' ),
             'timestamp' => (int) get_option( 'sitestaffr_business_description_updated', 0 ),
@@ -214,8 +192,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      * Lightweight endpoint polled by JS after a connection timeout to recover
      * descriptions that were saved server-side despite the browser losing the
      * HTTP connection (common when the two-pass AI pipeline takes > 60s).
-     *
-     * @since 1.11.4
      */
     public function ajax_check_fresh_description() {
         $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
@@ -322,8 +298,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             $percent = 100;
         }
 
-        // Legacy state written before 1.42.17 has no target and came from a run
-        // that wrote both.
+        // Legacy state (before per-box targets) came from a run that wrote both.
         $target = isset( $state['identity_target'] )
             ? SiteStaffr_Identity_Job::sanitize_target( $state['identity_target'] )
             : 'both';
@@ -437,10 +412,9 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
     /**
      * Generate business description from synced knowledge chunks.
      *
-     * Collects all chunk text from the knowledge DB and sends it to
-     * middleware for AI synthesis. No web_search — content is pre-extracted.
+     * Sends all chunk text from the knowledge DB to the middleware for AI synthesis.
+     * No web_search: content is pre-extracted.
      *
-     * @since 1.14.0
      * @param string $business_name Business name for prompt context.
      * @return array|WP_Error Array with 'description' key on success.
      */
@@ -539,11 +513,8 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
     }
 
     /**
-     * Resolve API secret candidates for business description summary requests.
+     * Resolve API secret candidates for summary requests: site-scoped first, then global.
      *
-     * Tries site-scoped secret first, then global secret as fallback.
-     *
-     * @since 0.14.264
      * @return array
      */
     private function get_business_description_api_secret_candidates() {
@@ -562,15 +533,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return array_values( array_unique( array_filter( $candidates ) ) );
     }
 
-    /**
-     * Call middleware summary endpoint for business description generation.
-     *
-     * @since 0.14.264
-     * @param array  $request_body Request body payload.
-     * @param string $api_secret   HMAC signing secret.
-     * @param string $timestamp    Request timestamp.
-     * @return array|WP_Error
-     */
+    /** Call the middleware summary endpoint for business description generation. */
     private function request_business_description_summary( $request_body, $api_secret, $timestamp ) {
         $payload_json = wp_json_encode( $request_body );
         if ( false === $payload_json ) {
@@ -608,13 +571,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         );
     }
 
-    /**
-     * Build descriptive WP_Error for non-2xx summary endpoint responses.
-     *
-     * @since 0.14.264
-     * @param array $summary_result Summary request result payload.
-     * @return WP_Error
-     */
+    /** Build a descriptive WP_Error for non-2xx summary endpoint responses. */
     private function build_business_description_summary_http_error( $summary_result ) {
         $status = isset( $summary_result['status'] ) ? (int) $summary_result['status'] : 0;
         $data = isset( $summary_result['data'] ) ? $summary_result['data'] : null;
@@ -687,15 +644,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return new WP_Error( $code, $message );
     }
 
-    /**
-     * Post-process generated business description text.
-     *
-     * Removes summary artifacts and enforces strict max length for UI + storage.
-     *
-     * @since 0.14.198
-     * @param string $raw_text Raw model output.
-     * @return string
-     */
+    /** Strip summary artifacts and enforce the max length for UI and storage. */
     private function sanitize_generated_business_description_output( $raw_text, $max_length = 0 ) {
         $text = wp_strip_all_tags( (string) $raw_text );
         $text = html_entity_decode( $text, ENT_QUOTES, 'UTF-8' );
@@ -703,15 +652,12 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         // Strip markdown bold/italic markers (won't render in a textarea).
         $text = preg_replace( '/\*{1,3}([^*]+)\*{1,3}/', '$1', $text );
 
-        // Normalize line endings and collapse runs of 3+ blank lines to 2.
         $text = str_replace( "\r\n", "\n", $text );
         $text = str_replace( "\r", "\n", $text );
         $text = preg_replace( '/\n{3,}/', "\n\n", $text );
 
-        // Collapse horizontal whitespace (spaces/tabs) within each line, but preserve newlines.
         $text = preg_replace( '/[^\S\n]+/', ' ', $text );
 
-        // Trim each line individually.
         $text = implode( "\n", array_map( 'trim', explode( "\n", $text ) ) );
 
         // Remove recap-style tail content from summary-oriented prompts.
@@ -727,7 +673,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         $limit = $max_length > 0 ? (int) $max_length : self::BUSINESS_DESCRIPTION_MAX_LENGTH;
         if ( strlen( $text ) > $limit ) {
             $text = substr( $text, 0, $limit );
-            // Avoid ending mid-word when possible.
             $text = preg_replace( '/\s+\S*$/', '', $text );
             $text = rtrim( $text, " \t\n\r\0\x0B,;:-" );
         }
@@ -735,22 +680,15 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return trim( $text );
     }
 
-    /**
-     * Resolve current daily cycle key for description generation limits.
-     *
-     * @since 1.1.0
-     * @return string UTC datetime key (Y-m-d H:i:s).
-     */
+    /** Daily cycle key for description generation limits (UTC, Y-m-d H:i:s). */
     private function get_description_generation_cycle_key() {
         return current_time( 'Y-m-d' );
     }
 
     /**
      * Read current description generation count for this billing cycle.
-     *
      * Resets automatically when a new plan billing cycle begins.
      *
-     * @since 1.1.0
      * @return array { settings: array, count: int }
      */
     private function get_description_gen_cycle_state() {
@@ -778,12 +716,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         );
     }
 
-    /**
-     * Rate limit description generation per billing cycle.
-     *
-     * @since 1.1.0
-     * @return true|WP_Error
-     */
+    /** Rate limit description generation per billing cycle. Returns true or WP_Error. */
     private function check_description_gen_rate_limit() {
         $state = $this->get_description_gen_cycle_state();
 
@@ -797,12 +730,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return true;
     }
 
-    /**
-     * Increment description generation count for current billing cycle.
-     *
-     * @since 1.1.0
-     * @return true|WP_Error
-     */
+    /** Increment the generation count for the current billing cycle. Returns true or WP_Error. */
     private function increment_description_gen_rate_limit() {
         $state = $this->get_description_gen_cycle_state();
 
@@ -820,23 +748,13 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return true;
     }
 
-    /**
-     * Get remaining description generations for today.
-     *
-     * @since 1.1.0
-     * @return int
-     */
+    /** Remaining description generations for today. */
     public function get_remaining_description_generations() {
         $state = $this->get_description_gen_cycle_state();
         return max( 0, SITESTAFFR_DAILY_GEN_LIMIT - $state['count'] );
     }
 
-    /**
-     * Public wrapper for auto-sync candidates, formatted for REST API.
-     *
-     * @since 1.14.0
-     * @return array Array of { id, title, post_type } arrays.
-     */
+    /** Public wrapper for auto-sync candidates, formatted for the REST API. */
     public function get_auto_sync_candidates_for_rest( $context = 'description' ) {
         $posts = $this->get_auto_sync_candidates( $context );
         $result = array();
@@ -855,11 +773,10 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
      *
      * Queries all published pages/posts/CPTs, filters by minimum text content,
      * ranks by priority (homepage > title keywords > top-level > CPTs > posts),
-     * and caps at 20.
+     * and caps the result.
      *
-     * @since 1.14.0
      * @param string $context 'description' (default, back-compatible) or 'knowledge'.
-     *                        See the exclusion lists below — the two jobs need opposite things.
+     *                        See the exclusion lists below: the two jobs need opposite things.
      * @return array Array of WP_Post objects ranked by priority.
      */
     private function get_auto_sync_candidates( $context = 'description' ) {
@@ -890,32 +807,28 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
 
         $min_chars = 500;
 
-        // ONE LIST, TWO JOBS, OPPOSITE NEEDS — which is why this is now split by context.
+        // ONE LIST, TWO JOBS, OPPOSITE NEEDS, so this is split by context.
         //
         // Writing the business DESCRIPTION should not draw on testimonials, reviews or
-        // results pages: the description is meant to say what the business is, and a
-        // description drafted from success stories reads like marketing copy and invents
-        // claims. Excluding them there is correct.
+        // results pages: the description says what the business is, and one drafted from
+        // success stories reads like marketing copy and invents claims.
         //
         // Seeding KNOWLEDGE has the opposite need. Those same pages are the highest-intent
-        // content on the site and exactly what visitors ask for. Measured on the flagship
-        // 2026-08-12: case studies 0 of 8 indexed, blog posts 0 of 8, and a before-and-after
-        // gallery published since June with nothing in the knowledge base at all — while the
-        // incident that started this thread was a visitor asking to see results.
+        // content on the site and exactly what visitors ask for (a visitor asking to see
+        // results is what exposed the gap).
         //
         // The knowledge list therefore excludes only pages that are FUNCTIONALLY not content:
         // authentication, transactional and system pages, plus listing pages whose text is
-        // duplicated from the posts they list. Everything else is fair game and gets filtered
-        // on merit by $min_chars.
+        // duplicated from the posts they list. Everything else is filtered on merit by
+        // $min_chars.
         $exclude_for_description = array( 'blog', 'news', 'press', 'archive', 'tag', 'category', 'privacy', 'terms', 'cookie', 'legal', 'disclaimer', 'login', 'cart', 'checkout', 'manage', 'account', 'register', 'sign up', 'sign in', 'reset password', 'my account', 'dashboard', 'maintenance', 'testimonials', 'reviews', 'success stories', 'case studies', 'before and after', 'results', 'transformations' );
         $exclude_for_knowledge   = array( 'archive', 'tag', 'category', 'login', 'cart', 'checkout', 'account', 'my account', 'register', 'sign up', 'sign in', 'reset password', 'dashboard', 'maintenance' );
 
         // The cap is a COVERAGE limit, not a safety limit. The job runs one page per cron
         // tick (see class-sitestaffr-identity-job.php), so a larger cap costs more ticks and
-        // more embeddings, never a timeout. 20 is right for a description — you do not need
-        // more than that to say what a business does — and far too few to represent a site:
-        // it left the flagship with 11% of its pages indexed. 100 matches the site-directory
-        // cap already used elsewhere in this plugin.
+        // more embeddings, never a timeout. 20 is enough to say what a business does but far
+        // too few to represent a site. 100 matches the site-directory cap used elsewhere in
+        // this plugin.
         $is_knowledge = ( 'knowledge' === $context );
         $cap          = $is_knowledge ? 100 : 20;
 
@@ -959,12 +872,10 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
                 }
             } else {
                 $has_template = false;
-                // Check explicit template assignment (Page Attributes metabox).
                 $template_slug = get_page_template_slug( $post->ID );
                 if ( ! empty( $template_slug ) && 'default' !== $template_slug ) {
                     $has_template = true;
                 }
-                // Check automatic page-{slug}.php template hierarchy.
                 if ( ! $has_template && 'page' === $post->post_type ) {
                     $slug_template = get_stylesheet_directory() . '/page-' . $post->post_name . '.php';
                     if ( file_exists( $slug_template ) ) {
@@ -979,7 +890,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
 
             $title_lower = strtolower( $post->post_title );
 
-            // Exclude by title keywords.
             $excluded = false;
             foreach ( $exclude_title_keywords as $kw ) {
                 if ( false !== strpos( $title_lower, $kw ) ) {
@@ -991,7 +901,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
                 continue;
             }
 
-            // Compute priority score (lower = higher priority).
+            // Lower score = higher priority.
             $score = 500; // default
 
             if ( $post->ID === $homepage_id ) {
@@ -1026,7 +936,6 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
             );
         }
 
-        // Sort by score ascending, then text_length descending as tiebreaker.
         usort( $candidates, function ( $a, $b ) {
             if ( $a['score'] !== $b['score'] ) {
                 return $a['score'] - $b['score'];

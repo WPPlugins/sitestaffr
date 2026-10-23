@@ -7,6 +7,9 @@
 
 class SiteStaffr_Public_Conversation_Usage {
 
+	/** WP-Cron hook for the one retry of a text-usage report that failed during the save (#453). */
+	const TEXT_USAGE_RETRY_HOOK = 'sitestaffr_text_usage_retry';
+
 	/**
 	 * AJAX handler for saving conversation transcript.
 	 *
@@ -141,23 +144,29 @@ class SiteStaffr_Public_Conversation_Usage {
 			$wpdb->delete( $transcripts_table, array( 'call_id' => $call_id ), array( '%d' ) );
 			$transcript_errors = self::insert_transcript_turns( $call_id, $transcript );
 
-			// Refresh the recap and lead flag for the extended conversation.
+			// Refresh the recap and lead flag for the extended conversation, after the response.
 			// Deliberately NOT firing sitestaffr_call_completed here: the email
 			// notification already went out on the first save.
-			if ( class_exists( 'SiteStaffr_AI_Summary_Generator' ) ) {
-				( new SiteStaffr_AI_Summary_Generator() )->generate_and_store_summary( $call_id, 'completed', $contact_fields, $submission_source );
-			}
-			if ( class_exists( 'SiteStaffr_Leads' ) ) {
-				SiteStaffr_Leads::maybe_flag_qualified_lead( $call_id, 'completed', $contact_fields );
-			}
-			// The extended conversation may have a different topic. Queued for cron, never run here.
-			if ( class_exists( 'SiteStaffr_Conversation_Insights' ) ) {
-				SiteStaffr_Conversation_Insights::schedule( $call_id, true );
-			}
-
+			$steps = array(
+				static function () use ( $call_id, $contact_fields, $submission_source ) {
+					if ( class_exists( 'SiteStaffr_AI_Summary_Generator' ) ) {
+						( new SiteStaffr_AI_Summary_Generator() )->generate_and_store_summary( $call_id, 'completed', $contact_fields, $submission_source );
+					}
+					if ( class_exists( 'SiteStaffr_Leads' ) ) {
+						SiteStaffr_Leads::maybe_flag_qualified_lead( $call_id, 'completed', $contact_fields );
+					}
+					// The extended conversation may have a different topic. Queued for cron, never run here.
+					if ( class_exists( 'SiteStaffr_Conversation_Insights' ) ) {
+						SiteStaffr_Conversation_Insights::schedule( $call_id, true );
+					}
+				},
+			);
 			if ( 'text' === $conversation_mode ) {
-				self::forward_text_usage( $session_id, $duration );
+				$steps[] = static function () use ( $session_id, $duration ) {
+					self::forward_text_usage( $session_id, $duration );
+				};
 			}
+			self::run_after_response( $steps, $call_id );
 
 			SiteStaffr_Logger::legacy( sprintf(
 				'SiteStaffr Save Conversation: Updated resumed call_id=%d, session_id=%s, duration=%ds, turns=%d, errors=%d',
@@ -236,11 +245,100 @@ class SiteStaffr_Public_Conversation_Usage {
 			$realtime_usage_logged ? 'yes' : 'no'
 		) );
 
-		// Trigger post-call processing (AI summary generation + email notifications).
-		// Guard against accidental echoed output from hooked callbacks corrupting
-		// the JSON AJAX response body.
+		// Post-call processing (AI summary, lead flag, email notification) and the usage report,
+		// after the response.
+		$steps = array(
+			static function () use ( $call_id, $contact_fields, $submission_source ) {
+				do_action( 'sitestaffr_call_completed', $call_id, 'completed', $contact_fields, $submission_source );
+			},
+		);
+		if ( 'text' === $conversation_mode ) {
+			$steps[] = static function () use ( $session_id, $duration ) {
+				self::forward_text_usage( $session_id, $duration );
+			};
+		}
+		self::run_after_response( $steps, $call_id );
+
+		wp_send_json_success( array(
+			'call_id' => $call_id,
+			'message' => 'Conversation saved successfully',
+		) );
+	}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+	/**
+	 * Run a save's follow-up work after the visitor's response has gone out (#453).
+	 *
+	 * The AI recap (up to 30s), the lead email that reads it, and the usage report all ran
+	 * before the save answered, so a slow middleware held the visitor's request open. Where the
+	 * server can release the connection early (PHP-FPM, LiteSpeed), the work moves to
+	 * `shutdown`, which runs after wp_send_json_*() exits. Elsewhere (mod_php) it runs inline,
+	 * as before. ⚠️ Not WP-Cron: the lead email must not wait for the site's next page view, or
+	 * never go out on a site with cron disabled.
+	 *
+	 * @since 1.63.0
+	 * @param callable[] $steps   The follow-up work, in order; one failing does not stop the next.
+	 * @param int        $call_id Saved call id, for the log.
+	 * @return void
+	 */
+	public static function run_after_response( $steps, $call_id ) {
+		$finisher = self::response_finisher();
+		if ( null === $finisher ) {
+			self::run_follow_up( $steps, $call_id );
+			return;
+		}
+
+		// Before the response is written, as wp-cron.php does: a visitor who closes the tab
+		// mid-response must not abort the script before the work below runs.
+		ignore_user_abort( true );
+
+		// Priority 2: core's wp_ob_end_flush_all() runs at 1, so the JSON body is complete
+		// when the connection is released.
+		add_action(
+			'shutdown',
+			static function () use ( $steps, $call_id, $finisher ) {
+				call_user_func( $finisher );
+				self::run_follow_up( $steps, $call_id );
+			},
+			2
+		);
+	}
+
+	/**
+	 * The function that releases the client connection on this server, if it has one.
+	 *
+	 * @since 1.63.0
+	 * @return string|null
+	 */
+	private static function response_finisher() {
+		foreach ( array( 'fastcgi_finish_request', 'litespeed_finish_request' ) as $finisher ) {
+			if ( function_exists( $finisher ) ) {
+				return $finisher;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Run follow-up steps with stray output swallowed and each failure logged.
+	 *
+	 * Output is swallowed because on the inline path it would corrupt the JSON response body.
+	 * A failure is caught because after the response nothing would report it otherwise.
+	 *
+	 * @since 1.63.0
+	 * @param callable[] $steps   The follow-up work, in order.
+	 * @param int        $call_id Saved call id, for the log.
+	 * @return void
+	 */
+	private static function run_follow_up( $steps, $call_id ) {
 		ob_start();
-		do_action( 'sitestaffr_call_completed', $call_id, 'completed', $contact_fields, $submission_source );
+		foreach ( $steps as $step ) {
+			try {
+				call_user_func( $step );
+			} catch ( Throwable $e ) {
+				SiteStaffr_Logger::error( sprintf( 'SiteStaffr Save Conversation: Follow-up work failed for call_id=%d: %s', $call_id, $e->getMessage() ) );
+			}
+		}
 		$hook_output = ob_get_clean();
 		if ( is_string( $hook_output ) && '' !== trim( $hook_output ) ) {
 			SiteStaffr_Logger::legacy(
@@ -251,17 +349,7 @@ class SiteStaffr_Public_Conversation_Usage {
 				)
 			);
 		}
-
-		if ( 'text' === $conversation_mode ) {
-			self::forward_text_usage( $session_id, $duration );
-		}
-
-		wp_send_json_success( array(
-			'call_id' => $call_id,
-			'message' => 'Conversation saved successfully',
-		) );
 	}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 	/**
 	 * Tell the middleware about a saved text chat so its usage log includes it.
@@ -272,14 +360,87 @@ class SiteStaffr_Public_Conversation_Usage {
 	 * never be labelled text (that would skip its deduction). Best-effort: a failure is logged
 	 * and never blocks the save; the middleware dedupes a replay by session id.
 	 *
+	 * #453: the visitor's save waits on this, so it gets a short timeout. A timeout, network
+	 * error, 429 or 5xx queues one cron retry with the normal timeout; the dedupe makes a retry
+	 * of a report that did land a no-op, so nothing is lost or counted twice.
+	 *
 	 * @since 1.61.0
 	 * @param string $session_id Text chat session id.
 	 * @param int    $duration   Chat duration in seconds.
 	 * @return void
 	 */
 	private static function forward_text_usage( $session_id, $duration ) {
-		if ( 0 !== strpos( $session_id, 'tc_' ) ) {
+		$sent = self::send_text_usage( $session_id, $duration, SiteStaffr_Public_Middleware_Client::timeout_text_usage_inline() );
+		if ( 'retry' !== $sent['outcome'] ) {
 			return;
+		}
+
+		// The id comes from an unauthenticated POST and the retry is stored in the autoloaded cron
+		// option, so only an id the middleware would accept is queued (it refuses over 128 chars).
+		if ( ! self::is_text_session_id( $session_id ) ) {
+			SiteStaffr_Logger::warning( SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Text usage retry not queued: malformed session id.' );
+			return;
+		}
+
+		$args = array( $session_id, (int) $duration );
+		if ( wp_next_scheduled( self::TEXT_USAGE_RETRY_HOOK, $args ) ) {
+			return;
+		}
+		$scheduled = wp_schedule_single_event( time() + 60, self::TEXT_USAGE_RETRY_HOOK, $args );
+		if ( true !== $scheduled ) {
+			SiteStaffr_Logger::error(
+				SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Text usage retry could not be scheduled for ' . $session_id . ( is_wp_error( $scheduled ) ? ': ' . $scheduled->get_error_message() : '' ) . '; this chat is not in the usage log.'
+			);
+		}
+	}
+
+	/**
+	 * Whether a session id is a text-chat id the middleware would accept (#453).
+	 *
+	 * The widget makes `tc_<ms>_<base36>`; this allows any id-safe characters up to the
+	 * middleware's 128-character limit, so a format tweak in the widget does not lose retries.
+	 *
+	 * @since 1.63.0
+	 * @param mixed $session_id Candidate session id.
+	 * @return bool
+	 */
+	public static function is_text_session_id( $session_id ) {
+		return is_string( $session_id ) && 1 === preg_match( '/^tc_[A-Za-z0-9_-]{1,125}$/', $session_id );
+	}
+
+	/**
+	 * Cron callback: the one retry of a text-usage report that failed during the save (#453).
+	 *
+	 * Registered with accepted_args 2: with 1, PHP 8 throws ArgumentCountError here.
+	 *
+	 * @since 1.63.0
+	 * @param string $session_id Text chat session id.
+	 * @param int    $duration   Chat duration in seconds.
+	 * @return void
+	 */
+	public static function retry_text_usage( $session_id, $duration ) {
+		$sent = self::send_text_usage( (string) $session_id, (int) $duration, SiteStaffr_Public_Middleware_Client::timeout_finalize_usage() );
+		if ( 'retry' === $sent['outcome'] || 'refused' === $sent['outcome'] ) {
+			SiteStaffr_Logger::error(
+				SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Text usage retry gave up for ' . $session_id . ': ' . $sent['detail'] . '; this chat is not in the usage log.'
+			);
+		}
+	}
+
+	/**
+	 * Send one text-usage report to the middleware.
+	 *
+	 * @since 1.63.0
+	 * @param string $session_id Text chat session id.
+	 * @param int    $duration   Chat duration in seconds.
+	 * @param int    $timeout    Request timeout in seconds.
+	 * @return array{outcome:string,detail:string} outcome is 'sent', 'skipped' (nothing to send),
+	 *                                             'refused' (a 4xx a retry would repeat) or 'retry'.
+	 */
+	private static function send_text_usage( $session_id, $duration, $timeout ) {
+		$skipped = array( 'outcome' => 'skipped', 'detail' => '' );
+		if ( 0 !== strpos( $session_id, 'tc_' ) ) {
+			return $skipped;
 		}
 
 		$account_id      = get_option( 'sitestaffr_account_id', '' );
@@ -290,7 +451,7 @@ class SiteStaffr_Public_Conversation_Usage {
 		}
 		$config = SiteStaffr_Public_Middleware_Client::get_public_preflight_config( $api_secret );
 		if ( empty( $account_id ) || empty( $installation_id ) || $config['missing_api_secret'] || $config['missing_middleware_url'] ) {
-			return;
+			return $skipped;
 		}
 
 		$payload_json = wp_json_encode(
@@ -304,15 +465,29 @@ class SiteStaffr_Public_Conversation_Usage {
 			)
 		);
 		if ( false === $payload_json ) {
-			return;
+			return $skipped;
 		}
 
-		$operation = SiteStaffr_Public_Middleware_Client::finalize_usage_request( $config['middleware_url'], $payload_json, $config['api_secret'] );
+		$operation = SiteStaffr_Public_Middleware_Client::finalize_usage_request( $config['middleware_url'], $payload_json, $config['api_secret'], $timeout );
 		if ( ! $operation['ok'] ) {
-			SiteStaffr_Logger::legacy(
-				SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Text usage not recorded: ' . ( 'request_error' === $operation['result'] ? $operation['error_message'] : $operation['status_body_for_log'] )
+			$detail = 'request_error' === $operation['result'] ? $operation['error_message'] : $operation['status_body_for_log'];
+			// An explicit level: legacy() guesses from keywords and drops "502 - Bad Gateway" to debug.
+			SiteStaffr_Logger::warning( SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Text usage not recorded: ' . $detail );
+			// A 4xx is a refusal that a retry would only repeat.
+			$status = (int) $operation['status_code'];
+			$retry  = 'request_error' === $operation['result'] || 0 === $status || 429 === $status || $status >= 500;
+			return array( 'outcome' => $retry ? 'retry' : 'refused', 'detail' => $detail );
+		}
+
+		// A middleware that ignores `channel` (rolled back past #414) bills the chat as voice
+		// minutes and replies without it. Nothing here can undo that, so say it loudly.
+		$data = $operation['success_payload'];
+		if ( ! is_array( $data ) || ! isset( $data['channel'] ) || 'text' !== $data['channel'] ) {
+			SiteStaffr_Logger::error(
+				SiteStaffr_Public_Middleware_Client::log_prefix_finalize_usage() . 'Middleware did not confirm channel "text" for ' . $session_id . '; this chat may have been billed as voice minutes.'
 			);
 		}
+		return array( 'outcome' => 'sent', 'detail' => '' );
 	}
 
 	/**

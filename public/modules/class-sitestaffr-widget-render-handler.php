@@ -157,10 +157,33 @@ class SiteStaffr_Widget_Render_Handler {
 		// read from the global widget settings and emitted as data-ss-* attributes
 		// plus two custom properties, so the stylesheet keys off the attributes
 		// instead of a style-specific CSS file per preset.
-		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( $widget_settings );
+		// The #395 panel's data-ssp-* attributes and vars are ADDED to the legacy ones, never
+		// swapped for them, so no state exists in which the live chat window has no styling.
+		// Until the owner saves the new controls (panel_version, behind the redesign filter)
+		// the 1.59 output is byte-for-byte unchanged.
+		$widget_settings  = SiteStaffr_Panel_Look::for_render( $widget_settings );
+		$panel_on         = SiteStaffr_Panel_Look::is_enabled( $widget_settings );
+		$panel_look       = $panel_on ? SiteStaffr_Panel_Look::resolve( $widget_settings )['panel_look'] : '';
+		$launcher_pill    = $panel_on ? SiteStaffr_Panel_Look::launcher_pill( $panel_look, $mode ) : null;
+		if ( $panel_on && ! $neon_enabled ) {
+			// Main color reaches the launcher too, not only the panel: fill, hover fill and the ink on them.
+			// A button-level CSS override would beat the proposal builder, which sets --widget-bg-color on this element.
+			$launcher               = SiteStaffr_Panel_Look::launcher_colors( $widget_settings );
+			$background_color       = $launcher['fill'];
+			$hover_background_color = $launcher['fill'];
+			$icon_color             = $launcher['ink'];
+			$hover_icon_color       = $launcher['ink'];
+			// The glow falls back to the button's fill, so it follows the new fill.
+			$neon_vars = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $widget_settings, 'fixed', $background_color );
+		}
+		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( $widget_settings ) + ( $panel_on ? SiteStaffr_Panel_Look::attr_map( $widget_settings ) : array() );
+		if ( $panel_on && empty( $widget_settings['fixed_tooltip_text'] ) ) {
+			// The look's own welcome line, only while the owner has not written one.
+			$tooltip_text = SiteStaffr_Panel_Look::default_tooltip( $mode );
+		}
 		$chat_title       = SiteStaffr_Widget_Settings_Provider::chat_title();
 		$chat_accent_vars = SiteStaffr_Widget_Settings_Provider::accent_style_vars( $background_color, $icon_color, $widget_settings, 'fixed' );
-		$chat_style_vars = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings );
+		$chat_style_vars  = SiteStaffr_Widget_Settings_Provider::chat_style_vars( $widget_settings ) . ( $panel_on ? SiteStaffr_Panel_Look::vars( $widget_settings ) : '' );
 
 		$tooltip_behavior_class = '';
 		if ( 'off' === $tooltip_behavior ) {
@@ -189,7 +212,8 @@ class SiteStaffr_Widget_Render_Handler {
 		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?><?php echo esc_attr( $chat_accent_vars . $chat_style_vars ); ?>">
 
 			<!-- Widget Button -->
-			<button type="button" class="sitestaffr-widget-button" aria-label="<?php esc_attr_e( 'Talk to AI Assistant', 'sitestaffr' ); ?>">
+			<?php // A pill ("Talk or text", "Talk to us") is the button's visible name; the accessible name has to say the same. ?>
+			<button type="button" class="sitestaffr-widget-button" aria-label="<?php echo esc_attr( $launcher_pill ? $launcher_pill['label'] : __( 'Talk to AI Assistant', 'sitestaffr' ) ); ?>">
 				<!-- Pulse Animation (listening state) - INSIDE button for proper centering -->
 				<div class="sitestaffr-pulse-ring"></div>
 
@@ -222,6 +246,14 @@ class SiteStaffr_Widget_Render_Handler {
 					<span></span>
 					<span></span>
 				</div>
+
+				<?php if ( $launcher_pill ) : ?>
+				<!-- Workshop and Talk Now launch from a pill: what to do, and a second line (Workshop's is filled in by the browser from the hours) -->
+				<span class="sitestaffr-widget-pill">
+					<b><?php echo esc_html( $launcher_pill['label'] ); ?></b>
+					<small><?php echo esc_html( $launcher_pill['note'] ); ?></small>
+				</span>
+				<?php endif; ?>
 			</button>
 
 			<!-- Status Tooltip -->

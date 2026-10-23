@@ -1,50 +1,21 @@
 <?php
 /**
- * Site Registration Manager
+ * Registers this WordPress site with the SiteStaffr middleware.
  *
- * Handles registration of WordPress sites with SiteStaffr middleware.
- * Each site registers its unique secret hash for JWT authentication.
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      0.11.77
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- */
-
-/**
- * Site Registration Manager class.
- *
- * Manages the registration flow between WordPress and middleware:
- * 1. Generate unique site secret (32 bytes)
- * 2. Register with middleware (site_url + secret_hash)
- * 3. Middleware stores hash for JWT verification
+ * Flow: generate a site secret (32 bytes), register site_url + secret hash, and the middleware
+ * stores the hash for JWT verification.
  *
  * SECURITY:
- * - Secret is stored locally in WordPress options (encrypted at rest)
- * - Only the hash of the secret is sent to middleware
- * - Used for signing JWT tokens for WebSocket authentication
- *
- * @since      0.11.77
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
+ * - The secret is stored locally in WordPress options and signs JWTs for WebSocket auth.
+ * - Only the hash of the secret is sent to the middleware.
  */
 class SiteStaffr_Site_Registration {
 
-	/**
-	 * Middleware registration endpoint path.
-	 */
 	const REGISTRATION_ENDPOINT = '/api/sites/register';
 
-	/**
-	 * Middleware domain-verification endpoint path (#222, step 3 of the two-step flow).
-	 */
+	/** Domain-verification endpoint: the second step of the two-step flow. */
 	const VERIFY_ENDPOINT = '/api/sites/register/verify';
 
-	/**
-	 * Middleware billing registration endpoint path.
-	 */
 	const BILLING_REGISTRATION_ENDPOINT = '/api/billing/site-registration';
 
 	/** register_site() failed because SiteStaffr could not fetch this site (refused ownership check or rejected address). */
@@ -53,39 +24,30 @@ class SiteStaffr_Site_Registration {
 	/** register_site() failed because this site's server could not reach SiteStaffr. */
 	const FAILURE_CONNECTION = 'connection';
 
-	/** register_site() was refused because this site is already registered and this install holds no proof (#302). Support must reconnect it. */
+	/** register_site() was refused because this site is already registered and this install holds no proof. Support must reconnect it. */
 	const FAILURE_ALREADY_CONNECTED = 'already_connected';
 
 	/** register_site() failed for any other reason. */
 	const FAILURE_OTHER = 'other';
 
 	/**
-	 * Why the last register_site() call failed (#339), or '' if it did not fail. Lets the
-	 * setup wizard tell an owner whose site SiteStaffr cannot reach (local, password
-	 * protected, firewalled) apart from one whose server cannot reach SiteStaffr.
+	 * Why the last register_site() call failed, or '' if it did not. Lets the setup wizard tell
+	 * a site SiteStaffr cannot reach (local, password protected, firewalled) from a server that
+	 * cannot reach SiteStaffr.
 	 *
 	 * @var string
 	 */
 	private static $last_failure = '';
 
-	/**
-	 * Reason the last register_site() call failed, or '' if it did not fail.
-	 *
-	 * @return string
-	 */
 	public static function get_last_failure() {
 		return self::$last_failure;
 	}
 
 	/**
-	 * Register this WordPress site with SiteStaffr middleware.
+	 * Register this WordPress site with SiteStaffr middleware. Called on plugin activation, and
+	 * again to re-register after secret rotation.
 	 *
-	 * Called automatically on plugin activation. Can also be called manually
-	 * to re-register after secret rotation.
-	 *
-	 * @since    0.11.77
-	 * @updated  0.13.72 - Store per-site API secret returned from middleware
-	 * @return   bool    True on success, false on failure.
+	 * @return bool True on success, false on failure.
 	 */
 	public static function register_site() {
 		self::$last_failure = '';
@@ -105,7 +67,7 @@ class SiteStaffr_Site_Registration {
 		$response = wp_remote_post(
 			$middleware_url . self::REGISTRATION_ENDPOINT,
 			array(
-				// Keep timeout short to avoid blocking WordPress execution on connectivity issues.
+				// Short, so connectivity problems do not block WordPress.
 				'timeout' => 8,
 				'headers' => array( 'Content-Type' => 'application/json' ),
 				'body'    => wp_json_encode( $payload ),
@@ -120,13 +82,10 @@ class SiteStaffr_Site_Registration {
 
 		$code = wp_remote_retrieve_response_code( $response );
 
-		// Middleware wants proof we control this domain before it will mint a secret (#222).
-		// It has minted and stored nothing yet; that happens once the token below is fetched
-		// back from this site's own root.
+		// 202: the middleware wants proof we control this domain before minting a secret. It
+		// has stored nothing yet; that happens once it fetches the token back from our root.
 		if ( 202 === $code ) {
-			// Load guard: this branch calls SiteStaffr_Domain_Verification statically several
-			// times below, and a missing or unloaded class file would fatal on activation.
-			// Check once here rather than attempting a partial verification flow.
+			// Load guard: a missing class file would fatal on activation at the static calls below.
 			if ( ! class_exists( 'SiteStaffr_Domain_Verification' ) ) {
 				$domain_verification_path = SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-domain-verification.php';
 				if ( file_exists( $domain_verification_path ) ) {
@@ -143,31 +102,27 @@ class SiteStaffr_Site_Registration {
 			$token    = isset( $data['verification']['token'] ) ? $data['verification']['token'] : '';
 			$claim_id = isset( $data['verification']['claim_id'] ) ? $data['verification']['claim_id'] : '';
 
-			// `token` and `claim_id` are both 64 hex characters; validate the shape before
-			// either one is used for anything, so a middleware bug or a truncated response
-			// fails closed instead of being stored or sent onward.
+			// Validate the shape of both (64 hex characters) before use, so a malformed or
+			// truncated response fails closed instead of being stored or sent onward.
 			if ( ! self::is_valid_verification_credential( $token ) || ! self::is_valid_verification_credential( $claim_id ) ) {
 				SiteStaffr_Logger::legacy( 'SiteStaffr: Verification required but token/claim_id missing or malformed' );
 				SiteStaffr_Domain_Verification::clear_token();
 				return false;
 			}
 
-			// SECURITY (#222): `token` is published on purpose - serving it at
-			// `?sitestaffr_verify=1` is what PROVES domain control, so anyone who requests
-			// this site's root during the verification window can read it. `claim_id` must
-			// NEVER be stored or served anywhere; it is returned only in this 202 response
-			// and is the one thing that proves THIS site - not a bystander who can read the
-			// same published token - is the party that asked to register. If claim_id were
-			// also published, an attacker could read both, complete this site's registration
-			// themselves, and be handed this site's API secret. Keep it in this local
-			// variable only, and send it - never the token - to the verify endpoint below.
+			// SECURITY: `token` is published on purpose (served at `?sitestaffr_verify=1`; that is
+			// what PROVES domain control), so anyone requesting this site's root during the window
+			// can read it. `claim_id` must NEVER be stored or served: it is returned only in this
+			// 202 and proves THIS site, not a bystander reading the token, asked to register. If it
+			// were published, an attacker could complete the registration and be handed this
+			// site's API secret. Keep it in this local variable and send only it, never the token,
+			// to the verify endpoint below.
 			SiteStaffr_Domain_Verification::store_token( $token );
 
 			$verify = wp_remote_post(
 				$middleware_url . self::VERIFY_ENDPOINT,
 				array(
-					// 8s to match step 1: both run during activation against PHP's default 30s
-					// max_execution_time, and 15 here would have left only 7s of margin.
+					// 8s like step 1: both run during activation against PHP's default 30s limit.
 					'timeout' => 8,
 					'headers' => array( 'Content-Type' => 'application/json' ),
 					'body'    => wp_json_encode(
@@ -180,8 +135,7 @@ class SiteStaffr_Site_Registration {
 				)
 			);
 
-			// Clear the stored token regardless of outcome - the verification window is
-			// over the moment the middleware answers, one way or the other.
+			// Clear the token whatever the outcome: the verification window ends when the middleware answers.
 			SiteStaffr_Domain_Verification::clear_token();
 
 			if ( is_wp_error( $verify ) ) {
@@ -193,13 +147,12 @@ class SiteStaffr_Site_Registration {
 			$vcode = wp_remote_retrieve_response_code( $verify );
 			if ( 200 !== $vcode && 201 !== $vcode ) {
 				SiteStaffr_Logger::legacy( "SiteStaffr: Domain verification refused (HTTP {$vcode})" );
-				// The middleware answers 403 when it could not fetch the token back from this
-				// site's root, which is what a local, password protected or firewalled site gets.
+				// 403: the middleware could not fetch the token back (local, password protected or firewalled site).
 				self::$last_failure = ( 403 === $vcode ) ? self::FAILURE_SITE_UNREACHABLE : self::FAILURE_OTHER;
 				return false;
 			}
 
-			// Continue into the success path below as a direct 200/201 would.
+			// Continue into the success path as a direct 200/201 would.
 			$response = $verify;
 			$code     = $vcode;
 		}
@@ -228,11 +181,9 @@ class SiteStaffr_Site_Registration {
 
 		$body = wp_remote_retrieve_body( $response );
 		SiteStaffr_Logger::legacy( "SiteStaffr: Site registration failed with code {$code} (body_length=" . strlen( $body ) . ')' );
-		// 400 is the middleware rejecting the address itself (local, private or not HTTPS).
-		// 403 here is "existing registration, no per-site auth, no matching secret" (#302): the
-		// domain was verified on an earlier install and this install generated a new secret.
-		// The middleware wrote nothing, so nothing is stored here either and the site stays
-		// unregistered until support re-issues it.
+		// 400: the middleware rejected the address itself (local, private or not HTTPS).
+		// 403: an earlier install verified this domain and this install generated a new secret.
+		// The middleware wrote nothing, so the site stays unregistered until support re-issues it.
 		if ( 403 === $code ) {
 			self::$last_failure = self::FAILURE_ALREADY_CONNECTED;
 		} elseif ( 400 === $code ) {
@@ -243,40 +194,24 @@ class SiteStaffr_Site_Registration {
 		return false;
 	}
 
-	/**
-	 * Check if this site is registered with middleware.
-	 *
-	 * @since    0.11.77
-	 * @return   bool    True if registered, false otherwise.
-	 */
 	public static function is_registered() {
 		return (bool) get_option( 'sitestaffr_site_registered', false );
 	}
 
 	/**
-	 * Get or create site-specific secret.
-	 *
-	 * This secret is used to sign JWT tokens and is never sent to middleware.
-	 * Only the hash of this secret is sent during registration.
-	 *
-	 * @since    0.11.77
-	 * @return   string    Site secret (64 hex characters = 32 bytes).
+	 * Get or create the site secret (64 hex characters). It signs JWTs and is never sent to the
+	 * middleware; only its hash is.
 	 */
 	public static function get_or_create_secret() {
 		$secret = get_option( 'sitestaffr_site_secret' );
 		if ( ! $secret ) {
 			$secret = bin2hex( random_bytes( 32 ) );
-			update_option( 'sitestaffr_site_secret', $secret, false ); // Don't autoload
+			update_option( 'sitestaffr_site_secret', $secret, false );
 		}
 		return $secret;
 	}
 
-	/**
-	 * Get or create immutable installation ID.
-	 *
-	 * @since 0.14.1
-	 * @return string UUID v4 installation ID.
-	 */
+	/** Get or create the immutable installation ID (UUID v4). */
 	public static function get_or_create_installation_id() {
 		$installation_id = get_option( 'sitestaffr_installation_id' );
 		if ( ! empty( $installation_id ) && self::is_valid_uuid_v4( $installation_id ) ) {
@@ -302,13 +237,9 @@ class SiteStaffr_Site_Registration {
 	}
 
 	/**
-	 * Rotate site secret and re-register with middleware.
+	 * Rotate the site secret and re-register. Invalidates all existing JWT tokens.
 	 *
-	 * Use this for security rotation or if secret is compromised.
-	 * This will invalidate all existing JWT tokens.
-	 *
-	 * @since    0.11.77
-	 * @return   bool    True on success, false on failure.
+	 * @return bool True on success, false on failure.
 	 */
 	public static function rotate_secret() {
 		delete_option( 'sitestaffr_site_secret' );
@@ -325,12 +256,6 @@ class SiteStaffr_Site_Registration {
 		return $result;
 	}
 
-	/**
-	 * Get registration status information.
-	 *
-	 * @since    0.11.77
-	 * @return   array    Registration status information.
-	 */
 	public static function get_registration_info() {
 		return array(
 			'registered'        => self::is_registered(),
@@ -341,21 +266,9 @@ class SiteStaffr_Site_Registration {
 	}
 
 	/**
-	 * Register site in billing system (Phase 1 foundation).
-	 *
-	 * @since 0.14.1
-	 * @param string $site_url Site URL.
-	 * @return bool True on success, false on failure.
-	 */
-	/**
-	 * Build the billing registration payload.
-	 *
-	 * Kept separate from the HTTP call so the contract that billing registers the
-	 * OWNER's account email (not just the WordPress admin email) stays testable —
-	 * tests/dev/account-contact-self-test.php asserts exactly this.
-	 *
-	 * @param string $site_url Site URL being registered.
-	 * @return array
+	 * Build the billing registration payload. Kept apart from the HTTP call so the contract
+	 * that billing registers the OWNER's account email (not just the WordPress admin email)
+	 * stays testable: tests/dev/account-contact-self-test.php asserts it.
 	 */
 	private static function build_billing_registration_payload( $site_url ) {
 		return array(
@@ -422,13 +335,7 @@ class SiteStaffr_Site_Registration {
 		return true;
 	}
 
-	/**
-	 * Persist billing identity and cache seed from middleware response.
-	 *
-	 * @since 0.14.1
-	 * @param array $registration_data Middleware response payload.
-	 * @return void
-	 */
+	/** Persist billing identity and cache seed from the middleware response. */
 	private static function persist_billing_registration_state( $registration_data ) {
 		$returned_account_id = isset( $registration_data['account_id'] ) ? sanitize_text_field( $registration_data['account_id'] ) : '';
 		$existing_account_id = get_option( 'sitestaffr_account_id', '' );
@@ -464,10 +371,8 @@ class SiteStaffr_Site_Registration {
 
 		// This is the SECOND writer of the billing cache. Rewriting it without
 		// exempt_from_usage_limits silently un-exempts an exempt site on every re-registration.
-		// The middleware sends the flag in this reply (since #289), so a reply that carries it
-		// wins; that covers a brand-new or rebound record with no stored value. An older
-		// middleware leaves it out, and then registration keeps whatever the authoritative sync
-		// last recorded. Strict either way, like every other reader.
+		// A reply that carries the flag wins; an older middleware omits it, and then the value
+		// from the last authoritative sync is kept. Strict comparison either way.
 		$existing_cache = get_option( 'sitestaffr_billing_cache', array() );
 		if ( array_key_exists( 'exempt_from_usage_limits', $registration_data ) ) {
 			$billing_cache['exempt_from_usage_limits'] = ( true === $registration_data['exempt_from_usage_limits'] );
@@ -475,16 +380,15 @@ class SiteStaffr_Site_Registration {
 			$billing_cache['exempt_from_usage_limits'] = ( true === $existing_cache['exempt_from_usage_limits'] );
 		}
 
-		// The registration reply does not carry the renewal date either. Rebuilding the cache without
-		// it would, for about five minutes, make a former subscriber now on Free read as a trial that
-		// never converted ("Your free trial has ended"). The next account-state pull overwrites it.
+		// The reply may omit the renewal date too; rebuilding the cache without it would make a
+		// former subscriber now on Free read as an unconverted trial until the next account-state pull.
 		if ( ! array_key_exists( 'subscription_current_period_end', $registration_data ) && is_array( $existing_cache ) && ! empty( $existing_cache['subscription_current_period_end'] ) ) {
 			$billing_cache['subscription_current_period_end'] = $existing_cache['subscription_current_period_end'];
 		}
 
-		// Nor does it carry what the subscription charges (#492). Dropping it would show the list
-		// price instead of the customer's own until the next pull, so the last known value stays,
-		// unless the reply moved the site to another account or plan: that price was for something else.
+		// Nor does it carry what the subscription charges. Keep the last known amount (dropping it
+		// shows the list price until the next pull) unless the reply moved the site to another
+		// account or plan, since that price was for something else.
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 			$same_account  = '' === $returned_account_id || $returned_account_id === $existing_account_id;
 			$same_plan     = is_array( $existing_cache ) && isset( $existing_cache['plan_name'] ) && $existing_cache['plan_name'] === $billing_cache['plan_name'];
@@ -492,7 +396,7 @@ class SiteStaffr_Site_Registration {
 			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::subscription_amount_fields( $amount_source ) );
 		}
 
-		// Second cache writer (middleware #300 v1 sends the Free counts in this reply too).
+		// The reply also carries the Free counts.
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::free_fields_from_payload( $registration_data ) );
 		}
@@ -500,40 +404,17 @@ class SiteStaffr_Site_Registration {
 		update_option( 'sitestaffr_billing_cache', $billing_cache, false );
 	}
 
-	/**
-	 * Validate UUID v4 format.
-	 *
-	 * @since 0.14.1
-	 * @param string $uuid UUID string.
-	 * @return bool True if valid UUID v4.
-	 */
 	private static function is_valid_uuid_v4( $uuid ) {
 		return is_string( $uuid ) && preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $uuid );
 	}
 
-	/**
-	 * Validate the shape of a domain-verification credential (#222).
-	 *
-	 * Both `token` and `claim_id` are 32-byte values rendered as 64 lowercase hex
-	 * characters. Used to fail closed on a 202 response before either value is
-	 * stored or sent anywhere.
-	 *
-	 * @since 1.54.0
-	 * @param mixed $value Candidate token or claim_id.
-	 * @return bool True if the value has the expected shape.
-	 */
+	/** Whether a domain-verification `token` or `claim_id` is 64 lowercase hex characters. */
 	private static function is_valid_verification_credential( $value ) {
-		// `\z` (not `$`), because `$` also matches immediately before a trailing
-		// newline - "<64 hex>\n" would otherwise pass.
+		// `\z`, not `$`: `$` also matches before a trailing newline, so "<64 hex>\n" would pass.
 		return is_string( $value ) && (bool) preg_match( '/^[a-f0-9]{64}\z/', $value );
 	}
 
-	/**
-	 * Get API secret used for middleware HMAC signing.
-	 *
-	 * @since 0.14.1
-	 * @return string API secret.
-	 */
+	/** API secret used for middleware HMAC signing: the per-site one, else the global one. */
 	private static function get_api_secret() {
 		$site_api_secret = get_option( 'sitestaffr_site_api_secret' );
 		if ( ! empty( $site_api_secret ) ) {

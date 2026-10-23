@@ -1,39 +1,16 @@
 <?php
 /**
- * JWT Authentication Token Generator
+ * Short-lived HS256 JWTs handed to the widget, signed with the per-site secret.
  *
- * Generates and verifies JWT tokens for WebRTC widget authentication.
- * Used to authenticate WebSocket connections between WordPress and middleware.
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      0.11.75
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
+ * @package SiteStaffr
  */
 
-/**
- * JWT Authentication Token Generator class.
- *
- * Generates JWT tokens using WordPress secret keys for signing.
- * Tokens are used to authenticate WebSocket connections to middleware.
- *
- * @since      0.11.75
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
- */
 class SiteStaffr_Auth_Token {
 
 	/**
-	 * Generate a JWT token for WebSocket authentication.
-	 *
-	 * Signed with HS256 using the per-site secret.
-	 *
-	 * @since    0.11.75
 	 * @param    string    $site_id    WordPress site ID or URL.
 	 * @param    int       $user_id    WordPress user ID (0 for anonymous).
-	 * @param    int       $expiry     Token expiry in seconds (default: 3600 = 1 hour).
+	 * @param    int       $expiry     Token lifetime in seconds.
 	 * @return   string                JWT token string.
 	 */
 	public static function generate_token( $site_id, $user_id = 0, $expiry = 3600 ) {
@@ -77,20 +54,16 @@ class SiteStaffr_Auth_Token {
 	}
 
 	/**
-	 * Verify a JWT token.
+	 * Check signature, expiry and issuer.
 	 *
-	 * Checks signature, expiry and issuer; returns the payload or false.
-	 *
-	 * @since    0.11.75
 	 * @param    string    $token    JWT token to verify.
-	 * @return   array|bool          Decoded payload array on success, false on failure.
+	 * @return   array|bool          Decoded payload on success, false on failure.
 	 */
 	public static function verify_token( $token ) {
 		$token = sanitize_text_field( $token );
 
 		$parts = explode( '.', $token );
 
-		// Exactly 3 parts: header.payload.signature.
 		if ( count( $parts ) !== 3 ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Auth: Invalid token format - expected 3 parts, got ' . count( $parts ) );
 			return false;
@@ -105,7 +78,6 @@ class SiteStaffr_Auth_Token {
 			return false;
 		}
 
-		// Verify signature (timing-safe)
 		$signature_base      = $encoded_header . '.' . $encoded_payload;
 		$calculated_signature = self::generate_signature( $signature_base );
 
@@ -121,7 +93,6 @@ class SiteStaffr_Auth_Token {
 			return false;
 		}
 
-		// Require expiration claim.
 		if ( ! isset( $payload['exp'] ) || ! is_numeric( $payload['exp'] ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Auth: Token missing required exp claim' );
 			return false;
@@ -132,7 +103,6 @@ class SiteStaffr_Auth_Token {
 			return false;
 		}
 
-		// Require issuer claim and verify it matches current site
 		if ( ! isset( $payload['iss'] ) || $payload['iss'] !== sitestaffr_canonical_site_url() ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Auth: Token issuer missing or mismatched' );
 			return false;
@@ -142,13 +112,8 @@ class SiteStaffr_Auth_Token {
 	}
 
 	/**
-	 * Generate HMAC signature for token.
-	 *
-	 * HMAC-SHA256 with the site-specific secret.
-	 *
-	 * @since    0.11.75
 	 * @param    string    $data    Data to sign.
-	 * @return   string             Base64-URL-encoded signature.
+	 * @return   string             Base64-URL-encoded HMAC-SHA256 signature.
 	 */
 	private static function generate_signature( $data ) {
 		$secret = self::get_site_secret();
@@ -158,12 +123,10 @@ class SiteStaffr_Auth_Token {
 	}
 
 	/**
-	 * Get or create site-specific secret for JWT signing.
+	 * Get or create the per-site signing secret (64 hex characters). Only its sha256
+	 * hash is sent to the middleware, at registration.
 	 *
-	 * The middleware stores a hash of this secret for verification.
-	 *
-	 * @since    0.11.77
-	 * @return   string    Site-specific secret (64 hex characters = 32 bytes).
+	 * @return   string
 	 */
 	private static function get_site_secret() {
 		$secret = get_option( 'sitestaffr_site_secret' );
@@ -175,13 +138,6 @@ class SiteStaffr_Auth_Token {
 		return $secret;
 	}
 
-	/**
-	 * Base64-URL encode data.
-	 *
-	 * @since    0.11.75
-	 * @param    string    $data    Data to encode.
-	 * @return   string             Base64-URL-encoded string.
-	 */
 	private static function base64_url_encode( $data ) {
 		$encoded = base64_encode( $data );
 		$encoded = strtr( $encoded, '+/', '-_' );
@@ -190,13 +146,6 @@ class SiteStaffr_Auth_Token {
 		return $encoded;
 	}
 
-	/**
-	 * Base64-URL decode data.
-	 *
-	 * @since    0.11.75
-	 * @param    string    $data    Base64-URL-encoded string.
-	 * @return   string             Decoded data.
-	 */
 	private static function base64_url_decode( $data ) {
 		$data = strtr( $data, '-_', '+/' );
 		$remainder = strlen( $data ) % 4;
@@ -208,5 +157,3 @@ class SiteStaffr_Auth_Token {
 		return base64_decode( $data, true );
 	}
 }
-
-

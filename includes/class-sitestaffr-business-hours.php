@@ -1,63 +1,36 @@
 <?php
 /**
- * Business hours — structured schedule derived from the display string.
+ * Parses the business-hours display string (which the wizard and Settings flatten a
+ * per-day schedule into) back into a schedule, so conversations can be bucketed as
+ * in-hours or after-hours. The display string is never modified: it feeds the AI prompt.
  *
- * The wizard and Settings flatten a per-day schedule to a display string. This class
- * parses it back so conversation timestamps can be bucketed as in-hours or after-hours.
- *
- * The display string is never modified (it feeds the AI prompt), and no save path needs
- * to know the cache exists; see maybe_refresh_cache().
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.41.0
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-/**
- * Structured business hours.
- */
 class SiteStaffr_Business_Hours {
 
-	/**
-	 * Sentinel returned by parse_legacy_string() for a 24/7 business.
-	 *
-	 * @var string
-	 */
+	/** parse_legacy_string()'s sentinel for a 24/7 business. */
 	const ALWAYS_OPEN = 'always_open';
 
 	/**
-	 * Option holding the read-through cache.
-	 *
-	 * ⚠️ Deliberately its own option, not a key inside sitestaffr_settings: several admin AJAX
-	 * handlers read-modify-write that blob without locking, and this cache is refreshed from
-	 * *read* paths (including the public shareable report), so a refresh could clobber a
-	 * concurrent settings save.
-	 *
-	 * @var string
+	 * ⚠️ Deliberately its own option, not a key inside sitestaffr_settings: admin AJAX
+	 * handlers read-modify-write that blob without locking, and this cache is refreshed
+	 * from *read* paths (including the public shareable report), so a refresh could
+	 * clobber a concurrent settings save.
 	 */
 	const CACHE_OPTION = 'sitestaffr_business_hours_schedule';
 
-	/**
-	 * Day keys, Monday-first, matching the order the editors emit.
-	 *
-	 * @var string[]
-	 */
+	/** Monday-first, matching the order the editors emit. */
 	private static $day_keys = array( 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun' );
 
-	/**
-	 * Per-request memo, so get_state() and get_schedule() resolve the cache once.
-	 *
-	 * @var array|null
-	 */
+	/** Per-request memo, so get_state() and get_schedule() resolve the cache once. */
 	private static $memo = null;
 
 	/**
-	 * Current hours state.
-	 *
 	 * @return string One of 'configured', 'always_open', 'unknown'.
 	 */
 	public static function get_state() {
@@ -66,21 +39,14 @@ class SiteStaffr_Business_Hours {
 	}
 
 	/**
-	 * Structured schedule, or null when the state is not 'configured'.
-	 *
-	 * @return array<string,array>|null
+	 * @return array<string,array>|null Null when the state is not 'configured'.
 	 */
 	public static function get_schedule() {
 		$cache = self::maybe_refresh_cache();
 		return ( 'configured' === $cache['state'] ) ? $cache['days'] : null;
 	}
 
-	/**
-	 * The hours display string, settings array first, standalone option as
-	 * fallback — matching the convention used for notification_email.
-	 *
-	 * @return string
-	 */
+	/** Settings array first, standalone option as fallback (as for notification_email). */
 	private static function get_display_string() {
 		$settings = get_option( 'sitestaffr_settings', array() );
 		if ( is_array( $settings ) && ! empty( $settings['business_hours'] ) ) {
@@ -90,11 +56,9 @@ class SiteStaffr_Business_Hours {
 	}
 
 	/**
-	 * Read-through cache with a staleness guard.
-	 *
-	 * The cache records the exact string it was derived from and is rebuilt when the display
-	 * string differs, so it self-corrects against every writer, including the legacy REST
-	 * endpoint, which writes business_hours without knowing this cache exists.
+	 * Read-through cache that records the exact string it was derived from and rebuilds
+	 * when the display string differs, so no save path needs to know it exists (the
+	 * legacy REST endpoint writes business_hours without knowing).
 	 *
 	 * @return array{state:string,days:array,parsed_of:string}
 	 */
@@ -145,11 +109,9 @@ class SiteStaffr_Business_Hours {
 	}
 
 	/**
-	 * Parse an hours display string into a structured schedule.
-	 *
-	 * Returns the ALWAYS_OPEN sentinel for 24/7, a 7-day array when the string is understood,
-	 * and null for anything else. It must never guess: free-text hours produce null, which
-	 * surfaces as an empty state rather than a wrong number on a billing page.
+	 * ALWAYS_OPEN for 24/7, a 7-day array when understood, null otherwise. It must never
+	 * guess: free-text hours give null, which surfaces as an empty state rather than a
+	 * wrong number on a billing page.
 	 *
 	 * @param string $string Hours display string.
 	 * @return array<string,array>|string|null
@@ -200,8 +162,6 @@ class SiteStaffr_Business_Hours {
 	}
 
 	/**
-	 * Parse the per-day builder format.
-	 *
 	 * A partial string is unparseable rather than silently defaulting the missing days.
 	 *
 	 * @param string $string Hours display string.
@@ -240,9 +200,8 @@ class SiteStaffr_Business_Hours {
 	}
 
 	/**
-	 * Parse "9:00 AM-5:00 PM" or "9am-5pm" into 24-hour start/end.
+	 * "9:00 AM-5:00 PM" or "9am-5pm" to 24-hour start/end.
 	 *
-	 * @param string $value Time range.
 	 * @return array{start:string,end:string}|null
 	 */
 	private static function parse_time_range( $value ) {
@@ -264,12 +223,7 @@ class SiteStaffr_Business_Hours {
 		);
 	}
 
-	/**
-	 * Parse a single clock time into "HH:MM".
-	 *
-	 * @param string $value Clock time such as "9:00 AM", "9am", "17:00".
-	 * @return string|null
-	 */
+	/** "9:00 AM", "9am" or "17:00" to "HH:MM", or null. */
 	private static function parse_clock_time( $value ) {
 		$value = strtolower( trim( $value ) );
 
@@ -295,10 +249,8 @@ class SiteStaffr_Business_Hours {
 	}
 
 	/**
-	 * Is this local moment outside the schedule?
-	 *
-	 * Start is inclusive, end exclusive. A window whose end is at or before
-	 * its start wraps midnight.
+	 * Start is inclusive, end exclusive. A window whose end is at or before its start
+	 * wraps midnight.
 	 *
 	 * @param DateTimeImmutable   $local_dt Moment in the site timezone.
 	 * @param array<string,array> $schedule Structured schedule.

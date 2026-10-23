@@ -473,6 +473,8 @@ class SiteStaffr_Page_Cards {
 			) );
 		}
 
+		self::forget_panel_questions();
+
 		return (bool) $ok;
 	}
 
@@ -736,5 +738,18 @@ class SiteStaffr_Page_Cards {
 			'DELETE FROM %i WHERE post_id = %d AND source = %s',
 			$table, (int) $post_id, SiteStaffr_Knowledge_Manager::SOURCE_PAGE_CARD
 		) );
+		self::forget_panel_questions();
+	}
+
+	/**
+	 * The chat panel's suggested questions are built from card titles; a card written or
+	 * removed makes the cached list stale (#395).
+	 *
+	 * @return void
+	 */
+	private static function forget_panel_questions() {
+		if ( class_exists( 'SiteStaffr_Panel_Questions' ) ) {
+			SiteStaffr_Panel_Questions::forget();
+		}
 	}
 }

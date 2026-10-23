@@ -1,40 +1,27 @@
 <?php
 /**
  * Database operations for RAG knowledge chunks and embeddings.
- *
- * @since 1.7.0
  */
 class SiteStaffr_Knowledge_Manager {
 
     /**
-     * Page cards live in the same table as content chunks but are a SEPARATE
-     * retrieval lane: they say where a page is, never what it says. Every
-     * content query excludes them and every card query requires them, so the
-     * separation is enforced in SQL rather than by convention.
-     *
-     * The `source` column is VARCHAR(10); this value must stay within it.
+     * Page cards share the chunks table but are a SEPARATE retrieval lane: they say where a
+     * page is, never what it says. Content queries exclude them and card queries require
+     * them, enforced in SQL. The `source` column is VARCHAR(10); keep this within it.
      */
     const SOURCE_PAGE_CARD = 'page_card';
 
     /**
-     * Post meta holding the hash of the content last indexed for a post.
-     *
-     * Exists because `post_modified` is not a reliable change signal: page builders
-     * that keep content outside `post_content` (Slider Revolution) never move it, so
-     * a page could drift arbitrarily far from what the agent had read while the
-     * Knowledge screen kept reporting `Synced`.
-     *
-     * Written only when a sync COMPLETES, and deleted with the post by WordPress.
+     * Post meta holding the hash of the content last indexed for a post. `post_modified` is
+     * not a reliable change signal: page builders that keep content outside `post_content`
+     * (Slider Revolution) never move it. Written only when a sync COMPLETES.
      */
     const CONTENT_HASH_META = '_sitestaffr_content_hash';
 
     /**
-     * Card scoring weights. Kept together because they are calibrated against
-     * each other and against the middleware's 0.35 card floor.
-     *
-     * Live reference cosines from the 2026-08-12 incident: 0.427 top, 0.350
-     * tenth. A full word overlap must be able to clear the floor for a card with
-     * no embedding, without a partial overlap outranking a real semantic match.
+     * Card scoring weights, calibrated against each other and the middleware's 0.35 card
+     * floor: a full word overlap must clear the floor for a card with no embedding, without
+     * a partial overlap outranking a real semantic match.
      */
     const CARD_KEYWORD_WEIGHT = 0.5;
     /** A title phrase found in the question is the strongest navigation signal. */
@@ -46,9 +33,8 @@ class SiteStaffr_Knowledge_Manager {
     const MAX_RESULTS          = 5;
 
     /**
-     * Diagnostic: populated by search_hybrid() with top 10 vector-pass and top 10 keyword-pass
-     * results (id, chunk_title, score/rank) before fusion. Read by REST handler to attach to
-     * the response for debugging retrieval mismatches. TEMPORARY — remove once root cause found.
+     * Diagnostic: search_hybrid() fills this with the top 10 of each pass before fusion; the
+     * REST handler attaches it to the response. TEMPORARY, remove once the retrieval bug is found.
      */
     public static $last_debug_passes = null;
 
@@ -57,10 +43,7 @@ class SiteStaffr_Knowledge_Manager {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
 
-        // Delete existing CONTENT chunks for this post. Page cards share this
-        // table under source='page_card' and belong to a different lifecycle
-        // (publish/update/trash), so a content re-sync must not touch them —
-        // it used to delete by post_id alone and silently wiped the card.
+        // Delete CONTENT chunks only: page cards have their own lifecycle (publish/update/trash).
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $wpdb->query( $wpdb->prepare(
             'DELETE FROM %i WHERE post_id = %d AND source != %s',
@@ -71,7 +54,7 @@ class SiteStaffr_Knowledge_Manager {
         foreach ( $chunks as $chunk ) {
             $embedding_binary = isset( $chunk['embedding'] ) ? self::vector_to_binary( $chunk['embedding'] ) : null;
 
-            // Use UNHEX() for binary embedding — wpdb %s escaping corrupts raw binary.
+            // UNHEX(): wpdb %s escaping corrupts raw binary.
             $embedding_hex = bin2hex( $embedding_binary );
             $chunk_title   = isset( $chunk['chunk_title'] ) && $chunk['chunk_title'] !== '' ? sanitize_text_field( $chunk['chunk_title'] ) : '';
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -160,9 +143,8 @@ class SiteStaffr_Knowledge_Manager {
                 $post_id
             )
         );
-        // Only clear the synced meta if no CONTENT chunks remain (auto or manual).
-        // A page card is not content and must not keep a page reading as Synced
-        // after its content was removed — the Manage-pages list shows that meta.
+        // Clear the synced meta only if no CONTENT chunks remain; a page card must not keep a
+        // page reading as Synced.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $remaining = $wpdb->get_var(
             $wpdb->prepare(
@@ -183,7 +165,7 @@ class SiteStaffr_Knowledge_Manager {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
 
-        // Phase 1: IDs and embeddings only; chunk_text (LONGTEXT) is fetched for the top results.
+        // IDs and embeddings only; chunk_text (LONGTEXT) is fetched for the top results.
         if ( $post_id ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $rows = $wpdb->get_results(
@@ -227,12 +209,10 @@ class SiteStaffr_Knowledge_Manager {
 
         $limit = $max_results ? intval( $max_results ) : self::MAX_RESULTS;
 
-        // Fetch a larger candidate pool for deduplication (3× limit).
-        // Multiple pages often have overlapping content — without dedup, duplicate
-        // chunks eat all result slots and crowd out genuinely different answers.
+        // 3x pool for dedup: overlapping pages would otherwise fill every result slot.
         $candidate_count = min( count( $scored ), $limit * 3 );
         $candidates      = array_slice( $scored, 0, $candidate_count );
-        unset( $scored ); // Free embeddings for non-candidate chunks.
+        unset( $scored );
 
         $candidate_ids = array_column( $candidates, 'id' );
         $score_map     = array_column( $candidates, 'score', 'id' );
@@ -252,8 +232,7 @@ class SiteStaffr_Knowledge_Manager {
             $detail_map[ intval( $row->id ) ] = $row;
         }
 
-        // Phase 3: skip chunks semantically redundant with an already-selected result
-        // (cosine > 0.85), covering exact copies across pages and reworded near-duplicates.
+        // Skip chunks redundant with an already-selected result (exact copies and rewordings).
         $dedup_threshold    = 0.85;
         $results            = array();
         $selected_embeddings = array();
@@ -296,13 +275,8 @@ class SiteStaffr_Knowledge_Manager {
     /**
      * Hybrid search: vector ranking preserved, keyword used for recall only.
      *
-     * Vector top-K (ordered by cosine) comes first; keyword hits not already in the
-     * vector set are appended in keyword rank order. This avoids RRF's failure mode
-     * where a strong vector hit gets displaced by weaker chunks that happen to appear
-     * in both lists.
-     *
-     * When $query_text is empty, falls back to pure vector search.
-     * When FULLTEXT index is unavailable (older MySQL), falls back to LIKE tokens.
+     * Vector top-K comes first; keyword hits not already in it are appended in keyword rank
+     * order. Falls back to pure vector search when $query_text is empty.
      */
     public static function search_hybrid( $query_embedding, $query_text, $max_results = null, $post_id = null ) {
         if ( empty( $query_text ) || ! is_string( $query_text ) ) {
@@ -346,7 +320,7 @@ class SiteStaffr_Knowledge_Manager {
         // Union fusion, not RRF: RRF can displace a strong vector hit with weaker chunks that share
         // a common keyword. Keyword hits only surface what vector missed; they never re-rank vector's picks.
         $score_map     = array(); // id => cosine score
-        $embedding_map = array(); // id => embedding vector (for dedup)
+        $embedding_map = array(); // id => embedding (for dedup)
         foreach ( $vector_top as $cand ) {
             $score_map[ $cand['id'] ]     = $cand['score'];
             $embedding_map[ $cand['id'] ] = $cand['embedding'];
@@ -364,8 +338,7 @@ class SiteStaffr_Knowledge_Manager {
 
         $candidate_ids = array_slice( $ordered_ids, 0, $limit * 3 );
 
-        // Fetch embeddings for keyword-only ids we don't have cached; compute their cosine
-        // so dedup and relevance_score work consistently across vector + keyword-only.
+        // Keyword-only ids need an embedding and cosine so dedup and relevance_score stay consistent.
         $missing_ids = array_values( array_filter( $candidate_ids, function ( $id ) use ( $embedding_map ) {
             return ! isset( $embedding_map[ $id ] );
         } ) );
@@ -403,10 +376,8 @@ class SiteStaffr_Knowledge_Manager {
             $detail_map[ intval( $row->id ) ] = $row;
         }
 
-        // Semantic dedup. Threshold tightened to 0.95 (vs 0.85 for vector-only search)
-        // because sibling chunks on a single page (e.g. multiple pricing options that
-        // share a template) cluster ~0.88-0.93 cosine and were being collapsed into one.
-        // 0.95 still catches true cross-page boilerplate duplicates (which run 0.97-1.0).
+        // 0.95, not the 0.85 of vector-only search: sibling chunks on one page (e.g. pricing
+        // options sharing a template) cluster ~0.88-0.93 and must not collapse into one.
         $dedup_threshold = 0.95;
         $results = array();
         $selected_embeddings = array();
@@ -439,8 +410,7 @@ class SiteStaffr_Knowledge_Manager {
             );
         }
 
-        // Diagnostic: capture pre-fusion top 10 of each pass so we can see which half
-        // surfaced (or missed) a given chunk. Temporary — remove once retrieval bug is solved.
+        // Diagnostic (temporary): pre-fusion top 10 of each pass; see $last_debug_passes.
         $debug_v_ids = array_slice( array_column( $vector_top, 'id' ), 0, 10 );
         $debug_k_ids = array_slice( $keyword_top, 0, 10 );
         $debug_all_ids = array_values( array_unique( array_merge( $debug_v_ids, $debug_k_ids ) ) );
@@ -487,10 +457,7 @@ class SiteStaffr_Knowledge_Manager {
         return $results;
     }
 
-    /**
-     * Keyword pass for hybrid search: chunk ids in relevance order.
-     * FULLTEXT first; tokenized LIKE if the index is missing.
-     */
+    /** Keyword pass for hybrid search: chunk ids in relevance order. FULLTEXT, else tokenized LIKE. */
     private static function keyword_search( $query_text, $limit, $post_id = null ) {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
@@ -498,7 +465,7 @@ class SiteStaffr_Knowledge_Manager {
         $cleaned = trim( preg_replace( '/\s+/', ' ', $query_text ) );
         if ( strlen( $cleaned ) < 2 ) return array();
 
-        // Try FULLTEXT first. Silently swallow errors (missing index, wrong engine, etc.).
+        // FULLTEXT may be unavailable (missing index, wrong engine); swallow the error and fall back.
         $suppress_previous = $wpdb->suppress_errors( true );
         if ( $post_id ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -535,11 +502,8 @@ class SiteStaffr_Knowledge_Manager {
         $tokens = array_slice( array_values( array_unique( $tokens ) ), 0, 6 );
         if ( empty( $tokens ) ) return array();
 
-        // ⚠️ Values go in the order the placeholders appear in the SQL: the LIKE terms (in the
-        // SELECT), then the table, then the WHERE values, then the limit. They were collected as
-        // table, source, terms, so the table name was bound to the first LIKE and a search term
-        // became the table ("Table '%tek%' doesn't exist", sandbox 2026-10-13). Every search
-        // that fell back here came back empty from 1.42.0 on.
+        // ⚠️ Bind values in the order the placeholders appear in the SQL: LIKE terms (SELECT),
+        // table, WHERE values, limit. Any other order binds a search term as the table name.
         $score_sql = array();
         $params    = array();
         foreach ( $tokens as $t ) {
@@ -616,11 +580,7 @@ class SiteStaffr_Knowledge_Manager {
         return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i LIMIT 1', $table ) );
     }
 
-    /**
-     * All synced chunk text grouped by page ("PAGE: Home" then its chunks), for the AI model.
-     *
-     * @since 1.14.0
-     */
+    /** All synced chunk text grouped by page ("PAGE: Home" then its chunks), for the AI model. */
     public static function get_all_synced_chunks_as_text() {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
@@ -654,12 +614,7 @@ class SiteStaffr_Knowledge_Manager {
         return $output;
     }
 
-    /**
-     * Relative permalink for a chunk's source post, or null when unresolvable
-     * (e.g. manually added chunks without a real post).
-     *
-     * Lets the AI answer "where can I find X?" with the actual page link.
-     */
+    /** Relative permalink for a chunk's source post, or null when unresolvable (manual chunks). */
     private static function get_chunk_url( $post_id ) {
         if ( $post_id <= 0 ) {
             return null;
@@ -669,12 +624,10 @@ class SiteStaffr_Knowledge_Manager {
     }
 
     /**
-     * Retrieve page cards for this turn — the navigation lane.
+     * Retrieve page cards for this turn, the navigation lane.
      *
-     * Deliberately separate from search()/search_hybrid(): cards say WHERE a
-     * page is, never what it says, and must never compete with content chunks
-     * for answer space. Hybrid like the content lane, with a keyword floor so a
-     * card whose embedding failed is still reachable by its own words.
+     * Kept apart from search()/search_hybrid() so cards never compete with content chunks for
+     * answer space. A keyword floor keeps a card whose embedding failed reachable.
      */
     public static function search_cards( $query_embedding, $query_text, $limit = 3 ) {
         global $wpdb;
@@ -705,12 +658,8 @@ class SiteStaffr_Knowledge_Manager {
                 }
             }
 
-            // Keyword floor: a card with no vector, or a weak one, is still
-            // reachable when its own words appear in the question.
-            //
-            // Matching is on WHOLE WORDS. It used to be strpos, so a one-word
-            // question like "cat" scored any card containing that substring —
-            // "Locations" — at 0.6, well clear of the middleware's floor.
+            // Keyword floor. Matches WHOLE WORDS: a substring match scores "cat" against
+            // "Locations", clearing the middleware's floor.
             if ( ! empty( $tokens ) ) {
                 $hay  = ' ' . preg_replace( '/[^a-z0-9]+/', ' ', mb_strtolower( $row->post_title . ' ' . $row->chunk_text ) ) . ' ';
                 $hay  = preg_replace( '/\s+/', ' ', $hay );
@@ -724,19 +673,10 @@ class SiteStaffr_Knowledge_Manager {
                 $score         = max( $score, $keyword_score * self::CARD_KEYWORD_WEIGHT );
             }
 
-            // Title match — the strongest navigation signal there is, and one
-            // that body-token overlap actively buries.
-            //
-            // A visitor asking "do you have before and after pictures so I can
-            // see?" against a page titled "Before & After" is unambiguous, yet
-            // it scored 0.225 and fell under the floor: only 3 of 8 query tokens
-            // appear in the card, because the card says "photographs" and the
-            // visitor said "pictures". Averaging across the body punishes a card
-            // for the words the visitor happened not to use.
-            //
-            // Requires at least TWO meaningful title tokens, so a generic
-            // one-word title cannot ride this path — otherwise "tell me about
-            // your pricing" would link the About page.
+            // Title match: the strongest navigation signal, which body-token averaging buries
+            // (the visitor says "pictures", the card says "photographs").
+            // Needs at least TWO meaningful title tokens, so a generic one-word title cannot
+            // ride this path ("tell me about your pricing" would link the About page).
             $title_tokens = array_values( array_filter(
                 preg_split( '/\W+/', mb_strtolower( (string) $row->post_title ) ),
                 function ( $t ) {
@@ -744,10 +684,8 @@ class SiteStaffr_Knowledge_Manager {
                 }
             ) );
             if ( count( $title_tokens ) >= 2 && ! empty( $tokens ) ) {
-                // The title's words must appear TOGETHER as a phrase, not merely somewhere in the sentence.
-                // "All title tokens present" is trivially met by a two-word title of common words: "Before & After"
-                // scored 0.9 on "how long before I can exercise, and what should I do after my treatment?" while
-                // the page that answered it fell under the floor. A tight span rejects that.
+                // The title's words must appear TOGETHER as a phrase: "all tokens present" is trivially
+                // met by a title of common words ("Before & After" matching any sentence using both).
                 $positions = array();
                 foreach ( $title_tokens as $tt ) {
                     $at = array_search( $tt, $tokens, true );
@@ -766,8 +704,7 @@ class SiteStaffr_Knowledge_Manager {
                 }
             }
 
-            // Stored as "Title — sentence"; the block renders the title itself,
-            // so hand back the sentence alone or it reads twice.
+            // Stored as "Title — sentence"; the block renders the title, so return the sentence only.
             $summary = $row->chunk_text;
             $dash    = strpos( $summary, ' — ' );
             if ( false !== $dash ) {
@@ -794,9 +731,7 @@ class SiteStaffr_Knowledge_Manager {
     }
 
     /**
-     * Get all published pages and posts as a lightweight directory.
-     *
-     * Used by Page Expert Mode to give the AI a navigation map.
+     * Published pages and posts as a lightweight navigation map for Page Expert Mode.
      * Cached as a transient (1 hour) and cleared on post save.
      */
     public static function get_site_pages( $limit = 100 ) {
@@ -829,10 +764,9 @@ class SiteStaffr_Knowledge_Manager {
             );
         }
 
-        // Never cache an empty directory. The middleware reads "no sitePages" as "this site cannot
-        // link at all" and switches the AI to a prompt with no page URLs, so one empty result (a
-        // transient race, or a query run before post types registered) would disable every page link
-        // for a full hour with nothing reporting it. Re-running the query costs one indexed lookup.
+        // Never cache an empty directory: the middleware reads "no sitePages" as "this site cannot
+        // link at all" and drops page URLs from the prompt, so one empty result (e.g. a query run
+        // before post types registered) would disable every page link for an hour.
         if ( ! empty( $pages ) ) {
             set_transient( $cache_key, $pages, HOUR_IN_SECONDS );
         }
@@ -845,17 +779,12 @@ class SiteStaffr_Knowledge_Manager {
     }
 
     /**
-     * Narrow a list of post IDs to those the agent has not read a current copy of.
-     * A post qualifies when it has no synced chunks, or changed after its newest chunk. Page-card
-     * rows are excluded: a card exists for every published page, so counting it would report a whole
-     * site as indexed the moment the directory was built.
+     * Narrow a list of post IDs to those the agent has not read a current copy of: no synced
+     * chunks, or changed after the newest chunk. Page-card rows are excluded, since a card exists
+     * for every published page and would report a whole site as indexed.
      *
-     * The timestamp alone is not enough: page builders that keep content outside `post_content`
-     * (Slider Revolution) never move `post_modified`. A bounded content-hash pass covers that; see
-     * verify_by_content_hash().
-     *
-     * @since 1.42.10
-     * @since 1.42.12 content-hash verification for page-builder edits
+     * The timestamp alone misses page builders that never move `post_modified`; a bounded
+     * content-hash pass covers that (see verify_by_content_hash()).
      */
     public static function filter_post_ids_needing_index( $post_ids ) {
         global $wpdb;
@@ -900,11 +829,8 @@ class SiteStaffr_Knowledge_Manager {
     }
 
     /**
-     * Content hash of what the agent would actually read from a post.
-     * Hashes the SAME extraction the chunker indexes (`the_content` rendered, stripped to text), to
-     * notice content that changed without `post_modified` moving. Rendering costs no API call; the
-     * embedding call still only happens when this hash changes.
-     * @since 1.42.12
+     * Content hash of what the agent would actually read from a post: the SAME extraction the
+     * chunker indexes. Rendering costs no API call; embedding only happens when the hash changes.
      */
     public static function compute_content_hash( $post_id ) {
         if ( ! class_exists( 'SiteStaffr_Content_Chunker' ) ) {
@@ -918,13 +844,8 @@ class SiteStaffr_Knowledge_Manager {
     }
 
     /**
-     * Record the content hash for a post whose sync just COMPLETED.
-     *
-     * Deliberately not called when chunks are merely staged. A hash written for content
-     * that was never indexed would suppress the next detection — the post would look
-     * verified while the agent had never read it.
-     *
-     * @since 1.42.12
+     * Record the content hash for a post whose sync just COMPLETED. Never call this when chunks
+     * are merely staged: a hash for unindexed content would make the post look verified.
      */
     public static function record_content_hash( $post_id ) {
         $hash = self::compute_content_hash( $post_id );
@@ -936,13 +857,10 @@ class SiteStaffr_Knowledge_Manager {
     /**
      * Re-read a bounded slice of the "current" posts and report which ones drifted.
      *
-     * Bounded on purpose: this renders each page, so running it over a 100-page site on every
-     * pass would slow routine updates. Oldest-verified-first rotates through the whole site.
+     * Bounded because it renders each page; oldest-verified-first rotates through the site.
+     * A post with NO stored hash is backfilled and treated as current, otherwise every page
+     * on every existing site would be re-embedded.
      *
-     * A post with NO stored hash is backfilled and treated as current. Calling it stale would re-embed
-     * every page on every existing site the first time this ships.
-     *
-     * @since 1.42.12
      * @param array<int,string> $current post_id => last_synced, posts the timestamp calls current.
      * @return int[] Post IDs whose stored content hash no longer matches.
      */
@@ -954,7 +872,6 @@ class SiteStaffr_Knowledge_Manager {
         /**
          * Cap on how many pages one pass will re-read.
          *
-         * @since 1.42.12
          * @param int $limit Number of posts to verify per pass.
          */
         $limit = (int) apply_filters( 'sitestaffr_content_hash_verify_limit', 25 );
@@ -962,7 +879,7 @@ class SiteStaffr_Knowledge_Manager {
             return array();
         }
 
-        asort( $current ); // Oldest last_synced first, so the pass rotates.
+        asort( $current ); // Oldest first, so the pass rotates.
 
         $drifted = array();
         $checked = 0;
@@ -998,12 +915,11 @@ class SiteStaffr_Knowledge_Manager {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
 
+        // Page cards are a directory, not synced content; counting them would make the
+        // "Nothing synced" empty state unreachable.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        // Page cards are a directory, not synced website content. Counting them
-        // here would report every published page as synced and make the
-        // "Nothing synced" empty state unreachable after a backfill.
         $total_chunks = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE source != %s', $table, self::SOURCE_PAGE_CARD ) );
-        // Hand-added facts are standalone (post_id 0), not pages; they still count as sections above.
+        // Hand-added facts (post_id 0) are not pages; they still count as chunks above.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $total_posts = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(DISTINCT post_id) FROM %i WHERE source != %s AND post_id != 0', $table, self::SOURCE_PAGE_CARD ) );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1075,11 +991,7 @@ class SiteStaffr_Knowledge_Manager {
         return array_values( unpack( 'f*', $binary ) );
     }
 
-    /**
-     * Increment hit_count for chunks returned in search results.
-     *
-     * @since 2.0.0
-     */
+    /** Increment hit_count for chunks returned in search results. */
     public static function increment_hit_counts( $chunk_ids ) {
         if ( empty( $chunk_ids ) ) {
             return;
@@ -1097,10 +1009,7 @@ class SiteStaffr_Knowledge_Manager {
         );
     }
 
-    /**
-     * Get top chunks ranked by search frequency (hot knowledge).
-     * @since 2.0.0
-     */
+    /** Top chunks ranked by search frequency (hot knowledge). */
     public static function get_hot_chunks( $limit = 5, $exclude = array() ) {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
@@ -1141,8 +1050,8 @@ class SiteStaffr_Knowledge_Manager {
 
     /**
      * Insert a manual knowledge chunk.
-     * @since 2.0.0
-     * @param int    $post_id   WordPress post ID (0 for standalone).
+     *
+     * @param int $post_id WordPress post ID (0 for standalone).
      * @return int|false Inserted row ID or false on error.
      */
     public static function insert_manual_chunk( $post_id, $title, $text ) {
@@ -1185,13 +1094,7 @@ class SiteStaffr_Knowledge_Manager {
         return false !== $result ? $wpdb->insert_id : false;
     }
 
-    /**
-     * Delete a specific manual chunk by ID.
-     *
-     * Only deletes manual-source chunks as a safety guard.
-     *
-     * @since 2.0.0
-     */
+    /** Delete a manual chunk by ID; the source guard means auto chunks can never be deleted here. */
     public static function delete_manual_chunk( $chunk_id ) {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();

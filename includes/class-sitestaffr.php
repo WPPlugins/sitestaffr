@@ -116,9 +116,16 @@ class SiteStaffr {
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-brand.php';
 
+        /**
+         * Match my site: the color, font and corners the owner's theme already uses (#395).
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-style.php';
+
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-email-notifications.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ai-summary-generator.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-manager.php';
+        // Plan labels and minutes for the owner emails, which send from billing refreshes anywhere.
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-keep-voice.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-billing-state.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-free-plan.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-header-status.php';
@@ -148,6 +155,12 @@ class SiteStaffr {
          * agent can point a visitor at a page with no indexed content of its own.
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-page-cards.php';
+
+        /**
+         * Panel Questions - the three common questions on the chat panel's first screen,
+         * suggested from the page cards above (#395).
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-panel-questions.php';
 
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-visibility.php';
 
@@ -224,6 +237,9 @@ class SiteStaffr {
         add_action( 'init', function () {
             require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
             SiteStaffr_Widget_Settings_Provider::maybe_migrate_chat_style();
+            // After the 1.58 rewrite above, so the preset is read in its current meaning (#395).
+            require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-panel-look.php';
+            SiteStaffr_Panel_Look::maybe_migrate();
         } );
 
         // Self-heal: deactivation clears the cron event, so re-arm it on the next admin visit.
@@ -445,6 +461,9 @@ class SiteStaffr {
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Conversation_Insights', 'schedule', 30, 1 );
         $this->loader->add_action( SiteStaffr_Conversation_Insights::HOOK, 'SiteStaffr_Conversation_Insights', 'run', 10, 1 );
         $this->loader->add_action( SiteStaffr_Conversation_Insights::BACKFILL_HOOK, 'SiteStaffr_Conversation_Insights', 'backfill_batch', 10, 0 );
+
+        // #453: a text-chat usage report that timed out during the visitor's save gets one retry here.
+        $this->loader->add_action( SiteStaffr_Public_Conversation_Usage::TEXT_USAGE_RETRY_HOOK, 'SiteStaffr_Public_Conversation_Usage', 'retry_text_usage', 10, 2 );
 
     }
 

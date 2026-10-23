@@ -1,63 +1,22 @@
 <?php
 /**
- * Unified Ban Manager
+ * Bans for phone numbers, web visitors and IP addresses in one option, keyed by
+ * prefixed identifier: phone:+15555550142, visitor:abc123, ip:192.0.2.1.
  *
- * Handles all ban operations for phone numbers, WebRTC visitors, and IP addresses.
- * Replaces the old SiteStaffr_Banned_Numbers_Manager with a unified system.
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      0.11.75
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
+ * @package SiteStaffr
  */
 
-/**
- * Unified Ban Manager class.
- *
- * Manages CRUD operations for all ban types (phone, visitor, IP) in a single system.
- * Uses prefixed identifiers for storage: phone:+17863337300, visitor:abc123, ip:192.168.1.1
- *
- * @since      0.11.75
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
- */
 class SiteStaffr_Ban_Manager {
 
-	/**
-	 * WordPress option name for storing banned users (unified system).
-	 *
-	 * @since    0.11.75
-	 * @var      string
-	 */
 	const OPTION_NAME = 'sitestaffr_banned_users';
 
-	/**
-	 * Legacy option name for phone-only bans (for migration).
-	 *
-	 * @since    0.11.75
-	 * @var      string
-	 */
+	/** Pre-unification phone-only bans, migrated on first read. */
 	const LEGACY_OPTION_NAME = 'sitestaffr_banned_numbers';
 
-	/**
-	 * Migration marker option for legacy ban import.
-	 *
-	 * Prevents repeated re-migration when unified list becomes empty.
-	 *
-	 * @since    0.14.69
-	 * @var      string
-	 */
+	/** Stops legacy rows being re-imported once the unified list is emptied. */
 	const LEGACY_MIGRATION_FLAG = 'sitestaffr_bans_legacy_migrated';
 
 	/**
-	 * Ban a user (phone, visitor, or IP).
-	 *
-	 * Adds an identifier to the unified ban list with reason and metadata.
-	 * Supports automatic migration from old phone-only ban system.
-	 *
-	 * @since    0.11.75
 	 * @param    string    $type         Ban type ('phone', 'visitor', 'ip').
 	 * @param    string    $identifier   Identifier to ban (phone number, visitor hash, IP address).
 	 * @param    string    $reason       Ban reason (optional).
@@ -88,7 +47,6 @@ class SiteStaffr_Ban_Manager {
 				);
 			}
 		} elseif ( 'ip' === $type ) {
-			// Validate IP address
 			if ( ! filter_var( $identifier, FILTER_VALIDATE_IP ) ) {
 				SiteStaffr_Logger::legacy( "SiteStaffr Ban: Invalid IP address '{$identifier}'" );
 				return new WP_Error(
@@ -102,7 +60,6 @@ class SiteStaffr_Ban_Manager {
 
 		$key = $type . ':' . $identifier;
 
-		// Auto-migrates legacy data if needed.
 		$banned_users = self::get_all_bans_raw();
 
 		if ( isset( $banned_users[ $key ] ) ) {
@@ -149,11 +106,6 @@ class SiteStaffr_Ban_Manager {
 	}
 
 	/**
-	 * Unban a user (phone, visitor, or IP).
-	 *
-	 * Removes an identifier from the unified ban list.
-	 *
-	 * @since    0.11.75
 	 * @param    string    $type         Ban type ('phone', 'visitor', 'ip').
 	 * @param    string    $identifier   Identifier to unban.
 	 * @return   bool|WP_Error           True on success, WP_Error on failure.
@@ -203,12 +155,10 @@ class SiteStaffr_Ban_Manager {
 	}
 
 	/**
-	 * Unban a user by exact stored key.
+	 * Unban by exact stored key, for legacy/migrated rows whose key normalization
+	 * may not reconstruct.
 	 *
-	 * For legacy/migrated data, where normalization may not reconstruct the original key.
-	 *
-	 * @since    0.14.68
-	 * @param    string    $key    Prefixed key (example: phone:+17863337300).
+	 * @param    string    $key    Prefixed key, e.g. phone:+15555550142.
 	 * @return   bool|WP_Error     True on success, WP_Error on failure.
 	 */
 	public static function unban_by_key( $key ) {
@@ -233,7 +183,7 @@ class SiteStaffr_Ban_Manager {
 
 		SiteStaffr_Logger::legacy( "SiteStaffr Ban: Unbanned by key {$key}" );
 
-		// Keep legacy storage in sync for phone bans.
+		// Keep legacy storage in sync so removed entries do not reappear.
 		if ( isset( $removed_entry['type'] ) && 'phone' === $removed_entry['type'] && isset( $removed_entry['identifier'] ) ) {
 			self::purge_legacy_phone_ban( (string) $removed_entry['identifier'] );
 		}
@@ -241,14 +191,6 @@ class SiteStaffr_Ban_Manager {
 		return true;
 	}
 
-	/**
-	 * Check if an identifier is banned.
-	 *
-	 * @since    0.11.75
-	 * @param    string    $type         Ban type ('phone', 'visitor', 'ip').
-	 * @param    string    $identifier   Identifier to check.
-	 * @return   bool                    True if banned, false otherwise.
-	 */
 	public static function is_banned( $type, $identifier ) {
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
@@ -287,13 +229,8 @@ class SiteStaffr_Ban_Manager {
 	}
 
 	/**
-	 * Get all bans (filterable).
-	 *
-	 * Returns formatted array of all banned users with optional filters.
-	 *
-	 * @since    0.11.75
 	 * @param    array    $filters    Optional filters (type, source, ban_type).
-	 * @return   array                Formatted array of banned users.
+	 * @return   array                Formatted bans, most recent first.
 	 */
 	public static function get_bans( $filters = array() ) {
 		$banned_users = self::get_all_bans_raw();
@@ -333,7 +270,6 @@ class SiteStaffr_Ban_Manager {
 			);
 		}
 
-		// Most recent first.
 		usort( $formatted, function( $a, $b ) {
 			return strcmp( $b['flagged_at'], $a['flagged_at'] );
 		});
@@ -341,14 +277,7 @@ class SiteStaffr_Ban_Manager {
 		return $formatted;
 	}
 
-	/**
-	 * Get all banned users (raw data with auto-migration).
-	 *
-	 * Automatically migrates legacy phone-only bans to unified system on first access.
-	 *
-	 * @since    0.11.75
-	 * @return   array    Raw banned users array.
-	 */
+	/** Raw ban rows; migrates legacy phone-only bans on first access. */
 	private static function get_all_bans_raw() {
 		$banned_users = get_option( self::OPTION_NAME, array() );
 		if ( ! is_array( $banned_users ) ) {
@@ -400,14 +329,8 @@ class SiteStaffr_Ban_Manager {
 	}
 
 	/**
-	 * Remove a phone ban from legacy option storage.
-	 *
-	 * Older installs still hold rows in sitestaffr_banned_numbers; left behind, they can
+	 * Older installs still hold rows in the legacy option; left behind, they can
 	 * repopulate an emptied unified list.
-	 *
-	 * @since    0.14.69
-	 * @param    string $identifier Phone identifier to purge.
-	 * @return   void
 	 */
 	private static function purge_legacy_phone_ban( $identifier ) {
 		$legacy_bans = get_option( self::LEGACY_OPTION_NAME, array() );
@@ -438,16 +361,7 @@ class SiteStaffr_Ban_Manager {
 		}
 	}
 
-	/**
-	 * Normalize IP address to a canonical representation.
-	 *
-	 * Keeps IPv4 stable and compresses IPv6 consistently so different textual
-	 * forms of the same address map to one ban key.
-	 *
-	 * @since    0.14.73
-	 * @param    string $identifier Raw IP identifier.
-	 * @return   string             Normalized IP identifier.
-	 */
+	/** Different textual forms of one IPv6 address must map to one ban key. */
 	private static function normalize_ip_identifier( $identifier ) {
 		$identifier = sanitize_text_field( $identifier );
 		if ( ! filter_var( $identifier, FILTER_VALIDATE_IP ) ) {
@@ -467,15 +381,6 @@ class SiteStaffr_Ban_Manager {
 		return $normalized;
 	}
 
-	/**
-	 * Build display name for banned identifier.
-	 *
-	 * @since    0.11.75
-	 * @param    string    $type         Ban type.
-	 * @param    string    $identifier   Identifier.
-	 * @param    array     $metadata     Additional metadata.
-	 * @return   string                  Display name.
-	 */
 	private static function build_display_name( $type, $identifier, $metadata ) {
 		switch ( $type ) {
 			case 'phone':
@@ -483,7 +388,7 @@ class SiteStaffr_Ban_Manager {
 
 			case 'visitor':
 				if ( ! empty( $metadata['ip_address'] ) ) {
-					// Mask IP for privacy
+					// Mask the IPv4 address for privacy.
 					$ip_parts = explode( '.', $metadata['ip_address'] );
 					if ( count( $ip_parts ) === 4 ) {
 						return sprintf( 'Web Visitor (%s.%s.x.x)', $ip_parts[0], $ip_parts[1] );
@@ -499,15 +404,7 @@ class SiteStaffr_Ban_Manager {
 		}
 	}
 
-	/**
-	 * Format phone number to E.164 standard.
-	 *
-	 * US/Canada only (+1 prefix), e.g. +17863337300.
-	 *
-	 * @since    0.11.75
-	 * @param    string    $phone_number    Raw phone number input.
-	 * @return   string                     Formatted phone number or original if invalid.
-	 */
+	/** E.164 for US/Canada only (+1); anything else is returned unchanged. */
 	private static function format_phone_number( $phone_number ) {
 		$cleaned = preg_replace( '/[^0-9+]/', '', $phone_number );
 
@@ -531,15 +428,7 @@ class SiteStaffr_Ban_Manager {
 		return $phone_number;
 	}
 
-	/**
-	 * Validate phone number format.
-	 *
-	 * Valid E.164 for US/Canada: +1 then exactly 10 digits.
-	 *
-	 * @since    0.11.75
-	 * @param    string    $phone_number    Phone number to validate.
-	 * @return   bool                       True if valid, false otherwise.
-	 */
+	/** +1 then exactly 10 digits. */
 	private static function is_valid_phone_number( $phone_number ) {
 		if ( strpos( $phone_number, '+1' ) !== 0 ) {
 			return false;
@@ -554,16 +443,7 @@ class SiteStaffr_Ban_Manager {
 		return true;
 	}
 
-	/**
-	 * Format phone number for display.
-	 *
-	 * Converts E.164 format to human-readable format.
-	 * Example: +15555550142 => (555) 555-0142
-	 *
-	 * @since    0.11.75
-	 * @param    string    $phone_number    Phone number in E.164 format.
-	 * @return   string                     Formatted phone number for display.
-	 */
+	/** +15555550142 => (555) 555-0142 */
 	private static function format_phone_display( $phone_number ) {
 		$digits = preg_replace( '/[^0-9]/', '', $phone_number );
 
@@ -582,16 +462,6 @@ class SiteStaffr_Ban_Manager {
 		);
 	}
 
-	/**
-	 * Format date for display.
-	 *
-	 * Converts MySQL datetime to human-readable format.
-	 * Example: 2026-01-22 14:30:00 => Jan 22, 2026 2:30 PM
-	 *
-	 * @since    0.11.75
-	 * @param    string    $datetime    MySQL datetime string.
-	 * @return   string                 Formatted date string.
-	 */
 	private static function format_date( $datetime ) {
 		// current_time('mysql') is a site-local wall-clock string: parse it in the site timezone,
 		// then display in Eastern Time (the site-wide convention).

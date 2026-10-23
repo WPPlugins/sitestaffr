@@ -34,6 +34,7 @@ require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-blog-a
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-visibility-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-salesforce-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin-view-query-service.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-wizard-look.php';
 
 
 /**
@@ -1001,6 +1002,11 @@ class SiteStaffr_Admin {
 
         // Widget Settings per-section AJAX save.
         add_action( 'wp_ajax_sitestaffr_save_widget_section', array( $this, 'ajax_save_widget_section' ) );
+        add_action( 'wp_ajax_sitestaffr_save_site_style', array( $this, 'ajax_save_site_style' ) );
+        add_action( 'wp_ajax_sitestaffr_panel_preview', array( $this, 'ajax_panel_preview' ) );
+        add_action( 'wp_ajax_sitestaffr_sample_site_style', array( $this, 'ajax_sample_site_style' ) );
+        // Setup wizard, "Your chat window" screen (#395): read only; it saves through the handlers above.
+        add_action( 'wp_ajax_sitestaffr_wizard_look', array( 'SiteStaffr_Wizard_Look', 'ajax_data' ) );
         add_action( 'wp_ajax_sitestaffr_manage_button', array( $this, 'ajax_manage_button' ) );
         add_action( 'wp_ajax_sitestaffr_manage_form', array( $this, 'ajax_manage_form' ) );
 
@@ -1442,7 +1448,8 @@ class SiteStaffr_Admin {
                 self::asset_version( 'admin/js/setup-wizard.js' ),
                 true
             );
-            wp_localize_script( $this->plugin_name . '-setup-wizard', 'sitestaffrWizardData', array(
+            wp_localize_script( $this->plugin_name . '-setup-wizard', 'sitestaffrWizardData', array_merge( SiteStaffr_Wizard_Look::enqueue( $this->plugin_name ), array(
+                'totalSteps'               => SiteStaffr_Wizard_Look::total_steps(),
                 'ajaxUrl'                  => admin_url( 'admin-ajax.php' ),
                 'dashboardUrl'             => admin_url( 'admin.php?page=sitestaffr' ),
                 'widgetSettingsUrl'         => admin_url( 'admin.php?page=sitestaffr-widget-settings' ),
@@ -1493,8 +1500,10 @@ class SiteStaffr_Admin {
                     'scanRateLimited'         => __( 'You\'ve reached the daily limit for description generations. Please try again tomorrow.', 'sitestaffr' ),
                     'scanFailed'              => __( 'Unable to scan website. You can write your description manually below.', 'sitestaffr' ),
                     'scanConnectionError'     => __( 'Connection error. You can write your description manually below.', 'sitestaffr' ),
+                    'lookReadFailed'          => __( 'We could not read your site just now. You can skip this step and choose a look later under Widget Settings.', 'sitestaffr' ),
+                    'lookSaveFailed'          => __( 'We could not save your chat window. Please try again, or skip this step and choose a look later.', 'sitestaffr' ),
                 ),
-            ) );
+            ) ) );
 
             return;
         }
@@ -1616,6 +1625,70 @@ class SiteStaffr_Admin {
                 self::asset_version( 'admin/js/admin-widget-settings.js' ),
                 true
             );
+
+            // The chat panel's looks and controls (#395). The model is the same file the visitor's
+            // widget loads; the screen only drives it, so the two cannot drift.
+            if ( SiteStaffr_Panel_Look::redesign_enabled() ) {
+                wp_enqueue_script(
+                    'sitestaffr-panel-model',
+                    SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-panel.js',
+                    array(),
+                    self::asset_version( 'public/js/sitestaffr-panel.js' ),
+                    true
+                );
+                wp_enqueue_script(
+                    $this->plugin_name . '-panel-settings',
+                    SITESTAFFR_PLUGIN_URL . 'admin/js/admin-panel-settings.js',
+                    array( 'jquery', 'sitestaffr-panel-model', $this->plugin_name . '-widget-settings' ),
+                    self::asset_version( 'admin/js/admin-panel-settings.js' ),
+                    true
+                );
+
+                // Match my site on a classic or page-builder theme: the owner's browser reads the
+                // home page when the owner asks. A block theme is read on the server instead.
+                if ( ! wp_is_block_theme() ) {
+                    wp_enqueue_script(
+                        $this->plugin_name . '-site-style-sampler',
+                        SITESTAFFR_PLUGIN_URL . 'admin/js/admin-site-style-sampler.js',
+                        array(),
+                        self::asset_version( 'admin/js/admin-site-style-sampler.js' ),
+                        true
+                    );
+                    wp_localize_script(
+                        $this->plugin_name . '-site-style-sampler',
+                        'sitestaffr_site_style',
+                        array(
+                            'ajax_url'   => admin_url( 'admin-ajax.php' ),
+                            'nonce'      => wp_create_nonce( 'sitestaffr_save_widget_settings' ),
+                            'sample_url' => add_query_arg( 'sitestaffr_sample', '1', home_url( '/' ) ),
+                            // A frame can be read only on the same origin as this screen. http vs https, www vs bare and a
+                            // split site/home URL are different origins: then the server reads the page instead.
+                            'same_origin' => SiteStaffr_Site_Style::same_origin( home_url( '/' ), admin_url() ),
+                            'labels'     => array(
+                                'reading'  => __( 'Reading your home page...', 'sitestaffr' ),
+                                'fallback' => __( 'Your Brand color is used until you pick one.', 'sitestaffr' ),
+                                'found'    => __( 'We found:', 'sitestaffr' ),
+                                'using'    => __( 'Using your site:', 'sitestaffr' ),
+                                'color'    => __( 'color', 'sitestaffr' ),
+                                'font'     => __( 'font', 'sitestaffr' ),
+                                'corners'  => __( 'corners', 'sitestaffr' ),
+                                'cancelled' => __( 'Kept your current look.', 'sitestaffr' ),
+                            ),
+                            'messages'   => array(
+                                'blocked'       => __( 'Your home page asked for a password or blocked this check, so we could not read it.', 'sitestaffr' ),
+                                'unavailable'   => __( 'Your home page did not load right now (maintenance mode or a server error).', 'sitestaffr' ),
+                                'not_found'     => __( 'We could not find your home page.', 'sitestaffr' ),
+                                'timeout'       => __( 'Your home page took too long to load.', 'sitestaffr' ),
+                                'network'       => __( 'We could not reach your home page from here.', 'sitestaffr' ),
+                                'nothing_found' => __( 'We looked at your home page but found no button or heading to read.', 'sitestaffr' ),
+                                'nothing_usable' => __( 'We read your home page but found nothing we can use (colors that are plain black or white are skipped).', 'sitestaffr' ),
+                                'cross_origin'  => __( 'Your home page is on a different address than this screen (http vs https, or www), so it was read from the server and may be less exact.', 'sitestaffr' ),
+                                'save_failed'   => __( 'We read your home page but could not save the result. Try again.', 'sitestaffr' ),
+                            ),
+                        )
+                    );
+                }
+            }
 
             $sitestaffr_forms_used_by = array();
             if ( class_exists( 'SiteStaffr_Forms' ) ) {
@@ -4928,6 +5001,7 @@ class SiteStaffr_Admin {
         // save must still keep these keys, so this runs here too, not only in the
         // per-section AJAX path (see ajax_save_widget_section()).
         $sanitized = array_merge( $sanitized, SiteStaffr_Widget_Settings_Provider::sanitize_chat_style( $input ) );
+        $sanitized = array_merge( $sanitized, SiteStaffr_Panel_Look::sanitize( $input ) );
 
         // Fixed Widget Settings
         // 'phone', 'headset' and 'chat' are no longer offered in the dropdown but stay

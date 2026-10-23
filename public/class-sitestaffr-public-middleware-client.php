@@ -108,6 +108,11 @@ class SiteStaffr_Public_Middleware_Client {
 		return '/api/email/send-health-alert';
 	}
 
+	/** Voice minutes used up and the Free plan monthly note (owner emails round 1, #532). */
+	public static function path_send_usage_alert_email() {
+		return '/api/email/send-usage-alert';
+	}
+
 	/** Welcome email (setup wizard completed) middleware path. */
 	public static function path_send_welcome_email() {
 		return '/api/email/send-welcome';
@@ -151,6 +156,14 @@ class SiteStaffr_Public_Middleware_Client {
 	/** Finalize usage middleware timeout in seconds. */
 	public static function timeout_finalize_usage() {
 		return 15;
+	}
+
+	/**
+	 * Text-usage report timeout in seconds while a visitor's chat save waits on it (#453).
+	 * Short so a slow middleware cannot hold the site's PHP worker; a miss is retried on cron.
+	 */
+	public static function timeout_text_usage_inline() {
+		return 5;
 	}
 
 	/** Conversation-success middleware timeout in seconds. */
@@ -1209,6 +1222,7 @@ class SiteStaffr_Public_Middleware_Client {
 	 * Execute finalize-usage middleware request and map response branches.
 	 *
 	 * @param string $payload_json   Raw JSON payload (already assembled by caller).
+	 * @param int|null $timeout     Seconds; null uses timeout_finalize_usage().
 	 * @return array{
 	 *   ok:bool,
 	 *   result:string,
@@ -1219,7 +1233,7 @@ class SiteStaffr_Public_Middleware_Client {
 	 *   status_body_for_log:string
 	 * }
 	 */
-	public static function finalize_usage_request( $middleware_url, $payload_json, $api_secret ) {
+	public static function finalize_usage_request( $middleware_url, $payload_json, $api_secret, $timeout = null ) {
 		$endpoint = self::build_middleware_endpoint( $middleware_url, self::path_finalize_usage() );
 
 		$normalized_response = self::post_signed_json_with_json_response(
@@ -1228,7 +1242,7 @@ class SiteStaffr_Public_Middleware_Client {
 			$api_secret,
 			null,
 			'',
-			self::timeout_finalize_usage(),
+			null === $timeout ? self::timeout_finalize_usage() : (int) $timeout,
 			self::extra_headers_json()
 		);
 

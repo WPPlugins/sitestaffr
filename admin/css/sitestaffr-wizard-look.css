@@ -1,0 +1,317 @@
+/*
+ * Setup wizard, step 4: "Your chat window" (#395, Task 6.4).
+ *
+ * The five look previews are real chat panels (sitestaffr-chat-panel.css and
+ * sitestaffr-panel-looks.css are loaded on this screen), shrunk with a transform. Text colors on
+ * this screen are chosen for WCAG AA on white: #1d2327 (16:1), #50575e (7.5:1) and #b32d2e (6.5:1)
+ * for text, #00606b with white text (7.3:1) for the main button. tests/unit/setup-wizard-look.test.js
+ * measures them.
+ */
+
+.sitestaffr-look-step [hidden] {
+	display: none !important;
+}
+
+.sitestaffr-look-step h3 {
+	margin: 0 0 6px;
+	font-size: 15px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.sitestaffr-look-note,
+.sitestaffr-look-status {
+	margin: 0 0 12px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: #50575e;
+}
+
+.sitestaffr-look-status {
+	text-align: center;
+}
+
+.sitestaffr-look-match,
+.sitestaffr-look-pick {
+	margin-bottom: 28px;
+}
+
+/* The Match my site result: swatch, logo, font name, corners */
+.sitestaffr-look-facts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+	gap: 12px;
+	margin: 0 0 14px;
+	padding: 14px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	background: #fff;
+}
+
+.sitestaffr-look-facts dt {
+	margin: 0 0 4px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #50575e;
+}
+
+.sitestaffr-look-facts dd {
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 32px;
+	font-size: 14px;
+	color: #1d2327;
+}
+
+.sitestaffr-look-swatch {
+	display: inline-block;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border: 1px solid #8c8f94;
+	border-radius: 6px;
+	background: #1fb6cc;
+}
+
+.sitestaffr-look-logo {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	object-fit: contain;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	background: #fff;
+}
+
+/* Buttons */
+.sitestaffr-look-actions,
+.sitestaffr-look-finish {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+
+.sitestaffr-look-finish {
+	justify-content: center;
+	margin-top: 24px;
+}
+
+.sitestaffr-look-btn {
+	padding: 9px 18px;
+	border: 1px solid #50575e;
+	border-radius: 6px;
+	background: #fff;
+	color: #1d2327;
+	font-size: 14px;
+	font-weight: 500;
+	line-height: 1.2;
+	cursor: pointer;
+}
+
+.sitestaffr-look-btn:hover {
+	background: #f0f0f1;
+}
+
+.sitestaffr-look-btn--solid {
+	border-color: #00606b;
+	background: #00606b;
+	color: #fff;
+}
+
+.sitestaffr-look-btn--solid:hover {
+	background: #004c55;
+	border-color: #004c55;
+}
+
+.sitestaffr-look-btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.sitestaffr-look-use {
+	padding: 11px 28px;
+	font-size: 15px;
+}
+
+.sitestaffr-look-skip {
+	padding: 6px 4px;
+	border: 0;
+	background: none;
+	color: #50575e;
+	font-size: 14px;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.sitestaffr-look-skip:hover {
+	color: #1d2327;
+}
+
+.sitestaffr-look-btn:focus-visible,
+.sitestaffr-look-skip:focus-visible,
+.sitestaffr-look-change select:focus-visible,
+.sitestaffr-look-change input:focus-visible {
+	outline: 2px solid #1d2327;
+	outline-offset: 2px;
+}
+
+/* Change: color, corners, font */
+.sitestaffr-look-change {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	margin-top: 14px;
+	padding: 14px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	background: #fff;
+}
+
+.sitestaffr-look-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.sitestaffr-look-field label {
+	font-size: 13px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.sitestaffr-look-field input[type="color"] {
+	width: 56px;
+	height: 36px;
+	padding: 2px;
+	border: 1px solid #8c8f94;
+	border-radius: 6px;
+	background: #fff;
+	cursor: pointer;
+}
+
+.sitestaffr-look-error {
+	color: #b32d2e;
+	border-left-color: #b32d2e;
+}
+
+/* The five looks */
+.sitestaffr-look-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+	gap: 16px;
+}
+
+.sitestaffr-look-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px;
+	border: 2px solid #dcdcde;
+	border-radius: 10px;
+	background: #fff;
+	cursor: pointer;
+}
+
+.sitestaffr-look-card:hover {
+	border-color: #8c8f94;
+}
+
+.sitestaffr-look-card.is-selected {
+	border-color: #00606b;
+	box-shadow: 0 0 0 1px #00606b;
+}
+
+/* The radio fills the card and is invisible: the label is what the owner sees, the radio is what a keyboard reaches. */
+.sitestaffr-look-card input[type="radio"] {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.sitestaffr-look-card:has(input:focus-visible) {
+	outline: 2px solid #1d2327;
+	outline-offset: 2px;
+}
+
+.sitestaffr-look-name {
+	font-size: 14px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.sitestaffr-look-name em {
+	margin-left: 6px;
+	padding: 1px 8px;
+	border-radius: 10px;
+	background: #00606b;
+	color: #fff;
+	font-size: 11px;
+	font-style: normal;
+	font-weight: 600;
+	vertical-align: 1px;
+}
+
+.sitestaffr-look-blurb {
+	font-size: 12.5px;
+	line-height: 1.45;
+	color: #50575e;
+}
+
+/* A preview is a real panel at 392px wide, scaled to 224px. It cannot be used: it is a picture of the panel. */
+.sitestaffr-look-preview {
+	position: relative;
+	display: block;
+	width: 224px;
+	height: 290px;
+	margin: 0 auto;
+	overflow: hidden;
+	border-radius: 8px;
+	background: #e9ebee;
+	pointer-events: none;
+	user-select: none;
+}
+
+.sitestaffr-look-scale {
+	display: block;
+	width: 392px;
+	transform: scale(0.5714);
+	transform-origin: 0 0;
+}
+
+/*
+ * The panel is position: fixed, hidden and, on a phone, full screen (with !important). A preview is
+ * none of those, so the same properties are put back here. !important is needed only to outrank the
+ * phone rule's own !important, which applies to any viewport this screen is opened in.
+ */
+.sitestaffr-look-preview .sitestaffr-chat-panel.sitestaffr-panel {
+	position: static !important;
+	top: auto !important;
+	right: auto !important;
+	bottom: auto !important;
+	left: auto !important;
+	width: 392px !important;
+	height: auto !important;
+	max-height: none !important;
+	opacity: 1;
+	transform: none;
+	transition: none;
+	pointer-events: none;
+	box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sitestaffr-look-preview * {
+		animation: none !important;
+		transition: none !important;
+	}
+}

@@ -26,7 +26,8 @@
 
         // Wizard state
         var currentStep  = 1;
-        var totalSteps   = 3;
+        // 4 when "Your chat window" (#395) is part of the wizard; the server decides (the redesign filter).
+        var totalSteps   = d.totalSteps || 3;
         var selectedPlan = null;
 
         /**
@@ -430,6 +431,11 @@
         // Step 3: Completion
         // ===================================================================
 
+        // Is "Your chat window" (#395) part of this wizard, and did its script load?
+        function hasLookStep() {
+            return totalSteps > 3 && !!window.SiteStaffrWizardLook;
+        }
+
         function completeWizard() {
             loadingOverlay.style.display = 'flex';
 
@@ -460,7 +466,15 @@
                 loadingOverlay.style.display = 'none';
 
                 if (xhr.status === 200 || xhr.status === 304) {
-                    showWizardComplete();
+                    // The wizard is saved and complete either way. With the chat window screen
+                    // (#395) the owner sees it before the completion screen; it reads the
+                    // business description step 3 just saved.
+                    if (hasLookStep()) {
+                        goToStep(4);
+                        window.SiteStaffrWizardLook.open(showWizardComplete);
+                    } else {
+                        showWizardComplete();
+                    }
                 } else {
                     alert(d.i18n.saveError);
                 }
@@ -475,7 +489,8 @@
         }
 
         function showWizardComplete() {
-            var stepEl = document.getElementById('wizard-step-3');
+            // Step 3 ends the 3-step wizard; step 4 ends the wizard that has the chat window screen.
+            var stepEl = document.getElementById('wizard-step-' + (hasLookStep() ? 4 : 3));
             if (stepEl) {
                 // "Meet your agent" — skippable live test. The tokenized link
                 // flags the session is_test_call so it stays out of stats,

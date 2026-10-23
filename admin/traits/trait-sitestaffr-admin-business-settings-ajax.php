@@ -1,31 +1,21 @@
 <?php
 /**
  * Business settings AJAX handlers for SiteStaffr admin.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/admin/traits
- * @since      0.14.264
  */
 
 if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-/**
- * Encapsulates business profile/settings AJAX actions.
- */
 // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Raw request values are immediately unslashed and sanitized via dedicated validators/sanitizers.
 trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 	/**
 	 * Sanitize a Detailed Business Profile body.
 	 *
-	 * Stored body-only — the summary lives separately in `business_context` — so a leading
-	 * SUMMARY block is stripped defensively and never duplicated. Shared by the Business
-	 * Information save and the Blog Agent → Profile save so the two entry points cannot
-	 * drift into sanitizing the same field differently.
+	 * Stored body-only (the summary lives in `business_context`), so a leading SUMMARY block is
+	 * stripped. Shared by both save paths so they sanitize identically.
 	 *
-	 * @since 1.42.17
 	 * @param string $raw Unslashed raw profile body.
 	 * @return string Sanitized, length-capped body.
 	 */
@@ -38,14 +28,10 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 	}
 
 	/**
-	 * AJAX: save the Detailed Business Profile on its own.
+	 * AJAX: save the Detailed Business Profile on its own (Blog Agent → Profile).
 	 *
-	 * My AI Agent → Blog Agent → Profile edits this one field. It deliberately does NOT reuse
-	 * ajax_save_business_settings(), which writes every business key unconditionally — a partial
-	 * post from this screen would blank the phone, hours and greeting it never rendered.
-	 *
-	 * @since 1.42.17
-	 * @return void
+	 * Does NOT reuse ajax_save_business_settings(), which writes every business key
+	 * unconditionally and would blank the phone, hours and greeting this screen never posts.
 	 */
 	public function ajax_save_business_profile() {
 		if ( ! check_ajax_referer( 'sitestaffr_blog_nonce', 'nonce', false ) ) {
@@ -68,9 +54,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		}
 		$settings['business_profile'] = $business_profile;
 
-		// This screen owns the Detailed Profile's automatic opt-in, so it writes it
-		// on every save — and, mirroring the rule on the Settings side, it never
-		// touches `auto_update_summary`, which belongs to the other screen.
+		// Never touches `auto_update_summary`, which belongs to the Settings screen.
 		if ( isset( $_POST['auto_update_profile'] ) ) {
 			$settings['auto_update_profile'] = ! empty( $_POST['auto_update_profile'] ) ? 1 : 0;
 		}
@@ -87,9 +71,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 	/**
 	 * AJAX: Settings → Account & Connection middleware health check.
-	 *
-	 * @since 1.34.0
-	 * @return void
 	 */
 	public function ajax_test_mw_connection() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
@@ -139,14 +120,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 	}
 
 	/**
-	 * AJAX handler to save all Business Information fields from the Settings page.
-	 *
-	 * Handles the Business Name, Business Phone, Business Description, Business Hours,
-	 * and AI Voice fields in a single AJAX request, replacing the WP Settings API
-	 * form POST to options.php.
-	 *
-	 * @since 0.14.88
-	 * @return void
+	 * AJAX: save all Business Information fields from the Settings page in one request.
 	 */
 	public function ajax_save_business_settings() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
@@ -159,7 +133,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			return;
 		}
 
-		// --- Sanitize inputs ---
 		$business_name = isset( $_POST['business_name'] )
 			? sanitize_text_field( wp_unslash( $_POST['business_name'] ) )
 			: '';
@@ -184,12 +157,8 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$description_result   = $this->sanitize_business_description( $business_context_raw );
 		$business_context     = $description_result['value'];
 
-		// Detailed Business Profile body — stored body-only (summary lives in business_context).
-		//
-		// Since 1.42.17 this field is edited on My AI Agent → Blog Agent → Profile, NOT on this
-		// screen, so this form no longer posts it. An ABSENT field must therefore mean "leave it
-		// alone" — treating it as an empty string would silently wipe the profile every time
-		// someone saved Business Information from a screen that cannot even show it.
+		// This form does not render the profile (it lives on Blog Agent → Profile), so an
+		// ABSENT field means "leave it alone". Treating it as empty would wipe the profile.
 		if ( isset( $_POST['business_profile'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_business_profile_body().
 			$business_profile = $this->sanitize_business_profile_body( wp_unslash( $_POST['business_profile'] ) );
 		} else {
@@ -245,7 +214,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			: 'marin';
 		$ai_voice = in_array( $ai_voice_raw, $valid_voices, true ) ? $ai_voice_raw : 'marin';
 
-		// Enforce plan-based voice gating.
 		$plan_allowed_voices = SiteStaffr_Admin::get_voices_for_plan( $plan_key );
 		if ( ! in_array( $ai_voice, $plan_allowed_voices, true ) ) {
 			// Silently fall back to current saved voice or default.
@@ -255,7 +223,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 				: 'marin';
 		}
 
-		// --- Persist standalone options (mirrors sanitize_settings behavior) ---
+		// Standalone options mirror sanitize_settings().
 		update_option( 'sitestaffr_business_phone', $business_phone );
 		self::save_business_description_option( $business_context );
 		update_option( 'sitestaffr_business_hours', $business_hours );
@@ -267,7 +235,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$widget_settings['ai_voice'] = $ai_voice;
 		update_option( 'sitestaffr_widget_settings', $widget_settings );
 
-		// --- Merge into sitestaffr_settings option ---
 		$settings = get_option( 'sitestaffr_settings', array() );
 		if ( ! is_array( $settings ) ) {
 			$settings = array();
@@ -281,17 +248,9 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$settings['custom_greeting']       = $custom_greeting;
 		$settings['custom_greeting_tone']  = $custom_greeting_tone;
 		$settings['ai_voice']              = $ai_voice;
-		// Opt-in: let an update rewrite the Agent Summary without being asked. Off
-		// unless the box is ticked — for a checkbox this screen DOES render, an
-		// absent value is an unticked one, so this must not fall back to the stored
-		// value.
-		//
-		// Since 1.42.17 the Detailed Profile has its own opt-in on Blog Agent →
-		// Profile, and this screen no longer renders it. `auto_update_profile` is
-		// therefore only written when it is actually posted: applying the same
-		// "absent means unticked" rule to a control that is not on this screen
-		// would switch the other screen's toggle off every time somebody saved
-		// Business Information. Same trap as `business_profile` itself.
+		// This screen renders the summary checkbox, so absent means unticked.
+		// `auto_update_profile` lives on Blog Agent → Profile: write it only when posted,
+		// or every save here would switch that toggle off.
 		$settings['auto_update_summary']   = ! empty( $_POST['auto_update_summary'] ) ? 1 : 0;
 		if ( isset( $_POST['auto_update_profile'] ) ) {
 			$settings['auto_update_profile'] = ! empty( $_POST['auto_update_profile'] ) ? 1 : 0;
@@ -313,13 +272,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 	}
 
 	/**
-	 * AJAX handler for updating AI receptionist voice selection.
-	 *
-	 * Saves voice selection to both main settings and widget settings so
-	 * frontend widgets and admin Settings stay synchronized.
-	 *
-	 * @since 0.14.106
-	 * @return void
+	 * AJAX: update the AI voice in both main settings and widget settings.
 	 */
 	public function ajax_update_ai_voice() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
@@ -340,7 +293,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			return;
 		}
 
-		// Plan-based voice gating.
 		$plan_key        = '';
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
 			$billing_cache = SiteStaffr_Billing_State::get_cache();
@@ -387,30 +339,22 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 	}
 
 	/**
-	 * AJAX handler to save enhancement data from setup wizard Step 4.
-	 *
-	 * Saves business hours and description to WordPress options.
-	 *
-	 * @since 1.0.0
-	 * @return void
+	 * AJAX: save business hours and description from setup wizard Step 4.
 	 */
 	public function ajax_save_enhancement() {
-		// Verify nonce
 		if ( ! check_ajax_referer( 'sitestaffr_setup_wizard', 'nonce', false ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Enhancement: Nonce verification failed' );
 			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Verify capability
 		if ( ! current_user_can( 'manage_options' ) ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr Enhancement: Permission denied' );
 			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Get and sanitize inputs
-		$hours       = isset( $_POST['business_hours'] ) ? sanitize_text_field( wp_unslash( $_POST['business_hours'] ) ) : '';
+		$hours      = isset( $_POST['business_hours'] ) ? sanitize_text_field( wp_unslash( $_POST['business_hours'] ) ) : '';
 		$description = isset( $_POST['business_description'] ) ? sanitize_textarea_field( wp_unslash( $_POST['business_description'] ) ) : '';
 
 		if ( strlen( $description ) > self::BUSINESS_DESCRIPTION_MAX_LENGTH ) {
@@ -426,7 +370,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			return;
 		}
 
-		// Validate business hours BEFORE saving
 		if ( ! empty( $hours ) ) {
 			$validation = $this->validate_business_hours( $hours );
 			if ( ! $validation['valid'] ) {
@@ -434,26 +377,22 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 				wp_send_json_error( array( 'message' => $validation['error'] ) );
 				return;
 			}
-			// Use sanitized value from validation
 			$hours = $validation['sanitized'];
 		}
 
-		// Get settings array ONCE to avoid race conditions
+		// Read the settings array once to avoid race conditions.
 		$settings = get_option( 'sitestaffr_settings', array() );
 
-		// Save business hours to standalone option AND settings array
 		if ( ! empty( $hours ) ) {
 			update_option( 'sitestaffr_business_hours', $hours );
 			$settings['business_hours'] = $hours;
 		}
 
-		// Save business description to standalone option AND settings array
 		if ( ! empty( $description ) ) {
 			self::save_business_description_option( $description );
 			$settings['business_context'] = $description;
 		}
 
-		// Save settings array once with both values
 		update_option( 'sitestaffr_settings', $settings );
 
 		wp_send_json_success(
@@ -468,12 +407,8 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 	/**
 	 * AJAX: save the Brand card (colors and logo).
 	 *
-	 * The whole card is posted every time, like Email Notifications: a delta would
-	 * read a removed color as "unchanged". The response names the widget sections a
-	 * new primary color repainted, so the card can say where the change went.
-	 *
-	 * @since 1.57.0
-	 * @return void
+	 * The whole card is posted every time: a delta would read a removed color as
+	 * "unchanged". The response names the widget sections a new primary color repainted.
 	 */
 	public function ajax_save_brand() {
 		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
@@ -489,9 +424,8 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			? array_map( 'sanitize_text_field', wp_unslash( $_POST['colors'] ) )
 			: array();
 
-		// Every posted color must be a color. Sanitizing would drop a half-typed one,
-		// and dropping the only one falls back to the stock teal — which then repaints
-		// every section that follows the brand.
+		// Reject instead of sanitizing: dropping the only color falls back to the stock
+		// teal, which repaints every section that follows the brand.
 		$invalid = array_filter(
 			$colors,
 			static function ( $color ) {
@@ -511,8 +445,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 			)
 		);
 
-		// The logo actually in use, which may be the WordPress one when none is chosen
-		// here. The card shows it rather than guessing.
+		// The logo in use may be the WordPress one when none is chosen here.
 		$logo_id        = SiteStaffr_Brand::logo_id();
 		$result['logo'] = array(
 			'url'     => $logo_id ? (string) wp_get_attachment_image_url( $logo_id, 'medium' ) : '',

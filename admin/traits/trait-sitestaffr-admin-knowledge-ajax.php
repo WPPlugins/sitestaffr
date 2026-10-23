@@ -1,18 +1,10 @@
 <?php
 /**
- * AJAX handlers for RAG knowledge sync.
- *
- * Two-phase sync to avoid hosting WAF 503 errors:
- * Phase 1 (prepare): Extract + chunk content, delete old data, return chunk texts.
- * Phase 2 (embed_chunk): Embed ONE chunk via middleware + save to DB per request.
- *
- * @since 1.7.0
+ * AJAX handlers for RAG knowledge sync. Sync is two-phase (prepare, then one embed
+ * per request) to avoid hosting WAF 503 errors.
  */
 trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
 
-    /**
-     * Get list of published pages and posts with sync status.
-     */
     public function ajax_knowledge_get_content_list() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -38,9 +30,8 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             'order'          => 'ASC',
         ) );
 
-        // Dates display in Eastern Time (site-wide convention). Stored values
-        // are site-local wall-clock strings (post_modified / current_time),
-        // so parse in the site timezone before converting.
+        // Display in Eastern Time (site-wide convention). Stored values are site-local
+        // wall-clock strings, so parse in the site timezone first.
         $display_tz = new DateTimeZone( 'America/New_York' );
 
         $items = array();
@@ -78,9 +69,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         ) );
     }
 
-    /**
-     * Dismiss the dashboard's low-coverage row (#300) at the current unread count.
-     */
     public function ajax_dismiss_coverage_nudge() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -97,12 +85,8 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * AJAX: the owner marked a Dashboard coaching question "Not needed" (#473).
-     *
-     * It leaves the coaching list for good, even if visitors ask it again. Only the question's key
-     * (letters, numbers and spaces) is stored.
-     *
-     * @return void
+     * "Not needed" on a Dashboard coaching question (#473). It leaves the list for good,
+     * even if visitors ask again. Only the question key is stored.
      */
     public function ajax_dismiss_coaching_question() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -141,8 +125,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Phase 1: Extract content, chunk it, delete old data, return chunk texts.
-     * Lightweight — no outbound HTTP calls.
+     * Phase 1: extract, chunk, delete old data, return chunk texts. No outbound HTTP.
      */
     public function ajax_knowledge_prepare_sync() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -167,19 +150,15 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        // Delete old chunks before re-syncing.
         SiteStaffr_Knowledge_Manager::delete_post_chunks( $post_id );
 
-        // A card is derived from the same published page this sync is walking,
-        // so it rides along rather than being a second thing to remember. Queue
-        // only — the cron worker builds it, and enqueue() is idempotent.
+        // The page card rides along with the sync. Queue only: the cron worker builds it.
         if ( class_exists( 'SiteStaffr_Page_Cards' ) ) {
             SiteStaffr_Page_Cards::enqueue( $post_id );
         }
 
         $post = get_post( $post_id );
 
-        // Return chunk texts for JS to feed back one at a time.
         $chunk_data = array();
         foreach ( $chunks as $c ) {
             $chunk_data[] = array(
@@ -198,8 +177,8 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Phase 2: Embed a single chunk via middleware and save to DB.
-     * One outbound HTTP call per request — stays under WAF thresholds.
+     * Phase 2: embed one chunk via middleware and save it. One outbound call per
+     * request keeps this under WAF thresholds.
      */
     public function ajax_knowledge_embed_chunk() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -224,7 +203,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        // Send single chunk to middleware for embedding.
         $payload = array(
             'chunks' => array(
                 array(
@@ -241,7 +219,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        // Extract embedding vector (required) and title (optional) from response.
         if ( empty( $response['embeddings'][0]['vector'] ) ) {
             wp_send_json_error( array( 'message' => __( 'No embedding returned.', 'sitestaffr' ) ) );
             return;
@@ -250,7 +227,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         $embedding   = $response['embeddings'][0]['vector'];
         $chunk_title = isset( $response['embeddings'][0]['title'] ) ? $response['embeddings'][0]['title'] : null;
 
-        // Save single chunk to DB.
         $saved = SiteStaffr_Knowledge_Manager::insert_chunk( $post_id, array(
             'post_title'  => $post_title,
             'post_type'   => $post_type,
@@ -265,7 +241,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        // Update sync timestamp on last chunk.
         if ( $is_last ) {
             update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
         }
@@ -273,9 +248,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         wp_send_json_success( array( 'chunk_index' => $chunk_index ) );
     }
 
-    /**
-     * Remove synced knowledge for a post.
-     */
     public function ajax_knowledge_remove_post() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
             wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
@@ -298,8 +270,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Diagnostic: confirm chunk_title schema + fill-rate from browser console.
-     * Frontend-only visibility when DB/CLI access is unavailable.
+     * Diagnostic: confirm the chunk_title column and fill rate from the browser console.
      */
     public function ajax_knowledge_schema_check() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -354,9 +325,8 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Diagnostic: send a test chunk to the middleware /api/knowledge/embed
-     * and return the raw response so we can verify whether the deployed
-     * middleware is actually returning a `title` field.
+     * Diagnostic: send a test chunk to /api/knowledge/embed and return the raw
+     * response, to check the deployed middleware returns a `title` field.
      */
     public function ajax_knowledge_probe_embed() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -406,8 +376,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Call middleware embed endpoint.
-     *
      * @param array $payload Request body.
      * @return array|WP_Error Response data or error.
      */
@@ -459,11 +427,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         return $data;
     }
 
-    /**
-     * AJAX handler: add a manual knowledge chunk.
-     *
-     * @since 2.0.0
-     */
     public function ajax_add_manual_knowledge() {
         check_ajax_referer( 'sitestaffr_knowledge_admin', 'nonce' );
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -492,10 +455,9 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        // Answering a Dashboard coaching question takes it off that panel. The question is keyed
-        // straight from what was sent: question_key() keeps only letters, numbers and single spaces,
-        // so it is its own sanitizer. Running sanitize_text_field() first could change the question
-        // (a lone "<", a "%41") into one with a different key that never matches.
+        // Answering a coaching question takes it off the Dashboard panel. Keyed straight from
+        // the input: question_key() is its own sanitizer, and sanitize_text_field() first could
+        // change the question into one with a different key that never matches.
         $resolves_question = '';
         if ( isset( $_POST['resolves_question'] ) && is_string( $_POST['resolves_question'] ) && class_exists( 'SiteStaffr_Dashboard_Report' ) ) {
             $resolves_question = SiteStaffr_Dashboard_Report::question_key( wp_unslash( $_POST['resolves_question'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- question_key() reduces it to letters, numbers and spaces.
@@ -504,7 +466,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             SiteStaffr_Coaching::resolve( $resolves_question );
         }
 
-        // Embed the manual chunk so it's searchable.
         $embed_payload = array(
             'chunks' => array(
                 array(
@@ -544,11 +505,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         ) );
     }
 
-    /**
-     * AJAX handler: delete a manual knowledge chunk.
-     *
-     * @since 2.0.0
-     */
     public function ajax_delete_manual_knowledge() {
         check_ajax_referer( 'sitestaffr_knowledge_admin', 'nonce' );
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -573,11 +529,6 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         wp_send_json_success( array( 'message' => __( 'Knowledge entry removed.', 'sitestaffr' ) ) );
     }
 
-    /**
-     * Save the knowledge_mode setting via AJAX.
-     *
-     * @since 1.9.0
-     */
     public function ajax_save_knowledge_mode() {
         check_ajax_referer( 'sitestaffr_save_knowledge_mode', 'nonce' );
 
@@ -598,12 +549,8 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Queue a page card for every eligible published item.
-     *
-     * Queues only — the cron worker does the building, so a site with hundreds
-     * of pages cannot time out an admin request.
-     *
-     * @return void
+     * Queues only: the cron worker builds, so a site with hundreds of pages
+     * cannot time out an admin request.
      */
     public function ajax_page_cards_backfill() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -622,14 +569,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
     }
 
     /**
-     * Progress for the page directory, polled while the queue drains.
-     *
-     * The backfill only ever reported "38 pages queued" and then went silent —
-     * the queue drains on cron, so the screen that started the work showed
-     * nothing about whether any of it finished, and a reload showed less than
-     * that. This is the missing half.
-     *
-     * @return void
+     * Progress for the page directory, polled while the queue drains on cron.
      */
     public function ajax_page_cards_status() {
         if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -654,10 +594,8 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
         $status = SiteStaffr_Page_Cards::get_status();
 
         if ( $status['queued'] > 0 ) {
-            // Progress comes from the QUEUE, not the card count. On a rebuild
-            // every card already exists from the first second, so counting cards
-            // reported "Building… 38 of 38 done" and sat there — true on both
-            // numbers and useless as progress. What is left to do is the queue.
+            // Progress comes from the queue, not the card count: on a rebuild every
+            // card already exists, so counting cards would read "38 of 38" at once.
             $done = max( 0, $status['total'] - $status['queued'] );
             /* translators: 1: pages processed so far, 2: total pages. */
             $message = sprintf( __( 'Building… %1$d of %2$d done', 'sitestaffr' ), $done, $status['total'] );

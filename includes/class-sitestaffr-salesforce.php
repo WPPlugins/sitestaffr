@@ -1,18 +1,12 @@
 <?php
 /**
- * Native Salesforce integration — plugin client.
+ * Salesforce integration, plugin side. The middleware is the OAuth client and push
+ * engine; this class talks to it over the HMAC channel and records each lead's sync
+ * status on the call row.
  *
- * Owns the Connect/Disconnect calls, per-lead push, and payload assembly. The
- * middleware is the confidential OAuth client + push engine (one SiteStaffr-owned
- * Connected App); this class only talks to it over the existing HMAC channel and
- * records the per-lead sync status on the call row.
+ * The push runs from one WP-Cron event, so finalizing a conversation is never delayed.
  *
- * The push is non-blocking: `sitestaffr_call_completed` schedules one WP-Cron event,
- * so the conversation finalize is never delayed. The cron handler does the blocking push.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.36.0
+ * @package SiteStaffr
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -22,45 +16,30 @@ if ( ! defined( 'ABSPATH' ) ) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,PluginCheck.Security.DirectDB.UnescapedDBParameter
 class SiteStaffr_Salesforce {
 
-	/**
-	 * Cron hook that runs a single lead push off the request path.
-	 */
 	const PUSH_HOOK = 'sitestaffr_sf_push_lead';
 
-	/**
-	 * Transient caching the connection status (avoids a round-trip per lead).
-	 */
 	const STATUS_TRANSIENT = 'sitestaffr_sf_status';
 
-	/**
-	 * Option flag: has this site ever connected Salesforce? Lets never-connected sites
-	 * skip every middleware round-trip.
-	 */
+	/** Lets never-connected sites skip every middleware round-trip. */
 	const CONNECTED_FLAG = 'sitestaffr_sf_connected_once';
 
 	/**
-	 * On a completed conversation, schedule a Salesforce push if the call is a
-	 * qualified lead and the site has Salesforce connected. Non-blocking.
-	 *
-	 * @param int   $call_id        Call record ID.
-	 * @param string $status        Final status (unused; signature parity).
-	 * @param array $contact_fields Function-call contact fields.
-	 * @return void
+	 * @param int    $call_id        Call record ID.
+	 * @param string $status         Unused; hook signature parity.
+	 * @param array  $contact_fields Function-call contact fields.
 	 */
 	public static function maybe_push_on_completed( $call_id, $status = '', $contact_fields = array() ) {
 		$call_id = absint( $call_id );
 		if ( ! $call_id ) {
 			return;
 		}
-		// Gate on the local "ever connected" flag, not a live status call: a transient
-		// status-endpoint blip must not silently drop the push.
-		//
-		// ⚠️ Judged against the FORM this conversation used, not against literal field names. A
-		// Guided Form collecting `work_email` and `mobile` is a perfect lead, and gating on
-		// is_qualified() alone would have silently declined to push every one of them.
+		// ⚠️ Judged against the FORM this conversation used, not literal field names: a Guided
+		// Form collecting `work_email` and `mobile` is a perfect lead, and is_qualified() alone
+		// would silently decline to push every one of them.
 		if ( ! class_exists( 'SiteStaffr_Leads' ) || ! SiteStaffr_Leads::qualifies_for_call( $call_id, $contact_fields ) ) {
 			return;
 		}
+		// The local flag, not a live status call: a status-endpoint blip must not drop the push.
 		if ( ! get_option( self::CONNECTED_FLAG ) ) {
 			return;
 		}
@@ -73,12 +52,9 @@ class SiteStaffr_Salesforce {
 	}
 
 	/**
-	 * Push (or re-push) a single lead to Salesforce and record the result.
-	 *
 	 * Idempotent at the middleware (keyed on session_id), so a retry is safe.
 	 *
-	 * @param int $call_id Call record ID.
-	 * @return string Resulting sync status ('synced'|'queued'|'skipped'|'failed').
+	 * @return string 'synced'|'queued'|'skipped'|'failed'.
 	 */
 	public static function push_lead( $call_id ) {
 		$call_id = absint( $call_id );
@@ -112,8 +88,6 @@ class SiteStaffr_Salesforce {
 	}
 
 	/**
-	 * Assemble the push-lead payload from a call row.
-	 *
 	 * @param object $call Call row (needs id, session_id, lead_*, ai_summary, service_type, started_at).
 	 * @return array
 	 */
@@ -121,14 +95,13 @@ class SiteStaffr_Salesforce {
 		$settings = get_option( 'sitestaffr_settings', array() );
 		$company  = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : '';
 
-		// voice = WebRTC (webrtc_*/phone), text = chat_* — see conversation-usage.
+		// chat_* is text; everything else (webrtc_*, phone) is voice.
 		$service = isset( $call->service_type ) ? (string) $call->service_type : '';
 		$channel = ( 0 === strpos( $service, 'chat' ) ) ? 'text' : 'voice';
 
 		$recap = isset( $call->ai_summary ) ? wp_strip_all_tags( stripslashes( (string) $call->ai_summary ) ) : '';
 
-		// 30 days, the same as the owner's own notification link. This one lands in a
-		// third-party CRM, so there is no case for it living longer.
+		// The default 30 days: this link lands in a third-party CRM, so no case for longer.
 		$transcript_url = '';
 		if ( class_exists( 'SiteStaffr_Magic_Link' ) ) {
 			$transcript_url = SiteStaffr_Magic_Link::generate_transcript_url( (int) $call->id );
@@ -149,15 +122,11 @@ class SiteStaffr_Salesforce {
 	}
 
 	/**
-	 * Whether a call row should offer a manual push to Salesforce.
+	 * Whether a call row offers a manual push. Includes already-synced leads: the
+	 * transcript link expires and nothing else refreshes it, and the push updates the
+	 * same Lead rather than duplicating it. 'skipped' and never-attempted rows would
+	 * only skip again.
 	 *
-	 * Includes leads that already synced: the transcript link expires and nothing else
-	 * re-syncs it, so without a re-push the URL in the CRM is dead for good. The push is
-	 * idempotent on session_id, so it refreshes the same Lead rather than duplicating it.
-	 *
-	 * 'skipped' and never-attempted rows are excluded: a re-push would only skip again.
-	 *
-	 * @since  1.40.0
 	 * @param  object $call Call row (needs is_qualified_lead, salesforce_sync).
 	 * @return bool
 	 */
@@ -171,11 +140,7 @@ class SiteStaffr_Salesforce {
 		return in_array( $sync, array( 'failed', 'queued', 'synced' ), true );
 	}
 
-	/**
-	 * Request a Salesforce authorize URL (browser then redirects to it).
-	 *
-	 * @return string Authorize URL, or '' on failure.
-	 */
+	/** The authorize URL the browser redirects to, or '' on failure. */
 	public static function get_authorize_url() {
 		$response = self::call_middleware( '/api/integrations/salesforce/authorize-url', array() );
 		return ( is_array( $response ) && ! empty( $response['authorize_url'] ) )
@@ -184,8 +149,8 @@ class SiteStaffr_Salesforce {
 	}
 
 	/**
-	 * Get the connection status (cached). Shape: connected, org_name, connected_at,
-	 * edition_ok, needs_reconnect.
+	 * Cached connection status: connected, org_name, connected_at, edition_ok,
+	 * needs_reconnect.
 	 *
 	 * @param bool $force Bypass the cache.
 	 * @return array
@@ -216,11 +181,7 @@ class SiteStaffr_Salesforce {
 		return $status;
 	}
 
-	/**
-	 * Disconnect Salesforce (revoke + clear at the middleware) and drop the cache.
-	 *
-	 * @return bool
-	 */
+	/** Revoke and clear at the middleware, and drop the cache. */
 	public static function disconnect() {
 		$response = self::call_middleware( '/api/integrations/salesforce/disconnect', array() );
 		delete_transient( self::STATUS_TRANSIENT );
@@ -229,12 +190,11 @@ class SiteStaffr_Salesforce {
 	}
 
 	/**
-	 * Signed POST to a middleware Salesforce endpoint; returns the decoded body
-	 * array, or null on transport/config failure.
+	 * Signed POST to a middleware Salesforce endpoint.
 	 *
 	 * @param string $path Middleware path (leading slash).
 	 * @param array  $body Request body (site_token + site_url are added).
-	 * @return array|null
+	 * @return array|null Decoded body, or null on transport/config failure.
 	 */
 	private static function call_middleware( $path, $body ) {
 		if ( ! class_exists( 'SiteStaffr_Public_Middleware_Client' ) ) {
@@ -273,14 +233,6 @@ class SiteStaffr_Salesforce {
 		return $decoded;
 	}
 
-	/**
-	 * Persist the per-lead sync outcome on the call row.
-	 *
-	 * @param int    $call_id Call ID.
-	 * @param string $status  Sync status.
-	 * @param string $lead_id Salesforce Lead Id (when synced).
-	 * @return void
-	 */
 	private static function store_sync_result( $call_id, $status, $lead_id ) {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
@@ -293,12 +245,6 @@ class SiteStaffr_Salesforce {
 		$wpdb->update( $calls_table, $data, array( 'id' => $call_id ), $format, array( '%d' ) );
 	}
 
-	/**
-	 * Read the minimal call fields needed for a push.
-	 *
-	 * @param int $call_id Call ID.
-	 * @return object|null
-	 */
 	private static function get_call( $call_id ) {
 		global $wpdb;
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
@@ -311,12 +257,7 @@ class SiteStaffr_Salesforce {
 		);
 	}
 
-	/**
-	 * Format a started_at timestamp (seconds or ms) as ISO 8601 in Eastern time.
-	 *
-	 * @param mixed $started_at Unix timestamp.
-	 * @return string
-	 */
+	/** Unix seconds or milliseconds to ISO 8601 in Eastern time. */
 	private static function to_iso_eastern( $started_at ) {
 		$ts = (int) $started_at;
 		if ( $ts > 9999999999 ) {

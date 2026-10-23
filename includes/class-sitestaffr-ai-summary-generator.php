@@ -1,31 +1,11 @@
 <?php
 /**
- * AI Summary Generator.
- *
- * Automatically generates and stores AI summaries when calls complete.
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      1.0.0
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- */
-
-/**
- * AI Summary Generator class.
- *
- * Hooks into call completion to automatically generate AI summaries
- * and store them in the database for reuse across features.
- *
- * @since      1.0.0
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
+ * Generates and stores the AI recap when a call completes.
  */
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin table names are internally derived from $wpdb->prefix and values are placeholder-prepared.
 class SiteStaffr_AI_Summary_Generator {
     /**
-     * Fallback label when middleware does not return a model name.
+     * Label used when the middleware returns no model name.
      *
      * @var string
      */
@@ -34,48 +14,31 @@ class SiteStaffr_AI_Summary_Generator {
     /**
      * Fence around the disputed-contact notice inside a stored recap.
      *
-     * ⚠️ `ai_summary` is parsed as well as read. `SiteStaffr_Leads` takes the lead's interest and
-     * name out of the recap's opening lines, so prose added to the top rewrites lead columns that
-     * reach the leads viewer, the CSV export and Salesforce. Everything that reads the recap as DATA
-     * strips this block first (see `strip_disputed_contact_notice`).
-     *
-     * HTML comments: invisible in the notification email, and preserved through storage.
+     * ⚠️ `ai_summary` is parsed as well as read: `SiteStaffr_Leads` takes the lead's interest and
+     * name from the recap's opening lines, so unfenced prose at the top rewrites lead columns
+     * (leads viewer, CSV export, Salesforce). Everything that reads the recap as DATA strips this
+     * block first (`strip_disputed_contact_notice`). HTML comments are invisible in the email and
+     * survive storage.
      *
      * @var string
      */
     const DISPUTE_OPEN  = '<!--ss-dispute-->';
     const DISPUTE_CLOSE = '<!--/ss-dispute-->';
 
-    /**
-     * DEPRECATED: the API secret lives in the `sitestaffr_api_secret` option, never in source.
-     * Use get_api_secret().
-     *
-     * @since 0.9.49
-     * @deprecated 0.10.101
-     */
-
-    /**
-     * Initialize the class and set up hooks.
-     *
-     * @since    1.0.0
-     */
     public function __construct() {
         // Hooks are registered in class-sitestaffr.php define_ai_summary_hooks(), not here,
         // to prevent duplicate registration.
     }
 
     /**
-     * Generate and store AI summary when a call completes.
+     * Generate and store the AI summary when a call reaches a terminal status.
      *
-     * Triggered when a call reaches a terminal status.
-     *
-     * @since    1.0.0
-     * @param    int       $call_id            The call ID from the database.
-     * @param    string    $call_status        The final call status.
-     * @param    array     $contact_fields     Contact fields captured via function calling.
-     * @param    string    $submission_source  Origin of the submission (e.g. 'contact_form' when the free fallback form is used).
-     * @param    string    $test_model         Optional AI model for multi-model testing.
-     * @return   bool|WP_Error                 True on success, WP_Error on failure.
+     * @param int    $call_id           The call ID from the database.
+     * @param string $call_status       The final call status.
+     * @param array  $contact_fields    Contact fields captured via function calling.
+     * @param string $submission_source Origin of the submission ('contact_form' for the free fallback form).
+     * @param string $test_model        Optional AI model for multi-model testing.
+     * @return bool|WP_Error True on success.
      */
     public function generate_and_store_summary( $call_id, $call_status = '', $contact_fields = array(), $submission_source = '', $test_model = null ) {
         if ( ! empty( $test_model ) ) {
@@ -101,29 +64,21 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
-        // A button that declares the fields it collects gets its recap built straight from them,
-        // with no AI call. ⚠️ Keyed on the button DECLARING fields, not on the key `onboarding`:
-        // any button can collect a custom set.
-        //
-        // ⚠️ Resolved through SiteStaffr_Buttons::collected_fields(), NOT read off the record.
-        // Once a button points at a Guided Form its own `contact_fields` list is superseded, and
-        // reading it directly would produce an EMPTY recap for a migrated button.
-        $persona         = isset( $call_data->persona ) ? sanitize_key( $call_data->persona ) : 'default';
+        // A button that declares the fields it collects gets its recap built from them, with no
+        // AI call. ⚠️ Keyed on the button DECLARING fields, not on the key `onboarding`.
+        // ⚠️ Resolve through SiteStaffr_Buttons::collected_fields(), not the record: once a button
+        // points at a Guided Form its own `contact_fields` is superseded, and reading it would
+        // give a migrated button an EMPTY recap.
+        $persona        = isset( $call_data->persona ) ? sanitize_key( $call_data->persona ) : 'default';
         $button          = class_exists( 'SiteStaffr_Buttons' ) ? SiteStaffr_Buttons::resolve( $persona ) : null;
         $declared_fields = is_array( $button ) ? SiteStaffr_Buttons::collected_fields( $button ) : array();
 
-        // ⚠️ Last chance to catch a value the agent heard and never wrote down. Fills blanks only;
-        // it never changes a value that was captured.
-        //
-        // ⚠️ Keep it here, on the path every conversation takes, not inside the button-declared
-        // branch below: floating-widget conversations and ones where the model captured nothing
-        // are exactly when a backstop is wanted.
-        //
+        // Last chance to catch a value the agent heard and never wrote down. Fills blanks only.
+        // Keep it on the path every conversation takes, not inside the button-declared branch below.
         // ⚠️ It CANNOT reach the lead: PHP passes arrays by value, so this only updates the local
-        // copy used to build the recap below. `SiteStaffr_Leads::maybe_flag_qualified_lead` is a
-        // sibling callback on the same `sitestaffr_call_completed` hook and writes `lead_email`
-        // from the array the hook dispatched. Anything that must appear on the LEAD has to be
-        // written through that path, not returned from here.
+        // copy used for the recap. `SiteStaffr_Leads::maybe_flag_qualified_lead` is a sibling
+        // callback on `sitestaffr_call_completed` and writes `lead_email` from the array the hook
+        // dispatched; anything that must appear on the LEAD has to be written through that path.
         $contact_fields = $this->recover_missing_declared_fields(
             $call_id,
             $contact_fields,
@@ -165,7 +120,6 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
-        // Cost: calls with no meaningful conversation (instant hangups, test calls) skip the AI call.
         $fallback_result = $this->check_instant_hangup_fallback( $call_id, $call_data, $transcripts );
         if ( $fallback_result !== false ) {
             $result = SiteStaffr_Database::update_call_ai_summary(
@@ -233,16 +187,13 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Generate unified AI recap of call conversation.
+     * Generate the AI recap of a conversation with one middleware summary request.
      *
-     * One middleware summary request; the recap HTML goes in ai_summary.
-     *
-     * @since    1.0.0
-     * @param    int      $call_id         The call ID.
-     * @param    array    $transcript      Array of transcript objects.
-     * @param    string   $test_model      Optional AI model override for testing.
-     * @param    array    $contact_fields  Contact fields captured via function calling.
-     * @return   array|WP_Error            Array with 'summary' key data on success, WP_Error on failure.
+     * @param int    $call_id        The call ID.
+     * @param array  $transcript     Array of transcript objects.
+     * @param string $test_model     Optional AI model override for testing.
+     * @param array  $contact_fields Contact fields captured via function calling.
+     * @return array|WP_Error Array with a 'summary' key on success.
      */
     public function generate_call_summary( $call_id, $transcript, $test_model = null, $contact_fields = array() ) {
         if ( empty( $transcript ) || ! is_array( $transcript ) ) {
@@ -255,7 +206,6 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
-        // Self-heal registration metadata before authenticated middleware calls.
         $this->maybe_ensure_site_registration();
 
         $effective_model = $this->resolve_summary_model( $test_model );
@@ -274,10 +224,9 @@ class SiteStaffr_AI_Summary_Generator {
             update_option( 'sitestaffr_site_token', $site_token );
         }
 
-        // Business context is required by the middleware.
+        // Business context is required by the middleware. Corrupt hours values such as
+        // "Minutes seconds" are dropped.
         $settings = get_option( 'sitestaffr_settings', array() );
-        // Hours come from settings, as in the AI client and prompt builder. Corrupt values
-        // such as "Minutes seconds" are dropped.
         $business_hours = '';
         if ( isset( $settings['business_hours'] ) && ! empty( $settings['business_hours'] ) ) {
             $hours_lower = strtolower( trim( $settings['business_hours'] ) );
@@ -313,7 +262,7 @@ class SiteStaffr_AI_Summary_Generator {
             $summary_request_body['model'] = $effective_model;
         }
 
-        // Function-calling contact fields are the source of truth for the recap.
+        // Function-calling contact fields are the recap's source of truth.
         $has_contact_fields = is_array( $contact_fields ) && array_filter( $contact_fields, 'strlen' );
         if ( $has_contact_fields ) {
             $summary_request_body['contact_fields'] = $contact_fields;
@@ -379,14 +328,12 @@ class SiteStaffr_AI_Summary_Generator {
                 $this->log_summary_tokens( $call_id, $data['usage'], 'recap', $elapsed );
             }
 
-            // The model sometimes wraps the recap in a ``` code fence.
             $summary_text = $this->strip_markdown_code_block( $summary_text );
             $summary_text = $this->strip_redundant_recap_heading( $summary_text );
             $summary_text = $this->normalize_summary_name_inference( $summary_text, $transcript );
             $summary_text = $this->normalize_emails_to_lowercase( $summary_text );
             $summary_text = $this->sanitize_recap_html( $summary_text );
-            // Last, so the notice cannot be stripped or rewritten by the passes above, and so it
-            // sits at the top of what the team actually reads.
+            // Last, so the passes above cannot strip or rewrite the notice.
             $summary_text = self::prepend_disputed_contact_notice(
                 $summary_text,
                 isset( $data['disputed_fields'] ) ? $data['disputed_fields'] : array()
@@ -407,41 +354,21 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Validate that transcript contains both caller and AI messages.
-     *
-     * Checks for transcript completeness to detect potential issues like:
-     * - Only caller messages (AI responses not stored - BUG-004)
-     * - Only AI messages (caller messages missing)
-     * - Empty transcript (no conversation data)
-     *
-     * @since    1.0.0
-     * @param    int      $call_id      The call ID for logging.
-     * @param    array    $transcript   Array of transcript objects.
-     * @return   bool|WP_Error         True if complete, WP_Error if incomplete (non-fatal).
-     */
-    /**
      * Fill declared fields the agent heard but never saved, from the transcript.
      *
-     * ⚠️ Not just a better prompt: the collection prompt already says "save it before you
-     * confirm", and a visitor can hang up mid-confirmation, so this is state rather than prose.
+     * ⚠️ Not just a better prompt: a visitor can hang up mid-confirmation, so this is state
+     * rather than prose. The middleware enforces the limits: it never overwrites a field already
+     * captured, never accepts a value absent from what the VISITOR said (the agent reads every
+     * value back, so its own speech is the richest source of plausible wrong answers), and holds a
+     * recovered phone or email to the same format validation as a live capture.
      *
-     * Deliberately conservative, and the middleware enforces all three: it never overwrites a
-     * field that function calling already captured, it never accepts a value that does not
-     * appear in something the VISITOR said (the agent reads every value back, so its own
-     * speech is the richest possible source of plausible wrong answers), and a recovered
-     * phone or email passes exactly the same format validation as a live-captured one.
-     *
-     * Failure is silent by design. This is a safety net; a conversation must still save and
-     * still produce a recap when it cannot run.
-     *
-     * Runs on every conversation, not only button-declared fields.
+     * Failure is silent by design: a conversation must still save and get a recap when this cannot
+     * run. Runs on every conversation, not only button-declared fields.
      *
      * ⚠️ It only ever fills an EMPTY field. Do not make it CORRECT a captured value: the
-     * middleware's test for "this value is wrong" proved unsound (it marked correct addresses
-     * suspect and let truncated ones through), and overwriting a detail a human has already been
-     * shown is not safe to decide from a string comparison.
+     * middleware's "this value is wrong" test proved unsound (it marked correct addresses suspect
+     * and let truncated ones through).
      *
-     * @since 1.53.8
      * @param int   $call_id         Call being recapped.
      * @param array $contact_fields  Fields captured through function calling.
      * @param array $declared_fields The button's declared field list, or empty for a standard call.
@@ -451,8 +378,7 @@ class SiteStaffr_AI_Summary_Generator {
         $contact_fields = is_array( $contact_fields ) ? $contact_fields : array();
         $declared_fields = is_array( $declared_fields ) ? $declared_fields : array();
 
-        // A button's own list when it has one, the standard contact set otherwise. This list bounds
-        // which keys a response off the wire may touch at all.
+        // Bounds which keys a response off the wire may touch at all.
         $allowed = array();
         foreach ( $declared_fields as $field ) {
             if ( is_array( $field ) && ! empty( $field['key'] ) ) {
@@ -470,12 +396,10 @@ class SiteStaffr_AI_Summary_Generator {
             }
         }
 
-        // ⚠️ A button's recap is built from its fields alone, with no AI summary, so a note the
-        // visitor asked to pass on to the team would reach the business nowhere. Recovery reads
-        // the finished transcript anyway, so for a button it also asks for that note.
+        // A button's recap is built from its fields alone, with no AI summary, so a note the visitor
+        // asked to pass on would otherwise reach the business nowhere; recovery asks for it too.
         $want_note = ! empty( $declared_fields );
 
-        // Nothing to recover also saves the middleware round trip and extraction call.
         if ( empty( $missing ) && ! $want_note ) {
             return $contact_fields;
         }
@@ -487,10 +411,9 @@ class SiteStaffr_AI_Summary_Generator {
 
         $entries = self::build_transcript_entries( $transcripts );
 
-        // ⚠️ At least one VISITOR turn, not just at least one turn. Recovery reads only the
-        // visitor's own words; the middleware would return `no visitor speech in transcript`, but
-        // only after a signed round trip. An instant hangup is the most common conversation and
-        // must stay local, off the AI, as the instant-hangup fallback above intends.
+        // ⚠️ Needs a VISITOR turn, not just any turn: the middleware would reject a visitor-less
+        // transcript only after a signed round trip, and an instant hangup (the most common
+        // conversation) must stay local.
         if ( ! self::has_visitor_turn( $entries ) ) {
             return $contact_fields;
         }
@@ -506,10 +429,9 @@ class SiteStaffr_AI_Summary_Generator {
             'site_url'        => sitestaffr_canonical_site_url(),
             'timestamp'       => $timestamp,
             'transcript'      => $entries,
-            // ⚠️ The SAME wire shape the live capture path sends, not the internal descriptor.
-            // The middleware reads `validate` and `options` off the flat wire object; the
-            // descriptor nests options under `settings`, so posting it raw would leave a Choice
-            // field unguarded in recovery.
+            // ⚠️ The wire shape, not the internal descriptor: the middleware reads `validate` and
+            // `options` off the flat object, and the descriptor nests options under `settings`, so
+            // posting it raw would leave a Choice field unguarded.
             'declared_fields' => SiteStaffr_Form_Fields::wire( $declared_fields ),
             'contact_fields'  => $contact_fields,
         );
@@ -526,10 +448,9 @@ class SiteStaffr_AI_Summary_Generator {
                     'X-SiteStaffr-Signature' => $this->generate_request_signature( $body, $timestamp ),
                     'X-SiteStaffr-Timestamp' => $timestamp,
                 ),
-                // ⚠️ Keep this short. The hook is dispatched synchronously inside the visitor-facing
-                // AJAX save, ahead of the summary call's own 30s, and runs on every conversation.
-                // On a host with max_execution_time=30 a longer wait could kill the request before
-                // the recap is stored and the notification email goes out, losing the lead.
+                // ⚠️ Keep this short: it runs synchronously inside the visitor-facing AJAX save, ahead
+                // of the summary call's own 30s. On a host with max_execution_time=30 a longer wait
+                // could kill the request before the recap is stored and the email sent.
                 'timeout' => 10,
             )
         );
@@ -539,7 +460,6 @@ class SiteStaffr_AI_Summary_Generator {
             return $contact_fields;
         }
 
-        // A non-200 body is not a result, whatever it contains.
         if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr recovery: non-200 for call ' . $call_id . ' — ignored' );
             return $contact_fields;
@@ -561,15 +481,12 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Turn stored transcript rows into the wire entries the middleware reads.
+     * Turn stored transcript rows into the wire entries the middleware reads, dropping blank
+     * turns. Shared by recovery and the conversation insights call.
      *
-     * Shared by recovery and the conversation insights call so both describe a conversation the
-     * same way. Blank turns are dropped.
-     *
-     * @since 1.61.0
      * @param array  $transcripts Rows from SiteStaffr_Database::get_call_transcripts().
-     * @param string $agent_role  Wire role for the agent's turns. Recovery has always sent
-     *                            `assistant`; the insights contract names it `agent`.
+     * @param string $agent_role  Wire role for the agent's turns: recovery sends `assistant`, the
+     *                            insights contract names it `agent`.
      * @return array[] List of array( 'role' => string, 'text' => string ).
      */
     public static function build_transcript_entries( $transcripts, $agent_role = 'assistant' ) {
@@ -587,13 +504,6 @@ class SiteStaffr_AI_Summary_Generator {
         return $entries;
     }
 
-    /**
-     * Whether any entry is the visitor speaking.
-     *
-     * @since 1.61.0
-     * @param array[] $entries Entries from build_transcript_entries().
-     * @return bool
-     */
     public static function has_visitor_turn( $entries ) {
         foreach ( (array) $entries as $entry ) {
             if ( isset( $entry['role'] ) && 'visitor' === $entry['role'] ) {
@@ -606,8 +516,8 @@ class SiteStaffr_AI_Summary_Generator {
     /**
      * Keep the note for the team that recovery found, as `team_note`.
      *
-     * Not a form field and never asked for: it rides on the captured fields only so the recap can
-     * show it. Plain text, capped. An older middleware sends no `team_note`, which adds nothing.
+     * Not a form field: it rides on the captured fields only so the recap can show it. Plain
+     * text, capped. An older middleware sends no `team_note`, which adds nothing.
      *
      * @param array $contact_fields Captured fields.
      * @param mixed $decoded        The recovery response, decoded.
@@ -625,12 +535,6 @@ class SiteStaffr_AI_Summary_Generator {
         return $contact_fields;
     }
 
-    /**
-     * The recap's "Note for the team" row, or '' with no note.
-     *
-     * @param array $contact_fields Captured fields, possibly with `team_note`.
-     * @return string
-     */
     public static function recap_note_row( $contact_fields ) {
         $note = ( is_array( $contact_fields ) && isset( $contact_fields['team_note'] ) ) ? trim( (string) $contact_fields['team_note'] ) : '';
         if ( '' === $note ) {
@@ -644,28 +548,21 @@ class SiteStaffr_AI_Summary_Generator {
      * Put a dispute notice at the top of the recap.
      *
      * A notice, not a correction: the harm is handing over a disputed contact value with nothing
-     * saying it was disputed. ⚠️ Nothing here may write a contact value. An automatic replacement
-     * was tried and the test behind "this value is wrong" marked CORRECT addresses suspect and
-     * let truncated ones pass; a human resolves a dispute.
+     * saying so. ⚠️ Nothing here may write a contact value; a human resolves a dispute (an
+     * automatic replacement was tried and its "this value is wrong" test marked CORRECT addresses
+     * suspect).
      *
-     * Why the recap: it is the one surface that reaches the reader without a schema change. On
-     * `sitestaffr_call_completed` this runs at priority 5 and writes `ai_summary`;
-     * `SiteStaffr_Email_Notifications::send_call_notification` runs at priority 10 and reads
-     * `$call->ai_summary` back for its `summary_html`.
+     * The recap is the one surface that reaches the reader without a schema change: this runs at
+     * priority 5 on `sitestaffr_call_completed` and writes `ai_summary`;
+     * `SiteStaffr_Email_Notifications::send_call_notification` runs at priority 10 and reads it
+     * back for its `summary_html`.
      *
-     * ⚠️ The notice is wrapped in markers because `ai_summary` is also parsed.
-     * `SiteStaffr_Leads::derive_interest` takes the recap's first narrative sentence as the
-     * lead's "What they wanted", and `parse_contact_from_summary` takes the lead's NAME from the
-     * first non-empty line. Unfenced prose rewrites those columns, which reach the leads viewer,
-     * the CSV export and Salesforce. Both parsers strip the fenced `DISPUTE_OPEN` /
-     * `DISPUTE_CLOSE` block first (see `strip_disputed_contact_notice`). The markers are HTML
-     * comments, so they are invisible in the email and survive storage: the recap is written raw
-     * (`update_call_ai_summary` uses `%s`) and the middleware interpolates it into the email body
-     * unfiltered. Before adding to a field, find everything that READS it.
-     *
-     * It cannot reach `lead_email`: `SiteStaffr_Leads::maybe_flag_qualified_lead` is a sibling
-     * callback at the same priority and PHP passes arrays by value (see the note in
-     * `generate_and_store_summary`).
+     * ⚠️ The notice is fenced (`DISPUTE_OPEN` / `DISPUTE_CLOSE`) because `ai_summary` is also
+     * parsed: `SiteStaffr_Leads::derive_interest` takes the first narrative sentence as "What they
+     * wanted" and `parse_contact_from_summary` takes the lead's NAME from the first non-empty
+     * line. Both strip the fence first (`strip_disputed_contact_notice`). The recap is stored raw
+     * and the middleware interpolates it into the email body unfiltered, hence HTML comments.
+     * Before adding to a field, find everything that READS it.
      *
      * Static and WordPress-free apart from `esc_html`, so it can be tested under plain `php`.
      *
@@ -700,9 +597,8 @@ class SiteStaffr_AI_Summary_Generator {
         $list   = $values ? implode( ', ', $values ) . ' and ' . $last : $last;
         $noun   = count( $named ) > 1 ? 'these details' : 'this detail';
 
-        // ⚠️ The wording must not claim the recorded value IS wrong: all we know is that the last
-        // one the visitor gave is not the one we stored. It also must not promise a transcript:
-        // the notification email carries the recap and a link, not the conversation.
+        // ⚠️ The wording must not claim the recorded value IS wrong (only that the visitor's last
+        // one differs), nor promise a transcript: the email carries the recap and a link.
         $notice = '<p><strong>Please check the ' . esc_html( $list ) . ' before replying.</strong> '
             . 'The last ' . esc_html( $noun ) . ' the visitor gave in the conversation is not what we '
             . 'recorded, so one of the two is wrong. Open the conversation to see what they said.</p>';
@@ -711,12 +607,10 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Remove a dispute notice from a stored recap.
+     * Remove a dispute notice, for consumers that READ `ai_summary` as data.
      *
-     * For every consumer that READS `ai_summary` as data rather than showing it to a person.
-     *
-     * Tolerant on purpose: an unterminated opening marker takes the rest of the string with it,
-     * because leaking the notice into a lead column is worse than losing the tail of a recap.
+     * An unterminated opening marker takes the rest of the string with it: leaking the notice
+     * into a lead column is worse than losing the tail of a recap.
      *
      * @param string $summary_html Stored recap HTML.
      * @return string
@@ -745,13 +639,12 @@ class SiteStaffr_AI_Summary_Generator {
     /**
      * Apply a recovery response to the captured fields.
      *
-     * Extracted and static so the whitelists can be tested directly. This is the one place in the
-     * flow that writes REMOTE input into a lead record.
+     * Static so the whitelists can be tested directly. This is the one place that writes REMOTE
+     * input into a lead record.
      *
-     * Two whitelists, and BOTH are enforced. `$allowed` bounds which keys this conversation may
-     * touch at all; `$missing` narrows that to the ones currently empty. A recovered value must
-     * satisfy both, so a response can neither introduce a key nobody declared nor change a detail a
-     * human has already been shown.
+     * Both whitelists are enforced: `$allowed` bounds which keys this conversation may touch;
+     * `$missing` narrows that to the ones currently empty. A response can therefore neither
+     * introduce an undeclared key nor change a detail a human has already been shown.
      *
      * ⚠️ Do not drop the `$allowed` check because today's caller derives `$missing` by filtering
      * `$allowed`: that is an argument about the caller, not about this function.
@@ -792,9 +685,8 @@ class SiteStaffr_AI_Summary_Generator {
             $filled[]               = $key;
         }
 
-        // ⚠️ There is deliberately NO branch that overwrites a field which already holds a value:
-        // the middleware's "mis-heard" judgement was unsound. A disputed value is surfaced for a
-        // human; it is never replaced here.
+        // ⚠️ Deliberately NO branch overwrites a field that already holds a value: the
+        // middleware's "mis-heard" judgement was unsound. A disputed value is surfaced for a human.
 
         return compact( 'contact_fields', 'filled' );
     }
@@ -851,15 +743,11 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Get API secret from WordPress options.
+     * The HMAC signing secret. Prefers the per-site secret; the global one is the legacy fallback.
      *
-     * Auto-generates a secret if none exists.
-     *
-     * @since 0.10.101
-     * @return string API secret for HMAC signing.
+     * @return string
      */
     private function get_api_secret() {
-        // Prefer the per-site secret; the global secret is the backward-compatible fallback.
         $site_api_secret = get_option( 'sitestaffr_site_api_secret' );
         if ( ! empty( $site_api_secret ) ) {
             return $site_api_secret;
@@ -880,11 +768,9 @@ class SiteStaffr_AI_Summary_Generator {
     /**
      * Generate HMAC signature for request authentication.
      *
-     * The middleware validates this signature with the same secret, so the signed string
+     * The middleware validates this with the same secret, so the signed string
      * (`timestamp.json_body`) must match its format exactly.
      *
-     * @since 0.9.49
-     * @updated 0.10.101 - Use get_api_secret() instead of hardcoded constant
 	 * @param array $body      Request body to sign.
 	 * @param int   $timestamp Request timestamp used by X-SiteStaffr-Timestamp.
 	 * @return string Base64-encoded HMAC signature.
@@ -899,9 +785,8 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Prevent inferred caller names in summary text when no explicit name was provided.
+     * Keep an inferred caller name out of the summary unless the caller stated one.
      *
-     * @since 0.13.82
      * @param string $summary_text Generated summary text.
      * @param array  $transcript   Conversation transcript entries.
      * @return string
@@ -934,13 +819,6 @@ class SiteStaffr_AI_Summary_Generator {
         return $normalized;
     }
 
-    /**
-     * Detect whether caller explicitly stated their name in transcript.
-     *
-     * @since 0.13.82
-     * @param array $transcript Conversation transcript entries.
-     * @return bool
-     */
     private function caller_explicitly_provided_name( $transcript ) {
         $messages = array_values( is_array( $transcript ) ? $transcript : array() );
 
@@ -976,12 +854,9 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Determine whether caller text is a plausible standalone name reply.
+     * Is this caller text a plausible standalone name reply?
+     * Accepts "alice", "alice jones", "o'neil"; rejects "yes", "that's it", emails, numbers.
      *
-     * Examples accepted: "alice", "alice jones", "o'neil".
-     * Examples rejected: "yes", "that's it", emails, numbers.
-     *
-     * @since 0.13.86
      * @param string $text Lowercased caller text.
      * @return bool
      */
@@ -1032,14 +907,6 @@ class SiteStaffr_AI_Summary_Generator {
         return (bool) preg_match( '/^[a-z][a-z\'-]*(?:\s+[a-z][a-z\'-]*){0,2}$/', $normalized );
     }
 
-    /**
-     * Check whether the most recent AI turn before a caller reply asked for caller name.
-     *
-     * @since 0.13.86
-     * @param array $messages Transcript entries.
-     * @param int   $caller_index Index of caller message in transcript.
-     * @return bool
-     */
     private function previous_ai_message_requests_name( $messages, $caller_index ) {
         if ( $caller_index <= 0 ) {
             return false;
@@ -1068,13 +935,6 @@ class SiteStaffr_AI_Summary_Generator {
         return false;
     }
 
-    /**
-     * Extract explicit caller name from transcript when available.
-     *
-     * @since 0.13.88
-     * @param array $transcript Conversation transcript entries.
-     * @return string Empty string when no explicit name found.
-     */
     private function get_explicit_caller_name( $transcript ) {
         $messages = array_values( is_array( $transcript ) ? $transcript : array() );
         $found_name = '';
@@ -1115,13 +975,6 @@ class SiteStaffr_AI_Summary_Generator {
         return $found_name;
     }
 
-    /**
-     * Normalize caller name for recap output.
-     *
-     * @since 0.13.88
-     * @param string $name Candidate name text.
-     * @return string
-     */
     private function normalize_caller_name( $name ) {
         $normalized = trim( (string) $name );
         $normalized = preg_replace( '/[^A-Za-z\'\-\s]/', '', $normalized );
@@ -1139,13 +992,6 @@ class SiteStaffr_AI_Summary_Generator {
         return ucwords( strtolower( $normalized ) );
     }
 
-    /**
-     * Normalize all email addresses in text to lowercase.
-     *
-     * @since 0.13.90
-     * @param string $text Text that may contain email addresses.
-     * @return string
-     */
     private function normalize_emails_to_lowercase( $text ) {
         if ( empty( $text ) ) {
             return $text;
@@ -1160,15 +1006,6 @@ class SiteStaffr_AI_Summary_Generator {
         );
     }
 
-    /**
-     * Sanitize unified recap HTML output.
-     *
-     * Allows only minimal formatting tags needed by recap rendering.
-     *
-     * @since 0.14.122
-     * @param string $text Recap HTML from AI.
-     * @return string
-     */
     private function sanitize_recap_html( $text ) {
         if ( empty( $text ) ) {
             return '';
@@ -1191,13 +1028,7 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Remove redundant recap headings from model output.
-     *
-     * The UI already provides the "Conversation Recap" section title.
-     *
-     * @since 0.14.138
-     * @param string $text Raw recap text.
-     * @return string
+     * Remove a "Conversation Recap" heading from model output; the UI supplies its own.
      */
     private function strip_redundant_recap_heading( $text ) {
         $value = trim( (string) $text );
@@ -1217,15 +1048,7 @@ class SiteStaffr_AI_Summary_Generator {
         return trim( (string) $value );
     }
 
-    /**
-     * Strip markdown code block wrapper from AI response.
-     *
-     * The model sometimes wraps its output in a ```json...``` fence.
-     *
-     * @since    0.10.92
-     * @param    string    $text    Raw AI response text.
-     * @return   string             Clean JSON string without markdown wrapper.
-     */
+    // The model sometimes wraps its output in a ```json fence.
     private function strip_markdown_code_block( $text ) {
         $text = trim( $text );
 
@@ -1237,16 +1060,14 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Check if call qualifies for instant hangup fallback summary.
+     * Cost: calls with no meaningful conversation (instant hangups, test calls) skip the AI
+     * recap. Any of the three RULE checks below triggers the fallback, unless the exchange is a
+     * real Q&A.
      *
-     * Cost: calls with no meaningful conversation skip the AI recap. Any of the three RULE
-     * checks below triggers the fallback, unless the exchange is a real Q&A.
-     *
-     * @since 0.11.53
-     * @param int    $call_id      The call ID for logging.
-     * @param object $call_data    Call record with call_duration and started_at fields.
-     * @param array  $transcripts  Array of transcript objects.
-     * @return array|false         Array with 'summary' and 'reason' if fallback should be used, false otherwise.
+     * @param int    $call_id     The call ID for logging.
+     * @param object $call_data   Call record with call_duration.
+     * @param array  $transcripts Array of transcript objects.
+     * @return array|false Array with 'summary' and 'reason' when the fallback applies.
      */
     private function check_instant_hangup_fallback( $call_id, $call_data, $transcripts ) {
         $call_duration = isset( $call_data->call_duration ) ? intval( $call_data->call_duration ) : 0;
@@ -1255,9 +1076,8 @@ class SiteStaffr_AI_Summary_Generator {
 
         $empty_conversation_summary = 'Conversation ended right away - no details collected';
 
-        // A MEANINGFUL caller message is a real question, not "hi"/"ok"/"yes". A genuine
-        // one-question/one-answer exchange should get a real recap, not the empty fallback.
-        $has_caller_speech     = false;
+        // MEANINGFUL = a real question, not "hi"/"ok"/"yes".
+        $has_caller_speech    = false;
         $has_meaningful_caller = false;
         $has_ai_response       = false;
         foreach ( $transcripts as $entry ) {
@@ -1275,11 +1095,10 @@ class SiteStaffr_AI_Summary_Generator {
             }
         }
 
-        // A genuine short Q&A bypasses the instant-hangup and minimal-transcript rules so it gets
-        // a proper (short) recap.
+        // A genuine short Q&A bypasses rules 1 and 2 so it gets a real recap.
         $is_real_qa = $has_meaningful_caller && $has_ai_response;
 
-        // RULE 1: instant hangup (< 10 seconds), unless it was a real Q&A.
+        // RULE 1: instant hangup (< 10 seconds).
         if ( $call_duration > 0 && $call_duration < 10 && ! $is_real_qa ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id is instant hangup ({$call_duration}s) - using fallback summary (cost optimization)" );
             return array(
@@ -1288,7 +1107,7 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
-        // RULE 2: minimal transcript (<= 2 entries), unless it was a real Q&A.
+        // RULE 2: minimal transcript (<= 2 entries).
         if ( $transcript_count <= 2 && ! $is_real_qa ) {
             SiteStaffr_Logger::legacy( "SiteStaffr AI Summary: Call $call_id has minimal transcript ({$transcript_count} entries) - using fallback summary (cost optimization)" );
             return array(
@@ -1310,16 +1129,14 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Build recap HTML directly from onboarding contact fields (no AI API call needed).
+     * Build recap HTML directly from the captured fields (no AI call).
      *
-     * @since 1.4.0
      * @param array $contact_fields  Captured fields.
      * @param array $declared_fields The button's declared field list, in the order it asks.
-     * @return string HTML recap.
+     * @return string
      */
     private function build_onboarding_recap_html( $contact_fields, $declared_fields = array() ) {
-        // The button's own list, in its own order and wording: a fixed map would leave a custom
-        // field out of the recap.
+        // The button's own list, order and wording: a fixed map would leave a custom field out.
         $field_labels = array();
 
         foreach ( (array) $declared_fields as $declared ) {
@@ -1328,8 +1145,8 @@ class SiteStaffr_AI_Summary_Generator {
                 continue;
             }
 
-            // The TYPE says what the recap calls this field, so the card and the recap cannot
-            // drift apart. The label fallback is only for a descriptor that predates the type library.
+            // The TYPE names the field, so the card and the recap cannot drift apart. The label
+            // fallback is only for a descriptor that predates the type library.
             if ( isset( $declared['recap_label'] ) && '' !== $declared['recap_label'] ) {
                 $field_labels[ $key ] = (string) $declared['recap_label'];
                 continue;
@@ -1380,7 +1197,6 @@ class SiteStaffr_AI_Summary_Generator {
             $rows .= '<td style="padding:6px 0;">' . $value_html . '</td></tr>';
         }
 
-        // A note the visitor asked to pass on, on its own line (see apply_team_note()).
         $rows .= self::recap_note_row( $contact_fields );
 
         if ( '' === $rows ) {
@@ -1391,21 +1207,20 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Build recap for free contact form fallback submissions.
+     * Build the recap for free contact form fallback submissions.
      *
-     * Gets the narrative from the standard AI summary endpoint, then injects contact fields
-     * as "Key: Value" lines so the shared recap formatter renders them as bullets like every
-     * other recap. Unknown field keys get a humanized label.
+     * Takes the narrative from the standard summary endpoint, then injects contact fields as
+     * "Key: Value" lines so the shared recap formatter renders them as bullets. Unknown field
+     * keys get a humanized label.
      *
-     * @since 1.14.28
      * @param int         $call_id        Call ID (used for AI summary generation).
      * @param array       $contact_fields Sanitized contact fields from the form.
      * @param string|null $test_model     Optional AI model override.
-     * @return string                     Plain-text recap (run through format helper before display).
+     * @return string Plain-text recap (run through the format helper before display).
      */
     private function build_contact_form_recap_html( $call_id, $contact_fields, $test_model = null ) {
-        // Known-field label map; order is display order. 'reason' (the free-form message) is
-        // excluded because the AI narrative covers it.
+        // Order is display order. 'reason' (the free-form message) is excluded because the AI
+        // narrative covers it.
         $field_labels = array(
             'name'          => 'Name',
             'email'         => 'Email',
@@ -1479,16 +1294,13 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Log token usage for recap generation.
+     * Store recap token usage in the ai_metadata table for cost tracking.
      *
-     * Stores token metrics in the ai_metadata table for cost tracking.
-     *
-     * @since 0.11.56
-     * @param int    $call_id         Call ID from wp_sitestaffr_calls table.
-     * @param array  $usage           Token usage data from API response (contains input_tokens, output_tokens).
-     * @param string $operation       Type of operation (for example: 'recap').
-     * @param int    $response_time   API response time in milliseconds.
-     * @return bool                   True on success, false on failure.
+     * @param int    $call_id       Call ID.
+     * @param array  $usage         Token usage from the API response.
+     * @param string $operation     Operation type, e.g. 'recap'.
+     * @param int    $response_time API response time in milliseconds.
+     * @return bool
      */
     private function log_summary_tokens( $call_id, $usage, $operation, $response_time = 0 ) {
         global $wpdb;
@@ -1528,13 +1340,6 @@ class SiteStaffr_AI_Summary_Generator {
         return true;
     }
 
-    /**
-     * Resolve optional summary model override.
-     *
-     * @since 0.13.77
-     * @param string|null $requested_model Optional override from diagnostics/testing.
-     * @return string
-     */
     private function resolve_summary_model( $requested_model = null ) {
         if ( empty( $requested_model ) ) {
             return '';
@@ -1550,10 +1355,8 @@ class SiteStaffr_AI_Summary_Generator {
     }
 
     /**
-     * Attempt to refresh site registration when per-site auth metadata is missing.
-     *
-     * @since 0.13.78
-     * @return void
+     * Refresh site registration when per-site auth metadata is missing, before authenticated
+     * middleware calls.
      */
     private function maybe_ensure_site_registration() {
         $site_registered = (bool) get_option( 'sitestaffr_site_registered', false );

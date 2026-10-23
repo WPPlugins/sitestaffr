@@ -1,80 +1,43 @@
 <?php
 /**
- * Email Notifications Handler.
- *
- * Handles sending email notifications for call events by delegating
- * to the SiteStaffr middleware (SendGrid) instead of wp_mail().
- *
- * @link       https://github.com/sitestaffr/sitestaffr-plugin
- * @since      1.0.0
+ * Email notifications for call events, delegated to the middleware (SendGrid) instead of wp_mail().
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
  */
 
 /**
- * Email Notifications Handler class.
+ * Data provider: builds the call payload from the DB; the middleware renders and delivers.
  *
- * Provides methods for sending email notifications when calls complete.
- * Email rendering and delivery is handled by the middleware via SendGrid.
- * This class acts as a data provider — it fetches call data from the DB,
- * builds a structured payload, and sends it to the middleware.
- *
- * @since      1.0.0
  * @package    SiteStaffr
  * @subpackage SiteStaffr/includes
- * @author     SiteStaffr
  */
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin table names are internally derived from $wpdb->prefix and values are placeholder-prepared.
 class SiteStaffr_Email_Notifications {
 
-    /**
-     * Last mail error message for diagnostic display.
-     *
-     * @since 0.14.269
-     * @var string
-     */
+    /** Last mail error message, for diagnostic display. */
     private $last_mail_error = '';
 
-    /**
-     * Get the last mail error message.
-     *
-     * @since 0.14.269
-     * @return string
-     */
     public function get_last_mail_error() {
         return $this->last_mail_error;
     }
 
     /**
-     * Send notification email for a completed call via middleware.
+     * Send the notification email for a completed call via the middleware. Fires on
+     * sitestaffr_call_completed (any terminal status).
      *
-     * Fetches call data from the database, builds a structured
-     * payload, and sends it to the middleware for rendering and delivery via SendGrid.
-     *
-     * This method is triggered by the sitestaffr_call_completed action which fires
-     * when a call ends with any terminal status (completed, no-answer, failed, busy, canceled).
-     *
-     * @since    1.0.0
-     * @param    int        $call_id      The call ID to send notification for.
-     * @param    string     $call_status  Optional. The final call status.
-     * @param    array|null $recipients   Optional explicit recipient list (from the
-     *                                     "Email Conversation" picker). When given,
-     *                                     these override the configured primary+CC and
-     *                                     the enabled-toggle gate is skipped (the send
-     *                                     is a deliberate manual action).
-     * @return   bool                    True if email sent successfully, false otherwise.
+     * @param array|null $recipients Explicit list from the "Email Conversation" picker. Overrides the
+     *                                configured primary+CC and skips the enabled-toggle gate (a manual send).
+     * @return bool True if the email was sent.
      */
     public function send_call_notification( $call_id, $call_status = '', $recipients = null ) {
         SiteStaffr_Logger::legacy( 'SiteStaffr Email: send_call_notification called for call_id: ' . $call_id . ', status: ' . $call_status );
 
-        // Get settings
         $settings = get_option( 'sitestaffr_settings', array() );
 
         $manual = is_array( $recipients ) && ! empty( $recipients );
 
-        // Check if notifications are enabled (automatic sends only; a manual
-        // "Email Conversation" is an explicit user action and always sends).
+        // Automatic sends only; a manual "Email Conversation" always sends.
         if ( ! $manual && ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_CONVERSATION ) ) {
             if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
                 SiteStaffr_Logger::legacy( 'SiteStaffr Email: Conversation notifications are switched off' );
@@ -82,15 +45,13 @@ class SiteStaffr_Email_Notifications {
             return false;
         }
 
-        // Get call data.
         $call = $this->get_call_data( $call_id );
         if ( ! $call ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Email: Cannot send notification - call not found: ' . $call_id );
             return false;
         }
 
-        // Resolve recipients: explicit picker list, else whatever Settings ->
-        // Email Notifications says for this event.
+        // Explicit picker list, else Settings -> Email Notifications.
         if ( $manual ) {
             list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
         } else {
@@ -102,23 +63,20 @@ class SiteStaffr_Email_Notifications {
             return false;
         }
 
-        // Skip filtered calls (is_billable = 0) - these are spam/low-quality calls
         if ( isset( $call->is_billable ) && $call->is_billable == 0 ) {
             SiteStaffr_Logger::legacy( "SiteStaffr Email: Call {$call_id} filtered (is_billable=0) - email notification skipped" );
             return false;
         }
 
-        // Skip test conversations for automatic sends — "Test your widget" runs
-        // should never notify. A manual "Email Conversation" still sends.
+        // Automatic sends skip test conversations; a manual send still goes.
         if ( ! $manual && ! empty( $call->is_test_call ) ) {
             SiteStaffr_Logger::legacy( "SiteStaffr Email: Call {$call_id} is a test conversation - email notification skipped" );
             return false;
         }
 
-        // Honour the owner's notification scope. Default is every conversation;
-        // "qualified" limits automatic emails to conversations that captured a lead.
-        // The qualified flag is set at priority 5 by
-        // SiteStaffr_Leads::maybe_flag_qualified_lead, before this notify (10).
+        // Notification scope: default every conversation; "qualified" limits automatic emails to
+        // lead-capturing ones. The flag is set at priority 5 by SiteStaffr_Leads::maybe_flag_qualified_lead,
+        // before this notify (10).
         if ( ! SiteStaffr_Notification_Scope::should_notify(
             SiteStaffr_Notification_Scope::from_settings( $settings ),
             ! empty( $call->is_qualified_lead ),
@@ -130,7 +88,6 @@ class SiteStaffr_Email_Notifications {
 
         SiteStaffr_Logger::legacy( "SiteStaffr Email: Sending notification for billable call {$call_id}" );
 
-        // Build structured email data for middleware
         $email_data = array(
             'business_name'  => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
             'call_started_at' => $this->format_started_at_eastern( $call->started_at ),
@@ -143,23 +100,18 @@ class SiteStaffr_Email_Notifications {
             'settings_url'   => admin_url( 'admin.php?page=sitestaffr-settings' ),
             'leads_url'      => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
             'plan_inactive'  => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ),
-            // Drives the email status pill: qualified leads read "Qualified Lead",
-            // ordinary conversations get no pill. Flag is set at priority 5 by
-            // SiteStaffr_Leads::maybe_flag_qualified_lead, before this notify (10).
+            // Drives the status pill (qualified leads only); flag set at priority 5, before this notify (10).
             'qualified_lead' => ! empty( $call->is_qualified_lead ),
-            // The business's brand primary (Settings → Brand). The email's header and
-            // main button use it (middleware #290); the stock teal a site starts with
-            // reads there as "no brand set" and gets SiteStaffr's own colors.
+            // Brand primary (Settings -> Brand) for the header and main button (middleware #290); the
+            // stock teal reads as "no brand set".
             'brand_color'    => class_exists( 'SiteStaffr_Brand' ) ? SiteStaffr_Brand::primary() : '',
         );
 
         // The chat window's shape, so the email matches it (middleware #290).
         $email_data = array_merge( $email_data, self::chat_look_fields() );
 
-        // Structured lead contact for the actionable card in the email (name +
-        // one-tap Call/Email). Only for qualified leads — these columns are
-        // populated by maybe_flag_qualified_lead. The recap already carries the
-        // same contact, so this adds no new data exposure to the middleware.
+        // Lead contact for the email's Call/Email card; qualified leads only. The recap already
+        // carries the same contact, so this exposes nothing new to the middleware.
         if ( ! empty( $call->is_qualified_lead ) ) {
             $email_data['lead_name']     = isset( $call->lead_name ) ? (string) $call->lead_name : '';
             $email_data['lead_phone']    = isset( $call->lead_phone ) ? (string) $call->lead_phone : '';
@@ -167,9 +119,8 @@ class SiteStaffr_Email_Notifications {
             $email_data['lead_interest'] = isset( $call->lead_interest ) ? (string) $call->lead_interest : '';
         }
 
-        // The lead email's "Open in SiteStaffr" opens the leads page on this person, and its
-        // time line says how they reached out (plugin #445, 4-rev3). Only for someone the
-        // leads page lists: a qualified lead, or anyone who left a phone or email.
+        // "Open in SiteStaffr" deep link and how they reached out; only for someone the leads page
+        // lists (qualified, or left a phone or email).
         $email_data['channel'] = in_array( (string) $call->service_type, array( 'chat_widget', 'chat_button' ), true ) ? 'text' : 'voice';
         if ( class_exists( 'SiteStaffr_Leads' ) && ( ! empty( $call->is_qualified_lead ) || '' !== trim( (string) $call->lead_phone ) || '' !== trim( (string) $call->lead_email ) ) ) {
             $email_data['lead_url'] = SiteStaffr_Leads::get_lead_url( $call_id );
@@ -181,7 +132,6 @@ class SiteStaffr_Email_Notifications {
             $email_data['ended_by'] = $call->ended_by;
         }
 
-        // Send one notification request with optional CC recipients.
         $result = $this->send_via_middleware(
             SiteStaffr_Public_Middleware_Client::path_send_notification_email(),
             $to,
@@ -203,16 +153,9 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * The Chat Window settings the lead email follows (middleware #290): the header
-     * style, the corners (a square chat window gets a square email) and the label style,
-     * plus the header's own color when the owner picked one. Only the shape: the email
-     * keeps its light background whatever the chat window's is (Mario, 2026-09-27).
-     *
-     * A Neon launcher included: Neon styles the launcher only, never the chat window
-     * (#331), so a Neon site's chat follows these controls like any other.
-     *
-     * @since 1.56.12
-     * @return array
+     * The Chat Window settings the lead email follows (middleware #290): header style, corners, label
+     * style, and the header color if the owner picked one. Shape only; the email keeps its light
+     * background. A Neon launcher is not special: Neon styles the launcher only (#331).
      */
     private static function chat_look_fields() {
         if ( ! class_exists( 'SiteStaffr_Widget_Settings_Provider' ) ) {
@@ -235,21 +178,11 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send a "post ready to review" email with a no-login review/publish link.
+     * Send a "post ready to review" email with a scoped, expiring no-login review link. Only the
+     * title and a short preview travel to the middleware; the post body stays in WordPress.
      *
-     * Fires when a Blog Agent post lands as a draft under review-by-email mode.
-     * Carries a scoped, expiring magic link to the no-login review surface; the
-     * post body stays in WordPress (only title + a short preview travel to the
-     * middleware for the email).
-     *
-     * @since 1.28.0
-     * @param int        $wp_post_id Draft post ID.
-     * @param array|null $recipients Optional explicit recipient list (from the
-     *                               "Email Review Link" picker). Overrides the
-     *                               configured primary+CC when given.
-     * @param bool       $force      When true, send even if already emailed once
-     *                               (a deliberate manual re-send) and ignore the
-     *                               enabled-toggle gate.
+     * @param array|null $recipients Explicit list ("Email Review Link" picker); overrides primary+CC.
+     * @param bool       $force      Deliberate manual re-send: bypasses send-once and the enabled toggle.
      * @return bool True if the middleware accepted the request.
      */
     public function send_blog_ready_notification( $wp_post_id, $recipients = null, $force = false ) {
@@ -269,10 +202,8 @@ class SiteStaffr_Email_Notifications {
 
         $settings = get_option( 'sitestaffr_settings', array() );
 
-        // Blog emails target the Blog agent's OWN recipient list (separate from
-        // conversation notifications). The automatic path honors the Blog agent's
-        // own enable toggle; a manual send (Email Review Link) is deliberate and
-        // bypasses it.
+        // Blog emails use the Blog agent's OWN recipient list. Automatic sends honor its enable
+        // toggle; a manual send (Email Review Link) bypasses it.
         if ( $manual ) {
             list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
         } else {
@@ -327,14 +258,9 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send a "post published" email with a preview when Autopilot auto-publishes.
+     * Send a "post published" email when Autopilot auto-publishes; the CTA is the permalink. Send-once
+     * guarded so an idempotent re-delivery cannot double-email.
      *
-     * Mirrors send_blog_ready_notification() but for a live post: the CTA links to
-     * the published permalink rather than the no-login review surface. Send-once
-     * guarded so an idempotent re-delivery can't double-email.
-     *
-     * @since 1.28.0
-     * @param int $wp_post_id Published post ID.
      * @return bool True if the middleware accepted the request.
      */
     public function send_blog_published_notification( $wp_post_id ) {
@@ -391,25 +317,18 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send the monthly "AI visibility" report email for a completed run.
+     * Send the monthly "AI visibility" report email. Recipients come from Settings -> Email
+     * Notifications (its own row, NO fallback to conversation notifications). The middleware route is
+     * per-recipient with no CC, so each address gets its own signed POST.
      *
-     * Recipients come from Settings -> Email Notifications (its own row since 1.42.12,
-     * NO fallback to conversation notifications — same rule as the blog-ready
-     * notice). The middleware's /send-visibility-report route is per-recipient
-     * with no CC support, so each configured address (primary + CC) gets its
-     * own signed POST.
+     * Called after record_run() has appended this run to history, so the "previous" trend point is the
+     * second-to-last entry.
      *
-     * Called by SiteStaffr_Visibility::run_tick() after record_run() has
-     * already appended this run to history — so the "previous" trend point is
-     * the second-to-last history entry, not the last.
-     *
-     * @since 1.36.0
      * @param array $run Completed visibility run (score/prompts/date/byPlatform).
-     * @return bool True if at least one recipient's email was sent successfully.
+     * @return bool True if at least one recipient's email was sent.
      */
     public function send_visibility_report( array $run ) {
-        // Until 1.42.12 this silently borrowed the BLOG agent's recipient list, and
-        // sent nowhere at all when blog email was blank. It has its own row now.
+        // Own recipient row; never borrow the Blog agent's list.
         if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_VISIBILITY ) ) {
             return false;
         }
@@ -443,7 +362,6 @@ class SiteStaffr_Email_Notifications {
             'total' => isset( $score_source['total'] ) ? (int) $score_source['total'] : 0,
         );
 
-        // Per-engine breakdown for the email, mirroring the dashboard tiles.
         $by_platform    = ( isset( $run['byPlatform'] ) && is_array( $run['byPlatform'] ) ) ? $run['byPlatform'] : array();
         $email_platform = array();
         foreach ( array( 'perplexity', 'chatgpt', 'gemini' ) as $platform_key ) {
@@ -455,7 +373,6 @@ class SiteStaffr_Email_Notifications {
             );
         }
 
-        // "Who's showing up instead" — top competitors from the aggregate roll-up.
         $aggregate         = ( isset( $run['competitorsAggregate'] ) && is_array( $run['competitorsAggregate'] ) ) ? $run['competitorsAggregate'] : array();
         $email_competitors = array();
         foreach ( array_slice( $aggregate, 0, 5 ) as $row ) {
@@ -495,16 +412,8 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Trend delta vs. the previous history point.
-     *
-     * record_run() has already appended the current run to
-     * SiteStaffr_Visibility::get_state()['history'] by the time this runs
-     * (see run_tick()), so the "previous" point is the second-to-last entry,
-     * not the last. Returns 0 when there is no prior point.
-     *
-     * @since 1.36.0
-     * @param int $current_cited Current run's score.cited.
-     * @return int
+     * Trend delta vs. the previous history point: the second-to-last entry, since record_run() has
+     * already appended the current run. Returns 0 when there is no prior point.
      */
     private function calculate_visibility_trend_delta( $current_cited ) {
         if ( ! class_exists( 'SiteStaffr_Visibility' ) ) {
@@ -524,12 +433,9 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * The single biggest visibility gap: the first tracked prompt that was
-     * NOT cited, plus its first listed competitor. Null when every tracked
-     * prompt was cited (or there are no prompts).
+     * The first tracked prompt that was NOT cited, plus its first competitor; null when every prompt
+     * was cited or there are none.
      *
-     * @since 1.36.0
-     * @param array $run Completed visibility run.
      * @return array|null { text, competitor }
      */
     private function find_visibility_top_gap( array $run ) {
@@ -552,14 +458,8 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send a one-time welcome email after the setup wizard completes.
-     *
-     * Fires on the sitestaffr_setup_wizard_completed action. Send-once guarded
-     * by an option so re-running the wizard never re-sends; a failed send leaves
-     * the guard unset so the next wizard completion retries.
-     *
-     * @since 1.31.0
-     * @return bool True if the middleware accepted the request.
+     * Send the one-time welcome email after the setup wizard. Send-once via an option; a failed send
+     * leaves it unset so the next completion retries.
      */
     public function send_welcome_email() {
         if ( get_option( 'sitestaffr_welcome_email_sent' ) ) {
@@ -580,7 +480,13 @@ class SiteStaffr_Email_Notifications {
             'dashboard_url'      => admin_url( 'admin.php?page=sitestaffr' ),
             'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
             'leads_url'          => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
+            // The three first steps (#532): "Try your agent" opens the site, "Place a button" the
+            // Button tab. The middleware uses the site that signed the request, so site_url is a hint.
+            'site_url'           => home_url( '/' ),
+            'button_url'         => self::button_tab_url(),
+            'trial_ends'         => self::trial_end_date(),
         );
+        $email_data = array_merge( $email_data, self::brand_fields() );
 
         $result = $this->send_via_middleware(
             SiteStaffr_Public_Middleware_Client::path_send_welcome_email(),
@@ -598,14 +504,8 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send test email to verify settings work via middleware.
-     *
-     * @since    1.0.0
-     * @param    string|null    $to    Optional email address to send to.
-     * @param    string         $agent_label Which agent the test is for ("Text & Voice
-     *                                  Agent" / "Blog Agent"), shown in the email so the
-     *                                  recipient knows which test arrived.
-     * @return   bool                  True if email sent successfully, false otherwise.
+     * Send a test email via the middleware. $agent_label ("Text & Voice Agent" / "Blog Agent") is
+     * shown so the recipient knows which test arrived.
      */
     public function send_test_email( $to = null, $agent_label = '' ) {
         $this->last_mail_error = '';
@@ -613,8 +513,7 @@ class SiteStaffr_Email_Notifications {
 
         $cc_recipients = array();
         if ( ! $to ) {
-            // With no address given, a test goes wherever a real conversation
-            // notification would — which is the question a test is asked to answer.
+            // With no address, go wherever a real conversation notification would.
             list( $to, $cc_recipients ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_CONVERSATION );
         }
 
@@ -632,6 +531,7 @@ class SiteStaffr_Email_Notifications {
             'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
             'current_utc'        => gmdate( 'c' ),
         );
+        $email_data = array_merge( $email_data, self::brand_fields() );
 
         $result = $this->send_via_middleware(
             SiteStaffr_Public_Middleware_Client::path_send_test_email(),
@@ -655,39 +555,34 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send an agent-health alert to the owner.
+     * Send an agent-health alert to the owner (variant: payment|trial|minutes|trial_free|all_clear).
      *
-     * Deliberately ignores `email_notifications_enabled`. That toggle means "stop
-     * emailing me about conversations"; a paused agent is a service failure, not a
-     * routine update — and the owner most likely to mute conversation email is the
-     * one least likely to notice the outage in wp-admin.
+     * Deliberately ignores `email_notifications_enabled`: that toggle means "stop emailing me about
+     * conversations", but a paused agent is a service failure, and the owner most likely to mute
+     * conversation email is the one least likely to notice the outage in wp-admin.
      *
-     * @since    1.40.0
-     * @param    string $variant One of payment|trial|minutes|all_clear.
-     * @return   bool            True if the middleware accepted the send.
+     * @param string $variant
+     * @param array  $extra   Variant-specific fields (trial_free: the trial and Free month counts).
      */
-    public function send_health_alert( $variant ) {
+    public function send_health_alert( $variant, array $extra = array() ) {
         $settings = get_option( 'sitestaffr_settings', array() );
 
-        if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_HEALTH )
-            && ! SiteStaffr_Email_Recipients::health_is_falling_back() ) {
+        list( $to, $health_cc ) = self::health_recipients( true );
+        if ( '' === $to ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Health: switched off or no valid address - health alert skipped' );
             return false;
         }
 
-        // Keeps the WordPress-admin fallback: the alternative to the wrong person
-        // is nobody, and this is the email that says the agent stopped answering.
-        // What changed is that the settings screen now names the fallback.
-        list( $to, $health_cc ) = SiteStaffr_Email_Recipients::resolve_health();
-
-        if ( empty( $to ) || ! is_email( $to ) ) {
-            SiteStaffr_Logger::legacy( 'SiteStaffr Health: No valid notification email configured - health alert skipped' );
-            return false;
-        }
-
-        $email_data = array(
-            'variant'       => (string) $variant,
-            'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
-            'manage_url'    => 'https://sitestaffr.com/manage/',
+        $email_data = array_merge(
+            $extra,
+            array(
+                'variant'       => (string) $variant,
+                'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+                'manage_url'    => isset( $extra['manage_url'] ) ? (string) $extra['manage_url'] : 'https://sitestaffr.com/manage/',
+                'plan_name'     => self::plan_label(),
+                'settings_url'  => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            ),
+            self::brand_fields()
         );
 
         return (bool) $this->send_via_middleware(
@@ -699,16 +594,137 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Send email via middleware (SendGrid).
+     * Voice minutes used up, or the Free plan's monthly note (owner emails round 1, #532). Both used
+     * to go out as plain text through wp_mail() and ignored the email settings; SiteStaffr now sends
+     * them, under the "Agent stopped answering" switch.
      *
-     * Makes an HMAC-signed POST request to the middleware email endpoint.
+     * @param string $kind 'voice_minutes' | 'free_month'.
+     * @param array  $data The counts and dates for that kind (see the middleware's renderUsageAlert).
+     * @return bool True when the middleware accepted the email.
+     */
+    public function send_usage_alert( $kind, array $data ) {
+        $settings = get_option( 'sitestaffr_settings', array() );
+
+        // Voice running out is an outage of one channel: it keeps the health alert's WordPress-admin
+        // fallback. The Free note is an upsell, so it goes only where the owner pointed the alerts.
+        list( $to, $cc ) = self::health_recipients( 'voice_minutes' === $kind );
+        if ( '' === $to ) {
+            return false;
+        }
+
+        $email_data = array_merge(
+            $data,
+            array(
+                'kind'          => (string) $kind,
+                'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+                'settings_url'  => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            ),
+            self::brand_fields()
+        );
+
+        $sent = (bool) $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_usage_alert_email(),
+            $to,
+            $email_data,
+            $cc
+        );
+
+        if ( ! $sent ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: usage alert (' . $kind . ') failed - ' . $this->last_mail_error );
+        }
+
+        return $sent;
+    }
+
+    /**
+     * Where the "Agent stopped answering" emails go: [ to, cc[] ], or [ '', [] ] when switched off
+     * or there is no address.
      *
-     * @since    0.14.269
-     * @param    string    $path        Middleware API path.
-     * @param    string    $to          Recipient email address.
-     * @param    array     $email_data  Structured email data.
-     * @param    array     $cc_recipients Optional CC recipients array.
-     * @return   bool                   True if middleware accepted the request.
+     * @param bool $admin_fallback Fall back to the WordPress admin when no address is set.
+     * @return array{0:string,1:array<int,string>}
+     */
+    private static function health_recipients( $admin_fallback ) {
+        if ( $admin_fallback ) {
+            if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_HEALTH )
+                && ! SiteStaffr_Email_Recipients::health_is_falling_back() ) {
+                return array( '', array() );
+            }
+            // The alternative to the wrong person is nobody, and this says the agent stopped answering.
+            list( $to, $cc ) = SiteStaffr_Email_Recipients::resolve_health();
+        } else {
+            if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_HEALTH ) ) {
+                return array( '', array() );
+            }
+            list( $to, $cc ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_HEALTH );
+        }
+
+        if ( empty( $to ) || ! is_email( $to ) ) {
+            return array( '', array() );
+        }
+        return array( $to, $cc );
+    }
+
+    /**
+     * The business's own brand for an owner email (Mario, 2026-10-22): the primary color and logo
+     * from Settings -> Brand. The middleware draws SiteStaffr's look for whatever is empty, reads the
+     * stock teal as "no brand set", and drops a logo that is not on this site.
+     *
+     * @return array{brand_color:string,logo_url:string}
+     */
+    public static function brand_fields() {
+        if ( ! class_exists( 'SiteStaffr_Brand' ) ) {
+            return array( 'brand_color' => '', 'logo_url' => '' );
+        }
+        return array(
+            'brand_color' => (string) SiteStaffr_Brand::primary(),
+            'logo_url'    => self::email_logo_url(),
+        );
+    }
+
+    /**
+     * The logo as a mail app can show it, or ''. Mail apps fetch it themselves, so https only, and
+     * raster only: most of them cannot draw an SVG.
+     */
+    private static function email_logo_url() {
+        $logo_id = (int) SiteStaffr_Brand::logo_id();
+        if ( $logo_id <= 0 || ! in_array( (string) get_post_mime_type( $logo_id ), array( 'image/png', 'image/jpeg', 'image/gif' ), true ) ) {
+            return '';
+        }
+        $url = wp_get_attachment_image_url( $logo_id, 'medium' );
+        return ( is_string( $url ) && 0 === stripos( $url, 'https://' ) ) ? $url : '';
+    }
+
+    /** "Business", for the alert's Plan row; '' when the plan is not a paid one. */
+    private static function plan_label() {
+        if ( ! class_exists( 'SiteStaffr_Billing_State' ) || ! class_exists( 'SiteStaffr_Usage_Keep_Voice' ) ) {
+            return '';
+        }
+        $cache = SiteStaffr_Billing_State::get_cache();
+        $key   = isset( $cache['plan_name'] ) ? sanitize_key( $cache['plan_name'] ) : '';
+        $plans = SiteStaffr_Usage_Keep_Voice::plans();
+        return isset( $plans[ $key ] ) ? $plans[ $key ]['label'] : '';
+    }
+
+    /** The trial's last day as YYYY-MM-DD (America/New_York), or '' outside a running trial. */
+    private static function trial_end_date() {
+        if ( ! class_exists( 'SiteStaffr_Billing_State' ) ) {
+            return '';
+        }
+        $cache = SiteStaffr_Billing_State::get_cache();
+        if ( ! isset( $cache['subscription_status'] ) || 'trial_active' !== $cache['subscription_status'] || empty( $cache['trial_expires_at'] ) ) {
+            return '';
+        }
+        $ts = strtotime( (string) $cache['trial_expires_at'] );
+        return ( false !== $ts && $ts > time() ) ? wp_date( 'Y-m-d', $ts, new DateTimeZone( 'America/New_York' ) ) : '';
+    }
+
+    /** Widget & Button, opened on its Button tab (admin/js/sitestaffr-tabs.js reads the hash). */
+    public static function button_tab_url() {
+        return admin_url( 'admin.php?page=sitestaffr-widget-settings#ws-tab-button' );
+    }
+
+    /**
+     * Send email via the middleware (SendGrid) with an HMAC-signed POST.
      */
     private function send_via_middleware( $path, $to, $email_data, $cc_recipients = array() ) {
         $api_secret = $this->get_api_secret();
@@ -763,7 +779,6 @@ class SiteStaffr_Email_Notifications {
             return true;
         }
 
-        // Extract error detail from middleware response
         $error_detail = '';
         if ( is_array( $decoded_body ) ) {
             if ( ! empty( $decoded_body['detail'] ) ) {
@@ -790,14 +805,8 @@ class SiteStaffr_Email_Notifications {
         return false;
     }
 
-    /**
-     * Get the API secret for HMAC signing.
-     *
-     * @since    0.14.269
-     * @return   string
-     */
     private function get_api_secret() {
-        // Prefer per-site secret (v0.13.72+), fall back to global secret
+        // Per-site secret first, then the global one.
         $site_api_secret = get_option( 'sitestaffr_site_api_secret' );
         if ( ! empty( $site_api_secret ) ) {
             return $site_api_secret;
@@ -813,13 +822,6 @@ class SiteStaffr_Email_Notifications {
     }
 
 
-    /**
-     * Parse comma/semicolon/newline-separated email list.
-     *
-     * @since 0.14.269
-     * @param string $raw_emails Raw email list string.
-     * @return array
-     */
     private function parse_notification_email_list( $raw_emails ) {
         if ( ! is_string( $raw_emails ) || '' === trim( $raw_emails ) ) {
             return array();
@@ -857,12 +859,7 @@ class SiteStaffr_Email_Notifications {
     }
 
     /**
-     * Normalize CC recipient list to unique valid emails and exclude primary recipient.
-     *
-     * @since 0.14.269
-     * @param array  $cc_recipients Raw CC recipients.
-     * @param string $primary_email Primary recipient email.
-     * @return array
+     * Unique valid CC emails, excluding the primary recipient.
      */
     private function normalize_cc_recipients( $cc_recipients, $primary_email = '' ) {
         if ( ! is_array( $cc_recipients ) || empty( $cc_recipients ) ) {
@@ -897,15 +894,8 @@ class SiteStaffr_Email_Notifications {
 
 
     /**
-     * Split an explicit recipient list into [primary $to, $cc[]].
-     *
-     * Used by the manual "Email Conversation" / "Email Review Link" actions: the
-     * first valid address becomes the primary recipient, the rest (deduped, capped
-     * at 5) become CC.
-     *
-     * @since 1.28.0
-     * @param array $recipients Raw recipient emails.
-     * @return array { 0: string $to, 1: array $cc }
+     * Split an explicit list into [primary $to, $cc[]]: the first valid address is primary, the
+     * rest (deduped, capped at 5) are CC.
      */
     private function split_recipients( $recipients ) {
         $valid = array();
@@ -931,13 +921,6 @@ class SiteStaffr_Email_Notifications {
         return array( $to, array_slice( $valid, 0, 5 ) );
     }
 
-    /**
-     * Get call data from database.
-     *
-     * @since    1.0.0
-     * @param    int    $call_id    The call ID to retrieve.
-     * @return   object|null        Call object or null if not found.
-     */
     private function get_call_data( $call_id ) {
         global $wpdb;
 
@@ -951,26 +934,11 @@ class SiteStaffr_Email_Notifications {
         );
     }
 
-    /**
-     * Log email sending result.
-     *
-     * @since    1.0.0
-     * @param    int       $call_id    Call ID the notification was for.
-     * @param    string    $to         Recipient email address.
-     * @param    bool      $sent       Whether email was sent successfully.
-     */
     private function log_email_result( $call_id, $to, $sent ) {
         $status = $sent ? 'SUCCESS' : 'FAILED';
         SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Email: %s - Call #%d notification to %s', $status, $call_id, $to ) );
     }
 
-    /**
-     * Format phone number for display.
-     *
-     * @since    1.0.0
-     * @param    string    $number    Phone number to format.
-     * @return   string               Formatted phone number.
-     */
     public function format_phone_number( $number ) {
         if ( class_exists( 'SiteStaffr_Call_Manager' ) && method_exists( 'SiteStaffr_Call_Manager', 'format_phone_number' ) ) {
             return SiteStaffr_Call_Manager::format_phone_number( $number );
@@ -995,13 +963,6 @@ class SiteStaffr_Email_Notifications {
         return $number;
     }
 
-    /**
-     * Format call duration for display.
-     *
-     * @since    1.0.0
-     * @param    int    $seconds    Duration in seconds.
-     * @return   string             Formatted duration string.
-     */
     public function format_duration( $seconds ) {
         if ( empty( $seconds ) || $seconds <= 0 ) {
             return __( '0 seconds', 'sitestaffr' );
@@ -1026,13 +987,6 @@ class SiteStaffr_Email_Notifications {
         );
     }
 
-    /**
-     * Format datetime for display.
-     *
-     * @since    1.0.0
-     * @param    string    $datetime    MySQL datetime string.
-     * @return   string                 Formatted datetime string.
-     */
     public function format_datetime( $datetime ) {
         if ( empty( $datetime ) ) {
             return __( 'Unknown', 'sitestaffr' );
@@ -1045,23 +999,12 @@ class SiteStaffr_Email_Notifications {
         return date_i18n( $date_format . ' ' . $time_format, $timestamp );
     }
 
-    /**
-     * Get dashboard URL for a specific call.
-     *
-     * @since    1.0.0
-     * @param    int    $call_id    The call ID.
-     * @return   string             URL to view call in dashboard.
-     */
     public function get_call_url( $call_id ) {
         return SiteStaffr_Magic_Link::generate_transcript_url( $call_id );
     }
 
     /**
-     * Format started_at timestamp in Eastern Time as ISO 8601.
-     *
-     * @since  1.2.0
-     * @param  mixed $started_at Unix timestamp (seconds or milliseconds) or empty.
-     * @return string             ISO 8601 string in Eastern Time, or empty string.
+     * started_at (Unix seconds or ms) as ISO 8601 in Eastern Time; empty string when empty.
      */
     private function format_started_at_eastern( $started_at ) {
         if ( empty( $started_at ) ) {
@@ -1086,13 +1029,6 @@ class SiteStaffr_Email_Notifications {
         }
     }
 
-    /**
-     * Get human-readable status label.
-     *
-     * @since    1.0.0
-     * @param    string    $status    Call status from database.
-     * @return   string               Human-readable status label.
-     */
     private function get_status_label( $status ) {
         $labels = array(
             'completed'  => __( 'Completed', 'sitestaffr' ),

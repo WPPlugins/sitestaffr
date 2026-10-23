@@ -40,6 +40,7 @@
 	 * @param {string} config.finalizeNonce
 	 * @param {string} config.chatNonce
 	 * @param {boolean} config.soundsEnabled
+	 * @param {Array}   [config.priorTurns]     - [{ role, text }] from the voice conversation this chat continues (#504)
 	 * @param {Object} callbacks
 	 * @param {Function} callbacks.onTextDelta      - (delta: string)
 	 * @param {Function} callbacks.onStreamStart    - ()
@@ -203,6 +204,15 @@
 		formData.append('persona', this.config.persona || 'default');
 		formData.append('contact_fields', JSON.stringify(this.contactMemory));
 		formData.append('fields_to_collect', JSON.stringify(this.fieldsToCollect()));
+		// A text chat that follows a voice conversation (#504) sends that conversation once, with
+		// its first message, so the AI continues instead of starting over. Never part of this
+		// chat's own saved transcript: the voice conversation saved its own.
+		if (!this._priorTurnsSent && Array.isArray(this.config.priorTurns) && this.config.priorTurns.length) {
+			formData.append('prior_turns', JSON.stringify(this.config.priorTurns));
+			// Marked sent only once a reply arrives (_onStreamComplete): a refused first request
+			// must carry the history again on the retry. The server ignores it once it holds a session.
+			this._priorTurnsAttempted = true;
+		}
 		if (window.sitestaffr_widget_data && window.sitestaffr_widget_data.current_post_id) {
 			formData.append('current_post_id', window.sitestaffr_widget_data.current_post_id);
 		}
@@ -411,6 +421,7 @@
 	SiteStaffrTextChat.prototype._onStreamComplete = function (fullText) {
 		this._clearResponseWatchdog();
 		this.sending = false;
+		if (fullText && this._priorTurnsAttempted) this._priorTurnsSent = true;
 		try {
 			this.callbacks.onStreamEnd();
 		} catch (err) {

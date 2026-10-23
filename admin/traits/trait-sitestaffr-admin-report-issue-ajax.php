@@ -11,17 +11,8 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
-/**
- * Encapsulates the report-issue AJAX action.
- */
 trait SiteStaffr_Admin_Report_Issue_Ajax_Trait {
 
-	/**
-	 * Valid issue types for report-issue submissions.
-	 *
-	 * @since 1.0.3
-	 * @var array
-	 */
 	private static $report_issue_types = array(
 		'incorrect_information',
 		'inappropriate_response',
@@ -31,14 +22,8 @@ trait SiteStaffr_Admin_Report_Issue_Ajax_Trait {
 	);
 
 	/**
-	 * AJAX handler to report an issue with a conversation.
-	 *
-	 * Validates input, assembles payload from DB, and fires
-	 * a POST to the middleware report-issue endpoint.
-	 * Returns success regardless of middleware response (fire and forget).
-	 *
-	 * @since 1.0.3
-	 * @return void
+	 * Fires a signed POST to the middleware report-issue endpoint and returns success regardless
+	 * of the middleware's response (fire and forget).
 	 */
 	public function ajax_report_issue() {
 		if ( ! check_ajax_referer( 'sitestaffr_ajax_nonce', 'nonce', false ) ) {
@@ -67,19 +52,17 @@ trait SiteStaffr_Admin_Report_Issue_Ajax_Trait {
 			return;
 		}
 
-		// Verify the call exists.
 		$call = SiteStaffr_Call_Manager::get_call_by_id( $call_id );
 		if ( ! $call ) {
 			wp_send_json_error( array( 'message' => __( 'Conversation not found.', 'sitestaffr' ) ) );
 			return;
 		}
 
-		// Consent checkbox state — pre-checked in the modal; '1' means include the link.
+		// Pre-checked in the modal; '1' means include the transcript link.
 		$include_link = isset( $_POST['include_link'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['include_link'] ) );
 
 		$payload = self::build_report_issue_payload( $call, $call_id, $issue_type, $note, $include_link );
 
-		// Fire and forget to middleware (with HMAC signing).
 		$middleware_url = defined( 'SITESTAFFR_MIDDLEWARE_URL' ) ? SITESTAFFR_MIDDLEWARE_URL : '';
 		$api_secret     = get_option( 'sitestaffr_site_api_secret', get_option( 'sitestaffr_api_secret', '' ) );
 
@@ -117,14 +100,6 @@ trait SiteStaffr_Admin_Report_Issue_Ajax_Trait {
 	 * its expiry timestamp (transcript_url_expires). The presence of
 	 * transcript_url IS the consent record — nothing else is stored anywhere.
 	 * Transcript content never leaves WordPress; only the URL travels (HIPAA).
-	 *
-	 * @since 1.31.0
-	 * @param  object $call         Call record (session_id is read).
-	 * @param  int    $call_id      Call ID.
-	 * @param  string $issue_type   Validated issue type.
-	 * @param  string $note         Sanitized note.
-	 * @param  bool   $include_link Consent checkbox state.
-	 * @return array                Payload for POST /api/v1/report-issue.
 	 */
 	public static function build_report_issue_payload( $call, $call_id, $issue_type, $note, $include_link ) {
 		$settings = get_option( 'sitestaffr_settings', array() );

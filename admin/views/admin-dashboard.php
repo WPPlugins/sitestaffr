@@ -63,10 +63,6 @@ $dashboard_status_key = isset( $dashboard_billing_cache['subscription_status'] )
 $dashboard_is_free = class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_free_plan( $dashboard_billing_cache );
 $dashboard_free_usage = $dashboard_is_free ? SiteStaffr_Billing_State::free_usage( $dashboard_billing_cache ) : null;
 
-// Cycle window: the usage projection below counts from the start of this billing cycle.
-$cycle_now = SiteStaffr_Leads::get_cycle_window( 0 );
-
-
 // -----------------------------------------------------------------------------
 // Minutes balance + health tier (middleware-backed cache, local fallback).
 // -----------------------------------------------------------------------------
@@ -167,38 +163,6 @@ if ( false !== $next_reset_timestamp ) {
     $next_month             = false !== $next_billing_timestamp
         ? wp_date( 'F j, Y', $next_billing_timestamp, $dashboard_display_tz )
         : current_datetime()->modify( '+1 month' )->format( 'F j, Y' );
-}
-
-// Usage projection ("~N days at current pace") over the current cycle.
-$projection_stat_value = '';
-$projection_days_left  = null; // Days the balance lasts at the current pace; null when there is no pace to project.
-$projection_calls = $sitestaffr_admin_view_query_service->get_projection_usage_calls_since( $cycle_now['start_dt'] );
-if ( ! empty( $projection_calls ) ) {
-    $first_call_date = strtotime( $projection_calls[0]->created_at );
-    $days_of_history = max( 1, ( current_time( 'timestamp' ) - $first_call_date ) / DAY_IN_SECONDS );
-
-    $total_minutes_used = 0;
-    foreach ( $projection_calls as $projection_call ) {
-        $total_minutes_used += max( 1, (int) $projection_call->effective_billable_minutes );
-    }
-    $avg_daily_usage = $total_minutes_used / $days_of_history;
-
-    if ( $avg_daily_usage > 0 ) {
-        if ( $total <= 0 ) {
-            $projection_stat_value = '0';
-            $projection_days_left  = 0;
-        } else {
-            $days_remaining       = $total / $avg_daily_usage;
-            $projection_days_left = $days_remaining;
-            if ( $days_remaining >= 365 ) {
-                $projection_stat_value = __( '~365+', 'sitestaffr' );
-            } elseif ( $days_remaining >= 1 ) {
-                $projection_stat_value = sprintf( '~%d', (int) round( $days_remaining ) );
-            } else {
-                $projection_stat_value = __( '~<1', 'sitestaffr' );
-            }
-        }
-    }
 }
 
 // -----------------------------------------------------------------------------
@@ -344,18 +308,19 @@ if ( class_exists( 'SiteStaffr_Blog_Manager' ) ) {
 }
 
 // Attendance: does the voice allowance last until it renews, at the current pace?
-// Reuses the projection above ($projection_days_left) against the days to the reset.
-// A trial has no renewal, and no usage this cycle means the allowance lasts.
+// The pace is Usage & Billing's own: billed minutes since the cycle started, run to the reset
+// (plugin #501). A trial has no renewal, and no usage this cycle means the allowance lasts.
 $rc_pace_line  = '';
 // "N of M voice minutes left": M is the plan's minutes plus add-ons left, but never below N. An
 // unknown plan reads as starter, and the middleware can grant more than the plan holds (#444).
 $rc_voice_cycle = max( (int) $total, (int) $included_quota + (int) $purchased );
 $rc_reset_ts   =false !== $next_reset_timestamp ? $next_reset_timestamp : ( isset( $next_billing_timestamp ) ? $next_billing_timestamp : false );
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php';
+$rc_voice_pace = SiteStaffr_Usage_Cycle::current_pace( (int) $total, ! empty( $rc_reset_ts ) ? (int) $rc_reset_ts : 0, time() );
 // No pace line once the minutes are already gone: the voice minutes warning says so.
 if ( 'trial' !== $dashboard_plan_key && $total > 0 && ! empty( $rc_reset_ts ) && $rc_reset_ts > time() ) {
 	$rc_reset_date  = wp_date( 'F j', $rc_reset_ts, $dashboard_display_tz );
-	$rc_days_to_reset = ( $rc_reset_ts - time() ) / DAY_IN_SECONDS;
-	if ( null === $projection_days_left || $projection_days_left >= $rc_days_to_reset ) {
+	if ( empty( $rc_voice_pace['short'] ) ) {
 		/* translators: %s: renewal date, like "November 15". */
 		$rc_pace_line = sprintf( __( 'On pace to last until it renews %s', 'sitestaffr' ), $rc_reset_date );
 	} else {

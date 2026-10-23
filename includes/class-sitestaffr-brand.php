@@ -4,10 +4,6 @@
  *
  * Every place that shows the brand FOLLOWS this by default and can override it.
  * Following means the value is the brand's; overriding keeps the place's own value.
- *
- * @package    SiteStaffr
- * @subpackage SiteStaffr/includes
- * @since      1.57.0
  */
 
 if ( ! defined( 'WPINC' ) ) {
@@ -18,26 +14,17 @@ class SiteStaffr_Brand {
 
 	const OPTION = 'sitestaffr_brand';
 
-	/**
-	 * Most colors a brand may hold. The Blog Agent's cap, and the blog is the one
-	 * consumer that uses the whole list: past five the image model stops honoring
-	 * a palette.
-	 */
+	/** Most colors a brand may hold: past five the Blog Agent's image model stops honoring a palette. */
 	const MAX_COLORS = 5;
 
-	/** The stock SiteStaffr teal, the launcher's own default. */
 	const DEFAULT_COLOR = '#1fb6cc';
 
-	/**
-	 * The surface Neon pre-fills, and one step up for hover. A literal rather than
-	 * darken_hex() with a negative amount, which would overflow a channel.
-	 */
+	/** The surface Neon pre-fills, and its hover step. Literals: darken_hex() with a negative amount would overflow a channel. */
 	const NEON_SURFACE       = '#0B1A24';
 	const NEON_SURFACE_HOVER = '#122432';
 
 	/**
-	 * The brand as stored. Before maybe_migrate() has stored it, the seed it would
-	 * store.
+	 * The brand as stored; before maybe_migrate() has stored it, the seed it would store.
 	 *
 	 * @return array{colors:string[],logo_id:int,icon_id:int}
 	 */
@@ -48,13 +35,9 @@ class SiteStaffr_Brand {
 	}
 
 	/**
-	 * The brand an upgraded site starts with: the launcher's color, and no logo of
-	 * its own (so the WordPress site logo shows).
-	 *
-	 * No secondary colors are seeded: the launcher and the blog swatches can differ
-	 * (sitestaffr.com), so neither can be assumed to be "the brand".
-	 *
-	 * @return array{colors:string[],logo_id:int}
+	 * The brand an upgraded site starts with: the launcher's color, no logo of its own.
+	 * No secondary colors are seeded: launcher and blog swatches can differ, so neither
+	 * can be assumed to be "the brand".
 	 */
 	private static function seed() {
 		$widget = get_option( 'sitestaffr_widget_settings', array() );
@@ -71,12 +54,8 @@ class SiteStaffr_Brand {
 	 * runs with this class.
 	 *
 	 * Every "does it follow?" answer is decided HERE, once, against the brand as it is at
-	 * upgrade, and written down. Decided at read time, the answers drift. After this runs,
-	 * only an owner's choice changes them.
-	 *
-	 * Hooked to `init`, so the Blog Agent's cron runs see it too.
-	 *
-	 * @return void
+	 * upgrade, and written down; decided at read time, the answers drift. After this
+	 * runs, only an owner's choice changes them. Hooked to `init` so cron runs see it too.
 	 */
 	public static function maybe_migrate() {
 		if ( is_array( get_option( self::OPTION, null ) ) ) {
@@ -101,21 +80,12 @@ class SiteStaffr_Brand {
 		update_option( self::OPTION, $brand );
 	}
 
-	/**
-	 * The brand colors, primary first.
-	 *
-	 * @return string[]
-	 */
+	/** The brand colors, primary first. */
 	public static function colors() {
 		$brand = self::get();
 		return $brand['colors'];
 	}
 
-	/**
-	 * The primary brand color.
-	 *
-	 * @return string
-	 */
 	public static function primary() {
 		$colors = self::colors();
 		return $colors[0];
@@ -124,8 +94,6 @@ class SiteStaffr_Brand {
 	/**
 	 * The logo attachment to show: the one chosen here, else the WordPress site
 	 * logo, else the site icon. 0 when the site has none.
-	 *
-	 * @return int
 	 */
 	public static function logo_id() {
 		foreach ( self::logo_candidates() as $candidate ) {
@@ -142,9 +110,6 @@ class SiteStaffr_Brand {
 	 * chat avatar: the one chosen here, else the WordPress site icon. 0 when neither.
 	 * The wide logo is deliberately not a fallback: a wordmark in a 36px circle is a
 	 * smudge.
-	 *
-	 * @since 1.56.9
-	 * @return int
 	 */
 	public static function icon_id() {
 		$brand = self::get();
@@ -159,9 +124,9 @@ class SiteStaffr_Brand {
 	}
 
 	/**
-	 * Where the logo comes from, in order: chosen here, the WordPress site logo, the
-	 * site icon. The Blog Agent walks the same list after its own override, with a
-	 * stricter check (it cannot resize an SVG).
+	 * Logo sources in order: chosen here, the WordPress site logo, the site icon. The
+	 * Blog Agent walks the same list after its own override, with a stricter check
+	 * (it cannot resize an SVG).
 	 *
 	 * @return int[]
 	 */
@@ -172,8 +137,8 @@ class SiteStaffr_Brand {
 
 	/**
 	 * Normalize a list of colors: six-digit lowercase hex, de-duplicated, at most
-	 * MAX_COLORS. Anything else is dropped. Shared with the Blog Agent's own
-	 * swatches, so a brand and a blog palette holding the same colors compare equal.
+	 * MAX_COLORS. Shared with the Blog Agent's swatches, so a brand and a blog palette
+	 * holding the same colors compare equal.
 	 *
 	 * @param mixed $raw Raw colors.
 	 * @return string[]
@@ -186,8 +151,7 @@ class SiteStaffr_Brand {
 			if ( ! $color ) {
 				continue;
 			}
-			// #f60 → #ff6600: darken_hex() and stored widget colors are six-digit, and a
-			// three-digit primary never compared equal to them.
+			// Expand #f60: stored widget colors and darken_hex() are six-digit, so a short primary never compared equal.
 			if ( 4 === strlen( $color ) ) {
 				$color = '#' . $color[1] . $color[1] . $color[2] . $color[2] . $color[3] . $color[3];
 			}
@@ -199,13 +163,7 @@ class SiteStaffr_Brand {
 		return array_slice( $colors, 0, self::MAX_COLORS );
 	}
 
-	/**
-	 * Normalize a brand: 1–5 colors (sanitize_colors()), never empty; and a
-	 * non-negative logo ID.
-	 *
-	 * @param mixed $input Raw brand.
-	 * @return array{colors:string[],logo_id:int}
-	 */
+	/** Normalize a brand: 1–5 colors (never empty) and non-negative logo/icon IDs. */
 	public static function sanitize( $input ) {
 		$input  = is_array( $input ) ? $input : array();
 		$colors = self::sanitize_colors( isset( $input['colors'] ) ? $input['colors'] : array() );
@@ -256,9 +214,8 @@ class SiteStaffr_Brand {
 	}
 
 	/**
-	 * The brand color a widget section is showing, read the way the section itself
-	 * reads it: the GLOW under Neon and Outline, whose background is a dark surface
-	 * or white rather than the brand, and the background otherwise.
+	 * The brand color a widget section is showing: the GLOW under Neon and Outline
+	 * (their background is a dark surface or white), the background otherwise.
 	 *
 	 * @param array  $settings Widget settings.
 	 * @param string $section  'fixed' or 'button'.
@@ -281,11 +238,9 @@ class SiteStaffr_Brand {
 	}
 
 	/**
-	 * Whether a widget section follows the brand.
-	 *
-	 * An explicit choice wins. Unset, the launcher follows (the brand was seeded from
-	 * it) and the button follows only if it already shows the brand primary, so an
-	 * upgrade repaints nothing.
+	 * Whether a widget section follows the brand. An explicit choice wins. Unset, the
+	 * launcher follows (the brand was seeded from it) and the button follows only if it
+	 * already shows the brand primary, so an upgrade repaints nothing.
 	 *
 	 * @param array       $settings Widget settings.
 	 * @param string      $section  'fixed' or 'button'.
@@ -311,17 +266,17 @@ class SiteStaffr_Brand {
 	 *
 	 * The ONE copy of this table. The Widget & Button page receives it as
 	 * `sitestaffr_admin_data.brand_color_fields` and applyBrandColor() fills it in the
-	 * browser; a Brand save fills it here. Values are tokens — `brand`, `hover` (15%
-	 * darker), `deep` (30% darker) — or literal colors.
+	 * browser; a Brand save fills it here. Values are tokens (`brand`, `hover` 15%
+	 * darker, `deep` 30% darker) or literal colors.
 	 *
-	 * EVERY kind writes EVERY field for its section; otherwise a switch such as Outline →
-	 * Round leaves the old kind's color behind and the icon can vanish on hover. If you add
-	 * a color field to a section, add it to all three of that section's kinds.
+	 * EVERY kind writes EVERY field for its section; otherwise switching kinds leaves the
+	 * old kind's color behind and the icon can vanish on hover. Add a new color field to
+	 * all three of a section's kinds.
 	 *
 	 * @return array<string,array<string,array<string,string>>>
 	 */
 	public static function color_field_templates() {
-		// Neon's dark surface is a PRE-FILL the owner can change; the brand goes in the glow.
+		// Neon's dark surface is a pre-fill the owner can change; the brand goes in the glow.
 		$surface_deep = self::darken_hex( self::NEON_SURFACE, 0.3 );
 
 		return array(
@@ -387,8 +342,8 @@ class SiteStaffr_Brand {
 	}
 
 	/**
-	 * The color fields a brand color writes for one section under one preset:
-	 * color_field_templates() filled in, exactly as applyBrandColor() fills it.
+	 * color_field_templates() filled in for one section and preset, exactly as
+	 * applyBrandColor() fills it.
 	 *
 	 * @param string $section     'fixed' or 'button'.
 	 * @param string $preset      The section's preset key.
@@ -424,9 +379,9 @@ class SiteStaffr_Brand {
 	 * the new one. A field never set takes what the brand writes for the section's
 	 * preset. Anything else is the owner's and is kept.
 	 *
-	 * Not the preset's table alone: a preset no longer recolors, so after Pill → Outline
-	 * the section still shows Pill's colors, and applying the Outline table on a later brand
-	 * change would repaint into a look the owner never saw.
+	 * Not the preset's table alone: a preset no longer recolors, so after a preset switch
+	 * the section still shows the old colors, and applying the new preset's table would
+	 * repaint into a look the owner never saw.
 	 *
 	 * @param array  $settings Widget settings.
 	 * @param string $section  'fixed' or 'button'.
@@ -476,8 +431,7 @@ class SiteStaffr_Brand {
 	 * Where the Blog Agent's image palette comes from: 'brand' or 'custom'.
 	 *
 	 * Recorded by maybe_migrate(), then only the owner changes it. Unset (before the
-	 * migration), a blog whose saved swatches equal the brand follows it, and one with its
-	 * own swatches keeps them.
+	 * migration), swatches equal to the brand follow it; others are kept.
 	 *
 	 * @param array         $blog_settings Blog Agent settings.
 	 * @param string[]|null $brand_colors  Brand to compare against; the stored one when null.
@@ -500,11 +454,10 @@ class SiteStaffr_Brand {
 	/**
 	 * Darken a hex color by scaling each channel by (1 - amount).
 	 *
-	 * The same arithmetic as darkenHex() in admin-widget-settings.js, rounding
-	 * included, so the page and a Brand save fill the same template identically.
-	 * Not a general shading helper: for "a step away from this color" use
-	 * SiteStaffr_Widget_Settings_Provider::shade_hex(), which moves toward white or
-	 * black by luminance.
+	 * Same arithmetic as darkenHex() in admin-widget-settings.js, rounding included, so
+	 * the page and a Brand save fill the template identically. Not a general shading
+	 * helper: for "a step away from this color" use
+	 * SiteStaffr_Widget_Settings_Provider::shade_hex().
 	 *
 	 * @param string $hex    Six-digit hex, with or without '#'.
 	 * @param float  $amount 0–1.
@@ -518,8 +471,7 @@ class SiteStaffr_Brand {
 		$num = hexdec( $m[1] );
 		$out = '#';
 		foreach ( array( 16, 8, 0 ) as $shift ) {
-			// JS Math.round() rounds .5 up; PHP round() rounds it away from zero. The
-			// channels are never negative, so the two agree.
+			// Matches JS Math.round(): channels are never negative, so .5 rounds the same way.
 			$out .= sprintf( '%02x', (int) round( ( ( $num >> $shift ) & 255 ) * ( 1 - $amount ) ) );
 		}
 

@@ -47,3 +47,4 @@ require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-is-
  * Widget settings provider module.
  */
 require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-settings-provider.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-panel-look.php';

@@ -651,7 +651,7 @@ class SiteStaffr_Widget_Settings_Provider {
 	 * @param string $hex Hex color.
 	 * @return float
 	 */
-	private static function luminance( $hex ) {
+	public static function luminance( $hex ) {
 		$rgb = array_map( 'intval', explode( ', ', self::hex_to_rgb_triplet( $hex ) ) );
 
 		return 0.2126 * pow( $rgb[0] / 255, 2.2 ) + 0.7152 * pow( $rgb[1] / 255, 2.2 ) + 0.0722 * pow( $rgb[2] / 255, 2.2 );
@@ -711,6 +711,27 @@ class SiteStaffr_Widget_Settings_Provider {
 	}
 
 	/**
+	 * The brand as custom properties: the color, its RGB triplet and, for a light brand, a
+	 * darker step that reads as a line or an icon on the light surface. Shared by the 1.56
+	 * chat window and the #395 panel so the two cannot drift.
+	 *
+	 * @since 1.60.0
+	 * @param string $brand Hex color.
+	 * @return string e.g. ` --ss-brand: #1fb6cc; --ss-brand-rgb: 31, 182, 204;`.
+	 */
+	public static function brand_vars( $brand ) {
+		$out = ' --ss-brand: ' . $brand . ';'
+			. ' --ss-brand-rgb: ' . self::hex_to_rgb_triplet( $brand ) . ';';
+
+		// A light brand is fine as a fill but not as a line or an icon on the light surface.
+		if ( self::is_light_color( $brand ) ) {
+			$out .= ' --ss-brand-text: ' . self::shade_hex( $brand, 0.5 ) . ';';
+		}
+
+		return $out;
+	}
+
+	/**
 	 * The chat window's custom properties: the corner radius, and each of the owner's own
 	 * colors with the ink to write on it.
 	 *
@@ -724,13 +745,7 @@ class SiteStaffr_Widget_Settings_Provider {
 	public static function chat_style_vars( array $settings ) {
 		$style = self::chat_style( $settings );
 		$brand = self::chat_brand();
-		$out   = ' --ss-corners: ' . intval( $style['chat_corners'] ) . 'px;'
-			. ' --ss-brand: ' . $brand . ';'
-			. ' --ss-brand-rgb: ' . self::hex_to_rgb_triplet( $brand ) . ';';
-
-		if ( self::is_light_color( $brand ) ) {
-			$out .= ' --ss-brand-text: ' . self::shade_hex( $brand, 0.5 ) . ';';
-		}
+		$out   = ' --ss-corners: ' . intval( $style['chat_corners'] ) . 'px;' . self::brand_vars( $brand );
 
 		foreach ( self::CHAT_CUSTOM_COLORS as $color_key => $spec ) {
 			if ( 'custom' !== $style[ $spec[0] ] ) {

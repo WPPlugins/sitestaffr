@@ -51,9 +51,13 @@ class SiteStaffr_Widget {
 	public function __construct() {
 		add_shortcode( 'sitestaffr_widget', array( $this, 'render_widget' ) );
 
-		if ( ! is_admin() ) {
+		// Not on the page the owner's browser is sampling (Match my site): the chat's own buttons must not be read as the site's.
+		if ( ! is_admin() && ! SiteStaffr_Site_Style::is_sampling_request() ) {
 			add_action( 'wp_footer', array( $this, 'maybe_auto_display' ) );
 		}
+
+		// The owner's live preview of the chat panel (Task 7.3): no page cache, no admin bar.
+		add_action( 'wp', array( 'SiteStaffr_Panel_Look', 'preview_headers' ) );
 
 		// Register shared public AJAX handlers once across widget types.
 		SiteStaffr_Public_Ajax_Router::register_shared_handlers( $this );
@@ -199,6 +203,12 @@ class SiteStaffr_Widget {
 
 		$settings = get_option( 'sitestaffr_settings', array() );
 
+		// The #395 panel: configured and loaded only for a site that has saved its controls.
+		// The owner's live preview (Task 7.3) renders it before the first save, in memory only.
+		$widget_settings = SiteStaffr_Panel_Look::for_render( SiteStaffr_Widget_Settings_Provider::get_widget_settings() );
+		$panel_on        = SiteStaffr_Panel_Look::is_enabled( $widget_settings );
+		$preview_mode    = $panel_on && SiteStaffr_Panel_Look::preview_mode();
+
 		wp_localize_script(
 			'sitestaffr-widget',
 			'sitestaffr_widget_data',
@@ -218,6 +228,10 @@ class SiteStaffr_Widget {
 				'tooltipBehavior'  => self::get_tooltip_behavior(),
 			'mode'             => $mode,
 				'sounds_enabled'   => $sounds_enabled,
+				'panel'            => $panel_on ? SiteStaffr_Panel_Look::client_config( $widget_settings, $mode ) : null,
+				// Only for an administrator's nonce-checked preview link; the widget then starts nothing. Nested,
+				// because wp_localize_script() turns a top-level true into the string "1".
+				'preview'          => $preview_mode ? array( 'on' => true ) : null,
 				'entitlement'      => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ) ? 'inactive' : 'active',
 				'strings'          => array(
 					'idle'       => __( 'Talk to AI Assistant', 'sitestaffr' ),
@@ -240,9 +254,16 @@ class SiteStaffr_Widget {
 			wp_enqueue_script( 'sitestaffr-text-chat', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-text-chat.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
 		}
 
+		// The new panel needs the chat stylesheet even when the legacy gate above would skip
+		// it (its first screen renders in voice-only mode too).
+		if ( $panel_on ) {
+			wp_enqueue_style( 'sitestaffr-chat-panel', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-chat-panel.css', array(), SITESTAFFR_VERSION );
+			wp_enqueue_style( 'sitestaffr-panel-looks', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-panel-looks.css', array( 'sitestaffr-chat-panel' ), SITESTAFFR_VERSION );
+			wp_enqueue_script( 'sitestaffr-panel', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-panel.js', array( 'sitestaffr-core' ), SITESTAFFR_VERSION, true );
+		}
+
 		// Neon skin after the launcher stylesheet, whose tokens it overrides. It styles the
 		// launcher only, never the chat window. Only enqueued when the site turned it on.
-		$widget_settings = SiteStaffr_Widget_Settings_Provider::get_widget_settings();
 		if ( SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $widget_settings, 'fixed' ) ) {
 			wp_enqueue_style( 'sitestaffr-theme-neon', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-theme-neon.css', array( 'sitestaffr-widget' ), SITESTAFFR_VERSION );
 		}
