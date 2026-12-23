@@ -1,0 +1,127 @@
+/**
+ * Charts shared by Usage & Billing and its report (plugin 284: round 4 mockup 1, report-rev1).
+ *
+ * Markup comes from includes/class-sitestaffr-usage-charts.php: inline SVG with class names
+ * only, plus the highlights strip, the donut legend, the ranked Top pages, Week by week and
+ * Where conversations started. Sizes here are the screen's; the report scales them down inside .sheet.
+ * Colors come only from the --sitestaffr-* tokens.
+ *
+ * @package    SiteStaffr
+ * @subpackage SiteStaffr/admin/css
+ */
+
+.sitestaffr-ch { display: block; width: 100%; height: auto; font-family: var(--sitestaffr-font); cursor: default; }
+.sitestaffr-ch .g { stroke: var(--sitestaffr-border-soft); stroke-width: 1; }
+.sitestaffr-ch .ax { fill: var(--sitestaffr-text-muted); }
+.sitestaffr-ch .now-t { fill: var(--sitestaffr-text); font-weight: 700; }
+.sitestaffr-ch .bar { fill: var(--sitestaffr-teal-dark); }
+.sitestaffr-ch .bar.lo { fill: var(--sitestaffr-teal-soft); }
+.sitestaffr-ch .area { fill: var(--sitestaffr-teal-light); }
+.sitestaffr-ch .line { fill: none; stroke: var(--sitestaffr-teal-dark); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.sitestaffr-ch .pt { fill: var(--sitestaffr-teal-dark); stroke: var(--sitestaffr-surface); stroke-width: 2; }
+.sitestaffr-ch .val { fill: var(--sitestaffr-teal-ink); font-weight: 700; }
+.sitestaffr-ch .cap { stroke: var(--sitestaffr-text-soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.sitestaffr-ch .capl { fill: var(--sitestaffr-text-soft); font-weight: 600; }
+.sitestaffr-ch .pace { stroke: var(--sitestaffr-warn-fg); stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round; }
+.sitestaffr-ch .pace.ok { stroke: var(--sitestaffr-teal-dark); }
+.sitestaffr-ch .runpt { fill: var(--sitestaffr-warn-fg); stroke: var(--sitestaffr-surface); stroke-width: 2; }
+.sitestaffr-ch .runl { fill: var(--sitestaffr-warn-fg); font-weight: 700; }
+.sitestaffr-ch .track { fill: none; stroke: var(--sitestaffr-teal-soft); }
+.sitestaffr-ch .arc { fill: none; stroke: var(--sitestaffr-teal-dark); }
+.sitestaffr-ch .ctr { fill: var(--sitestaffr-teal-ink); font-weight: 700; }
+.sitestaffr-ch .ctr-s { fill: var(--sitestaffr-text-muted); }
+.sitestaffr-ch-empty { margin: 24px 0; color: var(--sitestaffr-text-muted); font-size: 14px; }
+.sitestaffr-ch-weeks { max-width: 360px; }
+
+/* Highlights: the report's tinted band, four short stats across (#602, round 5 mockup 2). */
+.sitestaffr-ch-hl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 14px 18px; border-radius: var(--sitestaffr-radius-lg); background: var(--sitestaffr-teal-light); list-style: none; }
+.sitestaffr-ch-hl li { display: flex; gap: 10px; align-items: flex-start; margin: 0; min-width: 0; }
+.sitestaffr-ch-hl svg { flex: none; width: 18px; height: 18px; margin-top: 4px; fill: none; stroke: var(--sitestaffr-teal-dark); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sitestaffr-ch-hl div { min-width: 0; }
+.sitestaffr-ch-hl b { display: block; font-size: 19px; line-height: 1.25; color: var(--sitestaffr-teal-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sitestaffr-ch-hl span { display: block; font-size: 13px; color: var(--sitestaffr-text-soft); }
+
+/* Donut beside its legend. */
+.sitestaffr-ch-donut-row { display: flex; align-items: center; gap: 18px; }
+.sitestaffr-ch-donut-row .sitestaffr-ch-donut { width: 120px; flex: none; }
+.sitestaffr-ch-legend { list-style: none; margin: 0; padding: 0; font-size: 14px; color: var(--sitestaffr-text-soft); }
+.sitestaffr-ch-legend li { margin: 0 0 6px; white-space: nowrap; }
+.sitestaffr-ch-legend b { font-size: 18px; color: var(--sitestaffr-teal-ink); margin-right: 2px; }
+.sitestaffr-ch-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--sitestaffr-teal-dark); }
+.sitestaffr-ch-legend i.lo { background: var(--sitestaffr-teal-soft); }
+.sitestaffr-ch-legend i.no { width: 0; margin: 0; background: none; }
+
+.sitestaffr-ch-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sitestaffr-ch-table th { text-align: right; font-size: 12px; font-weight: 700; color: var(--sitestaffr-text-muted); padding: 0 8px 7px; border-bottom: 1px solid var(--sitestaffr-border); }
+.sitestaffr-ch-table th:first-child,
+.sitestaffr-ch-table td:first-child { text-align: left; }
+.sitestaffr-ch-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--sitestaffr-border-soft); }
+.sitestaffr-ch-table tr.top td { font-weight: 700; color: var(--sitestaffr-teal-ink); }
+.sitestaffr-ch-table tfoot td { font-weight: 700; border-bottom: 0; border-top: 1px solid var(--sitestaffr-border); }
+
+/* Top pages, ranked, each name linking to its page (#592 round 7, 5-rev2). These three blocks moved
+   here from sitestaffr-usage-dashboard.css so the shared report draws them too (#605). */
+.sitestaffr-ub-pc { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sitestaffr-ub-rank th:first-child { width: 56%; }
+.sitestaffr-ub-rk { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--sitestaffr-teal-light); color: var(--sitestaffr-teal-ink); font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+.sitestaffr-ub-rank tr.is-unknown .sitestaffr-ub-rk { background: none; }
+.sitestaffr-ub-pg { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.sitestaffr-ub-pg span { overflow: hidden; text-overflow: ellipsis; }
+a.sitestaffr-ub-pg { color: var(--sitestaffr-teal-dark); font-weight: 600; text-decoration: none; }
+a.sitestaffr-ub-pg:hover span,
+a.sitestaffr-ub-pg:focus-visible span { text-decoration: underline; text-underline-offset: 3px; }
+.sitestaffr-ub-ext { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }
+.sitestaffr-ub-rank td b { color: var(--sitestaffr-teal-ink); }
+.sitestaffr-ub-rank tr.is-unknown td { color: var(--sitestaffr-text-muted); }
+
+/* Week by week. */
+.sitestaffr-ub-weeks th:first-child { width: 34%; }
+.sitestaffr-ub-weeks small { color: var(--sitestaffr-text-muted); font-weight: 400; }
+
+/* Where conversations started: tiles, or one line when it was all the chat widget. */
+.sitestaffr-ub-src { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 4px 0 0; padding: 0; }
+.sitestaffr-ub-src.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sitestaffr-ub-src.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sitestaffr-ub-src.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sitestaffr-ub-src li { display: flex; flex-direction: column; margin: 0; padding: 14px; border: 1px solid var(--sitestaffr-border-soft); border-radius: var(--sitestaffr-radius); background: var(--sitestaffr-bg-alt); min-width: 0; }
+.sitestaffr-ub-src li.is-none { background: var(--sitestaffr-surface); border-style: dashed; border-color: var(--sitestaffr-border); }
+.sitestaffr-ub-src-h { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.sitestaffr-ub-src-h > div { min-width: 0; }
+.sitestaffr-ub-src-i { flex: none; width: 30px; height: 30px; padding: 6px; border-radius: var(--sitestaffr-radius); background: var(--sitestaffr-teal-light); fill: none; stroke: var(--sitestaffr-teal-dark); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sitestaffr-ub-src li.is-none .sitestaffr-ub-src-i { background: var(--sitestaffr-bg-alt); stroke: var(--sitestaffr-text-muted); }
+.sitestaffr-ub-src-h b { display: block; font-size: 14px; color: var(--sitestaffr-text); overflow-wrap: anywhere; }
+.sitestaffr-ub-src-h span { display: block; font-size: 12px; color: var(--sitestaffr-text-muted); }
+.sitestaffr-ub-src-n { margin: auto 0 0; padding-top: 12px; font-size: 14px; color: var(--sitestaffr-text-soft); }
+.sitestaffr-ub-src-n b { font-size: 26px; line-height: 1; color: var(--sitestaffr-teal-ink); margin-right: 2px; }
+.sitestaffr-ub-src-s { margin: 2px 0 0; font-size: 13px; color: var(--sitestaffr-text-muted); }
+.sitestaffr-ub-src-none { margin: auto 0 0; padding-top: 12px; font-size: 14px; font-weight: 600; color: var(--sitestaffr-text-muted); }
+.sitestaffr-ub-src-one { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin: 4px 0 0; font-size: 15px; color: var(--sitestaffr-text); }
+.sitestaffr-ub-src-add { margin-left: auto; }
+
+@media screen and (max-width: 1100px) {
+	.sitestaffr-ub-src,
+	.sitestaffr-ub-src.n4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media screen and (max-width: 782px) {
+	.sitestaffr-ch-hl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; padding: 12px 14px; }
+	.sitestaffr-ch-hl b { font-size: 17px; }
+	.sitestaffr-ch-donut-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+	.sitestaffr-ch-donut-row .sitestaffr-ch-donut { width: 96px; }
+	/* "Conversations" needs more than a quarter of a phone-width table. */
+	.sitestaffr-ch-table th:first-child { width: 20%; }
+	.sitestaffr-ch-table th { font-size: 11px; padding-left: 4px; padding-right: 4px; }
+	.sitestaffr-ch-table td { padding-left: 4px; padding-right: 4px; }
+	.sitestaffr-ub-rank th:first-child { width: 50%; }
+	.sitestaffr-ub-weeks th:first-child { width: 36%; }
+	.sitestaffr-ub-weeks small { display: block; font-size: 12px; }
+	.sitestaffr-ub-src,
+	.sitestaffr-ub-src.n3,
+	.sitestaffr-ub-src.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+	.sitestaffr-ub-src li { padding: 12px; }
+	.sitestaffr-ub-src-n b { font-size: 22px; }
+	.sitestaffr-ub-pg { white-space: normal; }
+	.sitestaffr-ub-pg span { overflow: visible; }
+	.sitestaffr-ub-src-h { flex-direction: column; gap: 8px; }
+	.sitestaffr-ub-src-one span { flex: 1 1 calc(100% - 42px); min-width: 0; }
+	.sitestaffr-ub-src-add { margin-left: 42px; }
+}

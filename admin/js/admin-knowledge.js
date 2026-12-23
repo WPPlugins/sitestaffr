@@ -1,5 +1,7 @@
 (function($) {
 	'use strict';
+	// jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+	var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
 	// Chunking constants — must match PHP SiteStaffr_Content_Chunker.
 	var TARGET_CHUNK_CHARS = 200 * 4; // 800 chars
@@ -708,7 +710,7 @@
 				if (errors[i].postId === postId) return;
 			}
 			var title = $('.content-item[data-id="' + postId + '"] .title').clone().children().remove().end().text();
-			errors.push({ postId: postId, title: $.trim(title) || ('Page ' + postId), reason: reason });
+			errors.push({ postId: postId, title: ssTrim(title) || ('Page ' + postId), reason: reason });
 		}
 
 		function syncNextPost() {

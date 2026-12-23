@@ -245,7 +245,15 @@ class SiteStaffr_Google_Searches {
 		if ( ! $state['enabled'] || ! $state['fetched_at'] || $now - (int) $state['fetched_at'] > self::MAX_AGE ) {
 			return array();
 		}
-		return array_values( $state['rows'] );
+		$locked = SiteStaffr_Blog_Manager::get_locked_urls();
+		return array_values(
+			array_filter(
+				$state['rows'],
+				function ( $row ) use ( $locked ) {
+					return ! isset( $locked[ SiteStaffr_Blog_Manager::url_key( $row['page'] ) ] );
+				}
+			)
+		);
 	}
 
 	/** Admin-ajax: refresh when due. Only admins, only with a nonce. */

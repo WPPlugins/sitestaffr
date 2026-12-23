@@ -70,6 +70,42 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 	}
 
 	/**
+	 * AJAX: "Use New York time" on the time zone notice (#696). Writes WordPress's own timezone_string,
+	 * as Settings > General would, and only a real zone name (SiteStaffr_Business_Hours::set_timezone()).
+	 */
+	public function ajax_set_site_timezone() {
+		if ( ! check_ajax_referer( 'sitestaffr_set_site_timezone', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		$zone = isset( $_POST['zone'] ) ? sanitize_text_field( wp_unslash( $_POST['zone'] ) ) : '';
+		if ( ! SiteStaffr_Business_Hours::set_timezone( $zone ) ) {
+			wp_send_json_error( array( 'message' => __( 'That time zone isn\'t one WordPress knows.', 'sitestaffr' ) ), 400 );
+			return;
+		}
+
+		// "America/Argentina/Buenos_Aires" reads as "Buenos Aires", as the button did.
+		$city = str_replace( '_', ' ', substr( $zone, strrpos( $zone, '/' ) + 1 ) );
+
+		wp_send_json_success(
+			array(
+				'message' => sprintf(
+					/* translators: 1: a city from the time zone, like "New York", 2: the time there now, like "1:20 pm". */
+					__( 'Your site now runs on %1$s time, where it\'s %2$s. The chat tells visitors whether you\'re open again.', 'sitestaffr' ),
+					$city,
+					wp_date( get_option( 'time_format', 'g:i a' ), null, new DateTimeZone( $zone ) )
+				),
+			)
+		);
+	}
+
+	/**
 	 * AJAX: Settings → Account & Connection middleware health check.
 	 */
 	public function ajax_test_mw_connection() {
@@ -175,14 +211,19 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		);
 		$custom_greeting_tone = self::CUSTOM_GREETING_TONE_DEFAULT;
 		if ( $this->is_custom_greeting_allowed_for_plan( $plan_key ) ) {
-			$custom_greeting_raw    = isset( $_POST['custom_greeting'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_custom_greeting().
+			// The Settings page does not render the greeting or the tone (they live on My AI Agent):
+			// an ABSENT field keeps the stored value, or every autosave here would reset the tone (#354).
+			$stored_settings = get_option( 'sitestaffr_settings', array() );
+			$stored_settings = is_array( $stored_settings ) ? $stored_settings : array();
+			$custom_greeting_raw = isset( $_POST['custom_greeting'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_custom_greeting().
 				? wp_unslash( $_POST['custom_greeting'] )
-				: '';
-			$custom_greeting_result = $this->sanitize_custom_greeting( $custom_greeting_raw );
-			$custom_greeting_tone_raw = isset( $_POST['custom_greeting_tone'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_custom_greeting_tone().
-				? wp_unslash( $_POST['custom_greeting_tone'] )
-				: self::CUSTOM_GREETING_TONE_DEFAULT;
-			$custom_greeting_tone = $this->sanitize_custom_greeting_tone( $custom_greeting_tone_raw );
+				: null;
+			$custom_greeting_result = null === $custom_greeting_raw
+				? $this->sanitize_custom_greeting( isset( $stored_settings['custom_greeting'] ) ? (string) $stored_settings['custom_greeting'] : '' )
+				: $this->sanitize_custom_greeting( $custom_greeting_raw );
+			$custom_greeting_tone = isset( $_POST['custom_greeting_tone'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by sanitize_custom_greeting_tone().
+				? $this->sanitize_custom_greeting_tone( wp_unslash( $_POST['custom_greeting_tone'] ) )
+				: $this->sanitize_custom_greeting_tone( $stored_settings['custom_greeting_tone'] ?? '' );
 		}
 		$custom_greeting = $custom_greeting_result['value'];
 
@@ -226,7 +267,6 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		// Standalone options mirror sanitize_settings().
 		update_option( 'sitestaffr_business_phone', $business_phone );
 		self::save_business_description_option( $business_context );
-		update_option( 'sitestaffr_business_hours', $business_hours );
 
 		$widget_settings = get_option( 'sitestaffr_widget_settings', array() );
 		if ( ! is_array( $widget_settings ) ) {
@@ -244,7 +284,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$settings['business_phone']        = $business_phone;
 		$settings['business_context']      = $business_context;
 		$settings['business_profile']      = $business_profile;
-		$settings['business_hours']        = $business_hours;
+		SiteStaffr_Business_Hours::apply_to( $business_hours, $settings );
 		$settings['custom_greeting']       = $custom_greeting;
 		$settings['custom_greeting_tone']  = $custom_greeting_tone;
 		$settings['ai_voice']              = $ai_voice;
@@ -384,8 +424,7 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$settings = get_option( 'sitestaffr_settings', array() );
 
 		if ( ! empty( $hours ) ) {
-			update_option( 'sitestaffr_business_hours', $hours );
-			$settings['business_hours'] = $hours;
+			SiteStaffr_Business_Hours::apply_to( $hours, $settings );
 		}
 
 		if ( ! empty( $description ) ) {
@@ -439,9 +478,11 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 
 		$result = SiteStaffr_Brand::save(
 			array(
-				'colors'  => $colors,
-				'logo_id' => isset( $_POST['logo_id'] ) ? absint( wp_unslash( $_POST['logo_id'] ) ) : 0,
-				'icon_id' => isset( $_POST['icon_id'] ) ? absint( wp_unslash( $_POST['icon_id'] ) ) : 0,
+				'colors'     => $colors,
+				'logo_id'    => isset( $_POST['logo_id'] ) ? absint( wp_unslash( $_POST['logo_id'] ) ) : 0,
+				'icon_id'    => isset( $_POST['icon_id'] ) ? absint( wp_unslash( $_POST['icon_id'] ) ) : 0,
+				// The SiteStaffr App header: 'logo', 'mark', or '' to follow the logo's shape. sanitize() allowlists it.
+				'app_header' => isset( $_POST['app_header'] ) ? sanitize_key( wp_unslash( $_POST['app_header'] ) ) : '',
 			)
 		);
 
@@ -457,6 +498,12 @@ trait SiteStaffr_Admin_Business_Settings_Ajax_Trait {
 		$result['icon'] = array(
 			'url'     => $icon_id ? (string) wp_get_attachment_image_url( $icon_id, 'thumbnail' ) : '',
 			'is_site' => $icon_id && $icon_id !== $result['brand']['icon_id'],
+		);
+
+		// A new logo has a new shape: the page shows its preset until the owner picks.
+		$result['app_header'] = array(
+			'pick'   => $result['brand']['app_header'],
+			'preset' => SiteStaffr_Brand::app_header_preset(),
 		);
 
 		wp_send_json_success( $result );

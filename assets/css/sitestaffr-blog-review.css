@@ -1,133 +1,141 @@
 /**
- * Blog Review & Publish — read-only preview + editor styles.
+ * Blog Review & Publish, outside-WordPress round 1 number 4 (plugin #535).
  *
- * Page chrome (body bg, topbar, container, business header) comes from the shared
- * transcript-viewer base (sitestaffr-tv-*). Only the review card, the shared
- * post typography (.sitestaffr-blog-content, used by BOTH the preview and the
- * editor so editing matches the result), and the controls live here.
- * Brand colors per CLAUDE.md.
+ * Loaded after sitestaffr-leads-page.css, whose lp-* chrome (header, cards, buttons,
+ * banner, footer) this page joins. Only the decision card, the post, the Google
+ * preview, the editor and the phone Publish bar live here. --sitestaffr-* tokens
+ * only; the few the leads page does not declare are repeated from
+ * admin/css/sitestaffr-global.css :root.
  *
  * @since 1.28.0
  */
 
-/* ---- Notices ---- */
-.sitestaffr-br-notice { background: #fff; border-left: 4px solid #1FB6CC; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; }
-.sitestaffr-br-success { border-left-color: #10b981; }
-.sitestaffr-br-error { border-left-color: #dc2626; }
-.sitestaffr-br-notice a { color: #00838F; font-weight: 600; margin-left: 8px; }
+:root {
+	--sitestaffr-bg-alt: #FAF8F4;
+	--sitestaffr-warn-bg: #FBF3DD;
+	--sitestaffr-warn-fg: #8A6116;
+	--sitestaffr-red: #D63638;
+	--sitestaffr-gray-border: #C3C4C7;
+	--sitestaffr-shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
 
-/* ---- Card (shared by preview + edit) ---- */
-.sitestaffr-br-card { background: #fff; border-radius: 12px; padding: 28px 32px; box-shadow: 0 4px 16px rgba(0, 131, 143, 0.08); margin-bottom: 16px; }
+.sitestaffr-lp [hidden] { display: none !important; }
 
-/* ---- Read-only preview ---- */
-.sitestaffr-br-preview-image { display: block; width: 100%; height: auto; border-radius: 10px; margin-bottom: 24px; }
-.sitestaffr-br-preview-title { font-size: 2rem; line-height: 1.25; color: #1d2327; margin: 0 0 20px; font-weight: 700; }
+/* Theme styles load through wp_head() here, so the page's own controls restate their look. */
+.sitestaffr-lp button.lp-btn { margin: 0; text-transform: none; letter-spacing: normal; box-shadow: none; }
+.sitestaffr-lp .lp-btn.lp-ghost:hover { background: var(--sitestaffr-teal-light); }
+.sitestaffr-lp .lp-btn:not(.lp-ghost):hover { background: var(--sitestaffr-teal-ink); border-color: var(--sitestaffr-teal-ink); }
 
-/* ---- Shared post typography (preview body + editor) ---- */
-.sitestaffr-blog-content { font-size: 1.05rem; line-height: 1.75; color: #2c3338; }
+.br-banner-warn { background: var(--sitestaffr-warn-bg); color: var(--sitestaffr-warn-fg); }
+
+/* ---- Layout: the post beside the decision on a computer, the decision first on a phone ---- */
+.br-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.br-form { margin: 0; min-width: 0; }
+
+/* ---- The decision ---- */
+.br-decide { padding: 20px; display: grid; gap: 14px; position: sticky; top: 16px; }
+.br-decide .br-mode { display: grid; gap: 14px; }
+.br-decide h2 { margin: 0; font-family: var(--sitestaffr-font-serif); font-weight: 600; font-size: 24px; line-height: 1.2; color: var(--sitestaffr-teal-ink); }
+.br-decide p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--sitestaffr-text-soft); }
+.br-decide .lp-label { margin: 0; }
+.br-decide .lp-btn { width: 100%; }
+.br-decide .br-small { font-size: 13px; color: var(--sitestaffr-text-muted); border-top: 1px solid var(--sitestaffr-border-soft); padding-top: 12px; }
+
+.br-link { background: none; border: 0; padding: 4px 0; margin: 0; font: 600 14px/1.4 var(--sitestaffr-font); color: var(--sitestaffr-teal-dark); text-decoration: underline; cursor: pointer; }
+.br-link:focus-visible { outline: 2px solid var(--sitestaffr-teal-dark); outline-offset: 2px; }
+.br-discard { justify-self: center; color: var(--sitestaffr-text-soft); }
+.br-discard:hover { color: var(--sitestaffr-red); }
+
+/* ---- The post, as it will read ---- */
+.br-post { padding: 24px 28px; }
+.br-hero { display: block; width: 100%; height: auto; border-radius: var(--sitestaffr-radius-lg); }
+.br-imgtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0 20px; font-size: 14px; color: var(--sitestaffr-text-soft); }
+.br-imgtools .lp-btn { min-height: 34px; }
+.br-imgtools small { font-size: 12px; color: var(--sitestaffr-text-muted); }
+.br-title { margin: 0 0 16px; font-family: var(--sitestaffr-font-serif); font-weight: 600; font-size: 32px; line-height: 1.2; color: var(--sitestaffr-text); overflow-wrap: anywhere; }
+
+/* ---- Post typography, shared by the preview body and the plain-textarea fallback ---- */
+.sitestaffr-blog-content { font-size: 17px; line-height: 1.7; color: var(--sitestaffr-text); overflow-wrap: break-word; }
 .sitestaffr-blog-content > *:first-child { margin-top: 0; }
 .sitestaffr-blog-content > *:last-child { margin-bottom: 0; }
-.sitestaffr-blog-content p { margin: 0 0 1.2em; }
-.sitestaffr-blog-content h2 { font-size: 1.5rem; line-height: 1.3; color: #00838F; margin: 1.8em 0 0.6em; font-weight: 700; }
-.sitestaffr-blog-content h3 { font-size: 1.2rem; line-height: 1.35; color: #004D40; margin: 1.5em 0 0.5em; font-weight: 700; }
-.sitestaffr-blog-content ul, .sitestaffr-blog-content ol { margin: 0 0 1.2em; padding-left: 1.6em; }
-.sitestaffr-blog-content li { margin: 0 0 0.5em; padding-left: 0.2em; }
-.sitestaffr-blog-content a { color: #1FB6CC; text-decoration: underline; }
-.sitestaffr-blog-content blockquote { margin: 1.4em 0; padding: 8px 18px; border-left: 4px solid #1FB6CC; background: #E0F7FA; border-radius: 0 8px 8px 0; color: #004D40; }
-.sitestaffr-blog-content img { max-width: 100%; height: auto; border-radius: 8px; }
+.sitestaffr-blog-content p { margin: 0 0 1.1em; }
+.sitestaffr-blog-content h2 { margin: 1.5em 0 0.5em; font-size: 22px; line-height: 1.3; font-weight: 700; color: var(--sitestaffr-teal-dark); }
+.sitestaffr-blog-content h3 { margin: 1.4em 0 0.5em; font-size: 18px; line-height: 1.35; font-weight: 700; color: var(--sitestaffr-teal-ink); }
+.sitestaffr-blog-content ul, .sitestaffr-blog-content ol { margin: 0 0 1.1em; padding-left: 1.4em; }
+.sitestaffr-blog-content li { margin: 0 0 0.4em; }
+.sitestaffr-blog-content a { color: var(--sitestaffr-teal-dark); text-decoration: underline; }
+.sitestaffr-blog-content blockquote { margin: 1.3em 0; padding: 10px 18px; background: var(--sitestaffr-teal-light); border-radius: var(--sitestaffr-radius); color: var(--sitestaffr-teal-ink); }
+.sitestaffr-blog-content img { max-width: 100%; height: auto; border-radius: var(--sitestaffr-radius); }
 .sitestaffr-blog-content strong { font-weight: 700; }
-.sitestaffr-blog-content dl { margin: 1.5em 0; }
-.sitestaffr-blog-content dt { font-weight: 600; font-size: 1.05em; margin: 1.4em 0 0.4em; }
+.sitestaffr-blog-content dl { margin: 1.4em 0; }
+.sitestaffr-blog-content dt { font-weight: 600; margin: 1.3em 0 0.4em; }
 .sitestaffr-blog-content dt:first-child { margin-top: 0; }
-.sitestaffr-blog-content dd { margin: 0 0 1.2em; padding: 0 0 1.2em; border-bottom: 1px solid rgba(0,0,0,0.08); }
-.sitestaffr-blog-content dd:last-child { border-bottom: none; padding-bottom: 0; }
+.sitestaffr-blog-content dd { margin: 0 0 1.1em; padding: 0 0 1.1em; border-bottom: 1px solid var(--sitestaffr-border-soft); }
+.sitestaffr-blog-content dd:last-child { border-bottom: 0; padding-bottom: 0; }
 
-/* ---- SEO summary (read-only) ---- */
-.sitestaffr-br-seo-summary { margin-top: 28px; padding-top: 20px; border-top: 1px solid #e5e7eb; }
-.sitestaffr-br-seo-summary p { margin: 0 0 8px; color: #50575e; font-size: 0.92rem; }
-.sitestaffr-br-seo-key { display: inline-block; min-width: 130px; font-weight: 600; color: #004D40; }
+/* ---- How it can look in Google ---- */
+.br-google { margin: 24px 0 0; padding: 16px 18px; border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); background: var(--sitestaffr-surface); }
+.br-google p { margin: 0; }
+.br-google .lp-label { margin: 0 0 8px; }
+.br-g-url { font-size: 13px; color: var(--sitestaffr-text-muted); }
+.br-g-title { margin: 2px 0 4px !important; font-size: 19px; line-height: 1.3; color: var(--sitestaffr-teal-dark); overflow-wrap: anywhere; }
+.br-g-desc { font-size: 14px; line-height: 1.5; color: var(--sitestaffr-text-soft); }
+.br-g-edit { margin-top: 10px !important; font-size: 13px; color: var(--sitestaffr-text-muted); }
 
-/* ---- Edit controls ---- */
-.sitestaffr-br-label { display: block; font-weight: 600; color: #004D40; margin: 18px 0 6px; }
-.sitestaffr-br-label:first-child { margin-top: 0; }
-.sitestaffr-br-title { width: 100%; font-size: 1.2rem; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
-/* SEO title uses a normal type size so a long, suffixed title is readable end-to-end
-   in the single-line field (the large 1.2rem post-title size cut it off mid-string). */
-.sitestaffr-br-seo-input { font-size: 0.95rem; }
-.sitestaffr-br-thumb { max-width: 240px; height: auto; border-radius: 8px; display: block; margin-bottom: 8px; }
-.sitestaffr-br-file { display: block; margin-top: 4px; }
-.sitestaffr-br-hint { margin: 6px 0 0; font-size: 0.8rem; color: #6b7280; }
-.sitestaffr-br-meta { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-size: 0.95rem; }
+/* ---- Editing ---- */
+.br-label { display: block; font-weight: 600; font-size: 14px; color: var(--sitestaffr-teal-ink); margin: 18px 0 6px; }
+.br-label:first-child { margin-top: 0; }
+.br-input { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--sitestaffr-gray-border); border-radius: var(--sitestaffr-radius); background: var(--sitestaffr-surface); color: var(--sitestaffr-text); font: 400 15px/1.45 var(--sitestaffr-font); }
+.br-input-title { font-size: 18px; font-weight: 600; }
+.br-input:focus { outline: 2px solid var(--sitestaffr-teal); outline-offset: -1px; border-color: var(--sitestaffr-teal); }
+.br-edit-thumb { display: block; max-width: 240px; width: 100%; height: auto; border-radius: var(--sitestaffr-radius); margin: 0 0 8px; }
+.br-file { display: block; max-width: 100%; font-size: 14px; }
+.br-hint { margin: 6px 0 0; font-size: 13px; color: var(--sitestaffr-text-muted); }
 
 /* Body editor: WordPress's bundled TinyMCE mounts onto the textarea; the bare
    textarea is the styled fallback if the editor can't load on this front-end page. */
-.sitestaffr-br-body { display: block; width: 100%; min-height: 480px; padding: 14px 16px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
-.sitestaffr-br-body:focus { outline: 2px solid #1FB6CC; outline-offset: -2px; }
-/* The wp.editor wrapper carries no admin CSS on the front end — give it a clean frame. */
-.sitestaffr-br-card .wp-editor-wrap { margin-top: 0; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
-.sitestaffr-br-card .wp-editor-tools { padding: 6px 6px 0; background: #f6f7f7; }
-.sitestaffr-br-card .wp-switch-editor { background: #fff; border: 1px solid #cbd5e1; border-bottom: none; color: #00838F; border-radius: 6px 6px 0 0; padding: 4px 10px; margin: 0 2px -1px 0; cursor: pointer; font-size: 0.8rem; }
-.sitestaffr-br-card .wp-editor-container textarea.wp-editor-area { border: none; }
+.br-textarea-body { display: block; width: 100%; min-height: 480px; padding: 14px 16px; border: 1px solid var(--sitestaffr-gray-border); border-radius: var(--sitestaffr-radius); font-size: 14px; line-height: 1.6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+.br-textarea-body:focus { outline: 2px solid var(--sitestaffr-teal); outline-offset: -2px; }
+/* The wp.editor wrapper carries no admin CSS on the front end: give it a clean frame. */
+.br-edit .wp-editor-wrap { margin-top: 0; border: 1px solid var(--sitestaffr-gray-border); border-radius: var(--sitestaffr-radius); overflow: hidden; }
+.br-edit .wp-editor-tools { padding: 6px 6px 0; background: var(--sitestaffr-bg-alt); }
+.br-edit .wp-switch-editor { background: var(--sitestaffr-surface); border: 1px solid var(--sitestaffr-gray-border); border-bottom: 0; color: var(--sitestaffr-teal-dark); border-radius: 6px 6px 0 0; padding: 4px 10px; margin: 0 2px -1px 0; cursor: pointer; font-size: 13px; }
+.br-edit .wp-editor-container textarea.wp-editor-area { border: 0; }
 
-/* ---- Contextual action bar ----
-   Mobile / mid widths (<1240px): the actions live in a dropdown folded INTO the
-   sticky logo bar, opened by an "Actions" toggle beside the logo — one clean
-   sticky nav, never overlapping the page content. Wide desktop (>=1240px): the
-   same bar floats as a slim card parked in the right margin. Only the current
-   mode's actions render (preview: Publish / Edit / Discard; edit: Save / Cancel),
-   so the bar never shows every option at once. */
+/* ---- Phone Publish bar (shown under 900px) ---- */
+.br-bar { display: none; }
 
-/* Keep the logo bar sticky on every width so it can host the Actions dropdown
-   (the shared transcript-viewer base drops it to static on small screens). */
-.sitestaffr-tv-topbar { position: sticky; top: 0; z-index: 40; }
+/* ---- After Publish, or after Discard ---- */
+.br-done { max-width: 640px; margin: 0 auto; padding: 28px 24px; display: grid; gap: 14px; justify-items: start; }
+.br-done h1 { margin: 0; font-family: var(--sitestaffr-font-serif); font-weight: 600; font-size: 30px; line-height: 1.2; color: var(--sitestaffr-teal-ink); }
+.br-done p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--sitestaffr-text-soft); }
+.br-done .br-small { font-size: 13px; color: var(--sitestaffr-text-muted); }
+.br-big-quiet { background: var(--sitestaffr-bg-alt); color: var(--sitestaffr-text-muted); }
+.br-thumb { display: flex; gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); width: 100%; }
+.br-thumb img { width: 96px; height: 64px; object-fit: cover; border-radius: var(--sitestaffr-radius); flex: none; }
+.br-thumb b { font-size: 15px; line-height: 1.35; color: var(--sitestaffr-text); overflow-wrap: anywhere; }
 
-/* Actions toggle (mobile/mid only — hidden on desktop). */
-.sitestaffr-br-menu-toggle { display: inline-flex; align-items: center; gap: 9px; background: #E0F7FA; color: #00838F; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
-.sitestaffr-br-menu-toggle:hover { background: #c7eef3; }
-.sitestaffr-br-menu-icon, .sitestaffr-br-menu-icon::before, .sitestaffr-br-menu-icon::after { display: block; width: 16px; height: 2px; background: currentColor; border-radius: 2px; }
-.sitestaffr-br-menu-icon { position: relative; }
-.sitestaffr-br-menu-icon::before, .sitestaffr-br-menu-icon::after { content: ""; position: absolute; left: 0; }
-.sitestaffr-br-menu-icon::before { top: -5px; }
-.sitestaffr-br-menu-icon::after { top: 5px; }
-
-/* Dropdown shell inside the sticky bar. */
-.sitestaffr-br-actionbar { border-top: 1px solid #e5e7eb; background: #fff; box-shadow: 0 6px 14px rgba(0, 131, 143, 0.08); }
-.sitestaffr-br-actionbar[hidden] { display: none; }
-.sitestaffr-br-actionbar-inner { max-width: 800px; margin: 0 auto; padding: 12px 20px; }
-.sitestaffr-br-actiongroup { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-/* The inactive mode's group must stay hidden — display:flex above defeats a bare
-   [hidden] attribute, so re-assert it with matching specificity. */
-.sitestaffr-br-actiongroup[hidden] { display: none; }
-.sitestaffr-br-mode { font-weight: 700; color: #004D40; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; margin-right: auto; }
-
-.sitestaffr-br-btn { border: none; border-radius: 8px; padding: 9px 18px; font-weight: 600; cursor: pointer; font-size: 0.9rem; line-height: 1.2; transition: background 0.15s ease, color 0.15s ease; }
-.sitestaffr-br-publish { background: #1FB6CC; color: #fff; }
-.sitestaffr-br-publish:hover { background: #00838F; }
-.sitestaffr-br-save { background: #10b981; color: #fff; }
-.sitestaffr-br-save:hover { background: #059669; }
-.sitestaffr-br-secondary { background: #E0F7FA; color: #00838F; }
-.sitestaffr-br-secondary:hover { background: #c7eef3; }
-.sitestaffr-br-discard { background: transparent; color: #b91c1c; padding-left: 8px; padding-right: 8px; }
-.sitestaffr-br-discard:hover { color: #dc2626; text-decoration: underline; }
-
-.sitestaffr-br-footer { text-align: center; color: #6b7280; font-size: 0.8rem; margin-top: 24px; }
-
-/* Wide desktop: hide the toggle and float the bar as a slim vertical sidebar in
-   the right margin (the 800px content column is centered, leaving room aside).
-   It is always shown here regardless of the mobile collapsed [hidden] state. */
-@media (min-width: 1240px) {
-	.sitestaffr-br-menu-toggle { display: none; }
-	.sitestaffr-br-actionbar, .sitestaffr-br-actionbar[hidden] { display: block; position: fixed; top: 96px; left: calc(50% + 416px); width: 184px; border-top: none; box-shadow: none; }
-	.sitestaffr-br-actionbar-inner { max-width: none; margin: 0; padding: 16px; background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 131, 143, 0.14); }
-	.sitestaffr-br-actiongroup { flex-direction: column; align-items: stretch; gap: 10px; }
-	.sitestaffr-br-mode { margin: 0 0 4px; }
-	.sitestaffr-br-btn { width: 100%; }
-	.sitestaffr-br-discard { text-align: center; }
+@media (min-width: 901px) {
+	.br-wrap .br-decide { grid-column: 2; grid-row: 1; }
+	.br-wrap .br-form { grid-column: 1; grid-row: 1; }
 }
 
-@media (max-width: 600px) {
-	.sitestaffr-br-card { padding: 20px 18px; }
-	.sitestaffr-br-preview-title { font-size: 1.5rem; }
-	.sitestaffr-br-actionbar-inner { padding: 10px 14px; }
-	.sitestaffr-br-btn { padding: 9px 14px; font-size: 0.85rem; }
+@media (max-width: 900px) {
+	.br-wrap { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+	.br-decide { position: static; }
+	.br-post { padding: 16px; }
+	.br-title { font-size: 26px; }
+	.sitestaffr-blog-content { font-size: 16px; }
+	.br-bar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--sitestaffr-surface); border-top: 1px solid var(--sitestaffr-border); box-shadow: var(--sitestaffr-shadow-pop); }
+	.br-bar .br-mode { display: flex; gap: 10px; max-width: 640px; margin: 0 auto; }
+	.br-bar .lp-btn { flex: 1; }
+	body.br-has-bar { padding-bottom: 84px; }
+	.br-done { padding: 22px 16px; }
+	.br-done h1 { font-size: 26px; }
+}
+
+@media print {
+	.br-bar, .br-decide, .br-imgtools { display: none !important; }
+	body.br-has-bar { padding-bottom: 0; }
+	.br-wrap { display: block; }
 }

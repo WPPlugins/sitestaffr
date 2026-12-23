@@ -33,17 +33,24 @@ $is_followed_view = ( 'followed' === $current_view );
 $is_leads_view    = ( 'leads' === $current_view );
 $is_history_view  = ! $is_trash_view && ! $is_banned_view;
 
+// One person's conversations (#631): ?person=<conversation id> narrows the history to everyone with that
+// conversation's email or phone, the rule behind "Their N other conversations". The id, not the
+// address, travels in the link, so no contact details land in the URL.
+$person_id   = isset( $_GET['person'] ) ? absint( wp_unslash( $_GET['person'] ) ) : 0;
+$person_call = ( $person_id && $is_history_view ) ? SiteStaffr_Call_Manager::get_call_by_id( $person_id ) : null;
+$person_args = ( $person_call && SiteStaffr_Call_Manager::person_match( $person_call ) ) ? array( 'person' => $person_call ) : array();
+
 // Create the appropriate list table instance
 if ( $is_trash_view ) {
     $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'trash' => true ) );
 } elseif ( $is_leads_view ) {
-    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'leads' => true ) );
+    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'leads' => true ) + $person_args );
 } elseif ( $is_waiting_view ) {
-    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'waiting' => true ) );
+    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'waiting' => true ) + $person_args );
 } elseif ( $is_followed_view ) {
-    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'followed' => true ) );
+    $calls_list_table = new SiteStaffr_Calls_List_Table( array( 'followed' => true ) + $person_args );
 } else {
-    $calls_list_table = new SiteStaffr_Calls_List_Table();
+    $calls_list_table = new SiteStaffr_Calls_List_Table( $person_args );
 }
 $calls_list_table->prepare_items();
 
@@ -58,7 +65,7 @@ $current_date   = isset( $_GET['filter_date'] ) ? sanitize_key( wp_unslash( $_GE
 
 // View URLs (server-side) with the view nonce; a pill keeps the search and the date range.
 $base_url   = admin_url( 'admin.php?page=sitestaffr' );
-$keep_args  = array_filter( array( 's' => $current_search, 'filter_date' => $current_date ) );
+$keep_args  = array_filter( array( 's' => $current_search, 'filter_date' => $current_date, 'person' => $person_args ? $person_id : 0 ) );
 $pill_url   = function ( $view ) use ( $base_url, $keep_args ) {
     return wp_nonce_url( add_query_arg( array_merge( array( 'view' => $view ), $keep_args ), $base_url ), 'sitestaffr_view' );
 };
@@ -71,7 +78,7 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
     <div class="sitestaffr-calls-page-wrapper">
         <?php
         $sitestaffr_page_title = __( 'Conversations', 'sitestaffr' );
-        $sitestaffr_page_intro = __( 'Everyone who talked to your agent, newest first', 'sitestaffr' );
+        $sitestaffr_page_intro = __( 'Everyone who talked to your agent or sent a form, newest first', 'sitestaffr' );
         if ( $is_trash_view ) {
             $sitestaffr_page_intro = __( 'Conversations you moved to Trash. Restore one, or delete it for good.', 'sitestaffr' );
         } elseif ( $is_banned_view ) {
@@ -103,11 +110,19 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
         );
 
         $error_messages = array(
-            'sf_retry_failed' => __( 'Could not sync the lead to Salesforce. Check the connection under Settings → Integrations, then try again.', 'sitestaffr' ),
+            'sf_retry_failed'  => __( 'Could not sync the lead to Salesforce. Check the connection under Settings → Integrations, then try again.', 'sitestaffr' ),
+            'sf_retry_refused' => __( 'Salesforce refused this lead. The reason is on the conversation.', 'sitestaffr' ),
+        );
+
+        $warning_messages = array(
+            'sf_retry_queued'  => __( 'Salesforce did not take the lead yet. SiteStaffr will try again on its own.', 'sitestaffr' ),
+            'sf_retry_pending' => __( 'Salesforce has not confirmed the lead yet. Wait a few minutes before you retry, so it is not sent twice.', 'sitestaffr' ),
         );
 
         if ( isset( $notice_messages[ $message ] ) ) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $notice_messages[ $message ] ) . '</p></div>';
+        } elseif ( isset( $warning_messages[ $message ] ) ) {
+            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html( $warning_messages[ $message ] ) . '</p></div>';
         } elseif ( isset( $error_messages[ $message ] ) ) {
             echo '<div class="notice notice-error is-dismissible"><p>' . esc_html( $error_messages[ $message ] ) . '</p></div>';
         }
@@ -120,6 +135,9 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
         <input type="hidden" name="page" value="<?php echo esc_attr( 'sitestaffr' ); ?>" />
         <input type="hidden" name="view" value="<?php echo esc_attr( $current_view ); ?>" />
         <input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sitestaffr_view' ) ); ?>" />
+        <?php if ( $person_args ) : ?>
+        <input type="hidden" name="person" value="<?php echo esc_attr( $person_id ); ?>" />
+        <?php endif; ?>
         <label class="sitestaffr-history-search">
             <span class="dashicons dashicons-search" aria-hidden="true"></span>
             <input type="search" name="s" value="<?php echo esc_attr( $current_search ); ?>" placeholder="<?php echo esc_attr__( 'Search names, numbers, emails and what was said', 'sitestaffr' ); ?>" aria-label="<?php echo esc_attr__( 'Search conversations', 'sitestaffr' ); ?>" />
@@ -143,6 +161,21 @@ $banned_url = wp_nonce_url( add_query_arg( 'view', 'banned', $base_url ), 'sites
         </a>
         <a href="<?php echo esc_url( $pill_url( 'followed' ) ); ?>" class="<?php echo $is_followed_view ? 'is-on' : ''; ?>"<?php echo $is_followed_view ? ' aria-current="page"' : ''; ?>><?php esc_html_e( 'Followed up', 'sitestaffr' ); ?></a>
     </nav>
+    <?php if ( $person_args ) : ?>
+    <p class="sitestaffr-history-note">
+        <?php
+        $person_label = '';
+        foreach ( array( 'lead_name', 'lead_email', 'lead_phone' ) as $person_field ) {
+            if ( '' === $person_label && isset( $person_call->$person_field ) ) {
+                $person_label = trim( (string) $person_call->$person_field );
+            }
+        }
+        /* translators: %s: the visitor's name, or their email or phone when no name was given. */
+        echo esc_html( sprintf( __( 'Showing conversations with %s.', 'sitestaffr' ), $person_label ) );
+        ?>
+        <a href="<?php echo esc_url( $all_url ); ?>"><?php esc_html_e( 'Show every conversation', 'sitestaffr' ); ?></a>
+    </p>
+    <?php endif; ?>
     <?php if ( $is_leads_view ) : ?>
     <p class="sitestaffr-history-note">
         <?php esc_html_e( 'Showing qualified leads only.', 'sitestaffr' ); ?>

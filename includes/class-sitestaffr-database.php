@@ -23,6 +23,9 @@
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter
 class SiteStaffr_Database {
 
+    /** Seconds a save waits for another save of the same session to finish its write (#531). */
+    const SESSION_LOCK_WAIT = 5;
+
     /**
      * Create plugin database tables on activation.
      */
@@ -51,6 +54,7 @@ class SiteStaffr_Database {
             from_number VARCHAR(20) NULL,
             to_number VARCHAR(20) NULL,
             visitor_ip VARCHAR(45) NULL,
+            visitor_id VARCHAR(64) NULL,
             call_status VARCHAR(20) NOT NULL,
             is_billable TINYINT(1) DEFAULT 1,
             call_duration INT UNSIGNED DEFAULT 0,
@@ -71,8 +75,14 @@ class SiteStaffr_Database {
             lead_interest TEXT NULL,
             salesforce_sync VARCHAR(20) NULL,
             salesforce_lead_id VARCHAR(32) NULL,
+            salesforce_error VARCHAR(64) NULL,
             source_page_url TEXT NULL,
             source_page_title VARCHAR(255) NULL,
+            source_button VARCHAR(50) NULL,
+            source_form VARCHAR(50) NULL,
+            form_submission LONGTEXT NULL,
+            declined_fields VARCHAR(20) NULL,
+            thread LONGTEXT NULL,
             deleted_at DATETIME DEFAULT NULL,
             purged_at DATETIME DEFAULT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -81,6 +91,7 @@ class SiteStaffr_Database {
             INDEX idx_persona (persona),
             INDEX idx_from_number (from_number),
             INDEX idx_visitor_ip (visitor_ip),
+            INDEX idx_visitor_id (visitor_id),
             INDEX idx_started_at (started_at),
             INDEX idx_status (call_status),
             INDEX idx_is_billable (is_billable),
@@ -508,6 +519,64 @@ class SiteStaffr_Database {
     }
 
     /**
+     * Serialize every writer that creates or rewrites one session's conversation row (#531).
+     *
+     * session_id is a plain index, not UNIQUE, so "look for the row, insert if none" let two
+     * concurrent saves of one chat (the tab-close beacon racing the end-of-chat save, or a save
+     * racing the middleware's session create) both insert: two conversations and two lead emails.
+     * A named MySQL lock makes the look-and-insert one step per session. It is freed by
+     * unlock_session() or, if PHP dies, by the connection closing, so it cannot go stale.
+     *
+     * Fails open: a database without GET_LOCK, or a holder slower than the wait, gets the old
+     * unlocked behavior. A rare duplicate beats a lost conversation.
+     *
+     * @since 1.63.1
+     * @param string $session_id Conversation session id.
+     * @return string|null The lock name to pass to unlock_session(), or null when not held.
+     */
+    public static function lock_session( $session_id ) {
+        global $wpdb;
+
+        // Lock names are server-wide and capped at 64 characters; the hash keeps this one to this site's tables.
+        $name     = 'sitestaffr_session_' . md5( $wpdb->dbname . '|' . $wpdb->prefix . '|' . $session_id );
+        $suppress = $wpdb->suppress_errors( true );
+        $acquired = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, self::SESSION_LOCK_WAIT ) );
+        $wpdb->suppress_errors( $suppress );
+
+        if ( '1' !== (string) $acquired ) {
+            // No session id in the log: it is the handle that can overwrite the conversation.
+            // A database that never grants the lock would warn on every save, so that case says it once a day.
+            $unavailable = null === $acquired;
+            if ( ! $unavailable || ! get_transient( 'sitestaffr_session_lock_unavailable' ) ) {
+                SiteStaffr_Logger::warning( 'SiteStaffr: Saving a conversation without its session lock (' . ( $unavailable ? 'this database does not grant GET_LOCK' : 'wait timed out' ) . '); a concurrent save could duplicate it.' );
+                if ( $unavailable ) {
+                    set_transient( 'sitestaffr_session_lock_unavailable', 1, DAY_IN_SECONDS );
+                }
+            }
+            return null;
+        }
+
+        return $name;
+    }
+
+    /**
+     * Release a lock taken by lock_session(). Call it before the response: on PHP-FPM the request
+     * keeps running after the response, and the lock must not be held through the follow-up work.
+     *
+     * @since 1.63.1
+     * @param string|null $name Lock name from lock_session(); null is a no-op.
+     * @return void
+     */
+    public static function unlock_session( $name ) {
+        global $wpdb;
+
+        if ( null === $name ) {
+            return;
+        }
+        $wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+    }
+
+    /**
      * Add missing columns and indexes to existing installs. Safe on every load: ALTERs only what is missing.
      */
     public static function upgrade_database() {
@@ -872,6 +941,64 @@ class SiteStaffr_Database {
             }
         }
 
+        // Device ID from the sitestaffr_vid cookie: the stable handle for banning a device when IPs rotate.
+        $visitor_id_exists = $wpdb->get_results(
+            $wpdb->prepare(
+                'SHOW COLUMNS FROM %i LIKE %s',
+                $calls_table,
+                'visitor_id'
+            )
+        );
+
+        if ( empty( $visitor_id_exists ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare(
+                    'ALTER TABLE %i ADD COLUMN visitor_id VARCHAR(64) NULL AFTER visitor_ip',
+                    $calls_table
+                )
+            );
+
+            if ( $result === false ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add visitor_id column - ' . $wpdb->last_error );
+            } else {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added visitor_id column to calls table' );
+                $upgrades_performed = true;
+            }
+        }
+
+        // #635: the parts of a chat that switched between typing and talking (SiteStaffr_Conversation_Thread).
+        $thread_exists = $wpdb->get_results(
+            $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, 'thread' )
+        );
+        if ( empty( $thread_exists ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN thread LONGTEXT NULL', $calls_table )
+            );
+
+            if ( $result === false ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add thread column - ' . $wpdb->last_error );
+            } else {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added thread column to calls table' );
+                $upgrades_performed = true;
+            }
+        }
+
+        $visitor_id_index_exists = $wpdb->get_results(
+            $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'idx_visitor_id'", $calls_table )
+        );
+        if ( empty( $visitor_id_index_exists ) ) {
+            $result = $wpdb->query(
+                $wpdb->prepare( 'ALTER TABLE %i ADD INDEX idx_visitor_id (visitor_id)', $calls_table )
+            );
+
+            if ( $result === false ) {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add idx_visitor_id index - ' . $wpdb->last_error );
+            } else {
+                SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added idx_visitor_id index' );
+                $upgrades_performed = true;
+            }
+        }
+
         $deleted_at_exists = $wpdb->get_results(
             $wpdb->prepare(
                 'SHOW COLUMNS FROM %i LIKE %s',
@@ -1209,6 +1336,35 @@ class SiteStaffr_Database {
             }
         }
 
+        // Which button (and Guided Form) a conversation started from (#599). NULL on older rows
+        // and on widget conversations; the Usage screen reports older button rows as one group.
+        // form_submission (#466): the answers of a form sent from a page, exactly as typed, as
+        // JSON { answers: [ { key, label, type, value } ], check }. NULL on every conversation.
+        $source_columns = array(
+            'source_button'   => 'VARCHAR(50) NULL',
+            'source_form'     => 'VARCHAR(50) NULL',
+            'form_submission' => 'LONGTEXT NULL',
+            'declined_fields' => 'VARCHAR(20) NULL',
+        );
+        foreach ( $source_columns as $column => $definition ) {
+            $exists = $wpdb->get_results(
+                $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $calls_table, $column )
+            );
+            if ( empty( $exists ) ) {
+                // Column definitions are constant strings from the array above (not user input).
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $result = $wpdb->query(
+                    $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN ' . $column . ' ' . $definition, $calls_table )
+                );
+                if ( false === $result ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Failed to add ' . $column . ' column to calls table - ' . $wpdb->last_error );
+                } else {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr: Successfully added ' . $column . ' column to calls table' );
+                    $upgrades_performed = true;
+                }
+            }
+        }
+
         // Filled asynchronously by SiteStaffr_Conversation_Insights; insights_at is the "tried" stamp.
         $insights_columns = array(
             'ai_topic'      => 'VARCHAR(80) NULL',
@@ -1315,11 +1471,12 @@ class SiteStaffr_Database {
         }
 
         // Per-lead push status (pending|synced|queued|failed|skipped; NULL = never
-        // attempted) + the created Salesforce Lead Id. Drives the leads-list sync
-        // indicator + Retry.
+        // attempted) + the created Salesforce Lead Id + Salesforce's error code when it
+        // refused the lead (#617). Drives the leads-list sync indicator + Retry.
         $salesforce_columns = array(
             'salesforce_sync'    => 'VARCHAR(20) NULL',
             'salesforce_lead_id' => 'VARCHAR(32) NULL',
+            'salesforce_error'   => 'VARCHAR(64) NULL',
         );
         foreach ( $salesforce_columns as $column => $definition ) {
             $exists = $wpdb->get_results(

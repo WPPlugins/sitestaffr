@@ -112,6 +112,12 @@ class SiteStaffr_Page_Cards {
 			return false;
 		}
 
+		// A type visitors cannot open can still have a clean-looking address. Plain-PHP tests run
+		// without WordPress loaded.
+		if ( isset( $post->post_type ) && function_exists( 'is_post_type_viewable' ) && ! is_post_type_viewable( $post->post_type ) ) {
+			return false;
+		}
+
 		if ( ! self::has_linkable_permalink( $post ) ) {
 			return false;
 		}
@@ -122,10 +128,9 @@ class SiteStaffr_Page_Cards {
 	/**
 	 * Whether this post has a URL worth sending a visitor to.
 	 *
-	 * The candidate type net includes `show_ui` types, which sweeps in helper post types
-	 * that only render a widget elsewhere (e.g. a `carousels` type whose permalink is
-	 * `/?carousels=case-study`). A query-string permalink is the decidable signal and
-	 * covers every such type without naming any.
+	 * Some viewable types are helpers that only render a widget elsewhere (e.g. a `carousels`
+	 * type whose permalink is `/?carousels=case-study`). A query-string permalink is the
+	 * decidable signal and covers every such type without naming any.
 	 *
 	 * @param WP_Post $post Post object.
 	 * @return bool
@@ -151,11 +156,7 @@ class SiteStaffr_Page_Cards {
 	 * @return int[] Post IDs.
 	 */
 	public static function get_candidate_ids() {
-		$public_types    = get_post_types( array( 'public' => true ), 'names' );
-		$queryable_types = get_post_types( array( 'publicly_queryable' => true ), 'names' );
-		$ui_types        = get_post_types( array( 'show_ui' => true ), 'names' );
-		$all_types       = array_unique( array_merge( array_values( $public_types ), array_values( $queryable_types ), array_values( $ui_types ) ) );
-		$all_types       = array_diff( $all_types, self::excluded_post_types() );
+		$all_types = SiteStaffr_Knowledge_Manager::get_viewable_post_types();
 
 		if ( empty( $all_types ) ) {
 			return array();
@@ -164,6 +165,8 @@ class SiteStaffr_Page_Cards {
 		$posts = get_posts( array(
 			'post_type'              => array_values( $all_types ),
 			'post_status'            => 'publish',
+			// Every language: translation plugins narrow a query to the one being viewed.
+			'lang'                   => '',
 			'posts_per_page'         => -1,
 			'orderby'                => 'ID',
 			'order'                  => 'ASC',
@@ -619,6 +622,26 @@ class SiteStaffr_Page_Cards {
 		return $deleted;
 	}
 
+	/**
+	 * Delete cards of types visitors cannot open. By type, not from the candidate list: this can run
+	 * inside a visitor's request, where a translation plugin narrows that list to one language and
+	 * every other language's cards would go.
+	 */
+	private static function delete_unopenable_cards() {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$cards = $wpdb->get_results( $wpdb->prepare(
+			'SELECT DISTINCT post_id, post_type FROM %i WHERE source = %s',
+			SiteStaffr_Database::get_knowledge_table(), SiteStaffr_Knowledge_Manager::SOURCE_PAGE_CARD
+		) );
+		foreach ( (array) $cards as $card ) {
+			// A type that is not registered may only be a plugin that is off for now.
+			if ( post_type_exists( $card->post_type ) && ! is_post_type_viewable( $card->post_type ) ) {
+				self::delete_card( (int) $card->post_id );
+			}
+		}
+	}
+
 	/** Set once the first backfill has been queued, so it never runs twice. */
 	const BOOTSTRAP_OPTION = 'sitestaffr_page_cards_bootstrapped';
 
@@ -641,16 +664,25 @@ class SiteStaffr_Page_Cards {
 	 * 1: initial backfill.
 	 * 2: exclude post types whose permalink is a query string (2026-08-13).
 	 * 3: fetch rendered page text when post_content is empty (2026-08-13).
+	 * 4: only types a visitor can open (#875). Removes cards, rebuilds none.
 	 */
-	const CANDIDATE_RULES_VERSION = 3;
+	const CANDIDATE_RULES_VERSION = 4;
 
 	public static function maybe_bootstrap() {
-		if ( (int) get_option( self::BOOTSTRAP_OPTION ) >= self::CANDIDATE_RULES_VERSION ) {
+		$done = (int) get_option( self::BOOTSTRAP_OPTION );
+		if ( $done >= self::CANDIDATE_RULES_VERSION ) {
 			return;
 		}
 
 		// Claim the flag BEFORE queueing so overlapping admin requests do not both enqueue.
 		update_option( self::BOOTSTRAP_OPTION, self::CANDIDATE_RULES_VERSION, false );
+
+		// Version 4 only took types away. A backfill would rebuild every card on every site, one
+		// quota-counted call each, to change nothing.
+		if ( 3 === $done ) {
+			self::delete_unopenable_cards();
+			return;
+		}
 
 		self::queue_backfill();
 	}

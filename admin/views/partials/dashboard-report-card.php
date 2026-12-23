@@ -212,6 +212,16 @@ if ( $stale_knowledge_count > 0 ) {
 		'links' => array( array( __( 'Sync your site', 'sitestaffr' ), admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ) ) ),
 	);
 }
+// #696: hours read on UTC told a Florida visitor "Closed" at 1 PM. The chat now stays quiet about
+// open or closed until the owner sets a time zone; this row is where they learn why.
+if ( class_exists( 'SiteStaffr_Business_Hours' ) && SiteStaffr_Business_Hours::hours_need_timezone() ) {
+	$rc_problems[] = array(
+		'icon'  => 'dashicons-clock',
+		'title' => __( 'Set your time zone', 'sitestaffr' ),
+		'desc'  => __( 'Your site is on UTC, so the chat can\'t tell visitors whether you\'re open.', 'sitestaffr' ),
+		'links' => array( array( __( 'Set time zone', 'sitestaffr' ), admin_url( 'options-general.php#timezone_string' ) ) ),
+	);
+}
 if ( ! $health_service_connected ) {
 	$rc_problems[] = array(
 		'icon'  => 'dashicons-cloud',
@@ -267,6 +277,7 @@ $rc_problem_icons = array(
 	'dashicons-update'  => 'sync',
 	'dashicons-book'    => 'book',
 	'dashicons-cloud'   => 'cloud',
+	'dashicons-clock'   => 'clock',
 );
 
 $rc_last = isset( $report_last ) ? $report_last : null;
@@ -329,9 +340,9 @@ if ( 'trial' === $dashboard_plan_key ) {
 } elseif ( $rc_renews ) {
 	$rc_reset_line = 'out' === $rc_meter['state']
 		/* translators: %s: date the plan's minutes reset, like "November 15". */
-		? sprintf( __( 'Plan minutes reset %s', 'sitestaffr' ), wp_date( 'F j', $rc_reset_ts, $dashboard_display_tz ) )
+		? sprintf( __( 'Plan minutes reset %s', 'sitestaffr' ), SiteStaffr_Usage_Cycle::reset_date( $rc_reset_ts, 'F j', $dashboard_display_tz ) )
 		/* translators: %s: date the plan's minutes reset, like "November 15". */
-		: sprintf( __( 'Resets %s', 'sitestaffr' ), wp_date( 'F j', $rc_reset_ts, $dashboard_display_tz ) );
+		: sprintf( __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Usage_Cycle::reset_date( $rc_reset_ts, 'F j', $dashboard_display_tz ) );
 }
 ?>
 <div class="sitestaffr-rc">
@@ -456,6 +467,9 @@ if ( 'trial' === $dashboard_plan_key ) {
 		<section class="sitestaffr-rc-panel sitestaffr-rc-chart">
 			<h3><?php echo esc_html( $rc_chart_title ); ?></h3>
 			<p class="sitestaffr-rc-cap"><?php echo esc_html( $rc_chart_sub ); ?></p>
+			<?php if ( isset( $has_real_conversations ) && ! $has_real_conversations ) : ?>
+			<p class="sitestaffr-rc-empty sitestaffr-rc-first"><?php esc_html_e( 'Your first visitor conversation will show up here.', 'sitestaffr' ); ?></p>
+			<?php endif; ?>
 			<div class="sitestaffr-rc-days<?php echo $report_has_hours ? '' : ' is-plain'; ?>">
 				<?php foreach ( $report_bars as $rc_i => $rc_bar ) : ?>
 					<?php
@@ -574,6 +588,14 @@ if ( 'trial' === $dashboard_plan_key ) {
 
 			<?php // Mints its 15-minute token at click time, like the header's button (#460). ?>
 			<a class="sitestaffr-rc-btn sitestaffr-rc-btn--sm sitestaffr-rc-btn--ghost sitestaffr-rc-try" href="<?php echo esc_url( SiteStaffr_Test_Mode::launch_url() ); ?>" target="_blank" rel="noopener"><?php echo wp_kses( $rc_icon( 'mic' ), $rc_svg_kses ); ?><?php esc_html_e( 'Try your agent', 'sitestaffr' ); ?></a>
+
+			<?php if ( isset( $getting_started_view ) && 'report_steps_link' === $getting_started_view ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sitestaffr-gs-form">
+				<?php wp_nonce_field( SiteStaffr_Getting_Started::ACTION ); ?>
+				<input type="hidden" name="action" value="<?php echo esc_attr( SiteStaffr_Getting_Started::ACTION ); ?>" />
+				<button type="submit" name="choice" value="show" class="sitestaffr-gs-show"><?php esc_html_e( 'Show setup steps', 'sitestaffr' ); ?></button>
+			</form>
+			<?php endif; ?>
 
 			<?php if ( $dashboard_is_free ) : ?>
 				<?php if ( null !== $dashboard_free_usage ) : ?>

@@ -1,0 +1,93 @@
+/**
+ * The one paper template every owner PDF shares (plugin #643; mockups 4 and 5 of
+ * "Conversation actions and PDFs", round 1, approved 2026-10-28).
+ *
+ * Linked by all four: the Dashboard report (admin/views/dashboard-print.php), the Usage
+ * report (templates/public/usage-report-viewer.php), the conversation
+ * (templates/public/transcript-viewer.php) and the leads list (the leads app's Everyone tab).
+ * Each keeps only what is its own in its own stylesheet.
+ *
+ * The page box: every page sets its own size and margins, so the browser has nowhere to
+ * print its date line, title and the private link. The line at the foot of each page (the
+ * business's name and the document on the left, "Page N of M" on the right) is written by
+ * SiteStaffr_Paper::page_css(), because its words differ per document; its type is set here.
+ * Chrome and Edge leave out their own footer (with the private link) once the page fills the
+ * bottom boxes, and their own header (the date and the title) only once a top box is set too,
+ * so the top left box is set, empty. Checked with Chrome's --print-to-pdf, headers on.
+ *
+ * The letterhead (r-*): the Dashboard and Usage reports' look. The business's logo at the
+ * top left (its name in serif when there is none), the document and its dates at the right,
+ * a teal rule, a serif title, boxed sections and teal numbers.
+ *
+ * --sitestaffr-* tokens only: from admin/css/sitestaffr-global.css on the reports, from
+ * assets/css/sitestaffr-leads-page.css :root on the conversation and the leads list.
+ *
+ * @package SiteStaffr
+ */
+
+@page {
+	size: letter;
+	margin: 0.55in 0.6in 0.65in;
+	@top-left { content: ""; }
+	@bottom-left { font: 500 8.5pt/1.2 var(--sitestaffr-font); color: var(--sitestaffr-text-muted); vertical-align: middle; }
+	@bottom-right { font: 500 8.5pt/1.2 var(--sitestaffr-font); color: var(--sitestaffr-text-muted); vertical-align: middle; white-space: nowrap; }
+}
+
+/* What only one medium shows. The conversation and the leads list are screens first, so their
+   letterhead is drawn for paper only and parts of the screen stay off paper. */
+@media screen {
+	.r-paper-only { display: none !important; }
+}
+@media print {
+	.r-screen-only { display: none !important; }
+}
+
+/* Head: the business's logo (or its name as a wordmark) and the document with its dates. */
+.r-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 12px; border-bottom: 2px solid var(--sitestaffr-teal-dark); break-inside: avoid; break-after: avoid; }
+.r-logo { display: flex; align-items: center; min-width: 0; min-height: 48px; color: var(--sitestaffr-text); }
+.r-logo img { display: block; height: 48px; width: auto; max-width: 3.4in; object-fit: contain; object-position: left center; }
+.r-wordmark { font: 600 24px/1.15 var(--sitestaffr-font-serif); color: var(--sitestaffr-teal-ink); overflow-wrap: anywhere; }
+.r-period { flex: none; max-width: 50%; text-align: right; font-size: 12px; line-height: 1.5; color: var(--sitestaffr-text-muted); }
+.r-period b { display: block; font-size: 15px; color: var(--sitestaffr-text); }
+
+/* Title, and the line under it. */
+.r-h1 { margin: 16px 0 14px; font: 600 27px/1.2 var(--sitestaffr-font-serif); color: var(--sitestaffr-teal-ink); overflow-wrap: anywhere; break-after: avoid; }
+.r-h1:has(+ .r-sub) { margin-bottom: 2px; }
+.r-sub { margin: 0 0 14px; font-size: 13px; color: var(--sitestaffr-text-muted); break-after: avoid; }
+/* Facts in a row, a dot between them. Flex drops the template's whitespace around each one. */
+.r-sub:has(> span) { display: flex; flex-wrap: wrap; }
+.r-sub span + span::before { content: "·"; margin: 0 8px; }
+
+/* Number tiles. */
+.r-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; break-inside: avoid; }
+.r-tile { min-width: 0; padding: 11px 14px; border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); }
+.r-tile b { display: block; font-size: 28px; line-height: 1.1; color: var(--sitestaffr-teal-ink); }
+.r-tile .l { margin-top: 3px; font-size: 13px; font-weight: 600; }
+.r-tile .s { margin-top: 2px; font-size: 11.5px; color: var(--sitestaffr-text-muted); }
+
+/* Boxed sections. */
+.r-grid { display: grid; gap: 10px; margin-top: 10px; }
+.r-panel { min-width: 0; padding: 12px 14px; border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); break-inside: avoid; }
+.r-panel h2 { margin: 0 0 6px; font-size: 14px; line-height: 1.3; color: var(--sitestaffr-text); }
+.r-panel p { margin: 0 0 6px; }
+.r-panel p:last-child { margin-bottom: 0; }
+
+/* Label and value pairs, such as a phone number and an email. */
+.r-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 13px; }
+.r-dl dt { color: var(--sitestaffr-text-muted); }
+.r-dl dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* A later page's head: the title again under a teal rule. */
+.r-cont { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 2px solid var(--sitestaffr-teal-dark); font-size: 12px; color: var(--sitestaffr-text-muted); break-after: avoid; }
+.r-cont b { font: 600 16px/1.2 var(--sitestaffr-font-serif); color: var(--sitestaffr-teal-ink); }
+
+/* Foot of the last page: when it was printed, what was left off or why to keep it close,
+   and Made with SiteStaffr. */
+.r-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--sitestaffr-border); font-size: 11px; line-height: 1.45; color: var(--sitestaffr-text-muted); break-inside: avoid; }
+.r-foot .by { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.r-foot img { display: block; height: 20px; width: auto; }
+
+/* Paper keeps the teal rule, the tints and the chart bars even with "Background graphics" off. */
+@media print {
+	.r-head, .r-cont, .r-tiles, .r-panel, .r-foot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

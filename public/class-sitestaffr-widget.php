@@ -223,7 +223,9 @@ class SiteStaffr_Widget {
 				'chat_nonce'              => wp_create_nonce( 'sitestaffr_chat_message' ),
 				'knowledge_search_nonce' => wp_create_nonce( 'sitestaffr_knowledge_search' ),
 				'chat_greeting'          => self::get_chat_greeting(),
+				'health_note'            => class_exists( 'SiteStaffr_Health_Terms' ) ? SiteStaffr_Health_Terms::chat_note() : '',
 				'current_post_id'  => get_the_ID(),
+				'page_lang'        => SiteStaffr_Page_Language::current(),
 				'knowledge_mode'   => isset( $settings['knowledge_mode'] ) ? sanitize_key( $settings['knowledge_mode'] ) : 'search',
 				'tooltipBehavior'  => self::get_tooltip_behavior(),
 			'mode'             => $mode,
@@ -234,12 +236,13 @@ class SiteStaffr_Widget {
 				'preview'          => $preview_mode ? array( 'on' => true ) : null,
 				'entitlement'      => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ) ? 'inactive' : 'active',
 				'strings'          => array(
-					'idle'       => __( 'Talk to AI Assistant', 'sitestaffr' ),
-					'listening'  => __( 'Listening...', 'sitestaffr' ),
-					'thinking'   => __( 'Processing...', 'sitestaffr' ),
-					'speaking'   => __( 'Speaking...', 'sitestaffr' ),
-					'error'      => __( 'Error - Please try again', 'sitestaffr' ),
-					'permission' => __( 'Microphone permission required', 'sitestaffr' ),
+					'idle'              => __( 'Talk to AI Assistant', 'sitestaffr' ),
+					'listening'         => __( 'Listening...', 'sitestaffr' ),
+					'thinking'          => __( 'Processing...', 'sitestaffr' ),
+					'speaking'          => __( 'Speaking...', 'sitestaffr' ),
+					'error'             => __( 'Error - Please try again', 'sitestaffr' ),
+					'permission'        => __( 'Microphone permission required', 'sitestaffr' ),
+					'voice_unavailable' => SiteStaffr_Public_Middleware_Client::msg_voice_unavailable(),
 				),
 			)
 		);
@@ -296,21 +299,35 @@ class SiteStaffr_Widget {
 		return in_array( $behavior, $valid, true ) ? $behavior : 'auto';
 	}
 
-	public static function get_chat_greeting() {
+	public static function get_chat_greeting( $lang = null ) {
+		$lang     = null === $lang && class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::current() : (string) $lang;
+		$say      = function ( $key, $fallback ) use ( $lang ) {
+			return class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::text( $key, $lang, $fallback ) : $fallback;
+		};
 		$settings = get_option( 'sitestaffr_settings', array() );
 		$custom   = isset( $settings['custom_greeting'] ) ? trim( sanitize_text_field( $settings['custom_greeting'] ) ) : '';
-		if ( $custom ) {
+		// The owner's greeting is in their main language: a second-language page opens with SiteStaffr's own (#703).
+		$second = class_exists( 'SiteStaffr_Page_Language' ) && '' !== SiteStaffr_Page_Language::owner_slot( $lang );
+		if ( $custom && ! $second ) {
 			return $custom;
 		}
-		$name = isset( $settings['business_name'] ) ? trim( sanitize_text_field( $settings['business_name'] ) ) : '';
+		$name  = isset( $settings['business_name'] ) ? trim( sanitize_text_field( $settings['business_name'] ) ) : '';
+		$tone  = isset( $settings['custom_greeting_tone'] ) ? sanitize_key( $settings['custom_greeting_tone'] ) : '';
+		$quiet = in_array( $tone, array( 'calm_professional', 'serious_respectful', 'gentle_compassionate' ), true );
 		if ( $name ) {
-			return sprintf(
-				/* translators: %s: business name */
-				__( 'Hi! Thanks for reaching out to %s. How can I help you today?', 'sitestaffr' ),
-				$name
+			// The name may end in a period of its own ("De La Vorna, P.A."): end_sentence() adds none then.
+			return SiteStaffr_Text::then(
+				SiteStaffr_Text::end_sentence(
+					sprintf(
+						/* translators: %s: business name */
+						$quiet ? $say( 'chat_hello_quiet_name', __( "Hello. You've reached %s", 'sitestaffr' ) ) : $say( 'chat_hello_name', __( 'Hi! Thanks for reaching out to %s', 'sitestaffr' ) ),
+						$name
+					)
+				),
+				$quiet ? $say( 'chat_hello_quiet_help', __( 'How can I help?', 'sitestaffr' ) ) : $say( 'chat_hello_help', __( 'How can I help you today?', 'sitestaffr' ) )
 			);
 		}
-		return __( 'Hi! How can I help you today?', 'sitestaffr' );
+		return $quiet ? $say( 'chat_hello_quiet', __( 'Hello. How can I help?', 'sitestaffr' ) ) : $say( 'chat_hello', __( 'Hi! How can I help you today?', 'sitestaffr' ) );
 	}
 
 	/**

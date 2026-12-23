@@ -895,7 +895,9 @@ class SiteStaffr_Widget_Settings_Provider {
 			return $out . $text( $bg );
 		}
 
-		$ink = self::is_light_color( $accent ) ? '#1D2327' : '#FFFFFF';
+		// The fallback for browsers without relative colors, so it follows the stylesheet's WCAG rule (#408):
+		// is_light_color() called #e84900 and mid grays dark and put white on them at about 3.9:1.
+		$ink = self::wcag_ink( $accent );
 
 		$out .= ' --widget-accent: ' . $accent . '; --widget-accent-ink: ' . $ink . ';' . $text( $accent );
 

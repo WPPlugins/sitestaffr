@@ -921,7 +921,9 @@ class SiteStaffr_REST_API {
 
 		$calls_table = $wpdb->prefix . 'phoneease_calls';
 
-		// Check if session already exists (prevent duplicates on retries)
+		// Check if session already exists (prevent duplicates on retries). The lock (#531) keeps a
+		// widget save of the same session from inserting its own row between the check and insert.
+		$session_lock     = SiteStaffr_Database::lock_session( $session_id );
 		$existing_call_id = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT id FROM {$calls_table} WHERE session_id = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted plugin table name.
@@ -930,6 +932,7 @@ class SiteStaffr_REST_API {
 		);
 
 		if ( $existing_call_id ) {
+			SiteStaffr_Database::unlock_session( $session_lock );
 			return rest_ensure_response( array(
 				'success'    => true,
 				'call_id'    => (int) $existing_call_id,
@@ -969,6 +972,7 @@ class SiteStaffr_REST_API {
 				'%s', // created_at
 			)
 		);
+		SiteStaffr_Database::unlock_session( $session_lock );
 
 		if ( $result === false ) {
 			SiteStaffr_Logger::legacy( 'SiteStaffr REST API: Failed to create WebRTC session - ' . $wpdb->last_error );
@@ -1307,6 +1311,12 @@ class SiteStaffr_REST_API {
 			), 200 );
 		}
 
+		// A page the theme draws is read through the chunker, whose copy is cached and leaves out
+		// menus and forms; fetching it again below would open the same page twice.
+		if ( strlen( $text ) < 10 && SiteStaffr_Content_Chunker::is_theme_drawn( get_post( $post_id ) ) ) {
+			$text = SiteStaffr_Content_Chunker::extract_content( $post_id );
+		}
+
 		// Source 2: Fetch rendered page if post_content yielded nothing.
 		// Handles theme-template content not stored in the database.
 		$fetch_debug = array();
@@ -1598,6 +1608,7 @@ class SiteStaffr_REST_API {
 
 		if ( $is_last ) {
 			update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
+			delete_post_meta( $post_id, SiteStaffr_Knowledge_Manager::REMOVED_META );
 			// Records what was actually indexed, so an edit made inside a page builder
 			// (which never moves post_modified) is still detectable next pass.
 			SiteStaffr_Knowledge_Manager::record_content_hash( $post_id );
@@ -1626,7 +1637,7 @@ class SiteStaffr_REST_API {
 		}
 		$post_id = absint( $post_id );
 
-		$chunks = SiteStaffr_Knowledge_Manager::get_chunks_for_post( $post_id, 200 );
+		$chunks = SiteStaffr_Knowledge_Manager::get_chunks_for_post( $post_id, 200, true );
 
 		return new \WP_REST_Response( array(
 			'success' => true,
@@ -1653,7 +1664,7 @@ class SiteStaffr_REST_API {
 			if ( $pid <= 0 ) {
 				continue;
 			}
-			SiteStaffr_Knowledge_Manager::delete_post_chunks( $pid );
+			SiteStaffr_Knowledge_Manager::remove_for_owner( $pid );
 			++$removed;
 		}
 
@@ -1796,6 +1807,10 @@ class SiteStaffr_REST_API {
 
 		if ( $is_last ) {
 			update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
+			// The learning job is not the owner asking for the page back.
+			if ( ! $request->get_param( 'automatic' ) ) {
+				delete_post_meta( $post_id, SiteStaffr_Knowledge_Manager::REMOVED_META );
+			}
 			// See the single-chunk path: this is the record that makes a page-builder edit
 			// detectable, and it is written only once a sync has actually completed.
 			SiteStaffr_Knowledge_Manager::record_content_hash( $post_id );
@@ -1903,7 +1918,7 @@ function sitestaffr_redact_contact_info( $text ) {
 	// Phone: plain NXX-NXX-XXXX — lookbehind ensures 4-digit year prefixes (dates) are skipped.
 	$text = preg_replace( '/(?<!\d)\d{3}[-.\s]\d{3}[-.\s]\d{4}(?!\d)/', 'our team', $text );
 
-	// Phone: vanity number, e.g. 877-DR-LORIA.
+	// Phone: vanity number, e.g. 877-DR-VARNO.
 	$text = preg_replace( '/(?<!\d)\d{3}[-.\s][A-Za-z]{2,3}[-.\s][A-Za-z]{4,5}(?![A-Za-z\d])/', 'our team', $text );
 
 	return $text;

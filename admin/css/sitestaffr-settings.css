@@ -161,9 +161,20 @@
     color: var(--sitestaffr-green);
 }
 
-.sitestaffr-checklist-item.is-waiting {
-    color: var(--sitestaffr-text-muted);
-    font-style: italic;
+.sitestaffr-gs-form {
+    margin: 0;
+}
+
+.sitestaffr-gs-skip {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sitestaffr-teal-ink);
+    text-decoration: underline;
+    cursor: pointer;
 }
 
 .sitestaffr-phone-display {
@@ -544,7 +555,6 @@
 .sitestaffr-phone-banner {
     background: #e8f5e9;
     border: 1px solid #c8e6c9;
-    border-left: 4px solid #388e3c;
     border-radius: 4px;
     padding: 16px 20px;
     margin: 20px 0;
@@ -1300,6 +1310,31 @@
     border-color: #f0d18a;
 }
 
+.sitestaffr-spam-failed {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 0 0 12px;
+    line-height: 1.5;
+}
+
+.sitestaffr-spam-failed .dashicons {
+    flex: none;
+    margin-top: 1px;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+}
+
+.sitestaffr-spam-failed p {
+    margin: 0;
+    color: inherit;
+}
+
+.sitestaffr-spam-failed b {
+    font-weight: 600;
+}
+
 
 
 @media (max-width: 600px) {
@@ -1316,6 +1351,180 @@
 
 .sitestaffr-account-field p {
     margin: 0 0 4px;
+}
+
+/* Agency row (#520): full width under the other account fields. */
+.sitestaffr-agency-field {
+    grid-column: 1 / -1;
+    padding-top: 16px;
+    border-top: 1px solid var(--sitestaffr-border-soft);
+}
+
+.sitestaffr-agency {
+    max-width: 760px;
+}
+
+.sitestaffr-agency [hidden] {
+    display: none !important;
+}
+
+.sitestaffr-agency p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--sitestaffr-text-soft);
+}
+
+.sitestaffr-agency p + p {
+    margin-top: 6px;
+}
+
+.sitestaffr-agency .sitestaffr-agency-head {
+    font-weight: 700;
+    color: var(--sitestaffr-text);
+}
+
+.sitestaffr-agency .sitestaffr-agency-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 6px;
+}
+
+.sitestaffr-agency-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-agency-badge {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--sitestaffr-teal-ink);
+    color: var(--sitestaffr-surface);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.sitestaffr-agency-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.sitestaffr-agency .sitestaffr-agency-done {
+    margin: 0 0 10px;
+}
+
+.sitestaffr-agency-notice {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 0 0 4px;
+    padding: 12px 14px;
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius);
+    background: var(--sitestaffr-bg-alt);
+}
+
+.sitestaffr-agency-notice > .dashicons {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    margin-top: 1px;
+    color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-agency .sitestaffr-agency-notice-title {
+    font-weight: 700;
+    color: var(--sitestaffr-text);
+}
+
+.sitestaffr-agency-dismiss {
+    flex: none;
+    margin-left: auto;
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: var(--sitestaffr-text-muted);
+    cursor: pointer;
+}
+
+.sitestaffr-agency .sitestaffr-agency-removed-help {
+    margin-top: 12px;
+}
+
+.sitestaffr-agency-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: stretch;
+    margin-top: 10px;
+}
+
+.sitestaffr-agency-row .sitestaffr-agency-input {
+    flex: 0 1 260px;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 14px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border: 1px solid var(--sitestaffr-gray-border);
+    border-radius: var(--sitestaffr-radius-md);
+}
+
+.sitestaffr-agency-row .sitestaffr-agency-input::placeholder {
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.sitestaffr-agency-row .sitestaffr-agency-input.sitestaffr-error {
+    border-color: var(--sitestaffr-red);
+}
+
+.sitestaffr-agency-row .button {
+    min-height: 36px;
+}
+
+.sitestaffr-agency .sitestaffr-agency-msg {
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+.sitestaffr-agency .sitestaffr-agency-msg.is-error {
+    color: var(--sitestaffr-red);
+}
+
+.sitestaffr-agency .sitestaffr-agency-msg.is-wait {
+    color: var(--sitestaffr-warn-fg);
+}
+
+.sitestaffr-agency .sitestaffr-agency-help {
+    margin-top: 10px;
+    font-size: 13px;
+}
+
+.sitestaffr-agency-help a {
+    font-weight: 700;
+    color: var(--sitestaffr-teal-dark);
+}
+
+@media (max-width: 782px) {
+    .sitestaffr-agency-row .sitestaffr-agency-input {
+        flex: 1 1 180px;
+    }
 }
 
 .sitestaffr-account-status {
@@ -1511,7 +1720,6 @@
     margin: 10px 0 0;
     padding: 10px 12px;
     border: 1px solid #f0b849;
-    border-left-width: 4px;
     border-radius: 6px;
     background: #fcf9e8;
 }
@@ -2792,6 +3000,25 @@
     }
 }
 
+/* Below ~540px the day name, Open box and both times no longer fit on one line, and the
+   card clips overflow, so the closing time was cut off. `display: contents` lifts the toggle
+   and times into the day row so the times can wrap to a full-width line of their own; indented
+   under the Open box there is still not room for both. */
+@media screen and (max-width: 540px) {
+    .sitestaffr-settings .sitestaffr-schedule-day {
+        flex-wrap: wrap;
+        row-gap: 8px;
+    }
+
+    .sitestaffr-settings .sitestaffr-day-controls {
+        display: contents;
+    }
+
+    .sitestaffr-settings .sitestaffr-time-inputs {
+        flex: 1 0 100%;
+    }
+}
+
 .sitestaffr-settings .sitestaffr-custom-greeting-locked {
     border: 1px solid #d7dde3;
     border-radius: 8px;
@@ -2998,6 +3225,20 @@
 .sitestaffr-settings .sitestaffr-email-events tr:first-child th {
     padding-top: 0;
 }
+
+/* SiteStaffr App → Your app link → Reset link (plugin #588, mockup 4). */
+.sitestaffr-settings .sitestaffr-email-app .rs-appicon { color: var(--sitestaffr-teal-dark); font-size: 22px; width: 22px; height: 22px; margin-top: 2px; }
+.sitestaffr-settings .rs-acts { white-space: nowrap; }
+.sitestaffr-settings .rs-acts .button { display: inline-flex; align-items: center; gap: 4px; }
+.sitestaffr-settings .rs-acts .button .dashicons { font-size: 15px; width: 15px; height: 15px; }
+.sitestaffr-settings .rs-acts .rs-reset { margin-left: 12px; color: var(--sitestaffr-teal-dark); font-weight: 600; }
+.sitestaffr-settings .rs-donerow td { padding-top: 0; }
+.sitestaffr-settings .rs-done { margin: 0; display: grid; gap: 10px; }
+.sitestaffr-settings .rs-done p { margin: 0; }
+.sitestaffr-settings .rs-done .dashicons-yes-alt { color: var(--sitestaffr-green); vertical-align: -5px; margin-right: 4px; }
+.sitestaffr-settings .rs-team { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sitestaffr-settings .rs-team[hidden], .sitestaffr-settings .rs-team .button[hidden] { display: none; }
+.sitestaffr-settings .rs-team span { color: var(--sitestaffr-text-muted); font-size: 13px; }
 
 /* The per-event address is the exception, so it stays closed until asked for. */
 .sitestaffr-settings .sitestaffr-email-event-elsewhere {

@@ -233,18 +233,24 @@ class SiteStaffr_Dashboard_Report {
 	 */
 	public static function tally_add( array &$tally, array $rows ) {
 		foreach ( $rows as $row ) {
-			$local     = ( new DateTimeImmutable( '@' . (int) $row->ts ) )->setTimezone( $tally['tz'] );
-			$is_closed = (bool) call_user_func( $tally['is_closed'], $local );
-			$tally['conversations']++;
-			if ( $is_closed ) {
-				$tally['closed']++;
-			}
-			$tally['seconds'] += max( 0, (int) $row->call_duration );
-			self::tally_insights( $tally, $row );
+			// A form sent from a page (#466) is a person who left details, not a conversation:
+			// it skips the chat, closed-hours, seconds, insights and bar numbers, and still
+			// reaches the people count below.
+			$is_form = isset( $row->service_type ) && SiteStaffr_Call_Manager::is_form( $row->service_type );
+			if ( ! $is_form ) {
+				$local     = ( new DateTimeImmutable( '@' . (int) $row->ts ) )->setTimezone( $tally['tz'] );
+				$is_closed = (bool) call_user_func( $tally['is_closed'], $local );
+				$tally['conversations']++;
+				if ( $is_closed ) {
+					$tally['closed']++;
+				}
+				$tally['seconds'] += max( 0, (int) $row->call_duration );
+				self::tally_insights( $tally, $row );
 
-			$bar = $local->format( $tally['format'] );
-			if ( isset( $tally['bars'][ $bar ] ) ) {
-				$tally['bars'][ $bar ][ $is_closed ? 'closed' : 'open' ]++;
+				$bar = $local->format( $tally['format'] );
+				if ( isset( $tally['bars'][ $bar ] ) ) {
+					$tally['bars'][ $bar ][ $is_closed ? 'closed' : 'open' ]++;
+				}
 			}
 
 			// "Left their details": a phone or an email on the conversation.

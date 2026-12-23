@@ -23,6 +23,12 @@ class SiteStaffr_Magic_Link {
 
 	const EPOCH_OPTION = 'sitestaffr_link_revocation_epoch';
 
+	/** Blog Agent review links' own epoch, set the first time the App link is reset (plugin #588). */
+	const BLOG_EPOCH_OPTION = 'sitestaffr_blog_link_epoch';
+
+	/** @var array<string,int|null> This request's epochs, by option name. */
+	private static $epochs = array();
+
 	/**
 	 * Verify a legacy, non-expiring signature over the bare call id.
 	 *
@@ -181,28 +187,88 @@ class SiteStaffr_Magic_Link {
 
 	/**
 	 * Invalidate every outstanding no-login link at once, for a forwarded or leaked
-	 * link that has not yet expired. Bumping the epoch changes the signed message.
+	 * link that has not yet expired, Blog Agent review links included (Reset in the App and
+	 * wp-admin leaves those working). Bumping the epoch changes the signed message.
 	 *
 	 * Also rotates the leads-page token: that page re-mints transcript links on every
 	 * render, so a holder of the old leads URL could otherwise keep minting. The
 	 * owner's leads URL therefore changes; support can read the new one with
 	 * `wp eval 'echo SiteStaffr_Leads::get_page_url();'`.
 	 *
-	 * @return int The new epoch.
+	 * @return int The new epoch, 0 when another reset held the lock or a step did not take
+	 *             (run it again).
 	 */
 	public static function revoke_all_links() {
-		$epoch = self::current_epoch() + 1;
-		update_option( self::EPOCH_OPTION, $epoch );
-
-		if ( class_exists( 'SiteStaffr_Leads' ) ) {
-			SiteStaffr_Leads::reset_token();
-		}
-
-		return $epoch;
+		// The same steps as Reset link in the App and wp-admin (plugin #588), under the same lock:
+		// a new leads token, the epoch up by one, every App pass gone.
+		return SiteStaffr_App_Reset::revoke_links();
 	}
 
+	/**
+	 * Records an epoch this request just wrote (SiteStaffr_App_Reset), or forgets every copy with
+	 * no arguments (a new request, in tests).
+	 *
+	 * @param string|null $name  EPOCH_OPTION or BLOG_EPOCH_OPTION.
+	 * @param int|null    $value Its new value; null for no row.
+	 */
+	public static function remember_epoch( $name = null, $value = null ) {
+		if ( null === $name ) {
+			self::$epochs = array();
+			return;
+		}
+		self::$epochs[ $name ] = null === $value ? null : absint( $value );
+	}
+
+	/**
+	 * Reads both epochs now, for the rest of the request. The App calls this before it checks a
+	 * pass, so a link it signs later in the request can never carry an epoch from after a reset that
+	 * ended that pass (plugin #723, third review finding 1).
+	 */
+	public static function load_epochs() {
+		self::read_epoch( self::EPOCH_OPTION );
+		self::read_epoch( self::BLOG_EPOCH_OPTION );
+	}
+
+	/** The epoch transcript links (and every scope but Blog Agent review links) are signed under. */
 	private static function current_epoch() {
-		return absint( get_option( self::EPOCH_OPTION, 0 ) );
+		return (int) self::read_epoch( self::EPOCH_OPTION );
+	}
+
+	/**
+	 * The epoch a scope is signed under. Emailed Blog Agent review links are not App links: once the
+	 * App link has been reset they keep their own epoch, which only the WP-CLI revoke moves (plugin
+	 * #588). Until then they follow the shared one, as they always have. The App's own review link
+	 * (`blog-review-app`) is an App link and follows the shared epoch (plugin #723).
+	 *
+	 * @param string $scope Action scope.
+	 * @return int
+	 */
+	private static function epoch_for( $scope ) {
+		if ( 'blog-review' === $scope ) {
+			$blog = self::read_epoch( self::BLOG_EPOCH_OPTION );
+			if ( null !== $blog ) {
+				return $blog;
+			}
+		}
+		return self::current_epoch();
+	}
+
+	/**
+	 * Read past the object cache, so a reset's new epoch wins on every worker at once (plugin #588),
+	 * and once per request, so one request signs and checks under one epoch.
+	 *
+	 * @param string $name Option.
+	 * @return int|null Null when there is no row.
+	 */
+	private static function read_epoch( $name ) {
+		if ( ! array_key_exists( $name, self::$epochs ) ) {
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Deliberately uncached, like the App's passes.
+			$value                 = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", $name ) );
+			$value                 = null === $value ? '' : maybe_unserialize( $value );
+			self::$epochs[ $name ] = '' === $value || null === $value ? null : absint( $value );
+		}
+		return self::$epochs[ $name ];
 	}
 
 	/**
@@ -227,7 +293,7 @@ class SiteStaffr_Magic_Link {
 	 */
 	private static function scoped_message( $scope, $id, $exp ) {
 		$message = $scope . '|' . $id . '|' . $exp;
-		$epoch   = self::current_epoch();
+		$epoch   = self::epoch_for( $scope );
 
 		return ( $epoch > 0 ) ? $message . '|' . $epoch : $message;
 	}

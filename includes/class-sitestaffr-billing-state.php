@@ -28,8 +28,17 @@ class SiteStaffr_Billing_State {
 	/** Set the first time this site is seen on a paid plan; never cleared (#532). */
 	const HAD_PAID_PLAN_OPTION = 'sitestaffr_had_paid_plan';
 
-	/** The trial_expires_at of the last trial a refresh saw running (#532). */
-	const SEEN_TRIAL_OPTION = 'sitestaffr_seen_trial_expires_at';
+	/**
+	 * When the newest account-state pull whose reply was applied started, in microseconds, as 20
+	 * zero-padded digits so the database compares it as text (#540).
+	 */
+	const PULL_APPLIED_OPTION = 'sitestaffr_billing_pull_applied';
+
+	/** What a Free site was before, as the middleware reports it (#540). */
+	const FREE_FROM = array( 'trial_expired', 'trial_active', 'canceled' );
+
+	/** The voice minutes email's sent flag: '1' once sent this depletion, '' again when minutes return. */
+	const DEPLETION_EMAIL_SENT_OPTION = 'sitestaffr_minutes_exhausted_email_sent';
 
 	/** Unix time of the voice minutes email's last failed send, so a failure retries hourly. */
 	const DEPLETION_EMAIL_TRIED_OPTION = 'sitestaffr_minutes_exhausted_email_tried';
@@ -69,6 +78,68 @@ class SiteStaffr_Billing_State {
 			return false;
 		}
 		return isset( $cache['exempt_from_usage_limits'] ) && true === $cache['exempt_from_usage_limits'];
+	}
+
+	/**
+	 * Is a past-due site still inside its payment grace, so the agent keeps answering (#387)?
+	 *
+	 * Only the service can tell: the plan's grace and its counters live there, and it sends
+	 * `in_grace`. Strict `true` only, as for `is_exempt()`. A missing flag (an older middleware)
+	 * keeps the old reading, past due is paused.
+	 *
+	 * @param array|null $cache Billing cache to read; null reads the stored one.
+	 * @return bool
+	 */
+	public static function in_grace( $cache = null ) {
+		if ( null === $cache ) {
+			$cache = self::get_cache();
+		}
+		return is_array( $cache )
+			&& isset( $cache['subscription_status'] ) && 'past_due' === $cache['subscription_status']
+			&& isset( $cache['in_grace'] ) && true === $cache['in_grace'];
+	}
+
+	/**
+	 * Is a past-due site out of grace answering by Free text (#714)?
+	 *
+	 * Once the grace is used, the service serves its text as a canceled site's (middleware #491):
+	 * the Free plan when it is on, nothing when it is off. Voice stays off. Only the service knows the
+	 * Free switch, so it sends `past_due_text_free`; strict `true` only, and a missing flag (an older
+	 * middleware) keeps the paused reading. Add-on minutes serve every channel instead.
+	 *
+	 * @param array|null $cache Billing cache to read; null reads the stored one.
+	 * @return bool
+	 */
+	public static function past_due_on_free_text( $cache = null ) {
+		if ( null === $cache ) {
+			$cache = self::get_cache();
+		}
+		return is_array( $cache )
+			&& ! self::is_exempt( $cache )
+			&& isset( $cache['subscription_status'] ) && 'past_due' === $cache['subscription_status']
+			&& ! self::in_grace( $cache )
+			&& ! ( isset( $cache['addon_seconds_remaining'] ) && (int) $cache['addon_seconds_remaining'] > 0 )
+			&& isset( $cache['past_due_text_free'] ) && true === $cache['past_due_text_free'];
+	}
+
+	/**
+	 * Is a past-due site still answering visitors in some form (#714)? Inside its grace, on its
+	 * purchased add-on minutes, or by Free text. Its card still fails, so it is not "fine" either:
+	 * the in-between state the header and the health alerts give no "paused" for.
+	 *
+	 * @param array|null $cache Billing cache to read; null reads the stored one.
+	 * @return bool
+	 */
+	public static function past_due_answering( $cache = null ) {
+		if ( null === $cache ) {
+			$cache = self::get_cache();
+		}
+		if ( ! is_array( $cache ) || self::is_exempt( $cache ) || ! isset( $cache['subscription_status'] ) || 'past_due' !== $cache['subscription_status'] ) {
+			return false;
+		}
+		return self::in_grace( $cache )
+			|| ( isset( $cache['addon_seconds_remaining'] ) && (int) $cache['addon_seconds_remaining'] > 0 )
+			|| self::past_due_on_free_text( $cache );
 	}
 
 	/**
@@ -173,6 +244,66 @@ class SiteStaffr_Billing_State {
 	}
 
 	/**
+	 * The month the voice minutes refill on, from a middleware payload (#601): entitlement_period_start
+	 * and entitlement_period_end, midnight UTC on the plan's anchor day. On a yearly plan this is the
+	 * span "left" counts down over, while the billing period is the whole year. Both or neither, as the
+	 * middleware sends them; null when absent, unreadable, or not about a month long.
+	 *
+	 * @param array $payload Middleware payload, or the cache it was written to.
+	 * @return array{entitlement_period_start:string|null,entitlement_period_end:string|null}
+	 */
+	public static function entitlement_fields( $payload ) {
+		$read  = static function ( $key ) use ( $payload ) {
+			return ( is_array( $payload ) && isset( $payload[ $key ] ) && is_string( $payload[ $key ] ) ) ? strtotime( $payload[ $key ] ) : false;
+		};
+		$start = $read( 'entitlement_period_start' );
+		$end   = $read( 'entitlement_period_end' );
+		$ok    = false !== $start && false !== $end && $end - $start >= 27 * DAY_IN_SECONDS && $end - $start <= 32 * DAY_IN_SECONDS;
+		return array(
+			'entitlement_period_start' => $ok ? gmdate( 'Y-m-d\TH:i:s\Z', $start ) : null,
+			'entitlement_period_end'   => $ok ? gmdate( 'Y-m-d\TH:i:s\Z', $end ) : null,
+		);
+	}
+
+	/**
+	 * What choosing a plan now takes off the first bill (#665, middleware #453): the trial's whole
+	 * days left, with the New York day the middleware counted them on. Both cache writers merge this.
+	 * Null when the payload has no credit, or an older middleware did not send the field; the plan
+	 * bar then says nothing about the first bill. The amounts are not kept: nothing here shows them.
+	 *
+	 * @param array $payload Middleware payload.
+	 * @return array{trial_first_bill:array{computed_on:string,days_left:int}|null}
+	 */
+	public static function trial_first_bill_fields( $payload ) {
+		$bill = ( is_array( $payload ) && isset( $payload['trial_first_bill'] ) && is_array( $payload['trial_first_bill'] ) ) ? $payload['trial_first_bill'] : null;
+		$ok   = null !== $bill
+			&& isset( $bill['computed_on'], $bill['days_left'] )
+			&& is_string( $bill['computed_on'] ) && preg_match( '/^\d{4}-\d{2}-\d{2}\z/', $bill['computed_on'] )
+			&& is_int( $bill['days_left'] ) && $bill['days_left'] >= 1 && $bill['days_left'] <= 30;
+		return array(
+			'trial_first_bill' => $ok ? array( 'computed_on' => $bill['computed_on'], 'days_left' => $bill['days_left'] ) : null,
+		);
+	}
+
+	/**
+	 * The trial days left that choosing a plan today takes off the first bill, or 0 to say nothing.
+	 * The middleware counts them in New York days (middleware #459), so a copy counted on another
+	 * New York day is stale (#665). Comparing with the UTC day hid the line every evening (#674).
+	 * Not wp_date(): a calendar or digit filter on it would turn the day into one that never matches.
+	 *
+	 * @param array|mixed $cache  The billing cache.
+	 * @param int         $now_ts Now.
+	 * @return int
+	 */
+	public static function trial_credit_days( $cache, $now_ts ) {
+		$bill = ( is_array( $cache ) && isset( $cache['trial_first_bill'] ) && is_array( $cache['trial_first_bill'] ) ) ? $cache['trial_first_bill'] : null;
+		if ( null === $bill || ! isset( $bill['computed_on'], $bill['days_left'] ) || ( new DateTimeImmutable( '@' . (int) $now_ts ) )->setTimezone( new DateTimeZone( 'America/New_York' ) )->format( 'Y-m-d' ) !== $bill['computed_on'] ) {
+			return 0;
+		}
+		return max( 0, (int) $bill['days_left'] );
+	}
+
+	/**
 	 * The Free plan fields of a middleware payload, sanitized. Both cache writers merge this,
 	 * because the cache is a whitelist and drops anything not listed.
 	 *
@@ -192,6 +323,10 @@ class SiteStaffr_Billing_State {
 		if ( isset( $payload['free_period_resets_at'] ) && is_string( $payload['free_period_resets_at'] ) && false !== strtotime( $payload['free_period_resets_at'] ) ) {
 			$out['free_period_resets_at'] = sanitize_text_field( $payload['free_period_resets_at'] );
 		}
+		// A trial that ran out, or a subscription that ended. Only the middleware knows which.
+		if ( isset( $payload['free_from'] ) && in_array( $payload['free_from'], self::FREE_FROM, true ) ) {
+			$out['free_from'] = $payload['free_from'];
+		}
 		return $out;
 	}
 
@@ -201,11 +336,9 @@ class SiteStaffr_Billing_State {
 	 * independent gates: `checkEntitlement()` applies the seconds pool to the voice channel only
 	 * and keeps text entitled on a zero balance (`non_voice_channel`).
 	 *
-	 * Mirrors `checkEntitlement()` for the text channel, as far as the cache can tell. One known
-	 * gap, deliberately conservative: `past_due` is entitled inside a plan-specific grace window
-	 * the cache does not carry, so it reads inactive here.
+	 * Mirrors `checkEntitlement()` for the text channel, as far as the cache can tell.
 	 *
-	 * @return bool True if plan is inactive (trial expired, canceled with no add-on minutes, unpaid, past due).
+	 * @return bool True if plan is inactive (trial expired, canceled with no add-on minutes, unpaid, past due beyond grace and not on Free text).
 	 */
 	public static function is_subscription_inactive() {
 		$cache = self::get_cache();
@@ -217,9 +350,18 @@ class SiteStaffr_Billing_State {
 
 		$status = isset( $cache['subscription_status'] ) ? $cache['subscription_status'] : '';
 
-		// A canceled plan that still holds purchased add-on minutes is entitled on every
-		// channel ("addon_minutes" in checkEntitlement()). Without any, it is inactive.
-		if ( 'canceled' === $status && isset( $cache['addon_seconds_remaining'] ) && (int) $cache['addon_seconds_remaining'] > 0 ) {
+		// A failed payment keeps the agent answering while the service's grace lasts (#387).
+		if ( self::in_grace( $cache ) ) {
+			return false;
+		}
+
+		// A canceled plan, or a past-due one out of grace, that still holds purchased add-on minutes
+		// is entitled on every channel ("addon_minutes" in checkEntitlement()). Without any, it is inactive.
+		if ( in_array( $status, array( 'canceled', 'past_due' ), true ) && isset( $cache['addon_seconds_remaining'] ) && (int) $cache['addon_seconds_remaining'] > 0 ) {
+			return false;
+		}
+
+		if ( self::past_due_on_free_text( $cache ) ) {
 			return false;
 		}
 
@@ -236,6 +378,31 @@ class SiteStaffr_Billing_State {
 		}
 
 		return false;
+	}
+
+	/** Set for a minute after a past-due site re-read its state following voice use (#714). */
+	const GRACE_REFRESH_TRANSIENT = 'sitestaffr_grace_refresh';
+
+	/**
+	 * Re-read a past-due site's state after a voice call or a voice refusal (#714).
+	 *
+	 * The service never pushes after a call, so a call that spent the last grace left `in_grace`
+	 * true, and the widget offering voice the service refuses, until the cache aged out. At most once
+	 * a minute: the callers run on visitors' requests.
+	 *
+	 * @return bool True when it asked the service.
+	 */
+	public static function refresh_after_grace_use() {
+		$cache = self::get_cache();
+		if ( ! isset( $cache['subscription_status'] ) || 'past_due' !== $cache['subscription_status'] ) {
+			return false;
+		}
+		if ( false !== get_transient( self::GRACE_REFRESH_TRANSIENT ) ) {
+			return false;
+		}
+		set_transient( self::GRACE_REFRESH_TRANSIENT, 1, MINUTE_IN_SECONDS );
+		self::maybe_refresh_cache( true );
+		return true;
 	}
 
 	/**
@@ -267,6 +434,7 @@ class SiteStaffr_Billing_State {
 		$installation_id = get_option( 'sitestaffr_installation_id', '' );
 		$site_url        = sitestaffr_canonical_site_url();
 		$api_secret      = self::get_api_secret();
+		$started         = sprintf( '%020d', (int) floor( microtime( true ) * 1000000 ) );
 
 		if ( empty( $api_secret ) || ( empty( $account_id ) && empty( $installation_id ) ) ) {
 			// Not connected: nothing can reach SiteStaffr, which is what the Dashboard says too.
@@ -279,6 +447,15 @@ class SiteStaffr_Billing_State {
 			'installation_id' => sanitize_text_field( $installation_id ),
 			'site_url'        => esc_url_raw( $site_url ),
 		);
+		// The server sends the trial emails itself when the site misses their window, and only we
+		// know whether the owner switched them off (#833).
+		if ( class_exists( 'SiteStaffr_Email_Recipients' ) && method_exists( 'SiteStaffr_Email_Recipients', 'trial_emails_report' ) ) {
+			$payload['trial_emails'] = SiteStaffr_Email_Recipients::trial_emails_report();
+		}
+		// One word, never an address, so support can see lead emails that reach nobody (#837).
+		if ( class_exists( 'SiteStaffr_Email_Recipients' ) && method_exists( 'SiteStaffr_Email_Recipients', 'lead_emails_report' ) ) {
+			$payload['lead_emails'] = SiteStaffr_Email_Recipients::lead_emails_report();
+		}
 		$payload_json  = wp_json_encode( $payload );
 		$timestamp     = (string) time();
 		$payload_to_sign = $timestamp . '.' . $payload_json;
@@ -331,8 +508,19 @@ class SiteStaffr_Billing_State {
 			}
 		}
 
-		self::update_cache_from_payload( $payload, 'middleware_pull' );
 		self::record_reachable( true );
+		// A pull that started earlier but answered later carries an older balance. Applied, it
+		// read "minutes available" after a newer pull had sent the voice minutes email, cleared
+		// that email's flag, and the next refresh sent it again (#540).
+		if ( ! self::claim_pull_order( $started ) ) {
+			return true;
+		}
+		self::update_cache_from_payload( $payload, 'middleware_pull' );
+		// A newer pull that claimed between this one's claim and its write has already acted on its
+		// fresher balance; this one's must not clear the email's flag behind it (#540 review).
+		if ( self::option_in_db( self::PULL_APPLIED_OPTION ) !== $started ) {
+			return true;
+		}
 		self::maybe_send_depletion_email();
 
 		/**
@@ -343,6 +531,83 @@ class SiteStaffr_Billing_State {
 		do_action( 'sitestaffr_billing_cache_refreshed' );
 
 		return true;
+	}
+
+	/**
+	 * Record $started as the newest applied pull, atomically: false when a pull that started later,
+	 * within the last minute, has already been applied. A pull waits 8 seconds at most, so only a
+	 * mark more than a minute ahead is not a pull at all but a clock that moved back; it is replaced,
+	 * or no reply would be applied until the clock caught up.
+	 *
+	 * The row is created only when absent, and any changed row wins: on an options table that has
+	 * lost its unique key, creating it on every pull would add a row each time, and requiring
+	 * exactly one changed row would then refuse every reply for good (#540 review).
+	 */
+	private static function claim_pull_order( $started ) {
+		global $wpdb;
+		$changed = self::move_pull_mark( $started );
+		if ( 0 === $changed && null === $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::PULL_APPLIED_OPTION ) ) ) {
+			self::create_option_row( self::PULL_APPLIED_OPTION );
+			$changed = self::move_pull_mark( $started );
+		}
+		return $changed >= 1;
+	}
+
+	/** The pull-order compare-and-set: rows changed. */
+	private static function move_pull_mark( $started ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- an atomic compare-and-set; the options API has none. Never read through the option cache.
+		return (int) $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND ( option_value < %s OR option_value > %s )",
+				$started,
+				self::PULL_APPLIED_OPTION,
+				$started,
+				sprintf( '%020d', (int) $started + 60000000 )
+			)
+		);
+	}
+
+	/**
+	 * Create an option's row as '' unless it exists, for a compare-and-set to find.
+	 *
+	 * ⚠️ Not add_option(): when this request's cache says the option is missing it skips its check,
+	 * and its INSERT ... ON DUPLICATE KEY UPDATE resets a row another request just claimed, so both
+	 * would send (#537). INSERT IGNORE never overwrites.
+	 */
+	public static function create_option_row( $name ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- creates the row only if absent; the options API cannot.
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '', 'no')",
+				$name
+			)
+		);
+	}
+
+	/**
+	 * Move an option's value from $from to $to, atomically: true only for the one request that
+	 * changed it. For once-only owner emails (#533): the claim is taken before the send and given
+	 * back (the reverse call) if the send fails. See claim_depletion_email() for why not get then
+	 * update. '' as $from creates the row first.
+	 */
+	public static function claim_option_value( $name, $from, $to ) {
+		global $wpdb;
+		if ( '' === (string) $from ) {
+			self::create_option_row( $name );
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- an atomic compare-and-set; the options API has none. The cache is cleared below.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
+				(string) $to,
+				(string) $name,
+				(string) $from
+			)
+		);
+		wp_cache_delete( $name, 'options' );
+		return 1 === (int) $changed;
 	}
 
 	/**
@@ -398,28 +663,31 @@ class SiteStaffr_Billing_State {
 			'trial_started_at'                => isset( $payload['trial_started_at'] ) ? sanitize_text_field( $payload['trial_started_at'] ) : null,
 			'trial_expires_at'                => isset( $payload['trial_expires_at'] ) ? sanitize_text_field( $payload['trial_expires_at'] ) : null,
 			'scheduled_downgrade_plan'        => isset( $payload['scheduled_downgrade_plan'] ) ? sanitize_key( $payload['scheduled_downgrade_plan'] ) : null,
+			// Canceled but running to the period end (#551). Strict true: a missing field reads as not canceling.
+			'cancel_at_period_end'            => isset( $payload['cancel_at_period_end'] ) && true === $payload['cancel_at_period_end'],
+			// Whether the server will move an ended trial to Free. Null when an older middleware did not say, and the heads-up then keeps its old wording.
+			'trial_ends_to_free'              => isset( $payload['trial_ends_to_free'] ) && is_bool( $payload['trial_ends_to_free'] ) ? $payload['trial_ends_to_free'] : null,
 			// This cache is an explicit whitelist, so a field the middleware sends is DROPPED
 			// unless it is listed here. Without this flag the agent-health check reports a false
 			// outage for exempt sites. Strict `true` matches the middleware contract: a missing or
 			// non-boolean value means NOT exempt, because failing open would silence real alerts.
 			'exempt_from_usage_limits'        => ( isset( $payload['exempt_from_usage_limits'] ) && true === $payload['exempt_from_usage_limits'] ),
-			'last_synced_at'                  => gmdate( 'c' ),
+			// Past due but still answering (#387). Strict true, as for the exemption.
+			'in_grace'                        => isset( $payload['in_grace'] ) && true === $payload['in_grace'],
+			// Out of grace, text falls back to Free (#714). Strict true: missing keeps the contact form.
+			'past_due_text_free'              => isset( $payload['past_due_text_free'] ) && true === $payload['past_due_text_free'],
+			'last_synced_at'                 => gmdate( 'c' ),
 			'cache_ttl'                       => self::DEFAULT_TTL,
 			'source'                          => sanitize_text_field( $source ),
 		);
 
-		$cache = array_merge( $cache, self::subscription_amount_fields( $payload ), self::free_fields_from_payload( $payload ) );
+		$cache = array_merge( $cache, self::subscription_amount_fields( $payload ), self::entitlement_fields( $payload ), self::free_fields_from_payload( $payload ), self::trial_first_bill_fields( $payload ) );
 
 		update_option( self::CACHE_OPTION, $cache, false );
 		self::maybe_record_cycle_snapshot( $cache );
 
 		if ( self::is_paid_state( $cache['subscription_status'], $cache['plan_name'] ) && ! get_option( self::HAD_PAID_PLAN_OPTION ) ) {
 			update_option( self::HAD_PAID_PLAN_OPTION, 1, false );
-		}
-		// The trial this site was seen running, so the trial-to-Free note goes only to a trial that
-		// really ran here (see seen_trial_end()).
-		if ( 'trial_active' === $cache['subscription_status'] && ! empty( $cache['trial_expires_at'] ) && get_option( self::SEEN_TRIAL_OPTION, '' ) !== $cache['trial_expires_at'] ) {
-			update_option( self::SEEN_TRIAL_OPTION, (string) $cache['trial_expires_at'], false );
 		}
 	}
 
@@ -439,18 +707,6 @@ class SiteStaffr_Billing_State {
 	 */
 	public static function had_paid_plan() {
 		return (bool) get_option( self::HAD_PAID_PLAN_OPTION );
-	}
-
-	/**
-	 * The end (trial_expires_at) of the last trial a refresh saw running, or ''.
-	 *
-	 * The trial-to-Free note requires the Free site's trial end to equal this. A site that paid
-	 * and canceled before this version never shows a running trial with its healed dates (it was
-	 * active, then Free), and an admin Reset re-registers as trial_expired, so neither qualifies.
-	 * Neither does a trial that ended before this version: it gets no note, as it got none before.
-	 */
-	public static function seen_trial_end() {
-		return (string) get_option( self::SEEN_TRIAL_OPTION, '' );
 	}
 
 	/**
@@ -488,8 +744,8 @@ class SiteStaffr_Billing_State {
 	 * clears when minutes become available again.
 	 *
 	 * SiteStaffr sends it in the business's brand (owner emails round 1, #532), under the
-	 * "Agent stopped answering" switch. The flag is set only once the email is accepted, so a
-	 * switched-off or failed send tries again on the next refresh.
+	 * "Agent stopped answering" switch. The flag is claimed before the send and given back if the
+	 * send fails, so a switched-off or failed send tries again on a later refresh (#537).
 	 */
 	private static function maybe_send_depletion_email() {
 		// Free has no voice minutes to deplete; the zero balance is how voice is turned off.
@@ -503,16 +759,17 @@ class SiteStaffr_Billing_State {
 		}
 
 		// A comped site's counter can read zero while voice keeps working.
-		$is_depleted = self::voice_exhausted( $balance, self::get_cache() );
-		$email_sent  = (bool) get_option( 'sitestaffr_minutes_exhausted_email_sent', false );
-
-		// Minutes replenished — clear the flag so it can fire again next cycle.
-		if ( ! $is_depleted && $email_sent ) {
-			delete_option( 'sitestaffr_minutes_exhausted_email_sent' );
+		if ( ! self::voice_exhausted( $balance, self::get_cache() ) ) {
+			// Minutes back: clear the flag so it can fire again next cycle. In the database, not by a
+			// cached read: a stale "not sent" would skip the clear and silence next cycle's email.
+			// The row stays, so the next cycle's claim never has to create it.
+			self::claim_depletion_email( '1', '' );
 			return;
 		}
 
-		if ( ! $is_depleted || $email_sent ) {
+		// A quick way out; the claim below is what decides. From the database: a cached "sent"
+		// left over from before a refill would skip this cycle's email.
+		if ( '1' === self::option_in_db( self::DEPLETION_EMAIL_SENT_OPTION ) ) {
 			return;
 		}
 
@@ -522,18 +779,88 @@ class SiteStaffr_Billing_State {
 
 		// A failed send retries hourly, not on every refresh: each attempt spends the site's
 		// shared email allowance at the middleware.
-		$tried = (int) get_option( self::DEPLETION_EMAIL_TRIED_OPTION, 0 );
-		if ( $tried > 0 && time() - $tried < 3600 ) {
+		if ( self::depletion_email_waiting( (int) get_option( self::DEPLETION_EMAIL_TRIED_OPTION, 0 ) ) ) {
+			return;
+		}
+
+		// Claim before sending: two page loads refreshing at once both read "not sent" above.
+		if ( ! self::claim_depletion_email( '', '1' ) ) {
+			return;
+		}
+		// Checked again under the claim, from the database: a page load that failed and gave the
+		// claim back after this one's first check has started the hour, and this request's own
+		// option cache may still remember the retry time as missing.
+		if ( self::depletion_email_waiting( (int) self::option_in_db( self::DEPLETION_EMAIL_TRIED_OPTION ) ) ) {
+			self::claim_depletion_email( '1', '' );
 			return;
 		}
 
 		$notifier = new SiteStaffr_Email_Notifications();
 		if ( $notifier->send_usage_alert( 'voice_minutes', self::depletion_email_data( self::get_cache() ) ) ) {
-			update_option( 'sitestaffr_minutes_exhausted_email_sent', true, false );
 			delete_option( self::DEPLETION_EMAIL_TRIED_OPTION );
-		} elseif ( $notifier->get_last_mail_error() ) {
-			update_option( self::DEPLETION_EMAIL_TRIED_OPTION, time(), false );
+			return;
 		}
+		// The hour starts before the claim is given back, so whoever claims it next sees it.
+		if ( $notifier->get_last_mail_error() ) {
+			self::start_retry_hour( self::DEPLETION_EMAIL_TRIED_OPTION );
+		}
+		self::claim_depletion_email( '1', '' );
+	}
+
+	/** Whether a failed voice minutes email (tried at $tried, a Unix time) is still inside its hour. */
+	private static function depletion_email_waiting( $tried ) {
+		return $tried > 0 && time() - $tried < 3600;
+	}
+
+	/** An option read past every cache; '' when there is no row. */
+	public static function option_in_db( $name ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- must not come from this request's option cache; see the callers.
+		return (string) $wpdb->get_var(
+			$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name )
+		);
+	}
+
+	/**
+	 * Record a failed send in $name, so the next try waits an hour. Written straight to the table:
+	 * update_option() trusts a cached value, and when the cache holds an old time for a row that
+	 * is gone it writes nothing, and every refresh would try again.
+	 */
+	public static function start_retry_hour( $name ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- an upsert that does not depend on the option cache. The cache is cleared below.
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)",
+				$name,
+				(string) time()
+			)
+		);
+		wp_cache_delete( $name, 'options' );
+	}
+
+	/**
+	 * Move the voice minutes email's sent flag from $from to $to, atomically: true only for the one
+	 * request that changed it. '' is not sent, '1' is sent (as update_option( true ) stored it).
+	 * See SiteStaffr_Free_Plan::claim_denied_email_period() for why not get then update.
+	 */
+	private static function claim_depletion_email( $from, $to ) {
+		global $wpdb;
+		// A claim needs the row to exist for the UPDATE to find it.
+		if ( '' === $from ) {
+			self::create_option_row( self::DEPLETION_EMAIL_SENT_OPTION );
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- an atomic compare-and-set; the options API has none. The cache is cleared below.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
+				(string) $to,
+				self::DEPLETION_EMAIL_SENT_OPTION,
+				(string) $from
+			)
+		);
+		wp_cache_delete( self::DEPLETION_EMAIL_SENT_OPTION, 'options' );
+		return 1 === (int) $changed;
 	}
 
 	/**
@@ -548,6 +875,8 @@ class SiteStaffr_Billing_State {
 		$data     = array(
 			'plan_name'   => '',
 			'billing_url' => admin_url( 'admin.php?page=sitestaffr-usage' ),
+			// A trial's minutes never reset. Said outright, so the middleware need not infer it (#540).
+			'on_trial'    => 'trial' === $plan_key || ( isset( $cache['subscription_status'] ) && 'trial_active' === $cache['subscription_status'] ),
 		);
 
 		if ( class_exists( 'SiteStaffr_Usage_Keep_Voice' ) && class_exists( 'SiteStaffr_Usage_Manager' ) ) {

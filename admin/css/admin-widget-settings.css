@@ -96,10 +96,6 @@
 	gap: 8px;
 }
 
-.sitestaffr-ws-section-header h3 .dashicons {
-	color: #00838f;
-}
-
 /* Auto-display toggle row */
 .sitestaffr-ws-auto-display-row {
 	display: flex;
@@ -313,6 +309,46 @@
 .sitestaffr-ws-radius-group.is-locked .sitestaffr-ws-radius-input[data-radius-role="linked"] {
 	background-color: #f6f7f7;
 	color: #8c8f94;
+}
+
+/* The chat style sets the launcher's corners: say so, and quiet the fields that do nothing (#697). */
+.sitestaffr-ws-launcher-note {
+	margin: 0 0 10px;
+}
+
+.sitestaffr-ws-launcher-note[hidden] {
+	display: none;
+}
+
+.sitestaffr-preview-pill {
+	text-align: left;
+}
+
+.sitestaffr-preview-pill b {
+	display: block;
+	font-size: 15px;
+	font-weight: 800;
+	line-height: 1.2;
+}
+
+.sitestaffr-preview-pill small {
+	display: block;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.sitestaffr-preview-pill small[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-radius-lock-toggle.is-disabled {
+	cursor: not-allowed;
+	opacity: 0.5;
+}
+
+.sitestaffr-ws-radius-group.is-launcher-set {
+	opacity: 0.6;
 }
 
 /* Compact field variant (inside field-rows) */
@@ -691,13 +727,6 @@
 	white-space: nowrap;
 }
 
-.sitestaffr-ws-gtm-intro {
-	margin: 0 0 18px;
-	color: #50575e;
-	font-size: 13.5px;
-	line-height: 1.6;
-}
-
 /* Event reference table */
 .sitestaffr-ws-gtm-table {
 	width: 100%;
@@ -894,7 +923,7 @@
 	justify-content: center;
 	width: 26px;
 	height: 26px;
-	background: #1FB6CC;
+	background: var(--sitestaffr-teal-dark);
 	border-radius: 50%;
 	color: #fff;
 	font-size: 13px;
@@ -1042,7 +1071,6 @@
 	padding: 12px 16px;
 	background: #fff;
 	border: 1px solid #e0ddd6;
-	border-left: 3px solid #1FB6CC;
 	border-radius: 6px;
 }
 
@@ -1578,11 +1606,6 @@
 	height: 16px;
 }
 
-.sitestaffr-ws-button-list-hint {
-	margin: 0;
-	padding: 10px 16px 0;
-}
-
 .sitestaffr-ws-button-list {
 	padding: 12px 16px 0;
 }
@@ -2009,6 +2032,74 @@
 	font-style: italic;
 }
 
+/* One form, two languages (#701, mockup 4): the switch row above the questions, and a question
+ * row that shows the second-language words over the main ones. */
+.sitestaffr-form-langrow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8px 16px;
+	margin-top: 14px;
+	padding: 12px 14px;
+	border-radius: var(--sitestaffr-radius-md, 6px);
+	background: var(--sitestaffr-teal-light, #E0F7FA);
+}
+
+.sitestaffr-form-langrow__label {
+	padding-top: 7px;
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.sitestaffr-form-langrow .description {
+	margin: 6px 0 0;
+	font-size: 12px;
+	color: var(--sitestaffr-teal-ink, #004D40);
+}
+
+.sitestaffr-form-langrow .sitestaffr-ws-seg small {
+	font-size: 11px;
+	opacity: 0.9;
+}
+
+.sitestaffr-form-question__ask--lang {
+	display: grid;
+	grid-template-columns: minmax(140px, 300px) minmax(0, 1fr);
+	align-items: center;
+	gap: 12px;
+}
+
+.sitestaffr-form-question__ask--lang .sitestaffr-form-question__names {
+	display: block;
+	min-width: 0;
+}
+
+.sitestaffr-form-question__ask--lang strong {
+	display: block;
+	margin-right: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.sitestaffr-form-question__ask--lang strong.is-derived {
+	color: var(--sitestaffr-text-muted, #646970);
+	font-weight: 600;
+}
+
+.sitestaffr-form-question__was {
+	display: block;
+	margin-top: 3px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 12px;
+	color: var(--sitestaffr-text-muted, #646970);
+}
+
+.sitestaffr-form-question__ask--lang em {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 /* The opening-line preview reads as a consequence of the list above it, so it hangs directly
  * under the questions rather than floating as another paragraph in the stack. */
 .sitestaffr-form-greeting-preview:empty {
@@ -2017,8 +2108,9 @@
 
 .sitestaffr-form-greeting-preview {
 	margin: 10px 2px 0;
-	padding-left: 10px;
-	border-left: 2px solid var(--sitestaffr-border, #E8E2D8);
+	padding: 8px 10px;
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	border-radius: 6px;
 }
 
 /* Optional-by-default sections start closed and read as optional. */
@@ -2349,7 +2441,7 @@
 
 .sitestaffr-ws-chat-preset-swatch--refined { border-radius: 0; background: #fbf9f7; }
 .sitestaffr-ws-chat-preset-swatch--refined i:first-child { background: transparent; border-bottom: 1px solid var(--ws-preset-brand, #1FB6CC); }
-.sitestaffr-ws-chat-preset-swatch--refined i:nth-child(2) { background: transparent; border-left: 2px solid var(--ws-preset-brand, #1FB6CC); }
+.sitestaffr-ws-chat-preset-swatch--refined i:nth-child(2) { width: 18%; background: transparent; border-top: 2px solid var(--ws-preset-brand, #1FB6CC); }
 .sitestaffr-ws-chat-preset-swatch--refined i:last-child { background: #fff; border: 1px solid #d7dbe0; }
 
 .sitestaffr-ws-chat-preset-swatch--wash { border-radius: 8px; background: color-mix(in srgb, var(--ws-preset-brand, #1FB6CC) 16%, #fff); }
@@ -2421,7 +2513,8 @@
 	color: #646970;
 }
 
-@media (max-width: 1280px) {
+/* Side by side down to a 1280px laptop, so the preview stays beside the looks there (#578). */
+@media (max-width: 1199px) {
 	.sitestaffr-ws-section[data-section="chat"] .sitestaffr-ws-two-col {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -2442,195 +2535,2116 @@
 	}
 }
 
-/* Chat panel looks and controls (#395). Plain grid; Phase 7 adds tags, Reset and the live preview. */
+/* Chat Window (#395, rebuilt for #584 from the 2026-10-26 round: mockup 3 with Fine-tune drawn like
+   mockup 4, and mockup 2's Publish bar). The looks, their live preview and Fine-tune share one grid;
+   the panel's wrapper takes no box of its own, so its three parts are the grid's items. */
+.sitestaffr-ws-cw {
+	align-items: start;
+	display: grid;
+	gap: 20px 32px;
+	grid-template-areas: "pick" "preview" "fold" "legacy";
+	grid-template-columns: minmax(0, 1fr);
+}
+
 .sitestaffr-ws-panel {
-	margin-bottom: 20px;
+	display: contents;
 }
 
-.sitestaffr-ws-panel-looks {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin: 8px 0;
-}
-
-.sitestaffr-ws-panel-look.is-active {
-	background: #1d2327;
-	border-color: #1d2327;
-	color: #fff;
-}
-
-.sitestaffr-ws-panel [hidden] {
+.sitestaffr-ws-panel [hidden],
+.sitestaffr-ws-publish [hidden] {
 	display: none !important;
 }
 
-.sitestaffr-ws-legacy-chat {
-	margin-top: 16px;
+.sitestaffr-ws-panel-pick { grid-area: pick; min-width: 0; }
+.sitestaffr-ws-panel-preview { grid-area: preview; min-width: 0; }
+.sitestaffr-ws-panel-fold { grid-area: fold; min-width: 0; }
+.sitestaffr-ws-cw > .sitestaffr-ws-legacy-chat { grid-area: legacy; margin-top: 0; min-width: 0; }
+
+/* From a 1280px laptop up the preview is pinned on the right, beside the looks and Fine-tune (#578).
+   The last row takes the preview's extra height, so the left column never spreads apart. */
+@media (min-width: 1200px) {
+	.sitestaffr-ws-cw {
+		grid-template-areas: "pick preview" "fold preview" "legacy preview" ". preview";
+		grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+		grid-template-rows: auto auto auto 1fr;
+	}
+
+	.sitestaffr-ws-panel-preview {
+		align-self: start;
+		position: sticky;
+		top: 46px;
+	}
 }
 
-.sitestaffr-ws-legacy-chat > summary {
-	cursor: pointer;
+.sitestaffr-ws-panel-h {
+	color: var(--sitestaffr-text-muted);
+	font-size: 12px;
 	font-weight: 600;
-	margin-bottom: 12px;
+	letter-spacing: 0.06em;
+	margin: 0 0 8px;
+	text-transform: uppercase;
 }
 
-/* Owner screen 2 (#395, Phase 7): "yours" tags, per-control Reset, the Reset-to-look banner, the undo toast. */
-/* Each control reads label row (name, yours tag, Reset) over its input, as in the gallery's Screen 2. */
-.sitestaffr-ws-panel .sitestaffr-ws-field-row {
+/* The looks: one card each, the picture over the name and a line. The whole card is the button. */
+/* Eight looks in two rows of four (#626, round 1 mockup 7); two columns on a phone. */
+.sitestaffr-ws-panel-cards {
 	display: grid;
-	gap: 14px 24px;
-	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: 12px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.sitestaffr-ws-panel [data-panel-field] {
-	align-items: stretch;
+@media (min-width: 600px) {
+	.sitestaffr-ws-panel-cards {
+		gap: 10px;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+
+/* On computers (#626): the choice, and a line under it saying what Side panel does. */
+.sitestaffr-ws-panel-place {
+	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 6px;
+	min-width: 0;
 }
 
-.sitestaffr-ws-panel [data-panel-field] > label {
-	width: auto;
+.sitestaffr-ws-panel-place-note {
+	margin: 0;
+	font-size: 13px;
+	color: var(--sitestaffr-text-muted);
 }
 
-.sitestaffr-ws-panel [data-panel-field] select {
+.sitestaffr-ws-panel-card {
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px;
+	position: relative;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sitestaffr-ws-panel-card:hover {
+	border-color: var(--sitestaffr-teal-soft);
+}
+
+.sitestaffr-ws-panel-card.is-active {
+	border-color: var(--sitestaffr-teal-dark);
+	box-shadow: 0 0 0 1px var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-panel-thumb {
+	aspect-ratio: 400 / 560;
+	background: var(--sitestaffr-bg-alt);
+	border-radius: var(--sitestaffr-radius-md);
+	display: block;
+	overflow: hidden;
+	position: relative;
+}
+
+.sitestaffr-ws-panel-thumb iframe {
+	border: 0;
+	display: block;
+	left: 0;
+	pointer-events: none;
+	position: absolute;
+	top: 0;
+	transform-origin: 0 0;
+}
+
+.sitestaffr-ws-panel-look {
+	background: none;
+	border: 0;
+	color: var(--sitestaffr-text);
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	font: inherit;
+	gap: 2px;
+	padding: 0 2px 2px;
+	text-align: left;
+}
+
+/* The button covers the card, picture included. */
+.sitestaffr-ws-panel-look::after {
+	border-radius: var(--sitestaffr-radius);
+	content: "";
+	inset: 0;
+	position: absolute;
+}
+
+.sitestaffr-ws-panel-look:focus {
+	box-shadow: none;
+	outline: none;
+}
+
+.sitestaffr-ws-panel-look:focus-visible::after {
+	box-shadow: 0 0 0 2px var(--sitestaffr-surface), 0 0 0 4px var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-panel-look b {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.sitestaffr-ws-panel-look small {
+	color: var(--sitestaffr-text-muted);
+	font-size: 12.5px;
+	line-height: 1.35;
+}
+
+.sitestaffr-ws-panel-live {
+	background: var(--sitestaffr-teal-light);
+	border-radius: var(--sitestaffr-radius-pill);
+	color: var(--sitestaffr-teal-ink);
+	box-shadow: 0 0 0 2px var(--sitestaffr-surface);
+	font-size: 11.5px;
+	font-weight: 600;
+	padding: 1px 8px;
+	position: absolute;
+	right: 12px;
+	/* On the card's top edge, clear of the picture, as mockup 2 drew it. */
+	top: -9px;
+	z-index: 1;
+}
+
+/* The row under the looks: color, logo and font, and Edit opens them in a window (#598, mockup 1). */
+.sitestaffr-ws-panel-brand {
+	align-items: center;
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	display: flex;
+	gap: 10px 12px;
+	margin: 14px 0 0;
+	padding: 10px 12px;
+}
+
+.sitestaffr-ws-panel-brand-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	line-height: 1.3;
+	min-width: 0;
+}
+
+.sitestaffr-ws-panel-brand-text b {
+	color: var(--sitestaffr-text);
+	font-weight: 600;
+}
+
+.sitestaffr-ws-panel-brand-text small {
+	color: var(--sitestaffr-text-muted);
+	font-size: 12.5px;
+}
+
+.sitestaffr-ws-panel-brand .button {
+	flex: none;
+}
+
+.sitestaffr-ws-panel-swatch {
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+	flex: none;
+	height: 22px;
+	width: 22px;
+}
+
+.sitestaffr-ws-panel-site-logo {
+	flex: none;
+	height: 22px;
+	object-fit: contain;
+	width: 22px;
+}
+
+/* Fine-tune: closed, its count on the right. */
+.sitestaffr-ws-panel-fold {
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+}
+
+.sitestaffr-ws-panel-fold > summary {
+	align-items: center;
+	cursor: pointer;
+	display: flex;
+	gap: 10px;
+	list-style: none;
+	padding: 12px 14px;
+}
+
+.sitestaffr-ws-panel-fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+.sitestaffr-ws-panel-fold > summary::before {
+	border-right: 2px solid currentColor;
+	border-top: 2px solid currentColor;
+	content: "";
+	height: 6px;
+	transform: rotate(45deg);
+	transition: transform 0.15s ease;
+	width: 6px;
+}
+
+.sitestaffr-ws-panel-fold[open] > summary::before {
+	transform: rotate(135deg);
+}
+
+.sitestaffr-ws-panel-fold-title {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.sitestaffr-ws-panel-fold-count {
+	color: var(--sitestaffr-text-muted);
+	font-size: 13px;
+	margin-left: auto;
+	text-align: right;
+}
+
+/* The one way back, beside the count (#598, mockup 2). */
+.sitestaffr-ws-panel-back.button-link {
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: underline;
+}
+
+.sitestaffr-ws-panel-fold-body {
+	border-top: 1px solid var(--sitestaffr-border-soft);
+	padding: 4px 14px 14px;
+}
+
+/* Round 3 (#609): click a part of the preview or its name (mockup 3); the settings that open are
+   sorted by where they show, in four groups that move the preview there (mockup 2). */
+.sitestaffr-ws-panel-hint {
+	align-items: center;
+	color: var(--sitestaffr-text-soft);
+	display: flex;
+	font-size: 13.5px;
+	gap: 8px;
+	margin: 12px 0 8px;
+}
+
+.sitestaffr-ws-panel-hint svg,
+.sitestaffr-ws-panel-lock svg {
+	fill: none;
+	flex: none;
+	height: 18px;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2;
+	width: 18px;
+}
+
+.sitestaffr-ws-panel-hint svg {
+	color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-panel-parts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.sitestaffr-ws-panel-part {
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-gray-border);
+	border-radius: var(--sitestaffr-radius-pill);
+	color: var(--sitestaffr-text-soft);
+	cursor: pointer;
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.2;
+	padding: 6px 11px;
+}
+
+.sitestaffr-ws-panel-part:hover {
+	border-color: var(--sitestaffr-teal-dark);
+	color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-ws-panel-part.is-active {
+	background: var(--sitestaffr-teal-dark);
+	border-color: var(--sitestaffr-teal-dark);
+	color: var(--sitestaffr-surface);
+}
+
+.sitestaffr-ws-panel-part:focus-visible,
+.sitestaffr-ws-panel-tab:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 2px;
+}
+
+.sitestaffr-ws-panel-tabs {
+	display: grid;
+	gap: 8px;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	margin: 16px 0 4px;
+}
+
+.sitestaffr-ws-panel-tab {
+	align-items: center;
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-gray-border);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-text-soft);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	font-size: 13.5px;
+	font-weight: 600;
+	gap: 8px;
+	line-height: 1.2;
+	min-width: 0;
+	padding: 9px 10px;
+	position: relative;
+	text-align: left;
+}
+
+.sitestaffr-ws-panel-tab.is-active {
+	background: var(--sitestaffr-teal-light);
+	border-color: var(--sitestaffr-teal-dark);
+	box-shadow: 0 0 0 1px var(--sitestaffr-teal-dark);
+	color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-ws-panel-tab-name {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* How many of the look's settings the owner changed in that group. */
+.sitestaffr-ws-panel-tab-count {
+	background: var(--sitestaffr-warn-bg);
+	border-radius: var(--sitestaffr-radius-pill);
+	color: var(--sitestaffr-warn-fg);
+	font-size: 12px;
+	line-height: 20px;
+	min-width: 20px;
+	padding: 0 6px;
+	position: absolute;
+	right: -7px;
+	text-align: center;
+	top: -9px;
+	box-sizing: border-box;
+}
+
+/* A small picture of the screen each group changes. */
+.sitestaffr-ws-panel-scr {
+	border: 1.5px solid currentColor;
+	border-radius: 4px;
+	box-sizing: border-box;
+	flex: none;
+	height: 28px;
+	position: relative;
+	width: 22px;
+}
+
+.sitestaffr-ws-panel-scr::before,
+.sitestaffr-ws-panel-scr::after {
+	background: currentColor;
+	border-radius: 1px;
+	content: "";
+	left: 3px;
+	position: absolute;
+	right: 3px;
+}
+
+.sitestaffr-ws-panel-scr--window::before { height: 4px; top: 3px; }
+.sitestaffr-ws-panel-scr--window::after { bottom: 3px; height: 13px; opacity: 0.35; }
+.sitestaffr-ws-panel-scr--first::before { height: 6px; right: auto; top: 5px; width: 6px; }
+.sitestaffr-ws-panel-scr--first::after { height: 6px; left: auto; opacity: 0.45; top: 5px; width: 6px; }
+.sitestaffr-ws-panel-scr--convo::before { height: 4px; left: 8px; top: 5px; }
+.sitestaffr-ws-panel-scr--convo::after { height: 4px; opacity: 0.45; right: 7px; top: 12px; }
+.sitestaffr-ws-panel-scr--phones { width: 16px; }
+.sitestaffr-ws-panel-scr--phones::before { bottom: 2px; height: 14px; left: 2px; opacity: 0.45; right: 2px; }
+.sitestaffr-ws-panel-scr--phones::after { display: none; }
+
+@media (max-width: 1379px) {
+	.sitestaffr-ws-panel-scr {
+		display: none;
+	}
+}
+
+@media (max-width: 782px) {
+	.sitestaffr-ws-panel-tabs {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	/* "Fine-tune" stays one word; the count and Back to <look> take the line under it (mockup 2 at 390). */
+	.sitestaffr-ws-panel-fold > summary {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
+
+	.sitestaffr-ws-panel-fold-count {
+		flex: 1 1 auto;
+		margin-left: 26px;
+		order: 2;
+		text-align: left;
+	}
+
+	.sitestaffr-ws-panel-fold-title {
+		flex: 1 1 calc(100% - 26px);
+	}
+
+	.sitestaffr-ws-panel-fold > summary .sitestaffr-ws-panel-back {
+		order: 3;
+	}
+}
+
+.sitestaffr-ws-panel-pane {
+	padding-top: 6px;
+}
+
+/* One part's settings: a card with its name and where it shows (mockup 3). */
+.sitestaffr-ws-panel-pane.is-part {
+	border: 1px solid var(--sitestaffr-teal-soft);
+	border-radius: var(--sitestaffr-radius-lg);
+	box-shadow: 0 0 0 3px var(--sitestaffr-teal-light);
+	margin-top: 12px;
+	padding: 4px 14px 6px;
+}
+
+.sitestaffr-ws-panel-part-title {
+	align-items: baseline;
+	display: flex;
+	font-size: 15px;
+	gap: 8px;
+	margin: 10px 0 2px;
+}
+
+.sitestaffr-ws-panel-part-title small {
+	color: var(--sitestaffr-text-muted);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+
+.sitestaffr-ws-panel-pane > .is-elsewhere {
+	display: none !important;
+}
+
+.sitestaffr-ws-panel-pane > .sitestaffr-ws-panel-row + .sitestaffr-ws-panel-row {
+	border-top: 1px solid var(--sitestaffr-border-soft);
+}
+
+/* Settings that are fixed, said so, with a lock (the AI assistant line, closing, an unverified half sheet). */
+.sitestaffr-ws-panel-lock,
+.sitestaffr-ws-panel-link {
+	align-items: center;
+	color: var(--sitestaffr-text-soft);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 13px;
+	gap: 8px;
+	margin: 0;
+}
+
+.sitestaffr-ws-panel-link b {
+	color: var(--sitestaffr-text);
+	font-weight: 600;
+}
+
+/* The preview's parts, as targets: faint dashes on each, solid with its name on hover. */
+.sitestaffr-ws-panel-targets {
+	inset: 0;
+	pointer-events: none;
+	position: absolute;
+	z-index: 1;
+}
+
+.sitestaffr-ws-panel-target {
+	background: transparent;
+	border: 1.5px dashed transparent;
+	border-radius: 8px;
+	box-sizing: border-box;
+	cursor: pointer;
+	padding: 0;
+	pointer-events: auto;
+	position: absolute;
+}
+
+.sitestaffr-ws-panel-target:not(.is-window) {
+	border-color: color-mix(in srgb, var(--sitestaffr-teal) 55%, transparent);
+}
+
+@media (hover: hover) {
+	.sitestaffr-ws-panel-target:hover {
+		background: color-mix(in srgb, var(--sitestaffr-teal) 8%, transparent);
+		border-color: var(--sitestaffr-teal);
+		border-style: solid;
+	}
+
+	.sitestaffr-ws-panel-target.is-window:hover {
+		background: transparent;
+	}
+}
+
+/* Any color (#609, mockup 1): the look's choices as pills, the main and Brand colors as swatches, Any
+   color opening a picker in place, and "Aa", the text visitors will read on it. */
+.sitestaffr-ws-panel-colors,
+.sitestaffr-ws-panel-corners {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	min-width: 0;
+}
+
+.sitestaffr-ws-panel-pill {
+	align-items: center;
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-gray-border);
+	border-radius: var(--sitestaffr-radius-pill);
+	color: var(--sitestaffr-text-soft);
+	cursor: pointer;
+	display: inline-flex;
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	gap: 6px;
+	min-height: 32px;
+	padding: 0 11px 0 7px;
+	white-space: nowrap;
+}
+
+.sitestaffr-ws-panel-corners > .sitestaffr-ws-panel-pill {
+	padding-left: 11px;
+}
+
+.sitestaffr-ws-panel-pill > i {
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+	height: 18px;
+	width: 18px;
+}
+
+.sitestaffr-ws-panel-pill[data-panel-dot="look"] > i,
+.sitestaffr-ws-panel-pill[data-panel-dot="auto"] > i {
+	background: var(--sitestaffr-surface);
+}
+
+.sitestaffr-ws-panel-pill.is-active,
+.sitestaffr-ws-panel-pill[aria-pressed="true"] {
+	background: var(--sitestaffr-teal-light);
+	border-color: var(--sitestaffr-teal-dark);
+	box-shadow: 0 0 0 1px var(--sitestaffr-teal-dark);
+	color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-ws-panel-pill.is-add {
+	border-style: dashed;
+	padding-left: 11px;
+}
+
+/* An owner color that is no swatch shows on Any color itself. */
+.sitestaffr-ws-panel-pill.is-add.is-active::before {
+	background: var(--sw);
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+	content: "";
+	height: 18px;
+	width: 18px;
+}
+
+.sitestaffr-ws-panel-pill:focus-visible,
+.sitestaffr-ws-panel-sw:focus-visible,
+.sitestaffr-ws-panel-tog:focus-visible,
+.sitestaffr-ws-panel-fonts > button:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 2px;
+}
+
+.sitestaffr-ws-panel-swatches {
+	display: inline-flex;
+	gap: 8px;
+}
+
+.sitestaffr-ws-panel-sw {
+	border: 0;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+	cursor: pointer;
+	height: 30px;
+	padding: 0;
+	width: 30px;
+}
+
+.sitestaffr-ws-panel-sw.is-active {
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 0 0 2px var(--sitestaffr-surface), 0 0 0 4px var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-panel-aa {
+	align-items: center;
+	color: var(--sitestaffr-teal-ink);
+	display: inline-flex;
+	font-size: 12.5px;
+	font-weight: 600;
+	gap: 6px;
+	margin-left: auto;
+}
+
+.sitestaffr-ws-panel-aa > i {
+	border-radius: 6px;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+	display: grid;
+	font-size: 13px;
+	font-style: normal;
+	font-weight: 700;
+	height: 26px;
+	place-items: center;
+	width: 30px;
+}
+
+.sitestaffr-ws-panel-pop {
+	align-items: start;
+	background: var(--sitestaffr-bg-alt);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius-lg);
+	box-sizing: border-box;
+	display: flex;
+	flex: 1 1 100%;
+	flex-wrap: wrap;
+	gap: 12px 16px;
+	padding: 12px;
+}
+
+.sitestaffr-ws-panel-pop[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-panel-pop-hex {
+	align-items: center;
+	color: var(--sitestaffr-text-muted);
+	display: flex;
+	font-size: 12.5px;
+	font-weight: 600;
+	gap: 8px;
+}
+
+.sitestaffr-ws-panel-pop-hex input {
+	font-family: ui-monospace, Menlo, Consolas, monospace;
+	width: 96px;
+}
+
+.sitestaffr-ws-panel-warn {
+	background: var(--sitestaffr-warn-bg);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-warn-fg);
+	flex: 1 1 100%;
+	font-size: 13px;
+	line-height: 1.4;
+	margin: 0;
+	padding: 8px 10px;
+}
+
+/* Corners: square to round, in pixels. */
+.sitestaffr-ws-panel-range {
+	align-items: center;
+	display: flex;
+	flex: 1 1 240px;
+	gap: 10px;
+	max-width: 380px;
+}
+
+.sitestaffr-ws-panel-range input {
+	accent-color: var(--sitestaffr-teal-dark);
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.sitestaffr-ws-panel-range i {
+	border: 2px solid var(--sitestaffr-text-muted);
+	border-bottom: 0;
+	border-right: 0;
+	flex: none;
+	height: 16px;
+	width: 16px;
+}
+
+.sitestaffr-ws-panel-range i.is-round {
+	border-top-left-radius: 12px;
+}
+
+.sitestaffr-ws-panel-range output {
+	color: var(--sitestaffr-text);
+	flex: none;
+	font-size: 13px;
+	font-weight: 600;
+	min-width: 44px;
+}
+
+/* The font list as samples: each in its own font. */
+.sitestaffr-ws-panel-fonts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sitestaffr-ws-panel-fonts > button {
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-gray-border);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-text);
+	cursor: pointer;
+	display: grid;
+	gap: 2px;
+	min-width: 88px;
+	padding: 7px 12px 8px;
+	text-align: left;
+}
+
+.sitestaffr-ws-panel-fonts > button b {
+	font-size: 18px;
+	font-weight: 600;
+	line-height: 1.1;
+}
+
+.sitestaffr-ws-panel-fonts > button small {
+	color: var(--sitestaffr-text-muted);
+	font-size: 12px;
+}
+
+.sitestaffr-ws-panel-fonts > button[aria-pressed="true"] {
+	background: var(--sitestaffr-teal-light);
+	border-color: var(--sitestaffr-teal-dark);
+	box-shadow: 0 0 0 1px var(--sitestaffr-teal-dark);
+}
+
+/* The owner's words (#609, mockup 4): a button's name and the line under it side by side. */
+.sitestaffr-ws-panel-words {
+	display: grid;
+	gap: 8px;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.sitestaffr-ws-panel-words.is-pair {
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.sitestaffr-ws-panel-word {
+	box-sizing: border-box;
+	min-height: 36px;
 	width: 100%;
 }
 
-.sitestaffr-ws-panel [data-panel-field="panel_questions"] textarea {
-	max-width: 480px;
-	width: 100%;
+.sitestaffr-ws-panel-word.is-main {
+	font-weight: 600;
+}
+
+/* Words per language (#703, mockup 2): the switch row, and the main language's word under a box. */
+.sitestaffr-ws-panel-wordcell {
+	min-width: 0;
+}
+
+.sitestaffr-ws-panel-was {
+	color: var(--sitestaffr-text-muted);
+	display: block;
+	font-size: 12px;
+	margin-top: 3px;
+}
+
+.sitestaffr-ws-panel-was[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-panel-langrow {
+	background: var(--sitestaffr-teal-light);
+	border-radius: var(--sitestaffr-radius);
+	margin: 4px 0;
+	padding: 10px 12px;
+}
+
+.sitestaffr-ws-panel-langrow .sitestaffr-ws-seg small {
+	font-size: 11px;
+	opacity: 0.9;
+}
+
+.sitestaffr-ws-panel-langhint {
+	color: var(--sitestaffr-teal-ink);
+	font-size: 12px;
+	margin: 6px 0 0;
+}
+
+.sitestaffr-ws-panel-questions.is-second .sitestaffr-ws-panel-q-fill,
+.sitestaffr-ws-panel-questions.is-second > .description {
+	display: none;
+}
+
+.sitestaffr-ws-panel-preview-lang {
+	background: var(--sitestaffr-teal-light);
+	border: 0;
+	border-radius: var(--sitestaffr-radius-pill, 999px);
+	color: var(--sitestaffr-teal-ink);
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 700;
+	padding: 3px 10px;
+}
+
+.sitestaffr-ws-panel-preview-lang:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 2px;
+}
+
+/* Show or hide the hours and the phone line; "AI assistant" is locked on. */
+.sitestaffr-ws-panel-togs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sitestaffr-ws-panel-tog {
+	align-items: center;
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-gray-border);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-text-muted);
+	cursor: pointer;
+	display: inline-flex;
+	font: inherit;
+	font-size: 13.5px;
+	font-weight: 500;
+	gap: 7px;
+	min-height: 34px;
+	padding: 0 12px 0 9px;
+}
+
+.sitestaffr-ws-panel-tog > i {
+	border: 1.5px solid var(--sitestaffr-gray-border);
+	border-radius: 4px;
+	box-sizing: border-box;
+	height: 18px;
+	position: relative;
+	width: 18px;
+}
+
+.sitestaffr-ws-panel-tog.is-active {
+	color: var(--sitestaffr-text);
+}
+
+.sitestaffr-ws-panel-tog.is-active > i {
+	background: var(--sitestaffr-teal-dark);
+	border-color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-panel-tog.is-active > i::after {
+	border-bottom: 2px solid var(--sitestaffr-surface);
+	border-right: 2px solid var(--sitestaffr-surface);
+	content: "";
+	height: 8px;
+	left: 5px;
+	position: absolute;
+	top: 1px;
+	transform: rotate(45deg);
+	width: 4px;
+}
+
+@media (max-width: 782px) {
+	.sitestaffr-ws-panel-aa {
+		margin-left: 0;
+	}
+
+	.sitestaffr-ws-panel-words.is-pair {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* Mockup 4: three short groups, label on the left, every choice as a button on the right. */
+.sitestaffr-ws-panel-group + .sitestaffr-ws-panel-group {
+	border-top: 1px solid var(--sitestaffr-border-soft);
+}
+
+.sitestaffr-ws-panel-group h4 {
+	font-size: 13.5px;
+	font-weight: 600;
+	margin: 16px 0 6px;
+}
+
+.sitestaffr-ws-panel-row {
+	align-items: center;
+	display: grid;
+	gap: 6px 16px;
+	grid-template-columns: 150px minmax(0, 1fr);
+	padding: 6px 0;
+}
+
+.sitestaffr-ws-panel-row--top {
+	align-items: start;
+}
+
+.sitestaffr-ws-panel-row--top > .sitestaffr-ws-panel-label {
+	padding-top: 6px;
 }
 
 .sitestaffr-ws-panel-label {
 	align-items: center;
 	display: flex;
-	gap: 6px;
+	flex-wrap: wrap;
+	gap: 4px 6px;
 	min-height: 24px;
 }
 
-.sitestaffr-ws-panel-label label {
+.sitestaffr-ws-panel-name {
+	color: var(--sitestaffr-text-soft);
 	font-size: 13px;
-	font-weight: 500;
-	margin-bottom: 0;
 }
 
-.sitestaffr-ws-panel-yours {
-	background: #fdf3df;
-	border-radius: 999px;
-	color: #7a5a14;
-	font-size: 11.5px;
+/* The Call us button's number, in place of Main action (#598, mockup 5). */
+.sitestaffr-ws-panel-call {
+	color: var(--sitestaffr-text-soft);
+	font-size: 13px;
+	margin: 0;
+}
+
+.sitestaffr-ws-panel-call b {
+	color: var(--sitestaffr-text);
 	font-weight: 600;
-	padding: 1px 8px;
 }
 
-.sitestaffr-ws-panel-reset {
-	font-size: 12px;
-	margin-left: auto;
+.sitestaffr-ws-panel-call a {
+	margin-left: 4px;
 }
 
-.sitestaffr-ws-panel [data-panel-field].is-yours > .sitestaffr-ws-panel-label label::before {
-	background: #d98a1c;
-	border-radius: 50%;
-	box-shadow: 0 0 0 2px #fff;
-	content: "";
-	display: inline-block;
-	height: 7px;
-	margin-right: 6px;
-	vertical-align: middle;
-	width: 7px;
+/* A row of buttons, one pressed. Shared by Fine-tune and the preview bar. */
+.sitestaffr-ws-seg {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0;
+	max-width: 100%;
 }
 
-.sitestaffr-ws-panel-banner {
-	align-items: center;
-	background: #f5f1e8;
-	border-radius: 10px;
-	display: flex;
-	font-size: 13.5px;
-	gap: 8px;
-	margin: 10px 0 14px;
-	min-height: 42px;
-	padding: 10px 12px;
-}
-
-.sitestaffr-ws-panel-banner [data-panel-reset-all] {
-	margin-left: auto;
-	white-space: nowrap;
-}
-
-/* A live region: always rendered so screen readers announce it, collapsed while empty. */
-.sitestaffr-ws-panel-toast {
-	align-items: center;
-	background: #1d2327;
-	border-radius: 10px;
-	color: #fff;
-	display: flex;
+.sitestaffr-ws-seg > button {
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-gray-border);
+	color: var(--sitestaffr-text);
+	cursor: pointer;
+	font: inherit;
 	font-size: 13px;
-	gap: 10px;
-	margin: 8px 0;
-	padding: 10px 12px;
+	line-height: 1.3;
+	margin: 0 -1px -1px 0;
+	min-height: 34px;
+	padding: 6px 12px;
+	position: relative;
 }
 
-.sitestaffr-ws-panel-toast:empty {
+.sitestaffr-ws-seg > button:first-child {
+	border-radius: var(--sitestaffr-radius-md) 0 0 var(--sitestaffr-radius-md);
+}
+
+.sitestaffr-ws-seg > button:last-child,
+.sitestaffr-ws-seg > button:nth-last-child(2):has(+ button[hidden]) {
+	border-radius: 0 var(--sitestaffr-radius-md) var(--sitestaffr-radius-md) 0;
+}
+
+.sitestaffr-ws-seg > button:hover {
+	background: var(--sitestaffr-bg-alt);
+	z-index: 1;
+}
+
+.sitestaffr-ws-seg > button:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 1px;
+	z-index: 2;
+}
+
+.sitestaffr-ws-seg > button[aria-pressed="true"] {
+	background: var(--sitestaffr-teal-dark);
+	border-color: var(--sitestaffr-teal-dark);
+	color: var(--sitestaffr-surface);
+	z-index: 1;
+}
+
+.sitestaffr-ws-seg--icons > button {
+	align-items: center;
+	display: inline-flex;
+	justify-content: center;
+	padding: 6px 10px;
+}
+
+.sitestaffr-ws-seg--icons svg {
+	fill: none;
+	height: 18px;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2;
+	width: 18px;
+}
+
+.sitestaffr-ws-panel-match .description {
+	font-size: 12.5px;
+	margin: 0 0 6px;
+}
+
+.sitestaffr-ws-panel-match-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+/* Common questions: the owner's own first, open spots filled with what visitors ask most (#622, round 1 mockup 9). */
+.sitestaffr-ws-panel-questions {
+	display: grid;
+	gap: 10px;
+	max-width: 560px;
+	min-width: 0;
+}
+
+/* The switch: the screen's on/off toggle, drawn as a switch. */
+.sitestaffr-ws-panel-q-fill {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--sitestaffr-text);
+	cursor: pointer;
+	display: inline-flex;
+	font: inherit;
+	font-size: 13.5px;
+	font-weight: 500;
+	gap: 10px;
+	justify-self: start;
+	padding: 0;
+	text-align: left;
+}
+
+.sitestaffr-ws-panel-q-fill > i {
+	background: var(--sitestaffr-gray-border);
+	border-radius: var(--sitestaffr-radius-pill);
+	flex: none;
+	height: 20px;
+	position: relative;
+	transition: background 0.15s;
+	width: 34px;
+}
+
+.sitestaffr-ws-panel-q-fill > i::after {
+	background: var(--sitestaffr-surface);
+	border-radius: 50%;
+	content: "";
+	height: 14px;
+	left: 3px;
+	position: absolute;
+	top: 3px;
+	transition: left 0.15s;
+	width: 14px;
+}
+
+.sitestaffr-ws-panel-q-fill.is-active > i {
+	background: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-panel-q-fill.is-active > i::after {
+	left: 17px;
+}
+
+.sitestaffr-ws-panel-q-fill:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 2px;
+}
+
+.sitestaffr-ws-panel-q-list {
+	background: var(--sitestaffr-surface);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius-md);
+	list-style: none;
 	margin: 0;
 	padding: 0;
 }
 
-.sitestaffr-ws-panel-undo.button-link {
-	color: #9be0ec;
-	font-weight: 700;
+.sitestaffr-ws-panel-q-list:empty {
+	display: none;
+}
+
+.sitestaffr-ws-panel-q {
+	align-items: center;
+	border-top: 1px solid var(--sitestaffr-border-soft);
+	display: flex;
+	gap: 10px;
+	margin: 0;
+	min-width: 0;
+	padding: 9px 12px;
+}
+
+.sitestaffr-ws-panel-q:first-child {
+	border-top: 0;
+}
+
+.sitestaffr-ws-panel-q-main {
+	display: grid;
+	flex: 1 1 auto;
+	gap: 3px;
+	min-width: 0;
+}
+
+.sitestaffr-ws-panel-q-text {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.sitestaffr-ws-panel-q-meta {
+	align-items: center;
+	color: var(--sitestaffr-text-muted);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 12.5px;
+	gap: 6px;
+}
+
+.sitestaffr-ws-panel-q-tag {
+	background: var(--sitestaffr-teal-light);
+	border-radius: var(--sitestaffr-radius-pill);
+	color: var(--sitestaffr-teal-ink);
+	flex: none;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 18px;
+	padding: 1px 8px;
+	white-space: nowrap;
+}
+
+.sitestaffr-ws-panel-q-tag.is-own {
+	background: var(--sitestaffr-bg-alt);
+	color: var(--sitestaffr-text-soft);
+}
+
+.sitestaffr-ws-panel-q-tag.is-site {
+	background: var(--sitestaffr-warn-bg);
+	color: var(--sitestaffr-warn-fg);
+}
+
+.sitestaffr-ws-panel-questions input[type="text"] {
+	min-height: 32px;
+	min-width: 0;
+	width: 100%;
+}
+
+.sitestaffr-ws-panel-q-acts {
+	align-items: center;
+	display: flex;
+	flex: none;
+	gap: 4px;
+}
+
+.sitestaffr-ws-panel-q-remove.button {
+	align-items: center;
+	color: var(--sitestaffr-text-muted);
+	display: inline-flex;
+	flex: none;
+	font-size: 16px;
+	height: 30px;
+	justify-content: center;
+	line-height: 1;
+	min-height: 30px;
+	padding: 0;
+	width: 30px;
+}
+
+.sitestaffr-ws-panel-q-remove.button:hover,
+.sitestaffr-ws-panel-q-remove.button:focus {
+	background: var(--sitestaffr-surface);
+	border-color: var(--sitestaffr-red);
+	color: var(--sitestaffr-red);
+}
+
+.sitestaffr-ws-panel-questions .button-link {
+	background: none;
+	border: 0;
+	color: var(--sitestaffr-teal-dark);
+	cursor: pointer;
+	font-size: 13px;
+	padding: 2px 4px;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.sitestaffr-ws-panel-questions .button-link:hover {
 	text-decoration: underline;
 }
 
-.sitestaffr-ws-panel-undo.button-link:hover,
-.sitestaffr-ws-panel-undo.button-link:focus {
-	color: #fff;
+.sitestaffr-ws-panel-q-add {
+	justify-self: start;
 }
 
-/* Live preview (Task 7.3): the owner's home page at desktop or phone width, at real size (never scaled, #370). */
-.sitestaffr-ws-panel-preview {
-	border-top: 1px solid #dcdcde;
-	margin-top: 20px;
-	padding-top: 12px;
+.sitestaffr-ws-panel-q-hidden {
+	color: var(--sitestaffr-text-muted);
+	font-size: 13px;
+	margin: 0;
 }
 
-.sitestaffr-ws-panel-preview-bar {
+.sitestaffr-ws-panel-q-change {
+	align-items: flex-start;
+	color: var(--sitestaffr-text-soft);
+	display: flex;
+	font-size: 13px;
+	gap: 8px;
+	margin: 0;
+}
+
+.sitestaffr-ws-panel-q-change[hidden],
+.sitestaffr-ws-panel-q-hidden[hidden],
+.sitestaffr-ws-panel-q-add[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-panel-q-change svg {
+	fill: none;
+	flex: none;
+	height: 16px;
+	margin-top: 1px;
+	stroke: var(--sitestaffr-text-muted);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2;
+	width: 16px;
+}
+
+.sitestaffr-ws-panel-questions .description {
+	font-size: 12.5px;
+	margin: 0;
+}
+
+/* A dot on the Chat Window tab while something is unpublished (#598, mockup 3). */
+.sitestaffr-ws-tab-dot {
+	background: var(--sitestaffr-warn-fg);
+	border-radius: 50%;
+	display: inline-block;
+	height: 8px;
+	margin-left: 6px;
+	vertical-align: middle;
+	width: 8px;
+}
+
+.sitestaffr-ws-tab-dot[hidden] {
+	display: none;
+}
+
+/* The tab's windows (#598): moved to the end of <body> by the script. */
+.sitestaffr-ws-panel-window [hidden] {
+	display: none !important;
+}
+
+.sitestaffr-ws-panel-window .sitestaffr-modal-body p {
+	font-size: 14px;
+	margin: 0 0 10px;
+}
+
+.sitestaffr-ws-panel-window .sitestaffr-modal-footer {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sitestaffr-modal--panel-brand {
+	max-width: 560px;
+}
+
+.sitestaffr-modal--panel-leave {
+	max-width: 520px;
+}
+
+.sitestaffr-ws-brand-row {
+	align-items: center;
+	display: grid;
+	gap: 12px;
+	grid-template-columns: 112px minmax(0, 1fr);
+	padding: 10px 0;
+}
+
+.sitestaffr-ws-brand-row + .sitestaffr-ws-brand-row {
+	border-top: 1px solid var(--sitestaffr-border-soft);
+}
+
+.sitestaffr-ws-brand-row--top {
+	align-items: start;
+}
+
+.sitestaffr-ws-brand-row--top > .sitestaffr-ws-brand-label {
+	padding-top: 6px;
+}
+
+.sitestaffr-ws-brand-row > .sitestaffr-ws-seg {
+	justify-self: start;
+}
+
+.sitestaffr-ws-brand-label {
+	color: var(--sitestaffr-text-soft);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.sitestaffr-ws-brand-logo {
+	align-items: center;
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px 16px;
-	margin: 8px 0;
+	gap: 12px;
 }
 
-.sitestaffr-ws-panel-preview-group {
+.sitestaffr-ws-brand-logo-box {
+	background: var(--sitestaffr-bg-alt);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-text-muted);
+	display: grid;
+	font-size: 12.5px;
+	height: 56px;
+	padding: 6px 10px;
+	place-items: center;
+	width: 120px;
+}
+
+.sitestaffr-ws-brand-logo-box img {
+	max-height: 44px;
+	max-width: 100%;
+	object-fit: contain;
+}
+
+.sitestaffr-ws-brand-logo-actions {
+	align-items: flex-start;
+	display: flex;
+	flex-direction: column;
+	font-size: 13px;
+	gap: 6px;
+}
+
+.sitestaffr-ws-brand-color {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+}
+
+.sitestaffr-ws-brand-swatches {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sitestaffr-ws-brand-swatches > [data-panel-brand-swatches] {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sitestaffr-ws-brand-swatches .description {
+	font-size: 12.5px;
+	margin: 0 0 0 4px;
+}
+
+.sitestaffr-ws-brand-swatch {
+	appearance: none;
+	border: 0;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+	cursor: pointer;
+	height: 30px;
+	padding: 0;
+	width: 30px;
+}
+
+.sitestaffr-ws-brand-swatch[aria-pressed="true"] {
+	box-shadow: 0 0 0 2px var(--sitestaffr-surface), 0 0 0 4px var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-ws-brand-swatch:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 4px;
+}
+
+/* One color or a blend (#808, round 2026-11-21 mockup 5). */
+.sitestaffr-ws-brand-color [hidden] {
+	display: none !important;
+}
+
+.sitestaffr-ws-brand-color > .sitestaffr-ws-seg {
+	justify-self: start;
+}
+
+.sitestaffr-ws-blends {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
 }
 
-.sitestaffr-ws-panel-preview-group .button.is-active {
-	background: #1d2327;
-	border-color: #1d2327;
-	color: #fff;
+.sitestaffr-ws-blend {
+	align-items: center;
+	appearance: none;
+	background: none;
+	border: 1px solid transparent;
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-text-soft);
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	font: inherit;
+	font-size: 11.5px;
+	gap: 4px;
+	line-height: 1.25;
+	padding: 6px 2px 4px;
+	text-align: center;
+	width: 70px;
+}
+
+.sitestaffr-ws-blend i {
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+	display: block;
+	height: 34px;
+	width: 34px;
+}
+
+.sitestaffr-ws-blend[aria-pressed="true"] {
+	background: var(--sitestaffr-teal-light);
+	border-color: var(--sitestaffr-teal-dark);
+	color: var(--sitestaffr-text);
+	font-weight: 600;
+}
+
+.sitestaffr-ws-blend:focus-visible {
+	outline: 2px solid var(--sitestaffr-teal-dark);
+	outline-offset: 2px;
+}
+
+.sitestaffr-ws-blend--own i {
+	background: var(--sitestaffr-surface);
+	border: 1px dashed var(--sitestaffr-gray-border);
+	box-shadow: none;
+	box-sizing: border-box;
+	color: var(--sitestaffr-text-muted);
+	display: grid;
+	font-size: 18px;
+	font-style: normal;
+	place-items: center;
+}
+
+.sitestaffr-ws-blend-hexes {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 16px;
+}
+
+.sitestaffr-ws-blend-hexes input {
+	width: 96px;
+}
+
+.sitestaffr-ws-blend-sample {
+	align-items: center;
+	background: var(--sitestaffr-bg-alt);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	padding: 10px 12px;
+}
+
+.sitestaffr-ws-blend-sample .description {
+	font-size: 12.5px;
+	margin: 0;
+}
+
+.sitestaffr-ws-blend-dot {
+	border-radius: 50%;
+	box-shadow: 0 6px 14px -6px rgba(15, 23, 42, 0.45);
+	display: grid;
+	height: 44px;
+	place-items: center;
+	width: 44px;
+}
+
+.sitestaffr-ws-blend-talk {
+	align-items: center;
+	border-radius: 10px;
+	display: inline-flex;
+	font-size: 14px;
+	font-weight: 700;
+	gap: 8px;
+	padding: 8px 16px;
+}
+
+.sitestaffr-ws-blend-ok {
+	color: var(--sitestaffr-green-ink);
+	font-size: 13px;
+	margin: 0;
+}
+
+.sitestaffr-ws-blend-warn {
+	background: var(--sitestaffr-warn-bg);
+	border: 1px solid var(--sitestaffr-warn-fg);
+	border-radius: var(--sitestaffr-radius);
+	color: var(--sitestaffr-warn-fg);
+	font-size: 13px;
+	padding: 10px 12px;
+}
+
+.sitestaffr-ws-blend-warn p {
+	margin: 0 0 8px;
+}
+
+.sitestaffr-ws-blend-warn .button {
+	border-color: var(--sitestaffr-warn-fg);
+	color: var(--sitestaffr-warn-fg);
+}
+
+/* Iris draws itself into this box (hide: false), always open: no second "Select Color" click. */
+.sitestaffr-ws-brand-picker .iris-picker {
+	border-color: var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+}
+
+.sitestaffr-ws-brand-hex {
+	align-items: center;
+	color: var(--sitestaffr-text-soft);
+	display: inline-flex;
+	font-size: 13px;
+	gap: 8px;
+	justify-self: start;
+}
+
+.sitestaffr-ws-brand-hex-chip {
+	border-radius: var(--sitestaffr-radius-sm);
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+	height: 26px;
+	width: 26px;
+}
+
+.sitestaffr-ws-brand-hex input[type="text"] {
+	font-size: 14px;
+	min-height: 32px;
+	text-transform: uppercase;
+	width: 108px;
+}
+
+.sitestaffr-ws-brand-note {
+	color: var(--sitestaffr-text-muted);
+	font-size: 12.5px;
+	margin-right: auto;
+}
+
+/* "Switch to Concierge?": what it would replace, a name and its value on each line (#598, mockup 2). */
+.sitestaffr-ws-panel-switch-list {
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	margin: 0 0 10px;
+}
+
+.sitestaffr-ws-panel-switch-list > div {
+	display: flex;
+	font-size: 14px;
+	gap: 12px;
+	justify-content: space-between;
+	padding: 8px 12px;
+}
+
+.sitestaffr-ws-panel-switch-list > div + div {
+	border-top: 1px solid var(--sitestaffr-border-soft);
+}
+
+.sitestaffr-ws-panel-switch-list dt {
+	color: var(--sitestaffr-text-soft);
+}
+
+.sitestaffr-ws-panel-switch-list dd {
+	font-weight: 600;
+	margin: 0;
+}
+
+.sitestaffr-ws-panel-leave-error {
+	color: var(--sitestaffr-red);
+}
+
+/* The brand window sits over the settings so the preview stays in view, bright, beside it (mockup 1). */
+@media (min-width: 1200px) {
+	.sitestaffr-ws-brand-open .sitestaffr-ws-panel-window[data-panel-brand-modal] {
+		justify-content: flex-start;
+		padding-left: max(24px, calc(50vw - 520px));
+	}
+
+	.sitestaffr-ws-brand-open .sitestaffr-ws-panel-preview {
+		background: var(--sitestaffr-surface);
+		border-radius: var(--sitestaffr-radius-lg);
+		position: sticky;
+		z-index: 100001;
+	}
+}
+
+@media (max-width: 782px) {
+	.sitestaffr-ws-brand-row {
+		gap: 6px;
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.sitestaffr-ws-brand-row--top > .sitestaffr-ws-brand-label {
+		padding-top: 0;
+	}
+
+	.sitestaffr-ws-brand-note {
+		flex: 1 1 100%;
+	}
+}
+
+@media (max-width: 600px) {
+	.sitestaffr-ws-panel-window .sitestaffr-modal-footer .button {
+		justify-content: center;
+		width: 100%;
+	}
+}
+
+/* The Publish bar (mockup 2): shown while there is something to publish. */
+.sitestaffr-ws-publish {
+	align-items: center;
+	background: var(--sitestaffr-warn-bg);
+	border-radius: 10px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 16px;
+	margin: 16px 24px 0;
+	padding: 12px 16px;
+}
+
+.sitestaffr-ws-publish-msg {
+	color: var(--sitestaffr-warn-fg);
+	flex: 1 1 260px;
+	font-size: 14px;
+}
+
+.sitestaffr-ws-publish-msg b {
+	color: var(--sitestaffr-text);
+}
+
+.sitestaffr-ws-publish-msg b::before {
+	background: var(--sitestaffr-warn-fg);
+	border-radius: 50%;
+	content: "";
+	display: inline-block;
+	height: 8px;
+	margin-right: 10px;
+	vertical-align: middle;
+	width: 8px;
+}
+
+.sitestaffr-ws-publish-actions {
+	display: flex;
+	gap: 8px;
+}
+
+.sitestaffr-ws-publish.is-done {
+	background: var(--sitestaffr-teal-light);
+}
+
+.sitestaffr-ws-publish.is-done .sitestaffr-ws-publish-msg {
+	color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-ws-publish.is-error .sitestaffr-ws-publish-msg {
+	color: var(--sitestaffr-red);
+}
+
+/* Live preview (Task 7.3): the chat window alone and whole at desktop or phone width, never scrolled (2026-10-27).
+   The script sizes the box to the chat and shrinks the frame only when the column is narrower. */
+.sitestaffr-ws-panel-preview-bar {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: space-between;
+	margin: 0 0 10px;
 }
 
 .sitestaffr-ws-panel-preview-stage {
-	background: #f0f0f1;
-	border: 1px solid #dcdcde;
-	border-radius: 8px;
+	background: var(--sitestaffr-bg-alt);
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	box-sizing: content-box;
+	margin: 0 auto;
+	max-height: max(360px, calc(100vh - 300px));
 	max-width: 100%;
-	overflow: auto;
+	overflow: hidden;
+	position: relative;
+}
+
+/* "This is what you changed" (#609, mockup 5): an outline round the part a change changed, with its
+   name, for two seconds. Over the frame, never inside it, and it takes no clicks. */
+.sitestaffr-ws-panel-mark {
+	border: 2px solid var(--sitestaffr-teal);
+	border-radius: 8px;
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--sitestaffr-teal) 22%, transparent);
+	box-sizing: border-box;
+	opacity: 1;
+	pointer-events: none;
+	position: absolute;
+	transition: opacity 0.3s ease;
+	z-index: 2;
+}
+
+.sitestaffr-ws-panel-mark.is-out {
+	opacity: 0;
+}
+
+.sitestaffr-ws-panel-mark b {
+	background: var(--sitestaffr-teal-dark);
+	border-radius: 6px;
+	color: var(--sitestaffr-surface);
+	font-size: 12.5px;
+	font-weight: 600;
+	left: -2px;
+	line-height: 1.3;
+	padding: 3px 8px;
+	position: absolute;
+	top: -26px;
+	white-space: nowrap;
+}
+
+/* No room above (the phone's full-screen window): inside, bottom left, clear of the header (mockup 2). */
+.sitestaffr-ws-panel-mark.is-inside b {
+	bottom: 6px;
+	left: 6px;
+	top: auto;
+}
+
+/* A one-line part (the hours line): the label goes under it, so it never covers the business name. */
+.sitestaffr-ws-panel-mark.is-below b {
+	bottom: -26px;
+	top: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sitestaffr-ws-panel-mark {
+		transition: none;
+	}
 }
 
 .sitestaffr-ws-panel-preview-frame {
-	background: #fff;
+	background: var(--sitestaffr-surface);
 	border: 0;
 	display: block;
-	margin: 0 auto;
+	transform-origin: 0 0;
 	/* A picture, not a page: no click reaches the home page inside, so nothing there can start a chat. */
 	pointer-events: none;
+}
+
+.sitestaffr-ws-panel-preview-foot {
+	align-items: baseline;
+	color: var(--sitestaffr-text-muted);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 13px;
+	gap: 4px 12px;
+	justify-content: space-between;
+	margin: 8px 0 0;
+}
+
+.sitestaffr-ws-legacy-chat {
+	border: 1px solid var(--sitestaffr-border);
+	border-radius: var(--sitestaffr-radius);
+	padding: 12px 14px;
+}
+
+.sitestaffr-ws-legacy-chat > summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.sitestaffr-ws-legacy-chat[open] > summary {
+	margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+	.sitestaffr-ws-publish {
+		margin: 12px 12px 0;
+	}
+
+	.sitestaffr-ws-panel-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 /* The Fixed Widget "Widget Mode" group and the legacy chat presets are hidden once the new panel is on (Task 7.4). */
 .sitestaffr-ws-group[hidden],
 .sitestaffr-ws-legacy-chat[hidden] {
 	display: none !important;
+}
+
+/* Forms on a page (#466) ---------------------------------------------------------------- */
+.sitestaffr-ws-new-badge { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: #e7f5ef; color: #0a6b4b; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: middle; }
+.sitestaffr-form-on-page { margin: 0 0 18px; padding: 14px 16px; border: 1px solid #dcdcde; border-radius: 8px; background: #f6f7f7; }
+.sitestaffr-form-on-page-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.sitestaffr-form-on-page-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.sitestaffr-form-on-page-code code { padding: 5px 8px; border-radius: 4px; background: #fff; user-select: all; }
+.sitestaffr-form-on-page-pages { margin: 0; color: #50575e; }
+/* Inside the button dialog the job is the chat; the page strip belongs to the Form tab. */
+#sitestaffr-form-modal-host .sitestaffr-form-on-page { display: none; }
+.sitestaffr-ws-form-card-pages { margin-left: 8px; color: #50575e; font-size: 12px; }
+.sitestaffr-modal.sitestaffr-modal--form-look { width: min(1060px, calc(100vw - 32px)); max-width: none; }
+.sitestaffr-form-look-body { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 24px; }
+.sitestaffr-form-look-body [hidden] { display: none !important; }
+.sitestaffr-form-look-controls > .description { margin: 0 0 14px; }
+.sitestaffr-form-look-controls .sitestaffr-ws-panel-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* The style cards' pictures: a small frame of the real form, drawn once, scaled down. */
+.sitestaffr-form-look-thumb { position: relative; display: block; height: 104px; overflow: hidden; border-radius: var(--sitestaffr-radius-md, 6px); background: #fff; }
+.sitestaffr-form-look-thumb iframe { position: absolute; left: 0; top: 0; width: 600px; height: 420px; border: 0; transform: scale(.29); transform-origin: 0 0; pointer-events: none; }
+.sitestaffr-form-look-switch { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #dcdcde; border-radius: 6px; background: #f6f7f7; }
+.sitestaffr-form-look-switch p { margin: 0 0 8px; }
+.sitestaffr-form-look-switch .button { margin-right: 6px; }
+.sitestaffr-form-look-kept { margin: 16px 0 14px; }
+.sitestaffr-form-look-row { grid-template-columns: 104px minmax(0, 1fr); }
+.sitestaffr-ws-panel-fold-body .sitestaffr-form-look-row { grid-template-columns: 64px minmax(0, 1fr); gap: 6px 10px; }
+.sitestaffr-form-look-note { margin: 2px 0 6px; font-size: 12.5px; color: #50575e; }
+.sitestaffr-form-look-input { width: 100%; max-width: 260px; }
+.sitestaffr-form-look-btnrow { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.sitestaffr-form-look-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.sitestaffr-form-look-check input { margin: 0; }
+.sitestaffr-form-look-controls .sitestaffr-ws-panel-fold { margin: 0 0 14px; }
+.sitestaffr-form-look-controls .sitestaffr-ws-panel-fold-body { padding-top: 8px; }
+.sitestaffr-form-look-controls .sitestaffr-ws-advanced { margin: 0; }
+/* Button color: brand swatches and Any color. */
+.sitestaffr-form-look-sw { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sitestaffr-form-look-sw > button:not(.button-link) { width: 26px; height: 26px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #8c8f94; cursor: pointer; }
+.sitestaffr-form-look-sw > button.is-on { box-shadow: 0 0 0 2px #1d2327; }
+.sitestaffr-form-look-any-box { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.sitestaffr-form-look-any-box input[type="color"] { width: 34px; height: 30px; padding: 0; border: 1px solid #8c8f94; border-radius: 4px; background: none; }
+.sitestaffr-form-look-any-box input[type="text"] { width: 96px; }
+/* The five optional colors: a compact group of small swatches, empty until picked. */
+.sitestaffr-form-look-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.sitestaffr-form-look-color { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sitestaffr-form-look-color input[type="color"] { -webkit-appearance: none; appearance: none; flex: none; width: 22px; height: 22px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #8c8f94; background: none; cursor: pointer; }
+.sitestaffr-form-look-color input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.sitestaffr-form-look-color input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.sitestaffr-form-look-color input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
+.sitestaffr-form-look-color.is-unset input[type="color"]::-webkit-color-swatch { background: linear-gradient(135deg, #fff 45%, #b32d2e 45%, #b32d2e 55%, #fff 55%); }
+.sitestaffr-form-look-color.is-unset input[type="color"]::-moz-color-swatch { background: linear-gradient(135deg, #fff 45%, #b32d2e 45%, #b32d2e 55%, #fff 55%); }
+.sitestaffr-form-look-color-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.sitestaffr-form-look-color-text b { font-size: 13px; font-weight: 500; }
+.sitestaffr-form-look-color-text small { font-size: 12px; color: #50575e; }
+.sitestaffr-form-look-color-text .button-link { align-self: flex-start; font-size: 12px; }
+.sitestaffr-form-look-preview-wrap { min-width: 0; position: sticky; top: 0; align-self: start; }
+.sitestaffr-form-look-pvhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
+.sitestaffr-form-look-pvhead small { color: #50575e; font-size: 12.5px; }
+.sitestaffr-form-look-preview-label { margin: 0; color: #50575e; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+/* Just the form, in a frame of its own so wp-admin's form CSS cannot reach it. The sheet behind it is
+   painted by the script: Light, Dark, or the background color. */
+.sitestaffr-form-look-preview { overflow: hidden; border: 1px solid #dcdcde; border-radius: 8px; background: #fff; color: #1d2327; min-height: 120px; }
+.sitestaffr-form-look-preview iframe { display: block; width: 100%; height: 480px; border: 0; }
+.sitestaffr-form-look-css-error { margin: 6px 0 0; color: #b32d2e; }
+.sitestaffr-form-notify-note { margin: 6px 0 0; color: #8a4b00; }
+@media (max-width: 782px) {
+	.sitestaffr-form-look-body { grid-template-columns: minmax(0, 1fr); }
+	.sitestaffr-form-look-thumb iframe { transform: scale(.235); }
+	.sitestaffr-form-look-preview-wrap { order: 1; position: static; }
+	.sitestaffr-form-look-row, .sitestaffr-ws-panel-fold-body .sitestaffr-form-look-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ===========================
+   Chat button icons (#707): the Background switch, icons as pictures, your own icon, the page check
+   =========================== */
+.sitestaffr-ws-icon-bg {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	max-width: 280px;
+}
+
+.sitestaffr-ws-icon-bg .sitestaffr-ws-toggle-description {
+	font-size: 12px;
+	color: var(--sitestaffr-text-muted, #646970);
+	white-space: normal;
+}
+
+.sitestaffr-ws-icon-picker {
+	margin-bottom: 14px;
+}
+
+.sitestaffr-ws-icon-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+	gap: 8px;
+}
+
+.sitestaffr-ws-icon-tile {
+	--ss-knock: #ffffff;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 6px;
+	min-height: 76px;
+	padding: 10px 6px 8px;
+	margin: 0;
+	background: #ffffff;
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	border-radius: 8px;
+	color: var(--sitestaffr-text, #1D2327);
+	font: inherit;
+	font-size: 12px;
+	line-height: 1.25;
+	text-align: center;
+	cursor: pointer;
+}
+
+.sitestaffr-ws-icon-tile:hover {
+	border-color: #00838F;
+}
+
+.sitestaffr-ws-icon-tile:focus-visible,
+.sitestaffr-ws-icon-tile:focus-within {
+	outline: 2px solid #00838F;
+	outline-offset: 2px;
+}
+
+.sitestaffr-ws-icon-tile.is-active {
+	--ss-knock: #e6f6f7;
+	background: #e6f6f7;
+	border: 2px solid #00838F;
+	padding: 9px 5px 7px;
+}
+
+.sitestaffr-ws-icon-tile--upload {
+	border-style: dashed;
+	color: #00838F;
+}
+
+.sitestaffr-ws-icon-tile-art {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+}
+
+.sitestaffr-ws-icon-tile-art svg {
+	width: 28px;
+	height: 28px;
+}
+
+.sitestaffr-ws-icon-tile-art .dashicons {
+	width: 24px;
+	height: 24px;
+	font-size: 24px;
+}
+
+.sitestaffr-ws-icon-tile .ss-knock,
+.sitestaffr-ws-icon-contrast-art .ss-knock,
+.sitestaffr-preview-widget .ss-knock {
+	fill: var(--ss-knock, #ffffff);
+	stroke: none;
+}
+
+.sitestaffr-ws-icon-tile .ss-knock-line,
+.sitestaffr-ws-icon-contrast-art .ss-knock-line,
+.sitestaffr-preview-widget .ss-knock-line {
+	fill: none;
+	stroke: var(--ss-knock, #ffffff);
+	stroke-width: 1.6;
+}
+
+.sitestaffr-ws-icon-own-title {
+	margin: 12px 0 6px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--sitestaffr-text-soft, #50575E);
+}
+
+.sitestaffr-ws-icon-own {
+	margin-top: 8px;
+	padding: 10px 12px;
+	background: #faf8f4;
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	border-radius: 8px;
+}
+
+.sitestaffr-ws-icon-own p {
+	margin: 0 0 4px;
+}
+
+.sitestaffr-ws-icon-own p:last-child {
+	margin-bottom: 0;
+}
+
+.sitestaffr-ws-icon-upload-message:empty {
+	display: none;
+}
+
+.sitestaffr-ws-icon-upload-message {
+	margin: 8px 0 0;
+	font-size: 13px;
+}
+
+.sitestaffr-ws-icon-upload-message.is-error {
+	color: #b32d2e;
+}
+
+.sitestaffr-ws-icon-contrast {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.sitestaffr-ws-icon-contrast[hidden] {
+	display: none;
+}
+
+.sitestaffr-ws-icon-contrast-page {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 14px 8px 10px;
+	border-radius: 8px;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.sitestaffr-ws-icon-contrast-page[data-contrast-page="light"] {
+	background: #ffffff;
+	border: 1px solid var(--sitestaffr-border, #E8E2D8);
+	color: var(--sitestaffr-text, #1D2327);
+}
+
+.sitestaffr-ws-icon-contrast-page[data-contrast-page="dark"] {
+	background: #1d2327;
+	border: 1px solid #1d2327;
+	color: #ffffff;
+}
+
+.sitestaffr-ws-icon-contrast-art {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 48px;
+	height: 48px;
+}
+
+.sitestaffr-ws-icon-contrast-art svg {
+	width: 40px;
+	height: 40px;
+}
+
+.sitestaffr-ws-icon-contrast-warning {
+	grid-column: 1 / -1;
+	margin: 0;
+	padding: 8px 10px;
+	background: #fcf9e8;
+	border: 1px solid #f0d97a;
+	border-radius: 6px;
+	font-size: 12px;
+	color: #50440a;
+}
+
+.sitestaffr-ws-icon-contrast-warning[hidden] {
+	display: none;
+}
+
+/* The chat window's blend on an icon with no background (#808): the icon's shapes fill with the gradient
+   printed beside it. Each contrast tile names its own gradient in --ss-preview-blend. */
+.sitestaffr-preview-blend-icon svg[stroke="currentColor"] {
+	stroke: var(--ss-preview-blend, url(#sitestaffr-preview-icon-blend));
+}
+
+.sitestaffr-preview-blend-icon :is(svg[fill="currentColor"], svg [fill="currentColor"]) {
+	fill: var(--ss-preview-blend, url(#sitestaffr-preview-icon-blend));
 }

@@ -143,8 +143,8 @@ class SiteStaffr_Free_Plan {
 	 */
 	public static function claim_denied_email_period( $marker ) {
 		global $wpdb;
-		// The row has to exist for the UPDATE to find it. A no-op when it already does.
-		add_option( self::DENIED_EMAIL_OPTION, '', '', 'no' );
+		// The row has to exist for the UPDATE to find it; created as '', never overwritten.
+		SiteStaffr_Billing_State::create_option_row( self::DENIED_EMAIL_OPTION );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- an atomic compare-and-set; the options API has none. The cache is cleared below.
 		$changed = $wpdb->query(
 			$wpdb->prepare(

@@ -39,6 +39,7 @@
             var text = document.getElementById('wizard-connect-error-text');
             if (!box || !text) return;
             if (message) {
+                showBotWall(null);
                 text.textContent = message;
                 box.style.display = 'block';
             } else {
@@ -47,9 +48,39 @@
         }
 
         /**
+         * Show or clear the bot protection notice (#479). `allow` carries the address and user
+         * agent from the middleware; the block shows only when an address came back. Set with
+         * textContent, so a server value can never inject markup. Returns false when the
+         * notice is not on the page.
+         */
+        function showBotWall(allow) {
+            var box = document.getElementById('wizard-bot-wall');
+            if (!box) return false;
+            if (!allow) {
+                box.hidden = true;
+                return true;
+            }
+            var ip = typeof allow.ip === 'string' ? allow.ip : '';
+            // The user agent alone is forgeable, so it never shows without the address.
+            var ua = ip && typeof allow.user_agent === 'string' ? allow.user_agent : '';
+            var rows = [['wizard-bot-wall-ip', ip], ['wizard-bot-wall-ua', ua]];
+            for (var i = 0; i < rows.length; i++) {
+                var dd = document.getElementById(rows[i][0]);
+                var dt = document.getElementById(rows[i][0] + '-label');
+                if (dd) { dd.textContent = rows[i][1]; dd.hidden = !rows[i][1]; }
+                if (dt) dt.hidden = !rows[i][1];
+            }
+            var allowBox = document.getElementById('wizard-bot-wall-allow');
+            if (allowBox) allowBox.hidden = !ip;
+            box.hidden = false;
+            return true;
+        }
+
+        /**
          * Ensure the site is registered with the middleware before proceeding.
-         * On failure, shows why and still invokes the callback so the user can
-         * advance (description gen will show its own error).
+         * On failure, shows why and stops: the callback is not invoked, so the wizard
+         * never reaches the finish screen on a site that is not connected (#458).
+         * The owner fixes the cause and presses the button again to retry.
          */
         function ensureSiteRegistered(callback) {
             var formData = new FormData();
@@ -64,12 +95,23 @@
                         var response = JSON.parse(xhr.responseText);
                         if (response.success) {
                             showConnectError('');
+                            showBotWall(null);
                             var connectedBox = document.getElementById('wizard-already-connected');
                             if (connectedBox) connectedBox.style.display = 'none';
                             callback();
                             return;
                         }
+                        if (response.data && response.data.reason === 'bot_challenge') {
+                            // Stop here (#479): the owner lets SiteStaffr through and presses Next again, or emails support.
+                            showConnectError('');
+                            var priorBox = document.getElementById('wizard-already-connected');
+                            if (priorBox) priorBox.style.display = 'none';
+                            if (showBotWall(response.data.allow || {})) {
+                                return;
+                            }
+                        }
                         if (response.data && response.data.reason === 'already_connected') {
+                            showBotWall(null);
                             // Stop here (#302): the site is not connected, so the wizard must not
                             // move on or ever say it is. Support has to reconnect it first.
                             showConnectError('');
@@ -84,18 +126,15 @@
                         }
                     } catch (e) {}
                 }
-                // Registration failed — still advance but description gen may fail with a clear error
-                console.warn('SiteStaffr: Site registration failed, advancing anyway');
+                console.warn('SiteStaffr: Site registration failed, staying on this step');
                 var connectBox = document.getElementById('wizard-connect-error');
                 if (connectBox && connectBox.style.display === 'none') {
                     showConnectError(d.i18n.connectionError);
                 }
-                callback();
             };
             xhr.onerror = function() {
                 console.warn('SiteStaffr: Site registration request failed');
                 showConnectError(d.i18n.connectionError);
-                callback();
             };
             xhr.send(formData);
         }
@@ -148,6 +187,11 @@
         // ===================================================================
 
         function goToStep(step) {
+            var healthStep = document.getElementById('wizard-step-health');
+            if (healthStep) {
+                healthStep.style.display = 'none';
+                healthStep.classList.remove('active');
+            }
             for (var i = 1; i <= totalSteps; i++) {
                 var stepEl = document.getElementById('wizard-step-' + i);
                 if (stepEl) {
@@ -246,6 +290,17 @@
                 }
             }
 
+            if (ht && !healthAnswer()) {
+                var ask = document.getElementById('health-ask');
+                if (ask) {
+                    var askError = document.createElement('span');
+                    askError.className = 'sitestaffr-error-msg';
+                    askError.textContent = ht.answerRequired;
+                    ask.appendChild(askError);
+                }
+                return false;
+            }
+
             var businessEmail = document.getElementById('business-email-step1').value.trim();
             if (!businessEmail) {
                 showError('business-email-step1', 'Business email is required.');
@@ -281,6 +336,17 @@
             });
         }
 
+        // "How did you find SiteStaffr?" (#312): "Something else" opens one short box.
+        var foundViaSelect = document.getElementById('found-via');
+        var foundViaOther = document.getElementById('found-via-other');
+        if (foundViaSelect && foundViaOther) {
+            var syncFoundVia = function() {
+                foundViaSelect.classList.toggle('is-filled', foundViaSelect.value !== '');
+                foundViaOther.hidden = foundViaSelect.value !== 'other';
+            };
+            foundViaSelect.addEventListener('change', syncFoundVia);
+        }
+
         // Save Step 1 data via AJAX, then advance to Step 2
         function saveStep1Data() {
             var businessName       = document.getElementById('business_name').value.trim();
@@ -301,6 +367,15 @@
                 formData.append('business_email', businessEmail);
             }
 
+            var foundVia = document.getElementById('found-via');
+            if (foundVia) {
+                formData.append('found_via', foundVia.value);
+                var foundViaText = document.getElementById('found-via-other');
+                if (foundVia.value === 'other' && foundViaText) {
+                    formData.append('found_via_other', foundViaText.value.trim());
+                }
+            }
+
             var xhr = new XMLHttpRequest();
             xhr.open('POST', d.ajaxUrl, true);
 
@@ -310,7 +385,7 @@
                         var response = JSON.parse(xhr.responseText);
                         if (response.success) {
                             ensureSiteRegistered(function() {
-                                goToStep(2);
+                                afterStep1();
                                 maybeStartBackgroundScan();
                             });
                         } else {
@@ -319,7 +394,7 @@
                     } catch (e) {
                         // Still advance if response parsing fails
                         ensureSiteRegistered(function() {
-                            goToStep(2);
+                            afterStep1();
                             maybeStartBackgroundScan();
                         });
                     }
@@ -334,6 +409,165 @@
 
             xhr.send(formData);
         }
+
+        // ===================================================================
+        // Health data terms (#765): a Yes on step 1 shows the terms before the plan.
+        // ===================================================================
+
+        var ht = d.healthTerms || null;
+
+        function healthAnswer() {
+            var picked = document.querySelector('input[name="handles_patient_info"]:checked');
+            return picked ? picked.value : '';
+        }
+
+        function healthPost(action, fields, onDone) {
+            var formData = new FormData();
+            formData.append('action', action);
+            formData.append('nonce', document.getElementById('sitestaffr_wizard_nonce').value);
+            Object.keys(fields).forEach(function(key) { formData.append(key, fields[key]); });
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', d.ajaxUrl, true);
+            xhr.onload = function() {
+                var response = null;
+                try { response = JSON.parse(xhr.responseText); } catch (e) {}
+                onDone(response && typeof response === 'object' ? response : { success: false });
+            };
+            xhr.onerror = function() { onDone({ success: false }); };
+            xhr.send(formData);
+        }
+
+        function healthError(message) {
+            var box = document.getElementById('health-error');
+            if (!box) return;
+            box.textContent = message || '';
+            box.style.display = message ? 'block' : 'none';
+        }
+
+        function afterStep1() {
+            if (!ht || !document.getElementById('wizard-step-health')) {
+                goToStep(2);
+                return;
+            }
+            var yes = healthAnswer() === '1';
+            healthPost('sitestaffr_wizard_health_flag', { handles_patient_info: yes ? '1' : '0' }, function(response) {
+                var accepted = ht.accepted || (response.success && response.data && response.data.accepted);
+                if (yes && !accepted) {
+                    showHealthStep();
+                } else {
+                    goToStep(2);
+                }
+            });
+        }
+
+        function showHealthStep() {
+            goToStep(1);
+            if (wizardNav) wizardNav.style.display = 'none';
+            var step1 = document.getElementById('wizard-step-1');
+            if (step1) {
+                step1.style.display = 'none';
+                step1.classList.remove('active');
+            }
+            var healthStep = document.getElementById('wizard-step-health');
+            healthStep.style.display = 'block';
+            healthStep.classList.add('active');
+            var indicator = document.getElementById('step-indicator-1');
+            if (indicator) {
+                indicator.classList.remove('active');
+                indicator.classList.add('completed');
+            }
+            healthError('');
+            var nameField = document.getElementById('ht_name');
+            if (nameField) nameField.focus();
+        }
+
+        function setInviteMode(on) {
+            document.getElementById('health-accept-box').style.display = on ? 'none' : 'block';
+            document.getElementById('health-invite-box').style.display = on ? 'block' : 'none';
+            document.getElementById('health-accept').style.display = on ? 'none' : '';
+            document.getElementById('health-send').style.display = on ? '' : 'none';
+            healthError('');
+        }
+
+        (function initHealthStep() {
+            if (!ht || !document.getElementById('wizard-step-health')) return;
+            var acceptBtn = document.getElementById('health-accept');
+            var sendBtn   = document.getElementById('health-send');
+            var sent      = false;
+
+            function backToStep1() {
+                goToStep(1);
+            }
+            document.getElementById('health-back').addEventListener('click', backToStep1);
+            document.getElementById('health-change').addEventListener('click', backToStep1);
+            document.getElementById('health-show-invite').addEventListener('click', function() { setInviteMode(true); });
+            document.getElementById('health-hide-invite').addEventListener('click', function() { setInviteMode(false); });
+
+            var nameInput = document.getElementById('business_name');
+            var practice  = document.getElementById('health-practice');
+            if (nameInput && practice) {
+                nameInput.addEventListener('input', function() {
+                    if (nameInput.value.trim()) practice.textContent = nameInput.value.trim();
+                });
+            }
+
+            document.getElementById('health-download').addEventListener('click', function() {
+                var terms = document.getElementById('health-terms-text');
+                if (!terms) return;
+                var page = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + ht.stepLabel + '</title></head><body>' + terms.innerHTML + '</body></html>';
+                var link = document.createElement('a');
+                link.href = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
+                link.download = 'sitestaffr-health-data-terms-1.0.html';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+            });
+
+            acceptBtn.addEventListener('click', function() {
+                var name  = document.getElementById('ht_name').value.trim();
+                var title = document.getElementById('ht_title').value.trim();
+                var box   = document.getElementById('ht_authority');
+                if (!name) { healthError(ht.nameRequired); return; }
+                if (!title) { healthError(ht.titleRequired); return; }
+                if (!box.checked) { healthError(ht.authority); return; }
+                healthError('');
+                acceptBtn.disabled = true;
+                healthPost('sitestaffr_wizard_health_accept', { ht_name: name, ht_title: title, ht_authority: '1' }, function(response) {
+                    acceptBtn.disabled = false;
+                    if (response.success) {
+                        ht.accepted = true;
+                        goToStep(2);
+                        return;
+                    }
+                    healthError(response.data && response.data.message ? response.data.message : d.i18n.connectionError);
+                });
+            });
+
+            sendBtn.addEventListener('click', function() {
+                if (sent) {
+                    goToStep(2);
+                    return;
+                }
+                var name  = document.getElementById('ht_invite_name').value.trim();
+                var email = document.getElementById('ht_invite_email').value.trim();
+                if (!name || !email) { healthError(ht.inviteRequired); return; }
+                healthError('');
+                sendBtn.disabled = true;
+                healthPost('sitestaffr_wizard_health_invite', { ht_name: name, ht_email: email }, function(response) {
+                    sendBtn.disabled = false;
+                    if (!response.success) {
+                        healthError(response.data && response.data.message ? response.data.message : d.i18n.connectionError);
+                        return;
+                    }
+                    sent = true;
+                    var note = document.getElementById('health-sent');
+                    note.textContent = ht.sent.replace('%s', name);
+                    note.style.display = 'block';
+                    document.getElementById('health-invite-box').style.display = 'none';
+                    sendBtn.textContent = ht['continue'];
+                });
+            });
+        })();
 
         // Next button — only active on Step 1
         if (btnNext) {
@@ -352,12 +586,46 @@
         // Step 2: Plan Selection
         // ===================================================================
 
+        var checkoutMsg = document.getElementById('wizard-checkout-msg');
+
+        function hideCheckoutMessage() {
+            if (checkoutMsg) {
+                checkoutMsg.hidden = true;
+            }
+        }
+
+        // Refusals are answers, not failures: the owner already has a plan or checkout did not open.
+        function showCheckoutMessage(title, message, canContinue, isError) {
+            if (!checkoutMsg) {
+                return;
+            }
+            checkoutMsg.className = 'sitestaffr-wizard-checkout-msg' + (isError ? ' is-error' : '');
+            checkoutMsg.setAttribute('role', isError ? 'alert' : 'status');
+            checkoutMsg.querySelector('.dashicons').className = 'dashicons ' + (isError ? 'dashicons-warning' : 'dashicons-yes-alt');
+            document.getElementById('wizard-checkout-msg-title').textContent = title;
+            document.getElementById('wizard-checkout-msg-body').textContent = message;
+            document.getElementById('wizard-checkout-msg-continue').hidden = !canContinue;
+            checkoutMsg.hidden = false;
+        }
+
+        function showCheckoutFailed() {
+            showCheckoutMessage(d.i18n.checkoutDidNotOpen, d.i18n.checkoutNothingCharged, false, true);
+        }
+
+        var checkoutContinue = document.getElementById('wizard-checkout-msg-continue');
+        if (checkoutContinue) {
+            checkoutContinue.addEventListener('click', function() {
+                goToStep(3);
+            });
+        }
+
         function startHostedCheckout(plan) {
             var formData = new FormData();
             formData.append('action', 'sitestaffr_create_wizard_checkout');
             formData.append('nonce', document.getElementById('sitestaffr_wizard_nonce').value);
             formData.append('plan_name', plan);
 
+            hideCheckoutMessage();
             loadingOverlay.style.display = 'flex';
 
             var xhr = new XMLHttpRequest();
@@ -366,17 +634,11 @@
             xhr.onload = function() {
                 loadingOverlay.style.display = 'none';
 
-                if (xhr.status !== 200) {
-                    alert(d.i18n.checkoutFailed);
-                    return;
-                }
-
                 var response = null;
                 try {
                     response = JSON.parse(xhr.responseText);
                 } catch (e) {
-                    alert(d.i18n.checkoutUnexpected);
-                    return;
+                    response = null;
                 }
 
                 if (response && response.success && response.data && response.data.checkoutUrl) {
@@ -384,27 +646,36 @@
                     return;
                 }
 
-                var msg = (response && response.data && response.data.message)
-                    ? response.data.message
-                    : d.i18n.checkoutSessionFailed;
-                alert(msg);
+                var data = response && response.data ? response.data : null;
+                if (xhr.status === 200 && data && data.title && data.message) {
+                    var hasPlan = data.reason === 'same_plan' || data.reason === 'has_plan';
+                    showCheckoutMessage(data.title, data.message, hasPlan, !hasPlan);
+                    return;
+                }
+
+                showCheckoutFailed();
             };
 
             xhr.onerror = function() {
                 loadingOverlay.style.display = 'none';
-                alert(d.i18n.checkoutConnectionError);
+                showCheckoutFailed();
             };
 
             xhr.send(formData);
         }
 
-        // The four plan cards share one handler: the free trial just advances,
-        // the paid plans go to hosted checkout.
+        // The plan cards share one handler: the free trial and the site's own plan just
+        // advance, the paid plans go to hosted checkout.
         var planButtons = document.querySelectorAll('.sitestaffr-plan-select-btn');
         planButtons.forEach(function(btn) {
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
-                selectedPlan = this.getAttribute('data-plan');
+                var plan = this.getAttribute('data-plan');
+                if (plan === 'current') {
+                    goToStep(3);
+                    return;
+                }
+                selectedPlan = plan;
                 if (selectedPlan === 'free') {
                     goToStep(3);
                     return;
@@ -412,6 +683,129 @@
                 startHostedCheckout(selectedPlan);
             });
         });
+
+        // Agency code (#520). The site is registered before step 2, so Connect links it at once.
+        // The plan buttons work the same with or without a code. Text goes in with textContent only.
+        (function initAgencyBox() {
+            var form   = document.getElementById('sitestaffr-agency-form');
+            var done   = document.getElementById('sitestaffr-agency-done');
+            var input  = document.getElementById('sitestaffr-agency-code');
+            var button = document.getElementById('sitestaffr-agency-connect');
+            var msg    = document.getElementById('sitestaffr-agency-msg');
+            var note   = document.getElementById('sitestaffr-agency-note');
+            var undo   = document.getElementById('sitestaffr-agency-undo');
+            if (!form || !done || !input || !button) return;
+            var box = form.parentNode;
+
+            function post(action, fields, onDone) {
+                var formData = new FormData();
+                formData.append('action', action);
+                formData.append('nonce', document.getElementById('sitestaffr_wizard_nonce').value);
+                formData.append('source', 'setup');
+                Object.keys(fields).forEach(function(k) { formData.append(k, fields[k]); });
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', d.ajaxUrl, true);
+                xhr.onload = function() {
+                    var response = null;
+                    try { response = JSON.parse(xhr.responseText); } catch (e) {}
+                    onDone(response && typeof response === 'object' ? response : { success: false, data: {} });
+                };
+                xhr.onerror = function() { onDone({ success: false, data: {} }); };
+                xhr.send(formData);
+            }
+
+            function setLocked(locked) {
+                input.disabled  = locked;
+                button.disabled = locked;
+                input.classList.toggle('sitestaffr-input-inactive', locked);
+            }
+
+            function hasPlanAlready() {
+                var step = document.getElementById('wizard-step-2');
+                var kind = step ? step.getAttribute('data-plan-state') : '';
+                return kind === 'paid' || kind === 'free' || kind === 'comped';
+            }
+
+            function showMessage(kind, text, noteText) {
+                msg.hidden = !text;
+                msg.className = 'sitestaffr-agency-msg' + (kind ? ' is-' + kind : '');
+                msg.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+                msg.querySelector('.dashicons').className = 'dashicons ' + (kind === 'wait' ? 'dashicons-clock' : 'dashicons-warning');
+                msg.querySelector('.sitestaffr-agency-msg-text').textContent = text || '';
+                note.hidden = !noteText;
+                note.textContent = noteText || '';
+                input.classList.toggle('sitestaffr-error', kind === 'error');
+            }
+
+            function showConnected(agency) {
+                document.getElementById('sitestaffr-agency-done-title').textContent = agency.setup_title || '';
+                document.getElementById('sitestaffr-agency-done-body').textContent  = agency.setup_body || '';
+                form.hidden = true;
+                done.hidden = false;
+                box.classList.add('is-on');
+            }
+
+            function showForm() {
+                done.hidden = true;
+                form.hidden = false;
+                box.classList.remove('is-on');
+                input.value = '';
+                showMessage('', '', '');
+            }
+
+            function connect() {
+                var code = input.value.trim();
+                if (!code || button.disabled) {
+                    input.focus();
+                    return;
+                }
+                setLocked(true);
+                post('sitestaffr_agency_connect', { code: code }, function(response) {
+                    var data = response.data || {};
+                    if (response.success && data.agency) {
+                        setLocked(false);
+                        showConnected(data.agency);
+                        return;
+                    }
+                    if (data.code === 'too_many_tries') {
+                        showMessage('wait', data.message, hasPlanAlready() ? d.i18n.agencyWaitNoteHasPlan : d.i18n.agencyWaitNote);
+                        setTimeout(function() { setLocked(false); }, Math.max(1, data.retry_minutes || 15) * 60000);
+                        return;
+                    }
+                    setLocked(false);
+                    showMessage('error', data.message || d.i18n.connectionError, data.code === 'invalid_code' ? (hasPlanAlready() ? d.i18n.agencyWrongNoteHasPlan : d.i18n.agencyWrongNote) : '');
+                    input.focus();
+                });
+            }
+
+            button.addEventListener('click', connect);
+            input.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    connect();
+                }
+            });
+            if (undo) {
+                undo.addEventListener('click', function() {
+                    undo.disabled = true;
+                    var undoMsg = document.getElementById('sitestaffr-agency-undo-msg');
+                    post('sitestaffr_agency_remove', {}, function(response) {
+                        undo.disabled = false;
+                        if (undoMsg) {
+                            undoMsg.hidden = !!response.success;
+                            undoMsg.textContent = response.success ? '' : d.i18n.connectionError;
+                        }
+                        if (response.success) {
+                            showForm();
+                        }
+                    });
+                });
+            }
+
+            if (d.agency && d.agency.status === 'connected') {
+                showConnected(d.agency);
+            }
+        })();
 
         if (backToStep1Btn) {
             backToStep1Btn.addEventListener('click', function(e) {
@@ -899,6 +1293,8 @@
 
             if (job && job.error_code === 'scan_rate_limited') {
                 if (scanHero) scanHero.style.display = '';
+                // At the daily cap the owner can still finish: open the box to write it by hand.
+                showManualDescription(false);
                 showStep3Error(job.error || d.i18n.scanRateLimited || 'Generation limit reached.');
                 return;
             }

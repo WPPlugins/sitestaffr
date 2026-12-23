@@ -39,6 +39,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<meta name="robots" content="noindex, nofollow">
+	<meta name="sitestaffr-app-csrf" content="<?php echo esc_attr( SiteStaffr_App::csrf_value( 'toggle_handled' ) ); ?>">
 	<title><?php echo esc_html( $sitestaffr_page_title ); ?></title>
 	<?php
 	// Only this page's own styles: the site's head and footer hooks would run its analytics and
@@ -151,7 +152,7 @@ $sitestaffr_page_title = ! empty( $business_name )
 						<tbody>
 							<?php foreach ( $leads as $sitestaffr_lead ) : ?>
 								<?php
-								$sitestaffr_transcript_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_transcript_url( (int) $sitestaffr_lead->id ) : '';
+								$sitestaffr_transcript_url = SiteStaffr_App::conversation_url( (int) $sitestaffr_lead->id );
 								$sitestaffr_clean_phone    = preg_replace( '/[^\d+]/', '', (string) $sitestaffr_lead->lead_phone );
 								$sitestaffr_is_handled     = SiteStaffr_Leads::is_handled( $sitestaffr_lead );
 								?>
@@ -162,8 +163,11 @@ $sitestaffr_page_title = ! empty( $business_name )
 										<?php if ( ! empty( $sitestaffr_lead->lead_phone ) ) : ?>
 											<a href="<?php echo esc_attr( 'tel:' . $sitestaffr_clean_phone ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_phone ); ?></a><br>
 										<?php endif; ?>
-										<?php if ( ! empty( $sitestaffr_lead->lead_email ) ) : ?>
-											<a href="<?php echo esc_attr( 'mailto:' . $sitestaffr_lead->lead_email ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_email ); ?></a>
+										<?php $sitestaffr_mailto = SiteStaffr_Leads::mailto_email( $sitestaffr_lead->lead_email ); ?>
+										<?php if ( '' !== $sitestaffr_mailto ) : ?>
+											<a href="<?php echo esc_url( 'mailto:' . $sitestaffr_mailto, array( 'mailto' ) ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_email ); ?></a>
+										<?php elseif ( ! empty( $sitestaffr_lead->lead_email ) ) : ?>
+											<?php echo esc_html( $sitestaffr_lead->lead_email ); ?>
 										<?php endif; ?>
 									</td>
 									<td data-label="<?php echo esc_attr__( 'What they wanted', 'sitestaffr' ); ?>"><?php echo esc_html( $sitestaffr_lead->lead_interest ); ?></td>
@@ -191,5 +195,6 @@ $sitestaffr_page_title = ! empty( $business_name )
 		</div>
 	</div>
 	<?php wp_print_scripts( array( 'sitestaffr-leads-viewer' ) ); ?>
+<script>/* SiteStaffr App (#653): the address bar never keeps the proof, so a copied address opens the locked page. */(function(){try{var u=new URL(window.location.href);if(u.searchParams.has('v')){u.searchParams.delete('v');window.history.replaceState(window.history.state,'',u.toString());}}catch(e){}}());</script>
 </body>
 </html>

@@ -783,13 +783,16 @@
 	box-shadow: none;
 }
 
-/* AI messages: plain — text on the page with a hairline of brand beside it. */
+/* AI messages: plain — text on the page under a short rule in the AI color (#796: never a side line). */
 .sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-message--assistant {
-	background: transparent;
+	background-color: transparent;
+	background-image: linear-gradient(var(--ss-ai-line), var(--ss-ai-line));
+	background-size: 24px 2px;
+	background-position: 0 0;
+	background-repeat: no-repeat;
 	box-shadow: none;
 	border-radius: 0;
-	border-left: 1px solid var(--ss-accent-text);
-	padding: 2px 0 2px 16px;
+	padding: 12px 0 2px 0;
 	max-width: 88%;
 }
 
@@ -898,11 +901,6 @@
 	box-shadow: 0 0 0 1px var(--ss-visitor-line), 0 1px 0 1px var(--ss-visitor-line);
 }
 
-/* Plain AI message: the line beside it is the AI color — gray for Neutral. */
-.sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-message--assistant {
-	border-left-color: var(--ss-ai-line);
-}
-
 /* Markdown rendering inside assistant bubbles */
 .sitestaffr-chat-message--assistant p {
 	margin: 0 0 0.4em;
@@ -995,11 +993,14 @@
 }
 
 .sitestaffr-chat-panel:where([data-ss-assistant="plain"]) .sitestaffr-chat-typing {
-	background: transparent;
+	background-color: transparent;
+	background-image: linear-gradient(var(--ss-ai-line), var(--ss-ai-line));
+	background-size: 24px 2px;
+	background-position: 0 0;
+	background-repeat: no-repeat;
 	box-shadow: none;
 	border-radius: 0;
-	border-left: 1px solid var(--ss-accent-text);
-	padding: 6px 0 6px 16px;
+	padding: 14px 0 6px 0;
 }
 
 @keyframes sitestaffr-typing-bounce {
@@ -1037,6 +1038,16 @@
 /* ===========================
    INPUT AREA
    =========================== */
+
+/* A practice's request not to share medical details (plugin #765), just above the field. */
+.sitestaffr-chat-health-note {
+	margin: 0 18px 6px;
+	font-size: 12px;
+	line-height: 1.4;
+	text-align: center;
+	color: var(--chat-text-muted, #64748b);
+	flex-shrink: 0;
+}
 
 /* One field with the send button inside it, rather than a box beside a button. */
 .sitestaffr-chat-input-area {
@@ -1310,6 +1321,21 @@
 /* On mobile fullscreen, hide the floating widget button so it doesn't overlap */
 @media (max-width: 480px) {
 	.sitestaffr-widget.panel-open .sitestaffr-widget-button {
+		display: none;
+	}
+
+	/* Whatever added or removed the widget's own class, an open panel covers the screen: no launcher or tooltip over it (#582). */
+	html:has(.sitestaffr-chat-panel.is-open) .sitestaffr-widget .sitestaffr-widget-button,
+	html:has(.sitestaffr-chat-panel.is-open) .sitestaffr-widget .sitestaffr-widget-tooltip {
+		display: none;
+	}
+}
+
+/* The Side panel on a computer (#626) is full height on the chat button's side: the button would sit over its
+   send button, so it hides while the panel is open, as on phones (orchestrator's call, 2026-10-28). The
+   panel's close button is the way out. The owner's preview is not a visitor's page and keeps it. */
+@media (min-width: 481px) {
+	html:has(.sitestaffr-chat-panel.is-open[data-ssp-place="side"]) body:not(.sitestaffr-panel-preview-only) .sitestaffr-widget :is(.sitestaffr-widget-button, .sitestaffr-widget-tooltip) {
 		display: none;
 	}
 }

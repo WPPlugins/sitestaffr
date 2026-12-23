@@ -3,7 +3,7 @@
  * Plugin Name: SiteStaffr
  * Plugin URI: https://sitestaffr.com
  * Description: AI chat and voice agent for WordPress. Visitors can type or talk, your agent answers from your own website content, and every conversation is saved with a transcript, a summary, and suggested follow-up.
- * Version: 1.63.0
+ * Version: 1.87.1
  * Author: SiteStaffr
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,7 +25,7 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * Current plugin version.
  */
-define( 'SITESTAFFR_VERSION', '1.63.0' );
+define( 'SITESTAFFR_VERSION', '1.87.1' );
 define( 'SITESTAFFR_DAILY_GEN_LIMIT', 10 );
 
 /**
@@ -55,6 +55,7 @@ define( 'SITESTAFFR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
  */
 $_sitestaffr_boot_files = array(
 	'includes/class-sitestaffr-logger.php'      => 'SiteStaffr_Logger',
+	'includes/class-sitestaffr-page-language.php' => 'SiteStaffr_Page_Language',
 	'includes/class-sitestaffr-buttons.php'     => 'SiteStaffr_Buttons',
 	'includes/class-sitestaffr-form-fields.php' => 'SiteStaffr_Form_Fields',
 	'includes/class-sitestaffr-forms.php'       => 'SiteStaffr_Forms',
@@ -158,14 +159,39 @@ if ( is_readable( $_sitestaffr_manifest ) ) {
 
 	if ( get_site_transient( 'sitestaffr_integrity' ) !== $_sitestaffr_fingerprint ) {
 		$_sitestaffr_broken = array();
+		$_sitestaffr_listed = array();
 
-		foreach ( (array) require $_sitestaffr_manifest as $_sitestaffr_rel ) {
+		// The direct-download build lists its own files (the updater) in a second manifest, so
+		// that file-manifest.php stays identical to the WordPress.org copy scanners compare.
+		foreach ( array( 'includes/file-manifest.php', 'includes/file-manifest-direct.php' ) as $_sitestaffr_list ) {
+			if ( ! is_readable( SITESTAFFR_PLUGIN_DIR . $_sitestaffr_list ) ) {
+				continue;
+			}
+
+			// A manifest cut off mid-copy is a parse error, which would end every request
+			// instead of reporting the partial install it is.
+			try {
+				$_sitestaffr_entries = require SITESTAFFR_PLUGIN_DIR . $_sitestaffr_list;
+			} catch ( \Throwable $e ) {
+				$_sitestaffr_entries = null;
+			}
+
+			if ( ! is_array( $_sitestaffr_entries ) ) {
+				$_sitestaffr_broken[] = $_sitestaffr_list;
+				continue;
+			}
+
+			$_sitestaffr_listed = array_merge( $_sitestaffr_listed, $_sitestaffr_entries );
+		}
+		unset( $_sitestaffr_list, $_sitestaffr_entries );
+
+		foreach ( $_sitestaffr_listed as $_sitestaffr_rel ) {
 			$_sitestaffr_path = SITESTAFFR_PLUGIN_DIR . $_sitestaffr_rel;
 			if ( ! is_readable( $_sitestaffr_path ) || ! filesize( $_sitestaffr_path ) ) {
 				$_sitestaffr_broken[] = $_sitestaffr_rel;
 			}
 		}
-		unset( $_sitestaffr_rel, $_sitestaffr_path );
+		unset( $_sitestaffr_rel, $_sitestaffr_path, $_sitestaffr_listed );
 
 		if ( $_sitestaffr_broken ) {
 			sitestaffr_report_broken_install( $_sitestaffr_broken );
@@ -336,6 +362,7 @@ require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-logger.php';
  *
  * Loaded in every context, not just admin: the shortcode resolves presets on the front end.
  */
+require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-page-language.php';
 require SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-buttons.php';
 
 /**
@@ -379,9 +406,11 @@ unset( $_sitestaffr_broken );
 /**
  * Self-hosted updates — direct-download builds only.
  *
- * SITESTAFFR_SELF_UPDATE is injected at build time by scripts/build-dist.sh --direct and is
- * never present in the WordPress.org zip, because guideline 8 forbids self-updating outside
- * the directory.
+ * SITESTAFFR_SELF_UPDATE is defined by includes/direct-build.php, which scripts/build-dist.sh
+ * --direct generates and the WordPress.org zip never contains, because guideline 8 forbids
+ * self-updating outside the directory. It is a separate file rather than a line in this one
+ * so that this file is byte-identical in both zips: security scanners compare every file with
+ * the WordPress.org copy and report any difference to the owner as a modified plugin (#846).
  *
  * Registered in every context on purpose. WP-Cron is what usually refreshes the update
  * transient, and cron is not is_admin(), so gating this on the admin screen would mean the
@@ -390,6 +419,17 @@ unset( $_sitestaffr_broken );
  *
  * @since 1.42.7
  */
+$_sitestaffr_direct_build = SITESTAFFR_PLUGIN_DIR . 'includes/direct-build.php';
+if ( is_readable( $_sitestaffr_direct_build ) && filesize( $_sitestaffr_direct_build ) ) {
+    // A marker cut off mid-copy means no self-update this request, never a fatal.
+    try {
+        require_once $_sitestaffr_direct_build;
+    } catch ( \Throwable $e ) {
+        unset( $e );
+    }
+}
+unset( $_sitestaffr_direct_build );
+
 if ( defined( 'SITESTAFFR_SELF_UPDATE' ) && SITESTAFFR_SELF_UPDATE ) {
     // Guarded rather than bare-required: the constant and the file are injected by the build
     // as a pair, and a fatal here would white-screen every site running the build. It also

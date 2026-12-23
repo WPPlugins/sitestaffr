@@ -86,7 +86,8 @@ class SiteStaffr_Conversation_Insights {
 	 * Reduce a middleware reply to storable values; anything but a clean `success:true` yields empty values.
 	 *
 	 * @param mixed $decoded Decoded JSON reply.
-	 * @return array{topic:string, unanswered:string[]}
+	 * @return array{topic:string, unanswered:string[], topic_question?:string} topic_question only when the
+	 *         middleware sent one (#672); an older middleware does not.
 	 */
 	public static function apply_response( $decoded ) {
 		$result = array(
@@ -98,6 +99,9 @@ class SiteStaffr_Conversation_Insights {
 		}
 
 		$result['topic'] = self::clean_text( $decoded['topic'] ?? null, self::MAX_TOPIC_CHARS );
+		if ( array_key_exists( 'topic_question', $decoded ) ) {
+			$result['topic_question'] = self::clean_text( $decoded['topic_question'], self::MAX_QUESTION_CHARS );
+		}
 
 		$questions = $decoded['unanswered'] ?? null;
 		if ( is_array( $questions ) ) {
@@ -178,12 +182,17 @@ class SiteStaffr_Conversation_Insights {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT id, lead_name, is_test_call, minute_quota_exceeded, deleted_at, insights_at FROM %i WHERE id = %d',
+				'SELECT id, lead_name, is_test_call, minute_quota_exceeded, deleted_at, insights_at, service_type FROM %i WHERE id = %d',
 				$table,
 				$call_id
 			)
 		);
 		if ( ! $row ) {
+			return null;
+		}
+
+		// #466: a form sent from a page is not a conversation; it has nothing to analyze.
+		if ( isset( $row->service_type ) && SiteStaffr_Call_Manager::is_form( $row->service_type ) ) {
 			return null;
 		}
 
@@ -233,6 +242,13 @@ class SiteStaffr_Conversation_Insights {
 		}
 		$wpdb->update( $table, $data, array( 'id' => $call_id ), $format, array( '%d' ) );
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		// The Chat Window's question ideas come from the topics (#615), worded as the middleware asked them (#672).
+		if ( isset( $data['ai_topic'] ) && class_exists( 'SiteStaffr_Panel_Questions' ) ) {
+			if ( isset( $insights['topic_question'] ) ) {
+				SiteStaffr_Panel_Questions::remember( $data['ai_topic'], $insights['topic_question'] );
+			}
+			SiteStaffr_Panel_Questions::forget();
+		}
 		return self::SENT;
 	}
 
@@ -427,7 +443,7 @@ class SiteStaffr_Conversation_Insights {
 
 		$table = $wpdb->prefix . 'phoneease_calls';
 		$since = self::window_start( self::BACKFILL_WINDOW_DAYS );
-		$where = 'insights_at IS NULL AND created_at >= %s AND (is_test_call = 0 OR is_test_call IS NULL) AND deleted_at IS NULL';
+		$where = "insights_at IS NULL AND created_at >= %s AND (is_test_call = 0 OR is_test_call IS NULL) AND deleted_at IS NULL AND (service_type IS NULL OR service_type <> 'form')";
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$ids = (array) $wpdb->get_col(

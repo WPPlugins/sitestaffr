@@ -23,6 +23,8 @@
 
 (function( $ ) {
 	'use strict';
+	// jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+	var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
 	var d = window.sitestaffrSettingsPageData || {};
 
@@ -187,9 +189,8 @@
 			// My AI Agent → Blog Agent → Profile, and this is a debounced autosave — sending
 			// an empty string for a field this screen no longer renders would wipe the stored
 			// profile on the next keystroke anywhere in Business Information. Omitting the key
-			// is what makes the server's "absent means leave it alone" branch fire.
-			var customGreeting      = $( 'input[name="sitestaffr_settings\\[custom_greeting\\]"]' ).val() || '';
-			var customGreetingTone  = $( 'select[name="sitestaffr_settings\\[custom_greeting_tone\\]"]' ).val() || 'warm_neutral';
+			// is what makes the server's "absent means leave it alone" branch fire. The greeting
+			// and tone are left out for the same reason: they live on My AI Agent (#354).
 			var businessHours       = $( 'input[name="sitestaffr_settings\\[business_hours\\]"]' ).val();
 			var aiVoice             = $( 'select[name="sitestaffr_settings\\[ai_voice\\]"]' ).val();
 			// Since 1.42.17 this screen owns the Agent Summary's opt-in only. The
@@ -244,8 +245,6 @@
 					business_phone:       businessPhone,
 					business_context:     businessContext,
 					auto_update_summary:  autoUpdateSummary,
-					custom_greeting:      customGreeting,
-					custom_greeting_tone: customGreetingTone,
 					business_hours:       businessHours,
 					ai_voice:             aiVoice
 				},
@@ -824,8 +823,8 @@
 			}
 
 			function hasOwnText() {
-				return $.trim( $summary.val() || '' ) !== '' ||
-					$.trim( $profile.val() || '' ) !== '';
+				return ssTrim( $summary.val() || '' ) !== '' ||
+					ssTrim( $profile.val() || '' ) !== '';
 			}
 
 			function run() {
@@ -886,8 +885,24 @@
 				return;
 			}
 
-			var $swatches = $( '#sitestaffr-brand-swatches' );
-			var max       = parseInt( $swatches.data( 'max' ), 10 ) || 5;
+			var $swatches  = $( '#sitestaffr-brand-swatches' );
+			var max        = parseInt( $swatches.data( 'max' ), 10 ) || 5;
+			var $appHeader = $( '#sitestaffr-brand-app-header' );
+
+			// The App header pick: recorded before the card's own change handler saves it.
+			$appHeader.find( 'input[name="sitestaffr_brand_app_header"]' ).on( 'change', function() {
+				$appHeader.attr( 'data-picked', $( this ).val() );
+			} );
+
+			// After a save: no logo, nothing to pick; not picked yet, show the new logo's preset.
+			function showAppHeader( state ) {
+				if ( ! state ) {
+					return;
+				}
+				$appHeader.prop( 'hidden', ! state.preset );
+				$appHeader.attr( 'data-picked', state.pick || '' );
+				$appHeader.find( 'input[value="' + ( state.pick || state.preset ) + '"]' ).prop( 'checked', true );
+			}
 
 			var auto = window.SiteStaffrSaveUX.autosave( {
 				container: $card,
@@ -895,7 +910,7 @@
 				// Hold, don't fail, while a hex is half-typed: saving '#1f' would drop it.
 				validate:  function() {
 					return $swatches.find( '.sitestaffr-brand-color' ).filter( function() {
-						return ! /^#([0-9a-f]{3}){1,2}$/i.test( $.trim( $( this ).val() ) );
+						return ! /^#([0-9a-f]{3}){1,2}$/i.test( ssTrim( $( this ).val() ) );
 					} ).length === 0;
 				},
 				save:      function( done ) {
@@ -908,11 +923,14 @@
 						nonce:   d.nonces.admin,
 						colors:  colors,
 						logo_id: $( '#sitestaffr-brand-logo-id' ).val() || 0,
-						icon_id: $( '#sitestaffr-brand-icon-id' ).val() || 0
+						icon_id: $( '#sitestaffr-brand-icon-id' ).val() || 0,
+						// '' until the owner picks: the App header then follows the logo's shape.
+						app_header: $appHeader.attr( 'data-picked' ) || ''
 					} ).done( function( response ) {
 						if ( response.success ) {
 							showImage( 'logo', response.data.logo );
 							showImage( 'icon', response.data.icon );
+							showAppHeader( response.data.app_header );
 							done( true, d.i18n.settingsSaved );
 						} else {
 							done( false, response.data && response.data.message ? response.data.message : d.i18n.saveFailed );
@@ -1056,6 +1074,10 @@
 					data[ 'events[' + key + '][enabled]' ] = $row.find( '.sitestaffr-email-event-enabled' ).is( ':checked' ) ? 1 : 0;
 					data[ 'events[' + key + '][email]' ]   = $row.find( '.sitestaffr-email-event-address' ).val() || '';
 					data[ 'events[' + key + '][cc]' ]      = $row.find( '.sitestaffr-email-event-cc' ).val() || '';
+					var $warn = $row.find( '.sitestaffr-email-event-warn' );
+					if ( $warn.length ) {
+						data[ 'events[' + key + '][warn]' ] = $warn.is( ':checked' ) ? 1 : 0;
+					}
 				} );
 
 				return data;
@@ -1132,12 +1154,12 @@
 				var seen = {};
 				var out  = [];
 				$.each( String( raw || '' ).split( /[,\r\n]+/ ), function( _, candidate ) {
-					var email = $.trim( candidate ).toLowerCase();
+					var email = ssTrim( candidate ).toLowerCase();
 					if ( email === '' || email === String( primary || '' ).toLowerCase() || seen[ email ] ) {
 						return;
 					}
 					seen[ email ] = true;
-					out.push( $.trim( candidate ) );
+					out.push( ssTrim( candidate ) );
 				} );
 				return out.slice( 0, 5 );
 			}
@@ -1152,9 +1174,14 @@
 					if ( ! row ) {
 						return;
 					}
-					var own       = $.trim( row.email || '' );
-					var effective = own !== '' ? own : $.trim( config.default.email || '' );
-					var cc        = ccList( own !== '' ? row.cc : config.default.cc, effective );
+					var own       = ssTrim( row.email || '' );
+					// The weekly summary goes where the leads go (#533), so it follows the conversation row.
+					var base      = ( $row.data( 'event' ) === 'weekly' && own === '' && config.events.conversation ) ? config.events.conversation : null;
+					var baseOwn   = base ? ssTrim( base.email || '' ) : '';
+					var fallback  = base && baseOwn !== '' ? baseOwn : ssTrim( config.default.email || '' );
+					var fallbackCc = base && baseOwn !== '' ? base.cc : config.default.cc;
+					var effective = own !== '' ? own : fallback;
+					var cc        = ccList( own !== '' ? row.cc : fallbackCc, effective );
 					var $current  = $row.find( '.sitestaffr-email-event-current' );
 
 					if ( effective === '' ) {
@@ -1186,8 +1213,8 @@
 				var open  = ! $to.prop( 'hidden' );
 
 				if ( open ) {
-					var hadValue = $.trim( $row.find( '.sitestaffr-email-event-address' ).val() || '' ) !== '' ||
-						$.trim( $row.find( '.sitestaffr-email-event-cc' ).val() || '' ) !== '';
+					var hadValue = ssTrim( $row.find( '.sitestaffr-email-event-address' ).val() || '' ) !== '' ||
+						ssTrim( $row.find( '.sitestaffr-email-event-cc' ).val() || '' ) !== '';
 					$row.find( '.sitestaffr-email-event-address, .sitestaffr-email-event-cc' ).val( '' );
 					$to.prop( 'hidden', true );
 					$row.removeClass( 'has-override' );
@@ -1336,5 +1363,263 @@
 				$btn.prop( 'disabled', false );
 			} );
 		} );
+
+		// ── Agency (#520) ────────────────────────────────────────────────────
+		// The server sends every sentence ready to show (agency_view()); this only places them
+		// with textContent and shows the one state that applies. The agency can remove the site
+		// from sitestaffr.com/manage, so the row is refreshed from the middleware on load.
+
+		var $agency = $( '#sitestaffr-agency' );
+		if ( $agency.length ) {
+			var $agencyInput = $( '#sitestaffr-agency-code-settings' );
+			var $agencyBtn   = $( '#sitestaffr-agency-connect' );
+			var $agencyMsg   = $( '#sitestaffr-agency-msg' );
+			var $agencyDone  = $agency.find( '[data-agency-part="done"]' );
+
+			var agencyPost = function( action, fields ) {
+				return $.post( ajaxurl, $.extend( { action: action, nonce: d.nonces.admin, source: 'settings' }, fields || {} ) );
+			};
+
+			var agencyMessage = function( kind, text ) {
+				$agencyMsg.prop( 'hidden', ! text ).text( text || '' )
+					.attr( 'class', 'sitestaffr-agency-msg' + ( kind ? ' is-' + kind : '' ) )
+					.attr( 'role', 'error' === kind ? 'alert' : 'status' );
+				$agencyInput.toggleClass( 'sitestaffr-error', 'error' === kind );
+			};
+
+			var renderAgency = function( view ) {
+				if ( ! view || ! view.status ) {
+					return;
+				}
+				$agency.attr( 'data-agency-status', view.status );
+				$agency.find( '[data-agency-slot]' ).each( function() {
+					var key = this.getAttribute( 'data-agency-slot' );
+					if ( Object.prototype.hasOwnProperty.call( view, key ) ) {
+						this.textContent = view[ key ];
+					}
+				} );
+				$( '#sitestaffr-agency-remove' ).attr( 'data-confirm', view.remove_confirm || '' );
+				$agency.find( '[data-agency-part="connected"]' ).prop( 'hidden', 'connected' !== view.status );
+				$agency.find( '[data-agency-part="removed"]' ).prop( 'hidden', 'removed' !== view.status );
+				$agency.find( '[data-agency-part="none"]' ).prop( 'hidden', 'none' !== view.status );
+				$agency.find( '[data-agency-part="form"]' ).prop( 'hidden', 'connected' === view.status );
+				if ( 'none' !== view.status ) {
+					$agencyDone.prop( 'hidden', true ).text( '' );
+				}
+			};
+
+			var agencyLock = function( locked ) {
+				$agencyInput.prop( 'disabled', locked );
+				$agencyBtn.prop( 'disabled', locked );
+			};
+
+			var agencyRefresh = function() {
+				agencyPost( 'sitestaffr_agency_status' ).done( function( response ) {
+					if ( response && response.success && response.data ) {
+						renderAgency( response.data.agency );
+					}
+				} );
+			};
+
+			var agencyConnect = function() {
+				var code = ssTrim( $agencyInput.val() );
+				if ( ! code || $agencyBtn.prop( 'disabled' ) ) {
+					$agencyInput.trigger( 'focus' );
+					return;
+				}
+				agencyLock( true );
+				agencyPost( 'sitestaffr_agency_connect', { code: code } ).done( function( response ) {
+					var data = ( response && response.data ) || {};
+					if ( response && response.success && data.agency ) {
+						agencyLock( false );
+						$agencyInput.val( '' );
+						agencyMessage( '', '' );
+						renderAgency( data.agency );
+						return;
+					}
+					if ( 'too_many_tries' === data.code ) {
+						agencyMessage( 'wait', data.message );
+						setTimeout( function() {
+							agencyLock( false );
+						}, Math.max( 1, data.retry_minutes || 15 ) * 60000 );
+						return;
+					}
+					agencyLock( false );
+					agencyMessage( 'error', data.message || d.i18n.connectionError );
+					if ( 'agency_already_connected' === data.code ) {
+						agencyRefresh();
+					}
+				} ).fail( function() {
+					agencyLock( false );
+					agencyMessage( 'error', d.i18n.connectionError );
+				} );
+			};
+
+			$agencyBtn.on( 'click', agencyConnect );
+			$agencyInput.on( 'keydown', function( e ) {
+				if ( 'Enter' === e.key ) {
+					e.preventDefault();
+					agencyConnect();
+				}
+			} );
+
+			$( '#sitestaffr-agency-remove' ).on( 'click', function() {
+				var $btn = $( this );
+				if ( ! window.SiteStaffrModal ) {
+					return;
+				}
+				window.SiteStaffrModal.confirm( {
+					title: d.i18n.agencyRemoveTitle,
+					message: $btn.attr( 'data-confirm' ),
+					confirmLabel: d.i18n.agencyRemoveConfirm,
+					cancelLabel: d.i18n.agencyCancel,
+					danger: true
+				} ).then( function( ok ) {
+					if ( ! ok ) {
+						return;
+					}
+					$btn.prop( 'disabled', true );
+					agencyPost( 'sitestaffr_agency_remove' ).done( function( response ) {
+						if ( response && response.success && response.data ) {
+							renderAgency( response.data.agency );
+							$agencyDone.text( response.data.notice || '' ).prop( 'hidden', ! response.data.notice );
+						} else {
+							window.SiteStaffrModal.alertDialog( { message: d.i18n.connectionError } );
+						}
+					} ).fail( function() {
+						window.SiteStaffrModal.alertDialog( { message: d.i18n.connectionError } );
+					} ).always( function() {
+						$btn.prop( 'disabled', false );
+					} );
+				} );
+			} );
+
+			$( '#sitestaffr-agency-dismiss' ).on( 'click', function() {
+				agencyPost( 'sitestaffr_agency_dismiss_removed' ).done( function( response ) {
+					if ( response && response.success && response.data ) {
+						renderAgency( response.data.agency );
+					}
+				} );
+			} );
+
+			agencyRefresh();
+		}
+
+		// Email Notifications → SiteStaffr App → Reset link (plugin #588, mockup 4). Every App
+		// link, transcript link and pass stops working; only this user is emailed. The team gets
+		// the new link only on the explicit tap below (Ruling 2026-11-02).
+		var $appReset = $( '#sitestaffr-app-reset' );
+		if ( $appReset.length ) {
+			var $appDone = $( '#sitestaffr-app-reset-done' );
+			var $appTeam = $appDone.find( '.rs-team' );
+			var $appSend = $( '#sitestaffr-app-send-team' );
+
+			// "Sentence with %s" → text nodes around a <b>, so an address is never parsed as HTML.
+			var boldInto = function( $el, sentence, value ) {
+				var parts = String( sentence ).split( '%s' );
+				$el.empty().append( document.createTextNode( parts[0] ) );
+				if ( parts.length > 1 ) {
+					$el.append( $( '<b>' ).text( value ), document.createTextNode( parts.slice( 1 ).join( '%s' ) ) );
+				}
+			};
+			var listOf = function( emails ) {
+				if ( emails.length < 3 ) {
+					return emails.join( d.i18n.appAnd );
+				}
+				return emails.slice( 0, -1 ).join( ', ' ) + d.i18n.appAnd + emails[ emails.length - 1 ];
+			};
+			var appAlert = function( response ) {
+				var message = response && response.data && response.data.message ? response.data.message : d.i18n.connectionError;
+				if ( window.SiteStaffrModal ) {
+					window.SiteStaffrModal.alertDialog( { message: message } );
+				}
+			};
+
+			$appReset.on( 'click', function() {
+				if ( ! window.SiteStaffrModal ) {
+					return;
+				}
+				window.SiteStaffrModal.confirm( {
+					title: d.i18n.appResetTitle,
+					message: d.i18n.appResetMessage,
+					confirmLabel: d.i18n.appResetConfirm,
+					cancelLabel: d.i18n.agencyCancel,
+					danger: true
+				} ).then( function( ok ) {
+					if ( ! ok ) {
+						return;
+					}
+					$appReset.prop( 'disabled', true );
+					$.post( ajaxurl, { action: 'sitestaffr_reset_app_link', nonce: d.nonces.admin } ).done( function( response ) {
+						if ( ! response || ! response.success || ! response.data ) {
+							appAlert( response );
+							return;
+						}
+						var r = response.data;
+						boldInto( $appDone.find( '.rs-said' ), r.mailed ? d.i18n.appResetEmailed : d.i18n.appResetNotEmailed, r.email );
+						if ( r.url ) {
+							$( '#sitestaffr-app-open' ).attr( 'href', r.url );
+						}
+						var team = Array.isArray( r.team ) ? r.team : [];
+						$appTeam.find( '.rs-who' ).text( listOf( team ) );
+						$appSend.prop( 'hidden', false ).prop( 'disabled', false );
+						$appTeam.prop( 'hidden', ! team.length );
+						$appDone.prop( 'hidden', false );
+					} ).fail( function() {
+						appAlert( null );
+					} ).always( function() {
+						$appReset.prop( 'disabled', false );
+					} );
+				} );
+			} );
+
+			var $appDevices = $( '#sitestaffr-app-devices' );
+			$appDevices.on( 'click', function() {
+				if ( ! window.SiteStaffrModal ) {
+					return;
+				}
+				window.SiteStaffrModal.confirm( {
+					title: d.i18n.appDevicesTitle,
+					message: d.i18n.appDevicesMessage,
+					confirmLabel: d.i18n.appDevicesConfirm,
+					cancelLabel: d.i18n.agencyCancel,
+					danger: true
+				} ).then( function( ok ) {
+					if ( ! ok ) {
+						return;
+					}
+					$appDevices.prop( 'disabled', true );
+					$.post( ajaxurl, { action: 'sitestaffr_remove_app_devices', nonce: d.nonces.admin } ).done( function( response ) {
+						if ( ! response || ! response.success || ! response.data ) {
+							appAlert( response );
+							return;
+						}
+						var $done = $( '#sitestaffr-app-devices-done' );
+						$done.find( '.rs-said' ).text( response.data.message );
+						$done.prop( 'hidden', false );
+					} ).fail( function() {
+						appAlert( null );
+					} ).always( function() {
+						$appDevices.prop( 'disabled', false );
+					} );
+				} );
+			} );
+
+			$appSend.on( 'click', function() {
+				$appSend.prop( 'disabled', true );
+				$.post( ajaxurl, { action: 'sitestaffr_send_app_link_team', nonce: d.nonces.admin } ).done( function( response ) {
+					if ( ! response || ! response.success || ! response.data ) {
+						$appSend.prop( 'disabled', false );
+						appAlert( response );
+						return;
+					}
+					$appSend.prop( 'hidden', true );
+					$appTeam.find( '.rs-who' ).text( response.data.message );
+				} ).fail( function() {
+					$appSend.prop( 'disabled', false );
+					appAlert( null );
+				} );
+			} );
+		}
 	} );
 } )( jQuery );

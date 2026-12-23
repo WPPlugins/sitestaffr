@@ -315,6 +315,7 @@
 /* The small "Try your agent" action, under the status lines, aligned with their text. */
 .sitestaffr-rc-try { margin: 6px 0 0 30px; gap: 6px; }
 .sitestaffr-rc-try .sitestaffr-rc-i { width: 16px; height: 16px; }
+.sitestaffr-gs-show { display: block; margin: 8px 0 0 30px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--sitestaffr-text-muted); text-decoration: underline; cursor: pointer; }
 .sitestaffr-rc-div { border: 0; border-top: 1px solid var(--sitestaffr-border-soft); margin: 14px 0; }
 
 /* Voice minutes */
@@ -366,6 +367,7 @@
 
 /* Topics and coaching panels */
 .sitestaffr-rc-empty { margin: 0; font-size: 14px; color: var(--sitestaffr-text-muted); }
+.sitestaffr-rc-first { margin: 6px 0 0; }
 .sitestaffr-rc-topic {
 	display: grid;
 	grid-template-columns: 150px 1fr 26px;

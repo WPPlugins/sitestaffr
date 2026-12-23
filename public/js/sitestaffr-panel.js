@@ -9,7 +9,119 @@
 	'use strict';
 
 	const CONTROL_KEYS = ['panel_color', 'panel_background', 'panel_corners', 'panel_font', 'panel_mark',
-		'panel_start', 'panel_phone', 'panel_questions', 'panel_hours', 'panel_main_action'];
+		'panel_start', 'panel_phone', 'panel_questions', 'panel_hours', 'panel_beside',
+		'panel_bg_color', 'panel_header', 'panel_buttons', 'panel_visitor', 'panel_assistant', 'panel_text',
+		'panel_greeting', 'panel_talk', 'panel_talk_note', 'panel_type', 'panel_type_note', 'panel_phone_line',
+		'panel_questions_fill', 'panel_questions_hidden', 'panel_questions_kept', 'panel_desktop', 'panel_blend', 'panel_heading', 'panel_picture'];
+	// What a look sets, and what never changes with one (#598): SiteStaffr_Panel_Look::STYLE_KEYS / KEPT_KEYS.
+	const STYLE_KEYS = ['panel_background', 'panel_corners', 'panel_start', 'panel_phone', 'panel_hours', 'panel_beside',
+		'panel_bg_color', 'panel_header', 'panel_buttons', 'panel_visitor', 'panel_assistant', 'panel_text'];
+	const KEPT_KEYS = ['panel_color', 'panel_font', 'panel_mark', 'panel_questions',
+		'panel_greeting', 'panel_talk', 'panel_talk_note', 'panel_type', 'panel_type_note', 'panel_phone_line',
+		'panel_questions_fill', 'panel_questions_hidden', 'panel_questions_kept', 'panel_desktop', 'panel_blend', 'panel_heading', 'panel_picture'];
+
+	/* ---------- the owner's colors (#609): SiteStaffr_Panel_Look::mix() / contrast() / surface_hex() ---------- */
+
+	const longHex = (hex) => {
+		const h = String(hex || '').replace(/^#/, '').toLowerCase();
+		return '#' + (h.length === 3 ? h.split('').map((c) => c + c).join('') : h);
+	};
+	const rgbOf = (hex) => longHex(hex).slice(1).match(/../g).map((x) => parseInt(x, 16));
+
+	/** `t` of color a over b, per channel in sRGB (CSS color-mix in srgb). */
+	function mixHex(a, b, t) {
+		const x = rgbOf(a);
+		const y = rgbOf(b);
+		return '#' + x.map((v, i) => {
+			const n = Math.round(v * t + y[i] * (1 - t));
+			return (n < 16 ? '0' : '') + n.toString(16);
+		}).join('');
+	}
+
+	/** WCAG luminance with the gamma 2.2 approximation (SiteStaffr_Widget_Settings_Provider::luminance()). */
+	function luminance(hex) {
+		const [r, g, b] = rgbOf(hex);
+		return 0.2126 * Math.pow(r / 255, 2.2) + 0.7152 * Math.pow(g / 255, 2.2) + 0.0722 * Math.pow(b / 255, 2.2);
+	}
+
+	function contrast(a, b) {
+		const la = luminance(a);
+		const lb = luminance(b);
+		return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+	}
+
+	/** Black or white, whichever reads on the color (wcag_ink()). */
+	const inkFor = (hex) => (luminance(hex) > 0.179 ? '#000000' : '#ffffff');
+
+	/* ---------- the two-color blend (#808): SiteStaffr_Panel_Look::blend_colors() / deep_pair() / BLENDS ---------- */
+
+	const BLENDS = [
+		{ key: 'deep', from: '', to: '' },
+		{ key: 'sunset', from: '#ff3d12', to: '#ffb020' },
+		{ key: 'berry', from: '#c2185b', to: '#7b1fa2' },
+		{ key: 'ocean', from: '#0b4a9e', to: '#007a85' },
+		{ key: 'forest', from: '#1b5e20', to: '#2e7d6b' },
+		{ key: 'dusk', from: '#3a1c71', to: '#b0306a' },
+		{ key: 'night', from: '#1d2327', to: '#3c4a57' },
+	];
+
+	const scaleHex = (hex, k) => '#' + rgbOf(hex).map((v) => {
+		const n = Math.min(255, Math.round(v * k));
+		return (n < 16 ? '0' : '') + n.toString(16);
+	}).join('');
+
+	/** A mid-tone deepened so it takes white ink (text_safe_fill()). */
+	function textSafeFill(hex) {
+		const l = luminance(hex);
+		return scaleHex(hex, l > 0.179 && l < 0.3 ? Math.pow(0.175 / l, 0.4545) : 1);
+	}
+
+	function weakestOn(color, from, to) {
+		let min = Infinity;
+		for (let i = 0; i <= 20; i++) min = Math.min(min, contrast(color, mixHex(from, to, 1 - i / 20)));
+		return min;
+	}
+
+	/** Ink, halo and a one-step fix for a blend, exactly as the server judges it. */
+	function blendColors(from, to) {
+		from = longHex(from);
+		to = longHex(to);
+		const white = weakestOn('#ffffff', from, to);
+		const black = weakestOn('#000000', from, to);
+		const best = Math.max(white, black);
+		const ink = best >= 4.5 ? (white >= black ? '#ffffff' : '#000000') : '';
+		let fix = null;
+		if (!ink) {
+			['from', 'to'].forEach((which) => {
+				for (let n = 1; n <= 25 && !fix; n++) {
+					const tryHex = scaleHex(which === 'from' ? from : to, 1 - 0.02 * n);
+					if (weakestOn('#ffffff', which === 'from' ? tryHex : from, which === 'from' ? to : tryHex) >= 4.5) fix = { which, hex: tryHex };
+				}
+			});
+		}
+		return {
+			from, to, ink,
+			weakest: !ink ? best : (ink === '#ffffff' ? white : black),
+			halo: white >= black ? '#ffffff' : '#000000',
+			haloWeakest: best,
+			fix,
+		};
+	}
+
+	/** Your color, deeper: the button's solid fill into a deeper shade of it. */
+	function deepPair(main) {
+		const from = textSafeFill(longHex(main));
+		const l = luminance(from);
+		return [from, scaleHex(from, l <= 0.179 ? 0.77 : Math.pow(Math.max(0.19, l * 0.6) / l, 1 / 2.2))];
+	}
+
+	/** The window's background as visitors see it, for resolved settings and the main color. */
+	function surfaceHex(r, brand) {
+		if (r.panel_bg_color && r.panel_bg_color !== 'main') return longHex(r.panel_bg_color);
+		const presets = { light: ['#ffffff', 0.035], tinted: ['#fbfaf8', 0.05], dark: ['#10161c', 0.14] };
+		const p = presets[r.panel_background] || presets.light;
+		return mixHex(brand, p[0], p[1]);
+	}
 
 	function overrides(settings) {
 		const raw = (settings && settings.panel_overrides) || '';
@@ -35,30 +147,105 @@
 		return values;
 	}
 
-	function switchLook(settings, look) {
-		return { settings: Object.assign({}, settings, { panel_look: look }), undo: Object.assign({}, settings) };
+	/** Is this value the owner's own under that look? A picked color always is. */
+	function differs(look, key, value) {
+		return key === 'panel_color' ? value !== 'site' : String(look[key]) !== String(value);
+	}
+
+	/** The owner's changes from the look ("N changes from <look>"): the style keys that differ, in order. */
+	function changes(looks, settings) {
+		const r = resolve(looks, settings);
+		const look = looks[r.panel_look];
+		return STYLE_KEYS.filter((k) => String(r[k]) !== String(look[k]));
+	}
+
+	/**
+	 * Choose a look: its style replaces the owner's, and color, logo, font and questions stay as they
+	 * are (SiteStaffr_Panel_Look::switch_look()). `undo` is the settings as they were.
+	 */
+	function switchLook(looks, settings, look) {
+		const before = resolve(looks, settings);
+		const name = lookName(looks, { panel_look: look });
+		const target = looks[name];
+		const next = Object.assign({}, settings, { panel_look: name });
+		STYLE_KEYS.forEach((k) => { next[k] = target[k]; });
+		const list = [];
+		KEPT_KEYS.forEach((k) => {
+			next[k] = before[k];
+			if (differs(target, k, before[k])) list.push(k);
+		});
+		return { settings: withOverrides(next, list), undo: Object.assign({}, settings) };
+	}
+
+	/** Back to <look>: the look's style again; the kept keys stay the owner's. */
+	function backToLook(looks, settings) {
+		return switchLook(looks, settings, lookName(looks, settings)).settings;
 	}
 
 	function setControl(looks, settings, key, value) {
 		const look = looks[lookName(looks, settings)];
 		const next = Object.assign({}, settings, { [key]: value });
 		const list = overrides(settings).filter((k) => k !== key);
-		if (key === 'panel_color' ? value !== 'site' : String(look[key]) !== String(value)) list.push(key);
+		if (differs(look, key, value)) list.push(key);
 		return withOverrides(next, list);
-	}
-
-	function resetControl(settings, key) {
-		return withOverrides(settings, overrides(settings).filter((k) => k !== key));
-	}
-
-	function resetToLook(settings) {
-		return withOverrides(settings, []);
 	}
 
 	/* ---------- rendering (Phase 2) ---------- */
 
 	const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 	const DOT = ' · ';
+
+	/**
+	 * The page's language (#703, #766): the server sends `words` (English text -> the page's language) only
+	 * on a page in a language SiteStaffr carries other than English. Without them every word below is the
+	 * English it always was.
+	 */
+	let WORDS = null;
+	let LANG = '';
+	function useWords(words, lang) {
+		WORDS = words && typeof words === 'object' && !Array.isArray(words) ? words : null;
+		LANG = WORDS && /^[a-z]{2,3}$/.test(String(lang || '')) ? String(lang) : '';
+	}
+	/** A field label inside a sentence (#806): German nouns keep their capital, Turkish lower-cases its own I and İ. */
+	function lowerLabel(label) {
+		const s = String(label);
+		if (LANG === 'de') return s;
+		if (LANG === 'tr') return s.replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase();
+		return s.toLowerCase();
+	}
+	/** Japanese and Chinese end a sentence with 。 and set a value off with ：; Arabic script has its own comma (#806). */
+	const wide = () => LANG === 'ja' || LANG === 'zh';
+	const valueMark = () => (wide() ? '：' : (LANG === 'ar' || LANG === 'fa' ? '، ' : ', '));
+	function t(text, fallback) {
+		if (WORDS && Object.prototype.hasOwnProperty.call(WORDS, text)) return String(WORDS[text]);
+		return fallback === undefined ? text : fallback;
+	}
+	/** sprintf's %s and %1$s / %2$s, in the order given. */
+	function fmt(template) {
+		const args = Array.prototype.slice.call(arguments, 1);
+		let i = 0;
+		return String(template).replace(/%(?:(\d)\$)?s/g, (m, pos) => String(args[pos ? Number(pos) - 1 : i++]));
+	}
+	/**
+	 * The parts a fmt() template filled in, or null: `parts` are the regex for %1$s, %2$s... (or each %s in
+	 * turn), and come back in that order, wherever the language puts them ("mở cửa lúc %2$s %1$s", #766).
+	 */
+	function unfmt(template, text, parts) {
+		let i = 0;
+		const order = [];
+		const source = String(template).split(/(%(?:\d\$)?s)/).map((piece) => {
+			const hole = /^%(?:(\d)\$)?s$/.exec(piece);
+			if (!hole) return piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			const at = hole[1] ? Number(hole[1]) - 1 : i++;
+			order.push(at);
+			return '(' + parts[at] + ')';
+		}).join('');
+		const m = new RegExp('^' + source + '$').exec(String(text || ''));
+		if (!m) return null;
+		const out = [];
+		order.forEach((at, k) => { out[at] = m[k + 1]; });
+		return out;
+	}
 	const pad = (n) => (n < 10 ? '0' : '') + n;
 	const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 		.replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -116,40 +303,71 @@
 		}
 	}
 
+	/** End a sentence with a period unless it already ends in . ! or ? (a business name can end in "P.A."). PHP twin: SiteStaffr_Text::end_sentence(). */
+	function endSentence(text) {
+		const t = String(text == null ? '' : text).replace(/\s+$/, '');
+		return t === '' || /[.!?。！？؟]$/.test(t) ? t : t + (wide() ? '。' : '.');
+	}
+
 	function clock(hm) {
 		const [h, m] = hm.split(':').map(Number);
+		// A 24-hour language (#766) names its clock: "%Hh" and "%Hh%M" give "9h" and "9h30".
+		const own = t(m ? 'clock:hourmin' : 'clock:hour', '');
+		if (own) return own.replace(/%HH/g, pad(h)).replace(/%H/g, String(h)).replace(/%M/g, pad(m));
 		const h12 = h % 12 || 12;
-		return (m ? h12 + ':' + pad(m) : String(h12)) + (h >= 12 ? ' PM' : ' AM');
+		return (m ? h12 + ':' + pad(m) : String(h12)) + (h >= 12 ? t(' PM') : t(' AM'));
 	}
 
 	/** Same open/closed rule as SiteStaffr_Business_Hours::is_after_hours(): start inclusive, end exclusive, end <= start wraps. */
 	function hoursLine(hours, now) {
-		if (!hours || !hours.schedule) return '';
+		// clock === false: the site never set its time zone, so "now" would be read on UTC (#696).
+		if (!hours || !hours.schedule || hours.clock === false) return '';
 		const s = hours.schedule;
 		const { day, hm } = localParts(now, hours.tz, hours.offset);
 		const today = s[day];
 		if (today && today.open && today.start && today.end) {
 			const wraps = today.end <= today.start;
 			const open = wraps ? (hm >= today.start || hm < today.end) : (hm >= today.start && hm < today.end);
-			if (open) return 'Open now' + DOT + 'until ' + clock(today.end);
-			if (hm < today.start) return 'Closed' + DOT + 'opens ' + clock(today.start);
+			if (open) return oneOClock(t('Open now') + DOT + fmt(t('until %s'), clock(today.end)));
+			if (hm < today.start) return oneOClock(t('Closed') + DOT + fmt(t('opens %s'), clock(today.start)));
 		}
 		const i = DAYS.indexOf(day);
 		for (let k = 1; k <= 7; k++) {
 			const d = DAYS[(i + k) % 7];
 			const next = s[d];
 			if (next && next.open && next.start) {
-				const when = k === 1 ? 'tomorrow' : d.charAt(0).toUpperCase() + d.slice(1);
-				return 'Closed' + DOT + 'opens ' + when + ' ' + clock(next.start);
+				const when = k === 1 ? t('tomorrow') : t('day:' + d, d.charAt(0).toUpperCase() + d.slice(1));
+				return oneOClock(t('Closed') + DOT + fmt(t('opens %1$s %2$s'), when, clock(next.start)));
 			}
 		}
 		return '';
 	}
 
+	/** Spanish says "a la 1", not "a las 1". */
+	function oneOClock(text) {
+		return WORDS ? text.replace(/\blas 1(?=[: ])/g, 'la 1') : text;
+	}
+
+	/** Is this hours line the open one? */
+	function isOpenLine(text) {
+		return String(text || '').indexOf(t('Open now')) === 0;
+	}
+
+	/**
+	 * Escaped hours text whose time phrases never split (#615): "Open now", "until 6 PM" and "opens tomorrow
+	 * 9 AM" each stay on one line, so the line wraps only between them, at a dot.
+	 */
+	function keepTimes(text) {
+		// In the page's language each piece between the dots stays whole, which is what the English rule does.
+		if (WORDS) return esc(text).split(esc(DOT)).map((piece) => piece.replace(/ /g, '\u00a0')).join(esc(DOT));
+		return esc(text).replace(/ (AM|PM)\b/g, '\u00a0$1')
+			.replace(/Open now|(?:opens|until)(?: (?:tomorrow|[A-Z][a-z]{2}))? \d{1,2}(?::\d\d)?\u00a0(?:AM|PM)/g, (m) => m.replace(/ /g, '\u00a0'));
+	}
+
 	// The AI disclosure is a literal (#250): no control reaches it. Hours may follow it, never replace it.
-	/** The AI disclosure and the hours. The line may wrap on a phone; a time never splits from its AM/PM ("7:30 / AM"). */
+	/** The AI disclosure and the hours. The line may wrap on a phone, between pieces only (keepTimes). */
 	function subtitleHtml(hoursText) {
-		return '<i class="sitestaffr-panel-live" aria-hidden="true"></i>AI assistant' + (hoursText ? DOT + esc(hoursText).replace(/ (AM|PM)\b/g, '\u00a0$1') : '');
+		return '<i class="sitestaffr-panel-live" aria-hidden="true"></i>' + esc(t('AI assistant')) + (hoursText ? DOT + keepTimes(hoursText) : '');
 	}
 
 	function cssUrl(url) {
@@ -157,8 +375,38 @@
 		return esc(encodeURI(String(url)).replace(/%25([0-9A-Fa-f]{2})/g, '%$1').replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29'));
 	}
 
+	const LIVE_DOT = '<i class="sitestaffr-panel-live" aria-hidden="true"></i>';
+
+	/** The hours as the AI line's second piece (Lobby, Atrium): a dot only where asked, and only while open. */
+	function hoursNowHtml(text, live) {
+		if (!text) return '';
+		return '<span class="sitestaffr-panel-hours-now">' + (live && isOpenLine(text) ? LIVE_DOT : '') + keepTimes(text) + '</span>';
+	}
+
+	/** The header's AI line. Lobby's hours sit inside it, Atrium's beside it; the disclosure is the same literal in all (#250). */
+	function lookSubtitleHtml(look, hoursText) {
+		if (look === 'lobby') return '<span>' + esc(t('AI assistant')) + hoursNowHtml(hoursText, false) + '</span>';
+		if (look === 'atrium') return '<span>' + esc(t('AI assistant')) + '</span>' + hoursNowHtml(hoursText, true);
+		return subtitleHtml(hoursText);
+	}
+
+	/** Atrium's strip under the header, where the hours and the phone stay once a conversation starts. '' when it has neither. */
+	function stripHtml(config, hoursText) {
+		const call = shownPhone(config);
+		const hours = hoursText ? '<span>' + (isOpenLine(hoursText) ? LIVE_DOT : '') + keepTimes(hoursText) + '</span>' : '';
+		const phone = call ? '<a href="' + esc(call.tel) + '" aria-label="' + esc(t('Phone') + ' ' + call.phone) + '">' + icon('phone', 15) + esc(call.phone) + '</a>' : '';
+		return hours || phone ? '<div class="sitestaffr-panel-strip">' + hours + phone + '</div>' : '';
+	}
+
+	/** Atrium's welcome picture (#820): the owner's Media Library image across the top of the first screen. */
+	function pictureUrl(config) {
+		const url = config.look === 'atrium' ? String(config.picture || '') : '';
+		return /^https?:\/\//i.test(url) ? url : '';
+	}
+
 	function headerHtml(config, mark, hoursText, soundsEnabled, canTalk) {
-		const name = String(config.name || 'Chat');
+		const name = String(config.name || t('Chat'));
+		const picture = pictureUrl(config);
 		let markHtml = '';
 		if (mark === 'logo' && config.logo) {
 			markHtml = '<span aria-hidden="true" class="sitestaffr-panel-mark is-logo" style="background-image:url(' + cssUrl(config.logo) + ')"></span>';
@@ -166,24 +414,27 @@
 			markHtml = '<span aria-hidden="true" class="sitestaffr-panel-mark">' + esc((Array.from(name)[0] || '').toUpperCase()) + '</span>';
 		}
 		// Workshop keeps the hours in a status strip under the header, so the AI line stays the bare disclosure.
+		// (Blueprint's first screen carries them in its title block: refreshHours() keeps them out of the header there.)
 		const workshop = config.look === 'workshop';
-		return '<div class="sitestaffr-chat-header sitestaffr-panel-header">' + markHtml +
+		return '<div class="sitestaffr-chat-header sitestaffr-panel-header">' +
+			(picture ? '<div class="sitestaffr-panel-picture" aria-hidden="true" style="background-image:url(' + cssUrl(picture) + ')"></div>' : '') + markHtml +
 			'<div class="sitestaffr-chat-header-identity">' +
 				'<span class="sitestaffr-chat-header-title">' + esc(name) + '</span>' +
-				'<span class="sitestaffr-chat-header-subtitle">' + subtitleHtml(workshop ? '' : hoursText) + '</span>' +
+				'<span class="sitestaffr-chat-header-subtitle">' + (workshop ? subtitleHtml('') : lookSubtitleHtml(config.look, hoursText)) + '</span>' +
 			'</div>' +
+			(config.look === 'lobby' ? factsHtml(config, hoursText, '') : '') +
 			'<div class="sitestaffr-chat-header-actions">' +
 				// Voice first keeps a way back to the call on the text screen; the stylesheet shows it there only.
-				(canTalk && config.start === 'voice_first' ? '<button type="button" class="sitestaffr-panel-back" data-panel-action="talk" title="Talk instead">' + icon('mic', 15, 2.2) + '<span>Talk instead</span></button>' : '') +
-				(soundsEnabled ? '<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-mute-btn" aria-label="Toggle sounds">' + icon('vol', 18) + '</button>' : '') +
-				'<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-close-btn" aria-label="Close chat">' + icon('x', 18) + '</button>' +
-			'</div></div>' + (workshop ? statusHtml(hoursText) : '');
+				(canTalk && config.start === 'voice_first' ? '<button type="button" class="sitestaffr-panel-back" data-panel-action="talk" title="' + esc(t('Talk instead')) + '">' + icon('mic', 15, 2.2) + '<span>' + esc(t('Talk instead')) + '</span></button>' : '') +
+				(soundsEnabled ? '<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-mute-btn" aria-label="' + esc(t('Toggle sounds')) + '">' + icon('vol', 18) + '</button>' : '') +
+				'<button type="button" class="sitestaffr-chat-header-btn sitestaffr-chat-close-btn" aria-label="' + esc(t('Close chat')) + '">' + icon('x', 18) + '</button>' +
+			'</div></div>' + (workshop ? statusHtml(hoursText) : '') + (config.look === 'atrium' ? stripHtml(config, hoursText) : '');
 	}
 
 	/** Workshop's strip under the header: the live hours line, lit while the business is open. Empty when there are no hours. */
 	function statusHtml(text) {
 		if (!text) return '';
-		return '<div class="sitestaffr-panel-status' + (/^Open/.test(text) ? ' is-open' : '') + '"><i aria-hidden="true"></i><span>' + esc(text) + '</span></div>';
+		return '<div class="sitestaffr-panel-status' + (isOpenLine(text) ? ' is-open' : '') + '"><i aria-hidden="true"></i><span>' + keepTimes(text) + '</span></div>';
 	}
 
 	/**
@@ -191,7 +442,15 @@
 	 * common questions, and the business phone. `canType: false` is a legacy Voice only site,
 	 * which has no text chat to send a question to.
 	 */
+	/** A practice's line asking visitors not to share medical details (plugin #765), or ''. */
+	function healthNote() {
+		const data = root.sitestaffr_widget_data || root.sitestaffr_button_data;
+		return data && data.health_note ? String(data.health_note) : '';
+	}
+
 	function startHtml(config, opts) {
+		// The owner hid the phone line (#609): no Prefer to call, no Call us on this screen.
+		if (config.phoneLine === false && config.phone) config = Object.assign({}, config, { phone: '' });
 		// The First screen control picks the screen on any look; the look only styles it. Voice first needs a
 		// visitor who can talk: a Type only site gets the look's own Talk and type screen without Talk.
 		if (config.start === 'voice_first' && opts && opts.canTalk) return talkNowStartHtml(config, opts);
@@ -202,21 +461,35 @@
 		}
 		if (config.look === 'concierge') return conciergeStartHtml(config, opts);
 		if (config.look === 'workshop') return workshopStartHtml(config, opts);
+		if (config.look === 'poster') return posterStartHtml(config, opts);
+		if (config.look === 'blueprint') return blueprintStartHtml(config, opts);
+		if (config.look === 'sketch') return sketchStartHtml(config, opts);
+		if (config.look === 'lobby') return lobbyStartHtml(config, opts);
+		if (config.look === 'atrium') return atriumStartHtml(config, opts);
 		const canTalk = !!(opts && opts.canTalk);
 		const canType = !opts || opts.canType !== false;
 		const questions = canType ? (config.questions || []).slice(0, 3) : [];
 		const phone = config.phone ? String(config.phone) : '';
 		const tel = telHref(phone);
 		return '<div class="sitestaffr-panel-start">' +
-			'<h3 class="sitestaffr-panel-greeting">Hi! How can we help?</h3>' +
+			'<h3 class="sitestaffr-panel-greeting">' + word(config, 'greeting', 'Hi! How can we help?') + '</h3>' +
 			'<div class="sitestaffr-panel-modes">' +
-				(canTalk ? '<button type="button" class="sitestaffr-panel-mode is-primary" data-panel-action="talk">' + icon('mic', 22) + '<span><b>Talk</b><small>Speak, hands-free</small></span></button>' : '') +
-				(canType ? '<button type="button" class="sitestaffr-panel-mode" data-panel-action="type">' + icon('chat', 22) + '<span><b>Type</b><small>Chat by text</small></span></button>' : '') +
+				(canTalk ? '<button type="button" class="sitestaffr-panel-mode is-primary" data-panel-action="talk">' + icon('mic', 22) + '<span><b>' + word(config, 'talk', 'Talk') + '</b><small>' + word(config, 'talkNote', 'Speak, hands-free') + '</small></span></button>' : '') +
+				(canType ? '<button type="button" class="sitestaffr-panel-mode" data-panel-action="type">' + icon('chat', 22) + '<span><b>' + word(config, 'type', 'Type') + '</b><small>' + word(config, 'typeNote', 'Chat by text') + '</small></span></button>' : '') +
 			'</div>' +
-			(questions.length ? '<p class="sitestaffr-panel-label">Common questions</p><div class="sitestaffr-panel-questions">' +
-				questions.map((q) => '<button type="button" class="sitestaffr-panel-question" data-question="' + esc(q) + '">' + esc(q) + icon('chev', 16) + '</button>').join('') + '</div>' : '') +
-			(tel ? '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">' + icon('phone', 16) + 'Prefer to call? <b>' + esc(phone) + '</b></a>' : '') +
+			(questions.length ? '<p class="sitestaffr-panel-label">' + esc(t('Common questions')) + '</p><div class="sitestaffr-panel-questions">' +
+				questions.map((q) => '<button type="button" class="sitestaffr-panel-question" data-question="' + esc(q) + '">' + '<span class="sitestaffr-panel-question-text">' + esc(q) + '</span>' + icon('chev', 16) + '</button>').join('') + '</div>' : '') +
+			(tel ? '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">' + icon('phone', 16) + esc(t('Prefer to call?')) + ' <b>' + esc(phone) + '</b></a>' : '') +
 			'</div>';
+	}
+
+	/**
+	 * The owner's words for one place on the first screen (#609, mockup 4), escaped, or the look's own
+	 * (trusted HTML) when they left it empty.
+	 */
+	function word(config, key, fallback) {
+		const text = String((config && config[key]) || '').trim();
+		return text ? esc(text) : esc(t(fallback));
 	}
 
 	/* ---------- Concierge: no bubbles, speaker labels, a quiet first screen ---------- */
@@ -224,12 +497,12 @@
 	/** The visitor's own clock, not the server's: a page cached at noon still greets the evening visitor correctly. */
 	function greetingFor(now) {
 		const h = now.getHours();
-		return h < 12 ? 'Good morning.' : (h < 17 ? 'Good afternoon.' : 'Good evening.');
+		return t(h < 12 ? 'Good morning.' : (h < 17 ? 'Good afternoon.' : 'Good evening.'));
 	}
 
 	/** The label above the assistant's turns: the short name the server resolved ("Ashgrove"), else the full name. */
 	function shortName(config) {
-		return String((config && (config.short || config.name)) || '').trim() || 'Assistant';
+		return String((config && (config.short || config.name)) || '').trim() || t('Assistant');
 	}
 
 	/**
@@ -245,7 +518,7 @@
 			(role === 'user' ? esc(body) : String(body == null ? '' : body)) + '</div>';
 		if (!opts || opts.look !== 'concierge') return bubble;
 		return '<div class="sitestaffr-panel-turn sitestaffr-panel-turn--' + side + '"><div class="sitestaffr-panel-who">' +
-			esc(role === 'user' ? 'You' : (opts.shortName || 'Assistant')) + '</div>' + bubble + '</div>';
+			esc(role === 'user' ? t('You') : (opts.shortName || t('Assistant'))) + '</div>' + bubble + '</div>';
 	}
 
 	function conciergeStartHtml(config, opts) {
@@ -257,14 +530,14 @@
 		const way = (action, iconName, title, note) => '<button type="button" class="sitestaffr-panel-mode" data-panel-action="' + action + '">' +
 			icon(iconName, 20, 1.6) + '<span><b>' + title + '</b><small>' + note + '</small></span>' + icon('arrow', 18, 1.6) + '</button>';
 		return '<div class="sitestaffr-panel-start">' +
-			'<h3 class="sitestaffr-panel-greeting">' + greetingFor(new Date()) + '</h3>' +
+			'<h3 class="sitestaffr-panel-greeting"' + (config.greeting ? ' data-panel-own' : '') + '>' + (String(config.greeting || '').trim() ? esc(String(config.greeting).trim()) : esc(greetingFor(new Date()))) + '</h3>' +
 			'<div class="sitestaffr-panel-modes">' +
-				(canTalk ? way('talk', 'mic', 'Speak with us', 'A short voice conversation') : '') +
-				(canType ? way('type', 'edit', 'Write to us', 'Ask by text, at your pace') : '') +
+				(canTalk ? way('talk', 'mic', word(config, 'talk', 'Speak with us'), word(config, 'talkNote', 'A short voice conversation')) : '') +
+				(canType ? way('type', 'edit', word(config, 'type', 'Write to us'), word(config, 'typeNote', 'Ask by text, at your pace')) : '') +
 			'</div>' +
-			(questions.length ? '<p class="sitestaffr-panel-label">Often asked</p><ol class="sitestaffr-panel-questions">' +
-				questions.map((q) => '<li><button type="button" class="sitestaffr-panel-question" data-question="' + esc(q) + '">' + esc(q) + '</button></li>').join('') + '</ol>' : '') +
-			(tel ? '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">Or call the office at <b>' + esc(phone) + '</b></a>' : '') +
+			(questions.length ? '<p class="sitestaffr-panel-label">' + esc(t('Often asked')) + '</p><ol class="sitestaffr-panel-questions">' +
+				questions.map((q) => '<li><button type="button" class="sitestaffr-panel-question" data-question="' + esc(q) + '"><span class="sitestaffr-panel-question-text">' + esc(q) + '</span></button></li>').join('') + '</ol>' : '') +
+			(tel ? '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">' + esc(t('Or call the office at')) + ' <b>' + esc(phone) + '</b></a>' : '') +
 			'</div>';
 	}
 
@@ -284,7 +557,8 @@
 			if (last && last.span === span && last.to === i - 1) last.to = i;
 			else groups.push({ from: i, to: i, span });
 		});
-		return groups.map((g) => cap(DAYS[g.from]) + (g.to > g.from ? '–' + cap(DAYS[g.to]) : '') + ' ' + g.span).join(DOT);
+		const day = (d) => t('dd:' + d, cap(d));
+		return groups.map((g) => day(DAYS[g.from]) + (g.to > g.from ? '–' + day(DAYS[g.to]) : '') + ' ' + g.span).join(DOT);
 	}
 
 	/**
@@ -297,14 +571,14 @@
 		const canType = !opts || opts.canType !== false;
 		const main = config.mainAction;
 		const tel = telHref(config.phone);
-		const call = tel ? { id: 'call', label: 'Call us', icon: 'phone', href: tel } : null;
+		const call = tel ? { id: 'call', label: t('Call us'), icon: 'phone', href: tel } : null;
 		const out = [];
 		// Only the call can be a main action: a Guided Form runs as its own button's conversation, which this
 		// panel cannot start, and its title must never be sent as a message.
 		if (main && main.type === 'call' && call) out.push(call);
 		if (canType) {
-			out.push({ id: 'price', label: 'Get a price', icon: 'tag', question: 'How much does it cost?' });
-			out.push({ id: 'where', label: 'Hours & directions', icon: 'pin', question: 'Where are you located and when are you open?' });
+			out.push({ id: 'price', label: t('Get a price'), icon: 'tag', question: t('How much does it cost?') });
+			out.push({ id: 'where', label: t('Hours & directions'), icon: 'pin', question: t('Where are you located and when are you open?') });
 		}
 		if (call && out.indexOf(call) === -1) out.push(call);
 		return out.slice(0, 4);
@@ -322,11 +596,164 @@
 			: '<button type="button" class="sitestaffr-panel-jump" data-panel-action="ask" data-question="' + esc(a.question) + '">' + icon(a.icon, 22) + '<span>' + esc(a.label) + '</span></button>';
 		return '<div class="sitestaffr-panel-start">' +
 			'<div class="sitestaffr-panel-modes">' +
-				(canTalk ? tile('talk', 'mic', 'Talk', 'Hands full? Just talk.', true) : '') +
-				(canType ? tile('type', 'chat', 'Text', 'Type it out.', false) : '') +
+				(canTalk ? tile('talk', 'mic', word(config, 'talk', 'Talk'), word(config, 'talkNote', 'Hands full? Just talk.'), true) : '') +
+				(canType ? tile('type', 'chat', word(config, 'type', 'Text'), word(config, 'typeNote', 'Type it out.'), false) : '') +
 			'</div>' +
-			(jumps.length ? '<p class="sitestaffr-panel-label">Or jump straight to</p><div class="sitestaffr-panel-jumps">' + jumps.map(jump).join('') + '</div>' : '') +
-			(summary ? '<div class="sitestaffr-panel-hours-block">' + icon('clock', 18) + '<span><small>Hours</small>' + esc(summary) + '</span></div>' : '') +
+			(jumps.length ? '<p class="sitestaffr-panel-label">' + esc(t('Or jump straight to')) + '</p><div class="sitestaffr-panel-jumps">' + jumps.map(jump).join('') + '</div>' : '') +
+			(summary ? '<div class="sitestaffr-panel-hours-block">' + icon('clock', 18) + '<span><small>' + esc(t('Hours')) + '</small>' + esc(summary) + '</span></div>' : '') +
+			'</div>';
+	}
+
+	/* ---------- Poster, Blueprint, Sketch (#626): one way to talk, one to type, each question a button ---------- */
+
+	/** A question button with what follows its words (an arrow). The questions wrap whole in these looks. */
+	function questionHtml(q, after) {
+		return '<button type="button" class="sitestaffr-panel-question" data-question="' + esc(q) + '"><span class="sitestaffr-panel-question-text">' + esc(q) + '</span>' + (after || '') + '</button>';
+	}
+
+	/** The first-screen call link, with the look's own words before the number. '' without a dialable phone. */
+	function callLineHtml(config, words) {
+		const phone = config.phone ? String(config.phone) : '';
+		const tel = telHref(phone);
+		return tel ? '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">' + icon('phone', 16) + words + ' <b>' + esc(phone) + '</b></a>' : '';
+	}
+
+	/** Poster: heavy type, black outlines and hard shadows; one way in per row (round 1, mockup 4). */
+	function posterStartHtml(config, opts) {
+		const canTalk = !!(opts && opts.canTalk);
+		const canType = !opts || opts.canType !== false;
+		const questions = canType ? (config.questions || []).slice(0, 3) : [];
+		const way = (action, primary, iconName, title, note) => '<button type="button" class="sitestaffr-panel-mode' + (primary ? ' is-primary' : '') + '" data-panel-action="' + action + '">' +
+			icon(iconName, 24) + '<span><b>' + title + '</b><small>' + note + '</small></span>' + icon('arrow', 22) + '</button>';
+		return '<div class="sitestaffr-panel-start">' +
+			'<h3 class="sitestaffr-panel-greeting">' + word(config, 'greeting', 'Hi! How can we help?') + '</h3>' +
+			'<div class="sitestaffr-panel-modes">' +
+				(canTalk ? way('talk', true, 'mic', word(config, 'talk', 'Talk to us'), word(config, 'talkNote', 'Speak, hands-free')) : '') +
+				(canType ? way('type', !canTalk, 'chat', word(config, 'type', 'Type to us'), word(config, 'typeNote', 'Chat by text')) : '') +
+			'</div>' +
+			(questions.length ? '<p class="sitestaffr-panel-label">' + esc(t('Quick questions')) + '</p><div class="sitestaffr-panel-questions">' + questions.map((q) => questionHtml(q)).join('') + '</div>' : '') +
+			callLineHtml(config, esc(t('Call'))) +
+			'</div>';
+	}
+
+	/** Blueprint's title block: the phone and today's hours, one cell each. '' when it has neither. */
+	function titleBlockHtml(config, hoursText) {
+		const phone = config.phone ? String(config.phone) : '';
+		const tel = telHref(phone);
+		const cells = (tel ? '<a class="sitestaffr-panel-tb-cell is-call" href="' + esc(tel) + '"><small>' + esc(t('Call')) + '</small><b>' + icon('phone', 15) + esc(phone) + '</b></a>' : '') +
+			(hoursText ? '<div class="sitestaffr-panel-tb-cell is-hours"><small>' + esc(t('Today')) + '</small><b>' + (isOpenLine(hoursText) ? '<i class="sitestaffr-panel-live" aria-hidden="true"></i>' : '') + keepTimes(hoursText) + '</b></div>' : '');
+		return cells ? '<div class="sitestaffr-panel-tb' + (tel && hoursText ? '' : ' is-one') + '">' + cells + '</div>' : '';
+	}
+
+	/**
+	 * Blueprint: grid paper, Talk and Type as two marked boxes, and a title block at the foot with the phone and
+	 * today's hours (round 3, mockup 2). The hours live there on this screen, so the header keeps the AI line alone.
+	 */
+	function blueprintStartHtml(config, opts) {
+		const canTalk = !!(opts && opts.canTalk);
+		const canType = !opts || opts.canType !== false;
+		const questions = canType ? (config.questions || []).slice(0, 3) : [];
+		const box = (action, primary, iconName, title, note) => '<button type="button" class="sitestaffr-panel-mode' + (primary ? ' is-primary' : '') + '" data-panel-action="' + action + '">' +
+			icon(iconName, 24) + '<span><b>' + title + '</b><small>' + note + '</small></span><i class="sitestaffr-panel-crop" aria-hidden="true"></i></button>';
+		return '<div class="sitestaffr-panel-start">' +
+			'<h3 class="sitestaffr-panel-greeting">' + word(config, 'greeting', 'Hi! How can we help?') + '</h3>' +
+			'<i class="sitestaffr-panel-dim" aria-hidden="true"></i>' +
+			'<div class="sitestaffr-panel-modes' + (canTalk && canType ? '' : ' is-one') + '">' +
+				(canTalk ? box('talk', true, 'mic', word(config, 'talk', 'Talk'), word(config, 'talkNote', 'Speak, hands-free')) : '') +
+				(canType ? box('type', !canTalk, 'chat', word(config, 'type', 'Type'), word(config, 'typeNote', 'Chat by text')) : '') +
+			'</div>' +
+			(questions.length ? '<p class="sitestaffr-panel-label">' + esc(t('Common questions')) + '</p><div class="sitestaffr-panel-questions">' + questions.map((q) => questionHtml(q, icon('arrow', 17))).join('') + '</div>' : '') +
+			titleBlockHtml(config, hoursLine(config.hours, new Date())) +
+			'</div>';
+	}
+
+	/** Sketch: hand-drawn outlines and a highlighter stroke on the greeting (round 3, mockup 3). The drawn arrow to Talk was removed (Mario: "It looks weird"). */
+	function sketchStartHtml(config, opts) {
+		const canTalk = !!(opts && opts.canTalk);
+		const canType = !opts || opts.canType !== false;
+		const questions = canType ? (config.questions || []).slice(0, 3) : [];
+		const way = (action, primary, iconName, title, note) => '<button type="button" class="sitestaffr-panel-mode' + (primary ? ' is-primary' : '') + '" data-panel-action="' + action + '">' +
+			icon(iconName, 26) + '<span><b>' + title + '</b><small>' + note + '</small></span></button>';
+		return '<div class="sitestaffr-panel-start">' +
+			'<div class="sitestaffr-panel-sketch-top"><h3 class="sitestaffr-panel-greeting"><span class="sitestaffr-panel-hl">' + word(config, 'greeting', 'Hi! How can we help?') + '</span></h3></div>' +
+			'<div class="sitestaffr-panel-modes">' +
+				(canTalk ? way('talk', true, 'mic', word(config, 'talk', 'Talk'), word(config, 'talkNote', 'Speak, hands-free')) : '') +
+				(canType ? way('type', !canTalk, 'chat', word(config, 'type', 'Type'), word(config, 'typeNote', 'Chat by text')) : '') +
+			'</div>' +
+			(questions.length ? '<p class="sitestaffr-panel-label">' + esc(t('Good questions to start')) + '</p><div class="sitestaffr-panel-questions">' + questions.map((q) => questionHtml(q, icon('arrow', 18))).join('') + '</div>' : '') +
+			callLineHtml(config, esc(t('Or call'))) +
+			'</div>';
+	}
+
+	/* ---------- Lobby and Atrium (#817): Type before Talk, the hours and the phone as facts ---------- */
+
+	/** The business phone these looks may show: dialable, and not hidden by the owner (#609). */
+	function shownPhone(config) {
+		const phone = config && config.phone && config.phoneLine !== false ? String(config.phone) : '';
+		const tel = telHref(phone);
+		return tel ? { phone, tel } : null;
+	}
+
+	/**
+	 * Hours and phone as small labeled facts. The hours line is split at its dot into the state ("Open now")
+	 * and the rest ("until 5 PM"). '' when there is nothing to show.
+	 */
+	function factsHtml(config, hoursText, extra) {
+		const dot = hoursText ? hoursText.indexOf(DOT) : -1;
+		const hours = !hoursText ? '' : '<span class="sitestaffr-panel-fact">' + (dot < 0
+			? '<b>' + keepTimes(hoursText) + '</b>'
+			: '<small>' + esc(hoursText.slice(0, dot)) + '</small><b>' + keepTimes(hoursText.slice(dot + DOT.length)) + '</b>') + '</span>';
+		const call = shownPhone(config);
+		const phone = call ? '<a class="sitestaffr-panel-fact" href="' + esc(call.tel) + '"><small>' + esc(t('Phone')) + '</small><b>' + esc(call.phone) + '</b></a>' : '';
+		return hours || phone ? '<div class="sitestaffr-panel-facts' + (extra ? ' ' + extra : '') + '">' + hours + phone + '</div>' : '';
+	}
+
+	function lookModeHtml(action, primary, iconName, size, title, note) {
+		return '<button type="button" class="sitestaffr-panel-mode' + (primary ? ' is-primary' : '') + '" data-panel-action="' + action + '">' +
+			icon(iconName, size, 1.8) + '<span><b>' + title + '</b><small>' + note + '</small></span></button>';
+	}
+
+	/** Type first, then Talk; the first one shown is the main color. `more` is trusted HTML after them (Atrium's Phone). */
+	function lookModesHtml(config, opts, size, more) {
+		const canTalk = !!(opts && opts.canTalk);
+		const canType = !opts || opts.canType !== false;
+		return '<div class="sitestaffr-panel-modes">' +
+			(canType ? lookModeHtml('type', true, 'chat', size, word(config, 'type', 'Type'), word(config, 'typeNote', 'By text')) : '') +
+			(canTalk ? lookModeHtml('talk', !canType, 'mic', size, word(config, 'talk', 'Talk'), word(config, 'talkNote', 'By voice')) : '') +
+			(more || '') + '</div>';
+	}
+
+	/** Up to three questions under a label, each ending in a chevron. A visitor who cannot type has none to send. */
+	function lookQuestionsHtml(config, opts, label) {
+		const questions = !opts || opts.canType !== false ? (config.questions || []).slice(0, 3) : [];
+		return questions.length ? '<p class="sitestaffr-panel-label">' + esc(t(label)) + '</p><div class="sitestaffr-panel-questions">' +
+			questions.map((q) => questionHtml(q, icon('chev', 17, 1.8))).join('') + '</div>' : '';
+	}
+
+	function lobbyGreeting(now) {
+		const hello = greetingFor(now);
+		return hello + (/[。！？]$/.test(hello) ? '' : ' ') + t('How can we help?');
+	}
+
+	/** Lobby: a big greeting by the visitor's clock, Type and Talk side by side, and the hours and phone at the foot (mockup 2). */
+	function lobbyStartHtml(config, opts) {
+		const own = String(config.greeting || '').trim();
+		return '<div class="sitestaffr-panel-start">' +
+			'<h3 class="sitestaffr-panel-greeting"' + (own ? ' data-panel-own' : '') + '>' + esc(own || lobbyGreeting(new Date())) + '</h3>' +
+			lookModesHtml(config, opts, 22) +
+			lookQuestionsHtml(config, opts, 'Often asked') +
+			factsHtml(config, hoursLine(config.hours, new Date()), 'is-foot') +
+			'</div>';
+	}
+
+	/** Atrium: centered and calm, three ways in as soft tiles (mockup 3). The hours are in its header, not here. */
+	function atriumStartHtml(config, opts) {
+		const call = shownPhone(config);
+		const phoneTile = call ? '<a class="sitestaffr-panel-mode" href="' + esc(call.tel) + '">' + icon('phone', 24, 1.8) + '<span><b>' + esc(t('Phone')) + '</b><small>' + esc(call.phone) + '</small></span></a>' : '';
+		return '<div class="sitestaffr-panel-start">' +
+			'<h3 class="sitestaffr-panel-greeting">' + word(config, 'greeting', 'How can we help?') + '</h3>' +
+			lookModesHtml(config, opts, 24, phoneTile) +
+			lookQuestionsHtml(config, opts, 'Common questions') +
 			'</div>';
 	}
 
@@ -338,11 +765,11 @@
 		const canType = !opts || opts.canType !== false;
 		return '<div class="sitestaffr-panel-start sitestaffr-panel-start--voice">' +
 			'<div class="sitestaffr-panel-hero-orb" aria-hidden="true"><span></span><span></span><span></span></div>' +
-			'<h3 class="sitestaffr-panel-hero-title">Talk to ' + esc(shortName(config)) + '</h3>' +
-			'<p class="sitestaffr-panel-tagline">' + esc(TALK_TAGLINE) + '</p>' +
-			'<button type="button" class="sitestaffr-panel-talk" data-panel-action="talk">' + icon('mic', 22, 2.2) + 'Tap to talk</button>' +
-			(canType ? '<button type="button" class="sitestaffr-panel-type-link" data-panel-action="type">Prefer to type?</button>' : '') +
-			'<p class="sitestaffr-panel-fine-print">AI assistant' + DOT + 'your browser will ask to use the microphone</p>' +
+			'<h3 class="sitestaffr-panel-hero-title">' + (String(config.greeting || '').trim() ? esc(String(config.greeting).trim()) : esc(fmt(t('Talk to %s'), shortName(config)))) + '</h3>' +
+			'<p class="sitestaffr-panel-tagline">' + esc(t(TALK_TAGLINE)) + '</p>' +
+			'<button type="button" class="sitestaffr-panel-talk" data-panel-action="talk">' + icon('mic', 22, 2.2) + word(config, 'talk', 'Tap to talk') + '</button>' +
+			(canType ? '<button type="button" class="sitestaffr-panel-type-link" data-panel-action="type">' + esc(t('Prefer to type?')) + '</button>' : '') +
+			'<p class="sitestaffr-panel-fine-print">' + esc(t('AI assistant') + DOT + t('your browser will ask to use the microphone')) + '</p>' +
 			'</div>';
 	}
 
@@ -366,12 +793,12 @@
 		if (!canType && !canTalk && !tel) return '';
 		return '<div class="sitestaffr-panel-start sitestaffr-panel-start--sheet">' +
 			'<div class="sitestaffr-panel-acts">' +
-				(canType ? button('is-type', 'type', 'chat', 'Ask a question', 'Type it, get an answer now') : '') +
-				(canTalk ? button('is-talk', 'talk', 'mic', 'Talk to us', 'Voice, hands-free') : '') +
-				(tel ? '<a class="sitestaffr-panel-act is-main" href="' + esc(tel) + '">' + body('phone', 'Call us', esc(phone)) + '</a>' : '') +
+				(canType ? button('is-type', 'type', 'chat', word(config, 'type', 'Ask a question'), word(config, 'typeNote', 'Type it, get an answer now')) : '') +
+				(canTalk ? button('is-talk', 'talk', 'mic', word(config, 'talk', 'Talk to us'), word(config, 'talkNote', 'Voice, hands-free')) : '') +
+				(tel ? '<a class="sitestaffr-panel-act is-main" href="' + esc(tel) + '">' + body('phone', esc(t('Call us')), esc(phone)) + '</a>' : '') +
 			'</div>' +
 			(questions.length ? '<div class="sitestaffr-panel-chips">' +
-				questions.map((q) => '<button type="button" class="sitestaffr-panel-question sitestaffr-panel-chip" data-question="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>' : '') +
+				questions.map((q) => '<button type="button" class="sitestaffr-panel-question sitestaffr-panel-chip" data-question="' + esc(q) + '"><span class="sitestaffr-panel-question-text">' + esc(q) + '</span></button>').join('') + '</div>' : '') +
 			'</div>';
 	}
 
@@ -399,7 +826,7 @@
 	const CONTACT_ORDER = ['name', 'phone', 'email', 'reason', 'address'];
 
 	function contactLabel(key) {
-		if (CONTACT_LABELS[key]) return CONTACT_LABELS[key];
+		if (CONTACT_LABELS[key]) return t(CONTACT_LABELS[key]);
 		const words = String(key).replace(/[_-]+/g, ' ').trim();
 		return words.charAt(0).toUpperCase() + words.slice(1);
 	}
@@ -427,18 +854,113 @@
 		const workOrder = st.look === 'workshop' && !st.editing && !st.readOnly;
 		const editButton = (label, withIcon) => '<button type="button" class="sitestaffr-panel-edit" data-panel-action="edit-contact">' + (withIcon ? icon('edit', 14) : '') + label + '</button>';
 		// A card left by a voice call has no inline Edit (decision 7): "Tell us" opens Type instead.
-		const tellUs = st.readOnly ? '<button type="button" class="sitestaffr-panel-tell" data-panel-action="tell-us">Something wrong? Tell us</button>' : '';
+		const tellUs = st.readOnly ? '<button type="button" class="sitestaffr-panel-tell" data-panel-action="tell-us">' + esc(t('Something wrong? Tell us')) + '</button>' : '';
 		const action = st.editing
-			? '<div class="sitestaffr-panel-card-actions"><button type="button" class="sitestaffr-panel-go" data-panel-action="save-contact">Save</button><button type="button" class="sitestaffr-panel-plain" data-panel-action="cancel-contact">Cancel</button></div>'
+			? '<div class="sitestaffr-panel-card-actions"><button type="button" class="sitestaffr-panel-go" data-panel-action="save-contact">' + esc(t('Save')) + '</button><button type="button" class="sitestaffr-panel-plain" data-panel-action="cancel-contact">' + esc(t('Cancel')) + '</button></div>'
 			: (workOrder
-				? '<div class="sitestaffr-panel-card-actions">' + editButton('Edit', true) + '<button type="button" class="sitestaffr-panel-go" data-panel-action="confirm-contact">Looks right' + icon('arrow', 20, 2.4) + '</button></div>'
-				: '<button type="button" class="sitestaffr-panel-go" data-panel-action="confirm-contact">Looks right</button>' + (underButton ? editButton('Change something', false) : '') + tellUs);
-		return '<div class="sitestaffr-panel-card' + (st.confirmed ? ' is-confirmed' : '') + (st.editing ? ' is-editing' : '') + '" role="group" aria-label="Your details">' +
-			'<div class="sitestaffr-panel-card-head">' + icon('check', 16, 2.6) + '<b>' + (st.confirmed ? 'Thanks, these are confirmed' : 'Your details') + '</b>' +
-				(workOrder ? (st.confirmed ? '' : '<span class="sitestaffr-panel-card-step">Check &amp; send</span>') : (st.editing || st.readOnly || underButton ? '' : editButton('Edit', true))) + '</div>' +
-			(underButton ? '<p class="sitestaffr-panel-card-sub">Please check these details before I send them.</p>' : '') +
+				? '<div class="sitestaffr-panel-card-actions">' + editButton(esc(t('Edit')), true) + '<button type="button" class="sitestaffr-panel-go" data-panel-action="confirm-contact">' + esc(t('Looks right')) + icon('arrow', 20, 2.4) + '</button></div>'
+				: '<button type="button" class="sitestaffr-panel-go" data-panel-action="confirm-contact">' + esc(t('Looks right')) + '</button>' + (underButton ? editButton(esc(t('Change something')), false) : '') + tellUs);
+		return '<div class="sitestaffr-panel-card' + (st.confirmed ? ' is-confirmed' : '') + (st.editing ? ' is-editing' : '') + '" role="group" aria-label="' + esc(t('Your details')) + '">' +
+			'<div class="sitestaffr-panel-card-head">' + icon('check', 16, 2.6) + '<b>' + esc(t(st.confirmed ? 'Thanks, these are confirmed' : 'Your details')) + '</b>' +
+				(workOrder ? (st.confirmed ? '' : '<span class="sitestaffr-panel-card-step">' + esc(t('Check & send')) + '</span>') : (st.editing || st.readOnly || underButton ? '' : editButton(esc(t('Edit')), true))) + '</div>' +
+			(underButton ? '<p class="sitestaffr-panel-card-sub">' + esc(t('Please check these details before I send them.')) + '</p>' : '') +
 			'<dl>' + rows + '</dl>' + action +
-			'<p class="sitestaffr-panel-fine">' + icon('lock', 12) + 'Goes only to ' + esc(businessName || 'this business') + '.</p></div>';
+			'<p class="sitestaffr-panel-fine">' + icon('lock', 12) + esc(endSentence(fmt(t('Goes only to %s'), businessName || t('this business')))) + '</p></div>';
+	}
+
+	/* ---------- When the assistant cannot answer (#534) ---------- */
+
+	/** The buttons under an error line. Voice is only ever among them when the server said it works for this site. */
+	const NOTICE_ACTIONS = {
+		retry: { label: 'Send again' },
+		leave: { label: 'Leave your details' },
+		talk: { label: 'Talk instead' },
+		newchat: { label: 'Start a new one' }
+	};
+
+	function noticeHtml(text, actions) {
+		const list = (actions || []).filter((a) => NOTICE_ACTIONS[a]);
+		return '<div class="sitestaffr-chat-notice sitestaffr-panel-notice" role="status"><p>' + esc(t(text)) + '</p>' +
+			(list.length ? '<div class="sitestaffr-panel-notice-actions">' + list.map((a, i) =>
+				'<button type="button" class="sitestaffr-panel-notice-btn' + (i === 0 ? ' is-primary' : '') + '" data-panel-action="notice-' + a + '">' +
+				(a === 'talk' ? icon('mic', 15, 2.2) : '') + esc(t(NOTICE_ACTIONS[a].label)) + '</button>').join('') + '</div>' : '') +
+			'</div>';
+	}
+
+	/** "The team is in until 6 PM today ..." from the same hours line the header shows. */
+	function teamInLine(hoursText) {
+		const open = unfmt(t('Open now') + DOT + t('until %s'), hoursText, ['.+']);
+		if (open) return fmt(t('The team is in until %s today and will get back to you.'), open[0]);
+		const days = [t('tomorrow')].concat(DAYS.map((d) => t('day:' + d, d.charAt(0).toUpperCase() + d.slice(1))));
+		const when = days.map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+		// "a la 1" reads back as "las 1"; the line is only parsed here.
+		const next = unfmt(t('Closed') + DOT + t('opens %1$s %2$s'), WORDS ? String(hoursText || '').replace(/\bla 1(?=[: ])/g, 'las 1') : hoursText, [when, '.+']);
+		if (next) return oneOClock(fmt(t('The team opens %1$s at %2$s and will get back to you then.'), next[0], next[1]));
+		return t('The team will get back to you.');
+	}
+
+	/** The business phone under the form, in the look's own wording; nothing when there is no dialable number. */
+	function helpPhoneHtml(config) {
+		const phone = config.phone ? String(config.phone) : '';
+		const tel = telHref(phone);
+		if (!tel) return '';
+		return config.look === 'concierge'
+			? '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">' + esc(t('Or call the office at')) + ' <b>' + esc(phone) + '</b></a>'
+			: '<a class="sitestaffr-panel-call-line" href="' + esc(tel) + '">' + icon('phone', 16) + esc(t('Prefer to call?')) + ' <b>' + esc(phone) + '</b></a>';
+	}
+
+	/**
+	 * The leave-your-details form, drawn in the look's own details card. `mode` 'conversation' replaces the
+	 * conversation after the visitor asked something (the question rides in the Message field); 'start' is the
+	 * first screen when the assistant cannot answer on open. Phone or email is enough: the submit handler asks.
+	 * opts: { mode, question, values (what the conversation already learned: name, phone, email), canGoBack, now }
+	 */
+	function helpFormHtml(config, opts) {
+		const o = opts || {};
+		const look = config.look;
+		const workshop = look === 'workshop';
+		const start = o.mode === 'start';
+		const biz = config.name ? String(config.name) : t('this business');
+		const title = start ? (look === 'concierge' ? greetingFor(o.now || new Date()) : t(workshop ? 'Leave us a message' : 'Hi! Leave us a message.')) : t('Leave your details');
+		const intro = workshop
+			? t('Our assistant can’t answer right now. Leave a phone or email and the team will get back to you.')
+			: (start ? t('Our assistant can’t answer right now. The team will get back to you.') : fmt(t('Our assistant can’t answer right now. The team at %s will get back to you.'), biz));
+		const known = o.values || {};
+		const field = (name, label, type, auto) => '<label class="sitestaffr-panel-help-field"><span>' + esc(t(label)) + '</span><input type="' + type + '" name="' + name + '" autocomplete="' + auto + '" maxlength="200" value="' + esc(known[name] || '') + '"></label>';
+		const head = start
+			? '<h3 class="sitestaffr-panel-greeting">' + esc(title) + '</h3>'
+			: '<div class="sitestaffr-panel-card-head">' + icon('check', 16, 2.6) + '<b>' + esc(title) + '</b></div>';
+		return '<div class="sitestaffr-panel-help' + (start ? ' is-start' : '') + '" data-help-mode="' + (start ? 'start' : 'conversation') + '" role="group" aria-label="' + esc(title) + '" tabindex="-1">' +
+			'<div class="' + (start ? 'sitestaffr-panel-help-body' : 'sitestaffr-panel-card sitestaffr-panel-help-body') + '">' + head +
+			'<p class="sitestaffr-panel-help-intro">' + esc(intro) + '</p>' +
+			'<form class="sitestaffr-panel-help-form" novalidate>' +
+				field('name', 'Name', 'text', 'name') + field('phone', 'Phone', 'tel', 'tel') + field('email', 'Email', 'email', 'email') +
+				'<label class="sitestaffr-panel-help-field"><span>' + esc(t('Message')) + '</span><textarea name="message" rows="3" maxlength="2000">' + esc(o.question || '') + '</textarea></label>' +
+				(workshop ? '' : '<p class="sitestaffr-panel-help-hint">' + esc(t('Phone or email is enough, whichever you prefer.')) + '</p>') +
+				'<p class="sitestaffr-panel-help-error" role="alert" hidden></p>' +
+				'<button type="submit" class="sitestaffr-panel-go">' + esc(t('Send to the team')) + '</button>' +
+			'</form>' +
+			(o.canGoBack ? '<button type="button" class="sitestaffr-panel-plain sitestaffr-panel-help-back" data-panel-action="help-back">' + esc(t('Back to the conversation')) + '</button>' : '') +
+			'<p class="sitestaffr-panel-fine">' + icon('lock', 12) + esc(endSentence(fmt(t('Goes only to %s'), biz))) + '</p></div>' +
+			helpPhoneHtml(config) + '</div>';
+	}
+
+	/** What went, to whom, and when the team is in. `opts.hoursText` is the live hours line (empty when the owner set none). */
+	function helpSentHtml(config, values, opts) {
+		const o = opts || {};
+		const start = o.mode === 'start';
+		const biz = config.name ? String(config.name) : t('this business');
+		const rows = [[t('Name'), values.name], [t('Phone'), values.phone], [t('Email'), values.email], [t('Message'), values.message]]
+			.filter((r) => r[1]).map((r) => rowHtml(r[0], esc(r[1]))).join('');
+		const first = String(values.name || '').trim().split(/\s+/)[0];
+		return '<div class="sitestaffr-panel-help is-sent' + (start ? ' is-start' : '') + '" data-help-mode="' + (start ? 'start' : 'conversation') + '" role="status" tabindex="-1">' +
+			(start && first ? '<h3 class="sitestaffr-panel-greeting">' + esc(fmt(t('Thanks, %s.'), first)) + '</h3>' : '') +
+			'<div class="sitestaffr-panel-card sitestaffr-panel-help-body">' +
+			'<div class="sitestaffr-panel-card-head">' + icon('check', 16, 2.6) + '<b>' + esc(fmt(t('Sent to %s'), biz)) + '</b></div>' +
+			'<dl>' + rows + '</dl>' +
+			'<p class="sitestaffr-panel-help-when">' + esc(teamInLine(o.hoursText)) + '</p>' +
+			'<p class="sitestaffr-panel-fine">' + icon('lock', 12) + esc(endSentence(fmt(t('Goes only to %s'), biz))) + '</p></div>' +
+			helpPhoneHtml(config) + '</div>';
 	}
 
 	/* ---------- Phase 3: live notepad and call screen ---------- */
@@ -452,7 +974,7 @@
 	function detailRowHtml(label, value, changed) {
 		return rowHtml(label,
 			'<span class="sitestaffr-panel-note-ck">' + icon('check', 12, 3) + '</span><span class="sitestaffr-panel-val">' + esc(value) + '</span>' +
-			(changed ? '<span class="sitestaffr-panel-tag">Changed</span>' : ''),
+			(changed ? '<span class="sitestaffr-panel-tag">' + esc(t('Changed')) + '</span>' : ''),
 			changed ? 'is-new' : '');
 	}
 
@@ -462,23 +984,23 @@
 	 */
 	function callDetailsHtml(fields, values, changed) {
 		const rows = (fields || []).filter((f) => values && values[f.key]).map((f) => detailRowHtml(f.label, values[f.key], changed && changed[f.key])).join('');
-		return '<div class="sitestaffr-panel-note-head"><b>Your details</b></div><dl>' + rows + '</dl>' +
-			'<p class="sitestaffr-panel-hint">Say “that’s right” or tell me what to change.</p>';
+		return '<div class="sitestaffr-panel-note-head"><b>' + esc(t('Your details')) + '</b></div><dl>' + rows + '</dl>' +
+			'<p class="sitestaffr-panel-hint">' + esc(t('Say “that’s right” or tell me what to change.')) + '</p>';
 	}
 
 	/** The quiet line in the transcript where a detail was saved, changed or dropped. */
 	function receiptHtml(kind, label, value) {
-		const what = esc(String(label).toLowerCase());
-		const text = kind === 'removed' ? 'Removed your ' + what
-			: (kind === 'changed' ? 'Changed your ' : 'Noted your ') + what + ', <b>' + esc(value) + '</b>';
+		const what = esc(lowerLabel(label));
+		const text = kind === 'removed' ? fmt(esc(t('Removed your %s')), what)
+			: fmt(esc(t(kind === 'changed' ? 'Changed your %s' : 'Noted your %s')), what) + esc(valueMark()) + '<b>' + esc(value) + '</b>';
 		return '<p class="sitestaffr-panel-receipt' + (kind === 'removed' ? ' is-removed' : '') + '"><span class="sitestaffr-panel-note-ck">' +
 			icon(kind === 'removed' ? 'x' : 'check', 12, 3) + '</span><span>' + text + '</span></p>';
 	}
 
 	/** The divider where a conversation changes mode: "Talked · 1:36", "Switched to typing", "Voice ended". */
 	function dividerHtml(kind, seconds) {
-		const label = kind === 'talked' ? 'Talked' + (typeof seconds === 'number' ? DOT + callTimeText(seconds) : '')
-			: (kind === 'typing' ? 'Switched to typing' : 'Voice ended');
+		const label = kind === 'talked' ? t('Talked') + (typeof seconds === 'number' ? DOT + callTimeText(seconds) : '')
+			: t(kind === 'typing' ? 'Switched to typing' : 'Voice ended');
 		return '<div class="sitestaffr-panel-divider" role="separator">' + icon(kind === 'talked' ? 'mic' : (kind === 'typing' ? 'kbd' : 'micOff'), 13) + '<span>' + esc(label) + '</span></div>';
 	}
 
@@ -493,12 +1015,12 @@
 	/** The words under the orb. 'connecting' carries the AI disclosure (see the widgets' conversationStatusText). */
 	function callStatusText(state, query) {
 		switch (state) {
-			case 'connecting': return 'Connecting to AI Assistant...';
-			case 'listening': return 'Listening…';
-			case 'thinking': return 'Processing…';
-			case 'searching': return query ? 'Searching ' + query + '…' : 'Searching…';
-			case 'speaking': return 'Speaking…';
-			case 'error': return 'Connection problem';
+			case 'connecting': return t('Connecting to AI Assistant...');
+			case 'listening': return t('Listening…');
+			case 'thinking': return t('Processing…');
+			case 'searching': return query ? fmt(t('Searching %s…'), query) : t('Searching…');
+			case 'speaking': return t('Speaking…');
+			case 'error': return t('Connection problem');
 			default: return '';
 		}
 	}
@@ -522,16 +1044,16 @@
 			'<div class="sitestaffr-panel-orb" aria-hidden="true"><span></span><span></span><span></span><div class="sitestaffr-panel-orb-core">' + icon('mic', 34) + '</div></div>' +
 			'<div class="sitestaffr-panel-call-status" role="status" aria-live="polite">' + esc(callStatusText('connecting')) + '</div>' +
 				'<div class="sitestaffr-panel-wave is-status" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></div>' +
-				'<p class="sitestaffr-panel-continue" hidden>' + icon('chat', 13) + 'Picking up from your chat</p>' +
+				'<p class="sitestaffr-panel-continue" hidden>' + icon('chat', 13) + esc(t('Picking up from your chat')) + '</p>' +
 			'<div class="sitestaffr-panel-captions" hidden>' +
-				'<p class="sitestaffr-panel-caption is-ai" hidden><b>' + esc(config && config.look === 'concierge' ? shortName(config) : String((config && config.name) || 'Assistant')) + '</b><span class="sitestaffr-panel-caption-text"></span></p>' +
-				'<p class="sitestaffr-panel-caption is-visitor" hidden><b>You</b><span class="sitestaffr-panel-caption-text"></span></p>' +
+				'<p class="sitestaffr-panel-caption is-ai" hidden><b>' + esc(config && config.look === 'concierge' ? shortName(config) : String((config && config.name) || t('Assistant'))) + '</b><span class="sitestaffr-panel-caption-text"></span></p>' +
+				'<p class="sitestaffr-panel-caption is-visitor" hidden><b>' + esc(t('You')) + '</b><span class="sitestaffr-panel-caption-text"></span></p>' +
 			'</div>' +
 			'<div class="sitestaffr-panel-notepad" aria-live="polite" hidden></div>' +
 			'<div class="sitestaffr-panel-call-controls">' +
-				'<button type="button" class="sitestaffr-panel-call-btn is-mute" data-panel-action="call-mute" aria-pressed="false">' + icon('micOff', 22) + '<small>Mute</small></button>' +
-				(canType ? '<button type="button" class="sitestaffr-panel-call-btn" data-panel-action="call-type">' + icon('kbd', 22) + '<small>Type</small></button>' : '') +
-				'<button type="button" class="sitestaffr-panel-call-btn is-end" data-panel-action="call-end">' + icon('phone', 22) + '<small>End</small></button>' +
+				'<button type="button" class="sitestaffr-panel-call-btn is-mute" data-panel-action="call-mute" aria-pressed="false">' + icon('micOff', 22) + '<small>' + esc(t('Mute')) + '</small></button>' +
+				(canType ? '<button type="button" class="sitestaffr-panel-call-btn" data-panel-action="call-type">' + icon('kbd', 22) + '<small>' + esc(t('Type')) + '</small></button>' : '') +
+				'<button type="button" class="sitestaffr-panel-call-btn is-end" data-panel-action="call-end">' + icon('phone', 22) + '<small>' + esc(t('End')) + '</small></button>' +
 			'</div></div>';
 	}
 
@@ -552,6 +1074,7 @@
 		constructor(opts) {
 			this.opts = opts;
 			this.config = opts.config || {};
+			if (this.config.words) useWords(this.config.words, this.config.lang);
 			this.canTalk = !!opts.canTalk;
 			this.canType = opts.canType !== false;
 			this.screen = 'start';
@@ -567,29 +1090,44 @@
 			const el = document.createElement('div');
 			el.className = 'sitestaffr-chat-panel sitestaffr-panel' + (opts.position === null ? '' : ' position-' + (opts.position || 'bottom-right'));
 			el.setAttribute('data-ssp-screen', 'start');
+			// The page's language (#766): screen readers read it in that language, and Arabic and Persian run right to left.
+			if (/^[a-z]{2,3}$/.test(String(this.config.lang || ''))) el.setAttribute('lang', this.config.lang);
+			if (this.config.dir === 'rtl') el.setAttribute('dir', 'rtl');
 			this.sheet = 'half';
 			el.setAttribute('data-ssp-sheet', 'half');
 			// The stylesheet shows the composer on the Quick Sheet first screen only for a visitor who can type,
 			// and hides every Talk and mic action once talking is no longer possible (setCanTalk).
 			el.setAttribute('data-ssp-can-type', this.canType ? 'true' : 'false');
 			el.setAttribute('data-ssp-can-talk', this.canTalk ? 'true' : 'false');
+			if (pictureUrl(this.config)) el.setAttribute('data-ssp-picture', 'on');
 			// The grab handle is on every panel and shows only on a phone half sheet (stylesheet).
-			el.innerHTML = '<button type="button" class="sitestaffr-panel-grab" aria-label="Expand the chat"><i aria-hidden="true"></i></button>' +
-				headerHtml(this.config, mark, this.config.look === 'workshop' ? hoursLine(this.config.hours, new Date()) : '', !!opts.soundsEnabled, this.canTalk) +
+			el.innerHTML = '<button type="button" class="sitestaffr-panel-grab" aria-label="' + esc(t('Expand the chat')) + '"><i aria-hidden="true"></i></button>' +
+				headerHtml(this.config, mark, ['workshop', 'lobby', 'atrium'].indexOf(this.config.look) >= 0 ? hoursLine(this.config.hours, new Date()) : '', !!opts.soundsEnabled, this.canTalk) +
 				startHtml(this.config, { canTalk: this.canTalk, canType: this.canType }) +
 				'<div class="sitestaffr-chat-messages"><div class="sitestaffr-chat-typing"><span class="sitestaffr-chat-typing-dot"></span><span class="sitestaffr-chat-typing-dot"></span><span class="sitestaffr-chat-typing-dot"></span></div></div>' +
 				'<div class="sitestaffr-chat-char-count"></div>' +
+				(healthNote() ? '<p class="sitestaffr-chat-health-note">' + esc(healthNote()) + '</p>' : '') +
 				'<div class="sitestaffr-chat-input-area">' +
-					'<div class="sitestaffr-chat-input-wrapper"><textarea class="sitestaffr-chat-textarea" placeholder="Type a message..." rows="1" maxlength="2000" aria-label="Your message"></textarea></div>' +
-					(this.canTalk ? '<button type="button" class="sitestaffr-panel-mic" data-panel-action="mic" aria-label="Talk instead">' + icon('mic', 19) + (this.config.look === 'concierge' ? 'Speak' : '') + '</button>' : '') +
-					'<button type="button" class="sitestaffr-chat-send-btn" aria-label="Send message">' + icon(this.config.look === 'concierge' ? 'arrow' : 'send', 18) + '</button>' +
+					'<div class="sitestaffr-chat-input-wrapper"><textarea class="sitestaffr-chat-textarea" placeholder="' + esc(t('Type a message...')) + '" rows="1" maxlength="2000" aria-label="' + esc(t('Your message')) + '"></textarea></div>' +
+					(this.canTalk ? '<button type="button" class="sitestaffr-panel-mic" data-panel-action="mic" aria-label="' + esc(t('Talk instead')) + '">' + icon('mic', 19) + (this.config.look === 'concierge' ? esc(t('Speak')) : '') + '</button>' : '') +
+					'<button type="button" class="sitestaffr-chat-send-btn" aria-label="' + esc(t('Send message')) + '">' + icon(this.config.look === 'concierge' ? 'arrow' : 'send', 18) + '</button>' +
 				'</div>' + callHtml(this.config, { canType: this.canType });
 			this.el = el;
 			el._panel = this;
+			// Beside the replies (#609): the initial the stylesheet draws, as a CSS string (quotes and backslashes cannot reach it).
+			el.style.setProperty('--ssp-initial', '"' + (Array.from(String(this.config.name || t('Chat')))[0] || '').toUpperCase().replace(/["\\\n\r]/g, '') + '"');
 			if (opts.root && root.SiteStaffrChatStyle) root.SiteStaffrChatStyle.apply(opts.root, el);
 			if (opts.root && opts.root.classList.contains('sitestaffr-tooltip--bottom')) el.classList.add('sitestaffr-tooltip--bottom');
 			this._bind();
 			this._keepCardLast();
+			// The window, the phone keyboard and late web fonts all change how much room the first screen has.
+			let fitting = 0;
+			const refit = () => { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; if (this.el.isConnected) this._fitStart(); }); };
+			window.addEventListener('resize', refit);
+			// The half sheet grows and shrinks over 0.22s: measure again once it has settled.
+			el.addEventListener('transitionend', (e) => { if (e.target === el && e.propertyName === 'height') refit(); });
+			if (window.visualViewport) window.visualViewport.addEventListener('resize', refit);
+			if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
 			document.body.appendChild(el);
 		}
 
@@ -608,6 +1146,8 @@
 				if (action === 'talk' || action === 'mic') { if (o.onTalk) o.onTalk(); }
 				else if (action === 'type') { if (o.onType) o.onType(); }
 				else if (action === 'ask') { if (o.onAsk) o.onAsk(t.getAttribute('data-question') || ''); }
+				else if (action === 'help-back') this._leaveHelp();
+				else if (action && action.indexOf('notice-') === 0) this._noticeAction(action.slice(7), t);
 				else if (action === 'edit-contact') this._editContact(true);
 				else if (action === 'cancel-contact') this._editContact(false);
 				else if (action === 'save-contact') this._saveContact();
@@ -616,6 +1156,12 @@
 			});
 			textarea.addEventListener('keydown', (e) => {
 				if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (o.onSend) o.onSend(); }
+			});
+			el.addEventListener('submit', (e) => {
+				const form = e.target && e.target.closest && e.target.closest('.sitestaffr-panel-help-form');
+				if (!form) return;
+				e.preventDefault();
+				this._submitHelp(form);
 			});
 			// A half sheet cannot hold a keyboard and a conversation: any field inside the panel (the message
 			// field, the contact card's Edit fields, the inactive-plan contact form) takes the whole screen.
@@ -644,7 +1190,8 @@
 			this.sheet = state === 'full' ? 'full' : 'half';
 			this.el.setAttribute('data-ssp-sheet', this.sheet);
 			const grab = this.el.querySelector('.sitestaffr-panel-grab');
-			if (grab) grab.setAttribute('aria-label', this.sheet === 'full' ? 'Shrink the chat' : 'Expand the chat');
+			if (grab) grab.setAttribute('aria-label', t(this.sheet === 'full' ? 'Shrink the chat' : 'Expand the chat'));
+			this._fitStart();
 		}
 
 		/** A tap on the button that owns the sheet: full screen, never closed. False when this is not a phone sheet. */
@@ -719,13 +1266,88 @@
 			}).observe(list, { childList: true });
 		}
 
-		/** 'start' | 'text' | 'call'. */
+		/**
+		 * One more line in the conversation, with the buttons that are a way forward (#534). `actions` are
+		 * 'retry' | 'leave' | 'talk' | 'newchat'; a tap reports through opts.onNotice(action).
+		 */
+		addNotice(text, actions) {
+			const list = this.el.querySelector('.sitestaffr-chat-messages');
+			const holder = document.createElement('template');
+			holder.innerHTML = noticeHtml(text, actions);
+			list.insertBefore(holder.content.firstElementChild, list.querySelector('.sitestaffr-chat-typing'));
+			list.scrollTop = list.scrollHeight;
+		}
+
+		_noticeAction(kind, btn) {
+			// Send again is spent by the send itself (a new line follows if it fails again); the others stay, so a visitor
+			// who steps back from the form can still choose.
+			if (kind === 'retry') {
+				const notice = btn.closest('.sitestaffr-panel-notice');
+				if (notice) notice.remove();
+			}
+			if (this.opts.onNotice) this.opts.onNotice(kind);
+		}
+
+		/**
+		 * The leave-your-details form (#534). mode 'conversation' replaces the conversation after a question,
+		 * 'start' is the first screen when the assistant cannot answer on open. After a send the form stays as
+		 * its "Sent" card for the rest of the page.
+		 * o: { mode, question, canGoBack, onSubmit(values) }
+		 */
+		showHelp(o) {
+			const prior = this.el.querySelector('.sitestaffr-panel-help');
+			if (prior && prior.classList.contains('is-sent')) {
+				this.show('help');
+				return;
+			}
+			this._help = Object.assign({ mode: 'conversation' }, o);
+			if (prior) prior.remove();
+			this.el.querySelector('.sitestaffr-chat-messages').insertAdjacentHTML('beforebegin', helpFormHtml(this.config, this._help));
+			this.show('help');
+			if (this._help.mode !== 'start') this.el.querySelector('.sitestaffr-panel-help').focus({ preventScroll: true });
+		}
+
+		/** Back from the form to the conversation it replaced (only offered when the chat can go on). */
+		_leaveHelp() {
+			const help = this.el.querySelector('.sitestaffr-panel-help');
+			if (help && !help.classList.contains('is-sent')) help.remove();
+			this.show('text');
+		}
+
+		_submitHelp(form) {
+			const value = (name) => String(form.elements[name] ? form.elements[name].value : '').trim();
+			const values = { name: value('name'), phone: value('phone'), email: value('email'), message: value('message') };
+			const fail = (name, text) => {
+				const err = form.querySelector('.sitestaffr-panel-help-error');
+				err.textContent = text;
+				err.hidden = false;
+				if (form.elements[name]) form.elements[name].focus();
+			};
+			if (!values.phone && !values.email) return fail('phone', t('Please add a phone number or an email so the team can reach you.'));
+			if (values.email && !/^\S+@\S+\.\S+$/.test(values.email)) return fail('email', t('That email doesn’t look right.'));
+			if (!values.message) return fail('message', t('Please tell the team what you need.'));
+			const button = form.querySelector('button[type="submit"]');
+			button.disabled = true;
+			button.textContent = t('Sending...');
+			const help = this._help || {};
+			if (help.onSubmit) help.onSubmit(values);
+			const holder = document.createElement('template');
+			holder.innerHTML = helpSentHtml(this.config, values, { mode: help.mode, hoursText: hoursLine(this.config.hours, new Date()) });
+			const sent = holder.content.firstElementChild;
+			form.closest('.sitestaffr-panel-help').replaceWith(sent);
+			sent.focus({ preventScroll: true });
+		}
+
+		/** 'start' | 'text' | 'call' | 'help'. */
 		show(screen) {
 			const was = this.screen;
 			this.screen = screen;
 			this.el.setAttribute('data-ssp-screen', screen);
 			if (was === 'call' && screen !== 'call') this._leaveCall();
 			if (screen === 'call') this._renderCallSubtitle();
+			// Blueprint's hours move from the first screen's title block to the header and back.
+			else if (this.config.look === 'blueprint' && was !== screen) this.refreshHours();
+			if (screen === 'start') this._fitStart();
 		}
 
 		/** Concierge labels each turn with who is speaking; every other look keeps the bare bubble. */
@@ -749,10 +1371,15 @@
 			return bubble;
 		}
 
-		/** Concierge greets by the visitor's clock, recomputed when the panel opens. */
+		/** Concierge and Lobby greet by the visitor's clock, recomputed when the panel opens. */
 		refreshGreeting() {
-			const h = this.config.look === 'concierge' && this.el.querySelector('.sitestaffr-panel-greeting');
-			if (h) h.textContent = greetingFor(new Date());
+			const look = this.config.look;
+			// The owner's own greeting (#609) is never replaced by the clock's.
+			// Scoped to the first screen: the message form's title is a greeting too.
+			const h = (look === 'concierge' || look === 'lobby') && this.el.querySelector('.sitestaffr-panel-start .sitestaffr-panel-greeting:not([data-panel-own])');
+			if (h) h.textContent = look === 'lobby' ? lobbyGreeting(new Date()) : greetingFor(new Date());
+			const form = look === 'concierge' && this.el.querySelector('.sitestaffr-panel-help.is-start .sitestaffr-panel-greeting:not([data-panel-own])');
+			if (form) form.textContent = greetingFor(new Date());
 		}
 
 		/** Recomputed every time the panel opens: a page cached at 5 PM must still say Closed at 7. */
@@ -769,7 +1396,40 @@
 				if (header && text) header.insertAdjacentHTML('afterend', statusHtml(text));
 				return;
 			}
-			if (sub) sub.innerHTML = subtitleHtml(text);
+			if (this.config.look === 'blueprint') {
+				// The title block carries the hours on the first screen; the header takes them from the conversation on.
+				// Only Blueprint's own first screen has one (Voice first and Main actions do not), and with hours set it
+				// always has text, so a refresh only ever rewrites the block the screen was built with.
+				const block = this.el.querySelector('.sitestaffr-panel-tb');
+				if (block) block.outerHTML = titleBlockHtml(this.config.phoneLine === false ? Object.assign({}, this.config, { phone: '' }) : this.config, text);
+				if (sub) sub.innerHTML = subtitleHtml(this.screen === 'start' ? '' : text);
+				return;
+			}
+			if (sub) sub.innerHTML = lookSubtitleHtml(this.config.look, text);
+			if (this.config.look === 'lobby' || this.config.look === 'atrium') this._refreshHoursPieces(text);
+		}
+
+		/** Lobby's facts (header and foot) and Atrium's strip, rebuilt from the hours line; a piece with nothing left goes. */
+		_refreshHoursPieces(text) {
+			const config = this.config;
+			const put = (selector, html, anchorSelector) => {
+				const node = this.el.querySelector(selector);
+				if (node) node.outerHTML = html;
+				else if (html) {
+					const anchor = this.el.querySelector(anchorSelector);
+					if (anchor) anchor.insertAdjacentHTML('afterend', html);
+				}
+			};
+			if (config.look === 'atrium') { put('.sitestaffr-panel-strip', stripHtml(config, text), '.sitestaffr-panel-header'); return; }
+			put('.sitestaffr-panel-header .sitestaffr-panel-facts', factsHtml(config, text, ''), '.sitestaffr-chat-header-identity');
+			// Only Lobby's own first screen has foot facts (Voice first and Main actions do not): never add them.
+			// The fit may have hidden it (#582); the new one keeps that, or the first screen would scroll again.
+			const foot = this.el.querySelector('.sitestaffr-panel-facts.is-foot');
+			if (!foot) return;
+			const hidden = foot.hidden;
+			foot.outerHTML = factsHtml(config, text, 'is-foot');
+			const fresh = hidden && this.el.querySelector('.sitestaffr-panel-facts.is-foot');
+			if (fresh) fresh.hidden = true;
 		}
 
 		open() {
@@ -779,6 +1439,35 @@
 			void this.el.offsetWidth;
 			this.el.classList.add('is-open');
 			this.isOpen = true;
+			this._fitStart();
+		}
+
+		/**
+		 * The first screen never scrolls (#582): when it does not fit, spacing tightens first, then the
+		 * last questions drop out one at a time (a question that is gone beats one you have to scroll to).
+		 */
+		_fitStart() {
+			const st = this.el.querySelector('.sitestaffr-panel-start');
+			if (!st || !this.isOpen || this.screen !== 'start' || !st.clientHeight) return;
+			const all = (sel) => Array.from(st.querySelectorAll(sel));
+			// Dropped from the end, whole pieces only (never half a tile): the questions first, then Lobby's foot facts, the hours, then
+			// the jump-to tiles; on the voice screen the fine print, the tagline, then the orb; on the sheet the call row.
+			// Last in the list, so first to go: Atrium's welcome picture (#820), before anything the visitor can act on.
+			const pictures = Array.from(this.el.querySelectorAll('.sitestaffr-panel-header > .sitestaffr-panel-picture'));
+			const drops = all('.sitestaffr-panel-hero-orb, .sitestaffr-panel-tagline, .sitestaffr-panel-fine-print').concat(all('.sitestaffr-panel-acts > .is-main'), all('.sitestaffr-panel-jumps > *'), all('.sitestaffr-panel-hours-block'), all('.sitestaffr-panel-tb'), all('.sitestaffr-panel-facts.is-foot'), all('.sitestaffr-panel-questions > li, .sitestaffr-panel-questions > .sitestaffr-panel-question, .sitestaffr-panel-chips > .sitestaffr-panel-question'), pictures);
+			const labels = all('.sitestaffr-panel-label');
+			drops.concat(labels).forEach((n) => { n.hidden = false; });
+			st.removeAttribute('data-ssp-tight');
+			const over = () => st.scrollHeight > st.clientHeight + 1;
+			if (!over()) return;
+			st.setAttribute('data-ssp-tight', '');
+			for (let i = drops.length - 1; i >= 0 && over(); i--) drops[i].hidden = true;
+			// A label whose list is gone goes with it.
+			labels.forEach((l) => {
+				const list = l.nextElementSibling;
+				const kids = list ? Array.from(list.children) : [];
+				if (kids.length && kids.every((k) => k.hidden)) l.hidden = true;
+			});
 		}
 
 		close() {
@@ -1052,18 +1741,18 @@
 			const btn = this._callEl().querySelector('.sitestaffr-panel-call-btn.is-mute');
 			btn.setAttribute('aria-pressed', this.callMuted ? 'true' : 'false');
 			btn.classList.toggle('is-on', !!this.callMuted);
-			btn.innerHTML = icon(this.callMuted ? 'mic' : 'micOff', 22) + '<small>' + (this.callMuted ? 'Unmute' : 'Mute') + '</small>';
+			btn.innerHTML = icon(this.callMuted ? 'mic' : 'micOff', 22) + '<small>' + esc(t(this.callMuted ? 'Unmute' : 'Mute')) + '</small>';
 		}
 
 		/** "AI assistant" stays in front of the call timer: the disclosure never goes (#250). */
 		_renderCallSubtitle() {
 			const sub = this.el.querySelector('.sitestaffr-chat-header-subtitle');
-			if (sub) sub.innerHTML = subtitleHtml('On a call' + (this.callSeconds == null ? '' : DOT + callTimeText(this.callSeconds)));
+			if (sub) sub.innerHTML = subtitleHtml(t('Talking') + (this.callSeconds == null ? '' : DOT + callTimeText(this.callSeconds)));
 			// Workshop: the big timer, and its status strip says what is happening instead of the hours.
 			const timer = this.el.querySelector('.sitestaffr-panel-timer');
 			if (timer && this.callSeconds != null) timer.textContent = callTimeText(this.callSeconds);
 			const strip = this.el.querySelector('.sitestaffr-panel-status span');
-			if (strip) strip.textContent = 'On a call';
+			if (strip) strip.textContent = t('Talking');
 		}
 
 		/** The call connected (its first live state): the header counts up from here. */
@@ -1169,7 +1858,7 @@
 			syncLauncher();
 			// A panel left open on its first screen refreshes its own hours too.
 			const open = document.querySelector('.sitestaffr-panel.is-open');
-			// A call owns the header line ("On a call · 0:42"); the hours come back when it ends.
+			// A conversation by voice owns the header line ("Talking · 0:42"); the hours come back when it ends.
 			if (open && open._panel && open._panel.screen !== 'call') open._panel.refreshHours();
 		};
 		if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncLauncher);
@@ -1184,9 +1873,28 @@
 	   server's own render of the unsaved settings. The conversation is a fixed, made-up script. */
 
 	const PREVIEW_TYPE = 'sitestaffr-panel-preview';
+	// The owner's colors and font (#609), as SiteStaffr_Panel_Look::own_colors() names them; sitestaffr-core.js copies the same list.
+	const OWN_VARS = ['--ssp-own-bg', '--ssp-own-ink', '--ssp-own-card', '--ssp-own-muted', '--ssp-own-line',
+		'--ssp-own-header', '--ssp-own-header-ink', '--ssp-own-buttons', '--ssp-own-buttons-ink',
+		'--ssp-own-visitor', '--ssp-own-visitor-ink', '--ssp-own-assistant', '--ssp-own-assistant-ink',
+		'--ssp-own-text', '--ssp-own-font'];
 	const PREVIEW_STATES = ['start', 'text', 'contact', 'call'];
-	const PREVIEW_ATTRS = ['data-ssp-look', 'data-ssp-bg', 'data-ssp-corners', 'data-ssp-font', 'data-ssp-mark', 'data-ssp-start', 'data-ssp-phone'];
-	const PREVIEW_VARS = ['--ss-brand', '--ss-brand-rgb', '--ss-brand-text', '--ss-radius', '--ss-site-font', '--ss-logo'];
+	const PREVIEW_ATTRS = ['data-ssp-look', 'data-ssp-bg', 'data-ssp-corners', 'data-ssp-font', 'data-ssp-mark', 'data-ssp-start', 'data-ssp-phone', 'data-ssp-beside', 'data-ssp-own', 'data-ssp-place', 'data-ssp-blend', 'data-ssp-heading'];
+	const PREVIEW_VARS = ['--ss-brand', '--ss-brand-rgb', '--ss-brand-text', '--ss-radius', '--ss-site-font', '--ss-site-heading-font', '--ss-logo', '--ssp-blend-from', '--ssp-blend-to', '--ssp-blend-ink'].concat(OWN_VARS);
+	// The parts the owner screen can point at (#609): each is the first of its selectors drawn in the panel.
+	const PREVIEW_PARTS = {
+		header: ['.sitestaffr-panel-header'],
+		hours: ['.sitestaffr-panel-status', '.sitestaffr-chat-header-subtitle'],
+		start: ['.sitestaffr-panel-start'],
+		greeting: ['.sitestaffr-panel-greeting', '.sitestaffr-panel-hero-title'],
+		modes: ['.sitestaffr-panel-modes', '.sitestaffr-panel-acts', '.sitestaffr-panel-talk'],
+		questions: ['.sitestaffr-panel-questions', '.sitestaffr-panel-chips'],
+		callline: ['.sitestaffr-panel-call-line'],
+		messages: ['.sitestaffr-chat-messages'],
+		visitor: ['.sitestaffr-chat-message--visitor'],
+		assistant: ['.sitestaffr-chat-message--assistant'],
+		input: ['.sitestaffr-chat-input-area']
+	};
 	const PREVIEW_SCRIPT = {
 		visitor: 'Hi, do you have any openings this week?',
 		reply: 'We do. Thursday morning and Friday afternoon are open. Which works better for you?',
@@ -1195,6 +1903,17 @@
 		contact: { name: 'Marisol Pérez', phone: '(305) 555-0142' }
 	};
 
+	/** What the owner screen may say about the page's language: SiteStaffr's words, and the owner's words and questions for it. */
+	function languageConfig(language) {
+		const out = { words: language.words && typeof language.words === 'object' && !Array.isArray(language.words) ? language.words : null, dir: language.dir === 'rtl' ? 'rtl' : 'ltr' };
+		if (typeof language.lang === 'string') out.lang = language.lang;
+		['greeting', 'talk', 'talkNote', 'type', 'typeNote'].forEach((key) => {
+			if (typeof language[key] === 'string') out[key] = language[key];
+		});
+		if (Array.isArray(language.questions)) out.questions = language.questions.filter((q) => typeof q === 'string').slice(0, 3);
+		return out;
+	}
+
 	/** The look's attributes for unsaved settings (SiteStaffr_Panel_Look::attr_map(), from the shared arithmetic). */
 	function previewAttrs(looks, settings, logo) {
 		const r = resolve(looks, settings || {});
@@ -1202,10 +1921,13 @@
 			'data-ssp-look': r.panel_look,
 			'data-ssp-bg': r.panel_background,
 			'data-ssp-corners': r.panel_corners,
-			'data-ssp-font': r.panel_font,
 			'data-ssp-mark': r.panel_mark === 'logo' && !logo ? 'initial' : r.panel_mark,
 			'data-ssp-start': r.panel_start,
-			'data-ssp-phone': r.panel_phone
+			'data-ssp-phone': r.panel_phone,
+			'data-ssp-place': r.panel_desktop || 'float',
+			'data-ssp-beside': r.panel_beside === 'logo' && !logo ? 'initial' : (r.panel_beside || 'none'),
+			// Corners in pixels and fonts beyond Like my site and Clean need the server's render; until it comes, the closest.
+			'data-ssp-font': r.panel_font === 'site' || r.panel_font === 'clean' ? r.panel_font : 'own'
 		};
 	}
 
@@ -1245,12 +1967,22 @@
 		let config = Object.assign({}, data.panel);
 		let state = 'start';
 		let view = null;
+		let built = '';
+
+		/** Everything a build draws from, the frame's size included (the first screen fits itself to it): the same key, the same picture. */
+		function drawnFrom() {
+			const win = doc.defaultView || {};
+			return JSON.stringify([PREVIEW_ATTRS.map((name) => widget.getAttribute(name)), PREVIEW_VARS.map((prop) => widget.style.getPropertyValue(prop)), config, state, win.innerWidth, win.innerHeight]);
+		}
 
 		function build() {
+			built = drawnFrom();
 			if (view) {
 				view._stopCallTimer();
 				view.el.remove();
 			}
+			// The words are one module-level setting: a preview drawn in Spanish must not leave them for the English one.
+			useWords(config.words || null, config.lang);
 			view = new SiteStaffrPanelView({ root: widget, config, canTalk: config.mode !== 'text', canType: config.mode !== 'voice', soundsEnabled: false, position });
 			view.open();
 			stagePreview(view, state);
@@ -1262,7 +1994,9 @@
 			if (render) {
 				const attrs = render.attrs || {};
 				PREVIEW_ATTRS.forEach((name) => {
-					if (typeof attrs[name] === 'string' && /^[a-z_]+$/.test(attrs[name])) widget.setAttribute(name, attrs[name]);
+					// Corners may be pixels and data-ssp-own a list (#609): letters, digits, underscores, hyphens and spaces only.
+					if (typeof attrs[name] === 'string' && /^[a-z0-9_ -]*$/.test(attrs[name])) widget.setAttribute(name, attrs[name]);
+					else if (!(name in attrs)) widget.removeAttribute(name);
 				});
 				const vars = render.vars || {};
 				PREVIEW_VARS.forEach((prop) => {
@@ -1272,22 +2006,53 @@
 				if (render.config && typeof render.config === 'object') config = render.config;
 			} else if (msg.looks && typeof msg.looks === 'object' && msg.settings && typeof msg.settings === 'object') {
 				const attrs = previewAttrs(msg.looks, msg.settings, config.logo);
-				Object.keys(attrs).forEach((name) => { if (/^[a-z_]+$/.test(String(attrs[name]))) widget.setAttribute(name, attrs[name]); });
+				Object.keys(attrs).forEach((name) => { if (/^[a-z0-9_ -]*$/.test(String(attrs[name]))) widget.setAttribute(name, attrs[name]); });
 				const r = resolve(msg.looks, msg.settings);
-				config = Object.assign({}, config, { look: r.panel_look, start: r.panel_start });
+				// The owner's words and phone line are plain values (#609): drawn at once, not after the server's render.
+				config = Object.assign({}, config, {
+					look: r.panel_look, start: r.panel_start,
+					greeting: String(r.panel_greeting || ''), talk: String(r.panel_talk || ''), talkNote: String(r.panel_talk_note || ''),
+					type: String(r.panel_type || ''), typeNote: String(r.panel_type_note || ''), phoneLine: r.panel_phone_line !== 'off'
+				});
 			}
+			// The page's language as the owner screen shows it (#703): its words, and in the second language the owner's.
+			if (msg.language && typeof msg.language === 'object') config = Object.assign({}, config, languageConfig(msg.language));
 			if (PREVIEW_STATES.indexOf(msg.state) !== -1) state = msg.state;
-			build();
+			// A message that changes nothing (a render matching the draw before it) must not redraw: each
+			// build opens the panel again, which the owner sees as a flash (#606).
+			if (drawnFrom() !== built) build();
 		}
 
 		build();
 		return { apply, get view() { return view; } };
 	}
 
+	const rectOf = (r) => ({ top: r.top, right: r.right, bottom: r.bottom, left: r.left });
+
+	/**
+	 * Where each part of a drawn panel is, in the frame's own pixels (#609): the panel itself, and each
+	 * PREVIEW_PARTS entry that is on screen. The owner screen outlines a changed part from it.
+	 */
+	function previewParts(el) {
+		const out = { panel: rectOf(el.getBoundingClientRect()) };
+		Object.keys(PREVIEW_PARTS).forEach((part) => {
+			for (const selector of PREVIEW_PARTS[part]) {
+				const node = el.querySelector(selector);
+				const r = node && node.getBoundingClientRect();
+				if (r && r.width > 0 && r.height > 0) {
+					out[part] = rectOf(r);
+					break;
+				}
+			}
+		});
+		return out;
+	}
+
 	/**
 	 * Listens for the owner screen, and only in preview mode, only inside a frame, only to the parent
 	 * window on this site's own origin. Then says it is ready, so the screen sends its first state.
-	 * `begin` stands in for startPreview() in the unit tests.
+	 * After each redraw it tells the screen where the panel and its parts are, so the screen can keep
+	 * it in view (#578) and outline what changed (#609). `begin` stands in for startPreview() in the unit tests.
 	 */
 	function listenForPreview(win, doc, data, begin) {
 		if (!data || !data.preview || data.preview.on !== true || !win.parent || win.parent === win) return null;
@@ -1298,23 +2063,114 @@
 			if (e.origin !== origin || e.source !== win.parent) return;
 			const msg = e.data;
 			if (!msg || typeof msg !== 'object' || msg.type !== PREVIEW_TYPE) return;
+			// On phones (#609): the owner's page shows behind the chat, so Full screen and Half sheet differ.
+			if (doc.body && doc.body.classList) doc.body.classList.toggle('sitestaffr-panel-preview-page', msg.page === true);
 			preview.apply(msg);
+			report();
+			// The first screen fits itself to the frame on the next frame: say where the parts settled.
+			if (win.requestAnimationFrame) win.requestAnimationFrame(() => win.requestAnimationFrame(report));
 		});
+		function report() {
+			const el = preview.view && preview.view.el;
+			if (!el) return;
+			const parts = previewParts(el);
+			win.parent.postMessage({ type: PREVIEW_TYPE + '-drawn', box: parts.panel, parts }, origin);
+		}
+		// Late web fonts move the parts too.
+		if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(report);
 		win.parent.postMessage({ type: PREVIEW_TYPE + '-ready' }, origin);
 		return preview;
 	}
 
-	if (typeof document !== 'undefined' && root.sitestaffr_widget_data !== undefined) {
-		const go = () => listenForPreview(root, document, root.sitestaffr_widget_data);
-		if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
+	/**
+	 * Starts listenForPreview once the page has parsed. The widget's data is printed beside the
+	 * widget's own script, which can come after this file (a button on the page enqueues the panel
+	 * first), so it is read at DOMContentLoaded, never when this file runs.
+	 */
+	function bootPreview(win, doc, begin) {
+		const go = () => (win.sitestaffr_widget_data !== undefined ? listenForPreview(win, doc, win.sitestaffr_widget_data, begin) : null);
+		if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', go);
 		else go();
 	}
 
+	if (typeof document !== 'undefined') bootPreview(root, document);
+
+	/* ---------- The widgets' side of "the assistant cannot answer" (#534) ----------
+	   The floating widget and the in-page button drive their conversation with the same code, so the part
+	   that decides what the visitor sees and does lives here once. A widget supplies: panel, chatInstance,
+	   core, mode, _panelTalk(), _newChat(), _minimalChat(), and the _entitlementInactive / _dailyCapReached flags. */
+
+	const cantAnswer = {
+		/** An error line from the text chat. Talk appears only when the server said voice works AND this panel can still talk. */
+		notice(widget, text, info) {
+			if (!widget.panel || !info || !Array.isArray(info.actions)) {
+				widget.appendPlainNotice(info && info.plain ? info.plain : text);
+				return;
+			}
+			const canTalk = !!(info.voiceAvailable && widget.panel.canTalk && widget.core && widget.mode !== 'text');
+			const actions = info.actions.filter((a) => a !== 'talk' || canTalk);
+			widget.panel.addNotice(text, actions);
+		},
+
+		/** A tap on one of the notice buttons. */
+		act(widget, kind) {
+			if (kind === 'retry') {
+				if (widget.chatInstance) widget.chatInstance.retryLast();
+			} else if (kind === 'leave') {
+				cantAnswer.help(widget, { canGoBack: true });
+			} else if (kind === 'talk') {
+				widget._panelTalk();
+			} else if (kind === 'newchat') {
+				widget._newChat();
+			}
+		},
+
+		/**
+		 * The leave-your-details form. With a question already asked it replaces the conversation and carries the
+		 * question over; with none (the assistant could not answer on open) it is the first screen.
+		 * opts: { canGoBack }
+		 */
+		help(widget, opts) {
+			const o = opts || {};
+			const chat = widget.chatInstance;
+			const turns = chat && Array.isArray(chat.transcript) ? chat.transcript : [];
+			const asked = turns.filter((t) => t.role === 'user').pop();
+			const question = asked ? asked.text : '';
+			const memory = (chat && chat.contactMemory) || {};
+			widget.panel.showHelp({
+				mode: asked || o.canGoBack ? 'conversation' : 'start',
+				question,
+				values: { name: memory.name, phone: memory.phone, email: memory.email },
+				canGoBack: !!o.canGoBack,
+				onSubmit: (values) => {
+					const target = widget.chatInstance || widget._minimalChat();
+					['name', 'phone', 'email'].forEach((k) => { if (values[k]) target.contactMemory[k] = values[k]; });
+					target.contactMemory.reason = values.message;
+					target.submissionSource = 'contact_form';
+					// The question is already in the transcript; only an edited or new message is added.
+					if (values.message !== question) {
+						target.transcript.push({ role: 'user', text: values.message, timestamp: new Date().toISOString() });
+					}
+					target.endConversation(widget._entitlementInactive ? 'entitlement_contact' : (o.canGoBack ? 'error_contact' : 'daily_cap_contact'));
+				}
+			});
+			// A reached limit shows the form again on the next open; a busy chat does not.
+			if (!o.canGoBack) widget._dailyCapReached = true;
+		}
+	};
+
+	// The page's words are known before any panel is built: the launcher's hours use them too.
+	const pageData = root.sitestaffr_widget_data || root.sitestaffr_button_data;
+	if (pageData && pageData.panel && pageData.panel.words) useWords(pageData.panel.words, pageData.panel.lang);
+
 	const Panel = root.SiteStaffrPanel || {};
-	Panel.model ={ CONTROL_KEYS, overrides, resolve, switchLook, setControl, resetControl, resetToLook };
-	Object.assign(Panel, { hoursLine, hoursSummary, jumpActions, telHref, watchLauncher, headerHtml, startHtml, messageHtml, greetingFor, shortName, contactCardHtml, contactFields, esc, icon, Panel: SiteStaffrPanelView });
+	Panel.model = { CONTROL_KEYS, STYLE_KEYS, KEPT_KEYS, overrides, resolve, changes, switchLook, backToLook, setControl };
+	Object.assign(Panel, { factsHtml, titleBlockHtml, hoursLine, hoursSummary, jumpActions, telHref, watchLauncher, headerHtml, startHtml, messageHtml, greetingFor, shortName, contactCardHtml, contactFields, esc, icon, Panel: SiteStaffrPanelView });
+	Object.assign(Panel, { useWords, t, fmt, unfmt });
+	Object.assign(Panel, { endSentence, noticeHtml, teamInLine, helpFormHtml, helpSentHtml, cantAnswer });
 	Object.assign(Panel, { rowHtml, detailRowHtml, callDetailsHtml, receiptHtml, dividerHtml, isReadBack, callStatusText, callTimeText, callHtml, sheetAfterDrag, openPhoneSheet });
-	Object.assign(Panel, { previewAttrs, startPreview, listenForPreview, PREVIEW_SCRIPT });
+	Object.assign(Panel, { previewAttrs, previewParts, startPreview, listenForPreview, bootPreview, PREVIEW_SCRIPT, PREVIEW_PARTS, OWN_VARS });
+	Object.assign(Panel, { mixHex, luminance, contrast, inkFor, surfaceHex, longHex, BLENDS, blendColors, deepPair, textSafeFill });
 	root.SiteStaffrPanel = Panel;
 
 	if (typeof module !== 'undefined' && module.exports) module.exports = Panel;

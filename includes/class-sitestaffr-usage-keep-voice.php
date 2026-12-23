@@ -20,6 +20,10 @@ class SiteStaffr_Usage_Keep_Voice {
 
 	const MAX_PACKS = 10;
 
+	/** A pace is not trusted before this much of the cycle has passed or this share of the minutes is used (#661). */
+	const MIN_PACE_SECONDS = 3 * 86400;
+	const MIN_PACE_SHARE   = 0.25;
+
 	/**
 	 * The paid plans, smallest first. Display only: the middleware is authoritative.
 	 *
@@ -74,6 +78,69 @@ class SiteStaffr_Usage_Keep_Voice {
 		);
 	}
 
+	/**
+	 * The smallest plan that holds a month at this pace: the trial plan bar's "Pro covers your pace",
+	 * and the plan the trial-ending emails offer (#666). Null with no pace, or a pace no plan holds.
+	 *
+	 * @param array $plans plans(), smallest first.
+	 * @param array $pace  pace().
+	 * @return array{key:string,label:string,price:int,minutes:int,rank:int}|null
+	 */
+	public static function pace_fit_plan( array $plans, array $pace ) {
+		if ( empty( $pace['has_pace'] ) ) {
+			return null;
+		}
+		foreach ( $plans as $key => $plan ) {
+			if ( (int) $plan['minutes'] >= (int) $pace['month'] ) {
+				return array( 'key' => $key ) + $plan;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The plan a trial email's pay button offers, and why (#666, #830): the plan that holds the voice
+	 * pace ('pace'), the biggest when none does, since the email must name one; Starter when visitors
+	 * only typed ('typed'); otherwise none, and the server offers Starter without saying why.
+	 *
+	 * @param array $plans         plans(), smallest first.
+	 * @param array $pace          pace() or trial_pace().
+	 * @param int   $voice_used    Voice minutes the trial used, or -1 when unknown.
+	 * @param int   $conversations Conversations the trial had.
+	 * @return array{plan:string,fit:string}
+	 */
+	public static function email_pick( array $plans, array $pace, $voice_used, $conversations ) {
+		if ( ! empty( $pace['has_pace'] ) && ! empty( $plans ) ) {
+			$fit  = self::pace_fit_plan( $plans, $pace );
+			$keys = array_keys( $plans );
+			return array(
+				'plan' => null !== $fit ? $fit['key'] : (string) end( $keys ),
+				'fit'  => 'pace',
+			);
+		}
+		if ( 0 === (int) $voice_used && (int) $conversations > 0 && isset( $plans['starter'] ) ) {
+			return array( 'plan' => 'starter', 'fit' => 'typed' );
+		}
+		return array( 'plan' => '', 'fit' => '' );
+	}
+
+	/**
+	 * A finished trial's voice use as a month's pace, for the emails sent after it ends (#830).
+	 *
+	 * @param int $used     Voice minutes the trial used.
+	 * @param int $start_ts The trial's start.
+	 * @param int $end_ts   The trial's end.
+	 * @return array{has_pace:bool,month:int}
+	 */
+	public static function trial_pace( $used, $start_ts, $end_ts ) {
+		$length = (int) $end_ts - (int) $start_ts;
+		$used   = max( 0, (int) $used );
+		if ( $used <= 0 || $length < self::MIN_PACE_SECONDS ) {
+			return array( 'has_pace' => false, 'month' => 0 );
+		}
+		return array( 'has_pace' => true, 'month' => (int) round( $used * 30 * 86400 / $length ) );
+	}
+
 	/** "About N": small numbers as they are, larger ones to the nearest ten, to avoid false precision. */
 	public static function about( $n ) {
 		$n = max( 0, (float) $n );
@@ -85,6 +152,9 @@ class SiteStaffr_Usage_Keep_Voice {
 
 	/**
 	 * Where the pace ends up. The rate is minutes used over time elapsed, as for "Runs out around"; nothing used means no pace.
+	 * Neither does too little evidence: one long call in the first hours of a cycle would project a run-out within a day
+	 * and spend the month's one heads-up email, so the rate counts only once MIN_PACE_SECONDS have passed or
+	 * MIN_PACE_SHARE of the minutes (used plus left) are used (#661). Every reader of pace() gets that one answer.
 	 *
 	 * @param array $in used, left, start_ts, end_ts (the reset), now_ts.
 	 * @return array{has_pace:bool,per_day:float,month:int,need:float,runs_out_ts:?int,short:bool,shortfall:int}
@@ -99,6 +169,9 @@ class SiteStaffr_Usage_Keep_Voice {
 		$span    = max( 1, $end_ts - $start_ts );
 		$elapsed = min( $span, max( 1, $now_ts - $start_ts ) );
 		$rate    = $used > 0 ? (float) $used / (float) $elapsed : 0.0;
+		if ( $elapsed < self::MIN_PACE_SECONDS && $used < self::MIN_PACE_SHARE * ( $used + $left ) ) {
+			$rate = 0.0;
+		}
 
 		$remaining   = max( 0, $end_ts - $now_ts );
 		$need        = $rate * $remaining;
@@ -195,6 +268,73 @@ class SiteStaffr_Usage_Keep_Voice {
 			'month'        => (int) $pace['month'],
 			'runs_out_ts'  => $pace['runs_out_ts'],
 			'next'         => $next,
+		);
+	}
+
+	/**
+	 * The one plan a site may move up to (#592 round 6, 1-rev1): the next plan up, on an active paid plan.
+	 * Null on the top plan, a trial, Free, a comped site, any status but active (canceled, past due,
+	 * unpaid, trial ended), or while a downgrade is scheduled. The plan card and the upgrade endpoints
+	 * both ask this, so the server cannot be steered to a plan the page would not offer.
+	 *
+	 * Also null on a yearly plan: the move checks out a monthly plan and the credit for the unused
+	 * year is capped at one month of the new plan, so a yearly subscriber would lose prepaid money
+	 * (security review, #599). And null while the plan is set to cancel at the period end: a move
+	 * starts a new subscription and would quietly undo the owner's cancellation.
+	 *
+	 * @param array $in status, plan_key, is_free, is_exempt, downgrading, yearly, canceling, plans.
+	 * @return array{key:string,label:string,price:int,minutes:int}|null
+	 */
+	public static function move_up_plan( array $in ) {
+		$plans    = isset( $in['plans'] ) ? (array) $in['plans'] : self::plans();
+		$plan_key = isset( $in['plan_key'] ) ? (string) $in['plan_key'] : '';
+		if ( ! empty( $in['is_free'] ) || ! empty( $in['is_exempt'] ) || ! empty( $in['downgrading'] ) || ! empty( $in['yearly'] ) || ! empty( $in['canceling'] ) ) {
+			return null;
+		}
+		if ( 'active' !== ( isset( $in['status'] ) ? (string) $in['status'] : '' ) || ! isset( $plans[ $plan_key ] ) ) {
+			return null;
+		}
+		$rank = (int) $plans[ $plan_key ]['rank'];
+		foreach ( $plans as $key => $plan ) {
+			if ( (int) $plan['rank'] === $rank + 1 ) {
+				return array(
+					'key'     => (string) $key,
+					'label'   => (string) $plan['label'],
+					'price'   => (int) $plan['price'],
+					'minutes' => (int) $plan['minutes'],
+				);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * move_up_plan() fed straight from the billing cache: the one reading of the cache the plan card
+	 * and both upgrade endpoints share, so the button cannot show where the endpoints would refuse
+	 * (#663). A missing or partial cache reads as empty, never as active/starter, so no button shows
+	 * until the middleware has sent the status and the plan.
+	 *
+	 * @param array $cache       The billing cache (SiteStaffr_Billing_State::get_cache()).
+	 * @param array $plans       plans() with the site's quotas.
+	 * @param bool  $downgrading A downgrade is scheduled (the plan card only; the endpoints let it through).
+	 * @return array{key:string,label:string,price:int,minutes:int}|null
+	 */
+	public static function move_up_plan_from_cache( array $cache, array $plans, $downgrading = false ) {
+		$billing = class_exists( 'SiteStaffr_Billing_State' );
+		$clean   = static function ( $field ) use ( $cache ) {
+			return isset( $cache[ $field ] ) && is_scalar( $cache[ $field ] ) ? preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $cache[ $field ] ) ) : '';
+		};
+		return self::move_up_plan(
+			array(
+				'status'      => $clean( 'subscription_status' ),
+				'plan_key'    => $clean( 'plan_name' ),
+				'is_free'     => $billing && SiteStaffr_Billing_State::is_free_plan( $cache ),
+				'is_exempt'   => $billing && SiteStaffr_Billing_State::is_exempt( $cache ),
+				'yearly'      => isset( $cache['billing_interval'] ) && 'year' === $cache['billing_interval'],
+				'canceling'   => ! empty( $cache['cancel_at_period_end'] ),
+				'downgrading' => (bool) $downgrading,
+				'plans'       => $plans,
+			)
 		);
 	}
 

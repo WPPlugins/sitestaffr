@@ -2,20 +2,20 @@
  * SiteStaffr Dashboard printable report (plugin #446).
  *
  * Ported from the approved mockup 2 of the 2026-10-17 print round (its sheet.css and
- * inline styles). Loaded after sitestaffr-global.css (tokens), the fonts and
- * sitestaffr-dashboard-report.css (the chart and topic-bar markup is the report card's).
+ * inline styles). Loaded after sitestaffr-global.css (tokens), the fonts,
+ * sitestaffr-dashboard-report.css (the chart and topic-bar markup is the report card's) and
+ * assets/css/sitestaffr-paper.css, the letterhead and page box every owner PDF shares
+ * (plugin #643). Only what is the Dashboard report's own lives here.
  *
- * On screen: a US Letter sheet on a gray desk, for an owner who opens the link directly.
- * In print: the sheet IS the page. @page margin 0 is deliberate: Chrome and Edge print their
- * own header and footer (page title, date, the wp-admin URL) only inside the page margin, so a
- * zero margin keeps the admin address off a report that gets forwarded.
- * Colors come only from --sitestaffr-* tokens.
+ * On screen: a US Letter sheet on a gray desk, for an owner who opens the link directly. Its
+ * padding is the paper's page margins, so the screen and the paper lay out the same.
+ * In print: the sheet is the page's content box, and one page. Colors come only from
+ * --sitestaffr-* tokens.
  *
  * @package    SiteStaffr
  * @subpackage SiteStaffr/admin/css
  */
 
-@page { size: letter; margin: 0; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body.sitestaffr-paper {
@@ -25,10 +25,12 @@ body.sitestaffr-paper {
 	font-family: var(--sitestaffr-font);
 	-webkit-font-smoothing: antialiased;
 }
+/* The bottom padding is a little more than the page's bottom margin, so the room the fit script
+   measures on screen is never more than the paper has. */
 .sheet {
 	width: 8.5in; height: 11in;
 	margin: 0 auto;
-	padding: 0.5in 0.55in;
+	padding: 0.55in 0.6in 0.7in;
 	background: var(--sitestaffr-surface);
 	box-shadow: var(--sitestaffr-shadow-pop);
 	overflow: hidden;
@@ -46,29 +48,13 @@ body.sitestaffr-paper {
 .sheet h1, .sheet h2, .sheet p { padding: 0; }
 .i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Head: the business's logo (or its name as a wordmark) and the period with real dates. */
-.r-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 12px; border-bottom: 2px solid var(--sitestaffr-teal-dark); }
-.r-logo { color: var(--sitestaffr-text); min-height: 52px; display: flex; align-items: center; min-width: 0; }
-.r-logo img { height: 52px; width: auto; max-width: 3.4in; object-fit: contain; display: block; }
-.r-wordmark { font: 600 24px/1.15 var(--sitestaffr-font-serif); color: var(--sitestaffr-teal-ink); }
-.r-period { text-align: right; font-size: 12px; color: var(--sitestaffr-text-muted); line-height: 1.5; flex: none; }
-.r-period b { display: block; font-size: 15px; color: var(--sitestaffr-text); }
-.r-h1 { font: 600 27px/1.2 var(--sitestaffr-font-serif); color: var(--sitestaffr-teal-ink); margin: 16px 0 2px; }
-.r-sub { margin: 0 0 14px; font-size: 13px; color: var(--sitestaffr-text-muted); }
-
-/* Four tiles. */
-.r-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.r-tile { border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); padding: 11px 14px; }
-.r-tile b { display: block; font-size: 28px; line-height: 1.1; color: var(--sitestaffr-teal-ink); }
+/* Four tiles: a tile with no opening hours set, and the "more than" line's number. */
 .r-tile b.r-unset { font-size: 18px; line-height: 1.55; color: var(--sitestaffr-text-muted); }
-.r-tile .l { font-size: 13px; font-weight: 600; margin-top: 3px; }
-.r-tile .s { font-size: 11.5px; color: var(--sitestaffr-text-muted); margin-top: 2px; }
 .r-tile .s .sitestaffr-rc-up { font-weight: 700; color: var(--sitestaffr-text); }
 
-/* Panels. */
-.r-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 10px; margin-top: 10px; }
-.r-panel { border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); padding: 12px 14px; break-inside: avoid; }
-.r-panel h2 { font-size: 14px; margin: 0 0 2px; }
+/* Panels: two columns, each with a caption under its title. */
+.r-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.r-panel h2 { margin-bottom: 2px; }
 .r-panel .cap { font-size: 11.5px; color: var(--sitestaffr-text-muted); margin: 0 0 8px; }
 .r-panel .r-empty { margin: 0; font-size: 12px; color: var(--sitestaffr-text-soft); }
 
@@ -115,12 +101,8 @@ body.sitestaffr-paper {
 .r-blog b { display: block; font-size: 14px; color: var(--sitestaffr-teal-ink); }
 .r-blog p, .r-blog .t { margin: 0; font-size: 11.5px; color: var(--sitestaffr-text-soft); }
 
-/* Foot. */
-.r-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--sitestaffr-border); font-size: 11px; color: var(--sitestaffr-text-muted); }
-.r-foot .by { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.r-foot img { height: 20px; width: auto; display: block; }
-
+/* Paper: the sheet is the page's content box (Letter less the shared margins), never a second page. */
 @media print {
 	body.sitestaffr-paper { background: none; padding: 0; }
-	.sheet { margin: 0; box-shadow: none; }
+	.sheet { width: auto; height: 9.75in; margin: 0; padding: 0; box-shadow: none; }
 }

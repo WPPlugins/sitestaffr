@@ -720,6 +720,15 @@
 				</div>
 			`;
 
+			// A practice's chat asks visitors not to share medical details (plugin #765). Set as text.
+			if (typeof sitestaffr_button_data !== 'undefined' && sitestaffr_button_data.health_note) {
+				const healthNote = document.createElement('p');
+				healthNote.className = 'sitestaffr-chat-health-note';
+				healthNote.textContent = String(sitestaffr_button_data.health_note);
+				const healthArea = panel.querySelector('.sitestaffr-chat-input-area');
+				if (healthArea) healthArea.parentNode.insertBefore(healthNote, healthArea);
+			}
+
 			const textarea = panel.querySelector('.sitestaffr-chat-textarea');
 			const sendBtn = panel.querySelector('.sitestaffr-chat-send-btn');
 			const closeBtn = panel.querySelector('.sitestaffr-chat-close-btn');
@@ -780,6 +789,7 @@
 				onCallType: () => this._panelCallType(),
 				onCallEnd: () => this._panelCallEnd(),
 				onTellUs: () => this._panelType(),
+				onNotice: (kind) => window.SiteStaffrPanel.cantAnswer.act(this, kind),
 				onClose: () => this.closeChatPanel(),
 				onMute: (btn) => {
 					if (!this.chatInstance) return;
@@ -814,10 +824,10 @@
 		_dailyCapToday() {
 			if (!this._dailyCapReached) {
 				try {
-					if (sessionStorage.getItem('sitestaffr_daily_cap') === new Date().toISOString().slice(0, 10)) {
+					if (window.SiteStaffrDailyCap.reachedToday()) {
 						this._dailyCapReached = true;
 					}
-				} catch (e) { /* private browsing */ }
+				} catch (e) { /* helper missing */ }
 			}
 			return !!this._dailyCapReached;
 		}
@@ -869,8 +879,13 @@
 			const token = this._callStarting = {};
 			try {
 				// One live channel at a time: a text chat in progress ends when the call starts.
-				if (this.chatInstance && !this.chatInstance.ended) this.chatInstance.endConversation('visitor_close');
+				if (this.chatInstance && !this.chatInstance.ended) {
+					// Talk is a switch, not the end: the server keeps the lead and email for the whole chat (#635).
+					this.chatInstance.switching = true;
+					this.chatInstance.endConversation('visitor_close');
+				}
 				const handoff = this._handoffFromText();
+				this.core.setThread(this._thread);
 				this._callCardKept = false;
 				this._typeAfterCall = false;
 				this._mutedEnded = false;
@@ -901,6 +916,7 @@
 			const chat = this.chatInstance;
 			if (chat && !chat._turnsCarried && Array.isArray(chat.transcript)) {
 				chat._turnsCarried = true;
+				if (!this._thread && chat.transcript.length) this._thread = chat.sessionId;
 				this._carryTurns = this._carryTurns.concat(chat.transcript.map((t) => ({ role: t.role, text: t.text })));
 			}
 			const contact = {};
@@ -916,6 +932,7 @@
 			if (!this.panel || !this.panel.isOpen || this.panel.screen !== 'text' || !this.core) return;
 			const turns = this.core.handoffTurns();
 			this._carryTurns = (this._carryTurns || []).concat(turns);
+			if (!this._thread && turns.length) this._thread = this.core.lastSessionId();
 			// The call's turns stay in the conversation as messages, under dividers that say how it moved (#510).
 			if (!turns.length) return;
 			this.panel.addDivider('talked', this.panel.lastCallSeconds);
@@ -942,6 +959,7 @@
 		_panelCallType() {
 			if (this._callActive()) {
 				this._typeAfterCall = true;
+				this.core.markSwitching();
 				// Type during a call is a switch, not the call ending: no close sound.
 				this.core.skipNextSound('close');
 				this.core.toggleConversation();
@@ -980,6 +998,39 @@
 
 		_panelType() {
 			return this._panelOnce(() => this._startText());
+		}
+
+		/** "Start a new one" after the length limit: the long chat is saved, and a fresh one opens with its composer back. */
+		_newChat() {
+			if (this.chatInstance && !this.chatInstance.ended) this.chatInstance.endConversation('visitor_close');
+			const textarea = this.panelEl.querySelector('.sitestaffr-chat-textarea');
+			const sendBtn = this.panelEl.querySelector('.sitestaffr-chat-send-btn');
+			if (textarea) { textarea.disabled = false; textarea.placeholder = 'Type a message...'; }
+			if (sendBtn) sendBtn.disabled = false;
+			this._carryTurns = [];
+			this._thread = null;
+			return this._panelOnce(() => this.openChatPanel());
+		}
+
+		/** A chat object that exists only to save the leave-your-details form when no conversation was started. */
+		_minimalChat() {
+			const chat = new SiteStaffrTextChat({
+				ajaxUrl: this.config.ajaxUrl,
+				pluginUrl: this.config.pluginUrl,
+				channelSource: 'button',
+				persona: this.config.persona || 'default',
+				contactFields: this.config.contactFields || [],
+				saveNonce: sitestaffr_button_data.save_nonce || '',
+				finalizeNonce: sitestaffr_button_data.finalize_nonce || '',
+				chatNonce: sitestaffr_button_data.chat_nonce || '',
+				soundsEnabled: false,
+			}, {
+				onMessage() {}, onTextDelta() {}, onStreamStart() {}, onStreamEnd() {}, onFieldUpdate() {},
+				onEndSession() {}, onShowContactForm() {}, onDisableInput() {}, onError() {},
+			});
+			chat.startTime = Date.now();
+			this.chatInstance = chat;
+			return chat;
 		}
 
 		_panelAsk(question) {
@@ -1026,18 +1077,16 @@
 			// Check if daily cap was already reached today (persists across page loads)
 			if (!this._dailyCapReached && !this._entitlementInactive) {
 				try {
-					var capDate = sessionStorage.getItem('sitestaffr_daily_cap');
-					if (capDate === new Date().toISOString().slice(0, 10)) {
+					if (window.SiteStaffrDailyCap.reachedToday()) {
 						this._dailyCapReached = true;
 					}
-				} catch (e) { /* private browsing */ }
+				} catch (e) { /* helper missing */ }
 			}
 
 			if (this._dailyCapReached || this._entitlementInactive) {
 				if (this.panelConfig) {
-					// Skip the first screen: the contact form replaces the conversation, as it always has.
-					if (!this.chatPanelOpen) this._showPanel('text');
-					this.panel.show('text');
+					// Skip the first screen: the assistant cannot answer, so the first screen is the leave-your-details form.
+					if (!this.chatPanelOpen) this._showPanel('help');
 					this.showContactForm();
 					return;
 				}
@@ -1101,6 +1150,7 @@
 					chatNonce: sitestaffr_button_data.chat_nonce || '',
 					soundsEnabled: this.soundsEnabled,
 					priorTurns: priorTurns || undefined,
+					continues: this._thread || undefined,
 				}, {
 					onMessage: (role, text) => this.appendMessage(role, text),
 					onTextDelta: (delta) => this.appendStreamDelta(delta),
@@ -1126,7 +1176,7 @@
 					if (textarea) { textarea.disabled = true; textarea.placeholder = ''; }
 					if (sendBtn) { sendBtn.disabled = true; }
 				},
-				onError: (message) => this.appendNotice(message),
+				onError: (message, info) => this.appendNotice(message, info),
 				});
 
 				if (carried) {
@@ -1181,6 +1231,7 @@
 			if (this.panel) {
 				this._callCardKept = false;
 				this._carryTurns = [];
+				this._thread = null;
 				if (!this.chatInstance || this.chatInstance.ended) this.panel.resetContact();
 			}
 			if (cardWasDocked) this.setOnboardingCardOpen(false);
@@ -1371,7 +1422,18 @@
 			return div.innerHTML;
 		}
 
-		appendNotice(text) {
+		/** A line in the conversation. An error from the text chat brings its way forward as buttons on the new panel (#534). */
+		appendNotice(text, info) {
+			if (!this.panelEl) return;
+			if (this.panel && info && info.actions) {
+				window.SiteStaffrPanel.cantAnswer.notice(this, text, info);
+				return;
+			}
+			if (info && info.plain) text = info.plain;
+			this.appendPlainNotice(text);
+		}
+
+		appendPlainNotice(text) {
 			if (!this.panelEl) return;
 			const messagesEl = this.panelEl.querySelector('.sitestaffr-chat-messages');
 			const notice = document.createElement('div');
@@ -1385,6 +1447,11 @@
 		showContactForm() {
 			const panel = this.panelEl;
 			if (!panel) return;
+			// The new panel draws the form as the look's own details card (#534).
+			if (this.panel) {
+				window.SiteStaffrPanel.cantAnswer.help(this);
+				return;
+			}
 
 			// Hide chat input area and messages (contact form replaces the chat UI)
 			const inputArea = panel.querySelector('.sitestaffr-chat-input-area');
@@ -2036,9 +2103,9 @@
 			if (this.inConversation || (this.core && this.core.isInConversation())) {
 				// The error message is written by handleError() and must not be overwritten here.
 				if (this.currentState === 'error') return;
-				// 'Click to hang up' is an affordance rather than a state, so it lives here
+				// 'Click to end' is an affordance rather than a state, so it lives here
 				// rather than in the shared wording — the strip has no button to describe.
-				this.buttonText.textContent = this.conversationStatusText() || 'Click to hang up';
+				this.buttonText.textContent = this.conversationStatusText() || 'Click to end';
 			} else {
 				this.buttonText.textContent = this.uiConfig.idleText;
 			}

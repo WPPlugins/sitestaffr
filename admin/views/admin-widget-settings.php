@@ -65,7 +65,7 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 	<!-- Top-level page tabs: one surface per concern -->
 	<div class="sitestaffr-agent-tabs" role="tablist" data-tab-storage="sitestaffr_ws_page_tab" aria-label="<?php esc_attr_e( 'Widget settings sections', 'sitestaffr' ); ?>">
 		<button type="button" role="tab" class="sitestaffr-agent-tab is-active" aria-selected="true" aria-controls="ws-tab-fixed" id="ws-tab-btn-fixed"><?php esc_html_e( 'Fixed Widget', 'sitestaffr' ); ?></button>
-		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-chat" id="ws-tab-btn-chat" tabindex="-1"><?php esc_html_e( 'Chat Window', 'sitestaffr' ); ?></button>
+		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-chat" id="ws-tab-btn-chat" tabindex="-1"><?php esc_html_e( 'Chat Window', 'sitestaffr' ); ?><?php // Shown by admin-panel-settings.js while the Chat Window has an unpublished change (#598). ?><span class="sitestaffr-ws-tab-dot" data-panel-tab-dot hidden><span class="screen-reader-text"><?php esc_html_e( '(not published)', 'sitestaffr' ); ?></span></span></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-button" id="ws-tab-btn-button" tabindex="-1"><?php esc_html_e( 'Button', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-form" id="ws-tab-btn-form" tabindex="-1"><?php esc_html_e( 'Form', 'sitestaffr' ); ?></button>
 		<button type="button" role="tab" class="sitestaffr-agent-tab" aria-selected="false" aria-controls="ws-tab-analytics" id="ws-tab-btn-analytics" tabindex="-1"><?php esc_html_e( 'Analytics', 'sitestaffr' ); ?></button>
@@ -109,6 +109,58 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 		if ( ! class_exists( 'SiteStaffr_Panel_Look' ) ) {
 			require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-panel-look.php';
 		}
+		// A chat style that draws the launcher itself overrides the corner fields on the site (#697): Concierge and Front
+		// Desk set the corners, Workshop and Talk Now the whole pill (shape and label). Neon keeps its own skin;
+		// admin-widget-settings.js repeats this check live as the owner picks a style.
+		$launcher_shape  = SiteStaffr_Panel_Look::launcher_shape( $settings );
+		$launcher_shaped = '' !== $launcher_shape['look'] && ! SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $settings, 'fixed' );
+		$launcher_name   = '' !== $launcher_shape['look'] ? $launcher_shape['names'][ $launcher_shape['look'] ] : '';
+		$launcher_pill   = in_array( $launcher_shape['look'], array( 'workshop', 'talk_now', 'lobby' ), true );
+		// The chat window's Main color paints the launcher on the site (#699), so the color fields would save nothing:
+		// they are hidden and this note stands in their place. Neon keeps the owner's colors.
+		$launcher_colored = null !== $launcher_shape['colors'] && ! SiteStaffr_Widget_Settings_Provider::is_neon_enabled( $settings, 'fixed' );
+		$sitestaffr_color_note = static function () use ( $launcher_colored ) {
+			?>
+			<p class="sitestaffr-ws-launcher-note description" data-launcher-color-note<?php echo $launcher_colored ? '' : ' hidden'; ?>>
+				<?php
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the link is escaped as it is built.
+				printf(
+					/* translators: %s: a link that opens the Chat Window tab. */
+					esc_html__( 'Your chat window\'s color, or its blend, is also this button\'s color. To change it, open Color, logo and font on the %s.', 'sitestaffr' ),
+					'<button type="button" class="button-link" data-launcher-note-goto>' . esc_html__( 'Chat Window tab', 'sitestaffr' ) . '</button>'
+				);
+				?>
+			</p>
+			<?php
+		};
+		// The chat-style note, drawn twice (above the style presets, where it shows, and above the corner fields in Advanced
+		// customization) from this one place. admin-widget-settings.js shows the copy that fits and hides both for Neon.
+		$sitestaffr_launcher_notes = static function () use ( $launcher_shaped, $launcher_pill, $launcher_name ) {
+			?>
+			<p class="sitestaffr-ws-launcher-note description" data-launcher-note="corners"<?php echo $launcher_shaped && ! $launcher_pill ? '' : ' hidden'; ?>>
+				<?php
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both pieces are escaped as they are built.
+				printf(
+					/* translators: 1: name of the chat style, e.g. Concierge. 2: a link that opens the Chat Window tab. */
+					esc_html__( 'Your chat style, %1$s, sets this button\'s corners. To change them, pick another style on the %2$s.', 'sitestaffr' ),
+					'<strong data-launcher-note-name>' . esc_html( $launcher_name ) . '</strong>',
+					'<button type="button" class="button-link" data-launcher-note-goto>' . esc_html__( 'Chat Window tab', 'sitestaffr' ) . '</button>'
+				);
+				?>
+			</p>
+			<p class="sitestaffr-ws-launcher-note description" data-launcher-note="pill"<?php echo $launcher_shaped && $launcher_pill ? '' : ' hidden'; ?>>
+				<?php
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both pieces are escaped as they are built.
+				printf(
+					/* translators: 1: name of the chat style, e.g. Concierge. 2: a link that opens the Chat Window tab. */
+					esc_html__( 'Your chat style, %1$s, sets this button\'s shape and label. To change them, pick another style on the %2$s.', 'sitestaffr' ),
+					'<strong data-launcher-note-name>' . esc_html( $launcher_name ) . '</strong>',
+					'<button type="button" class="button-link" data-launcher-note-goto>' . esc_html__( 'Chat Window tab', 'sitestaffr' ) . '</button>'
+				);
+				?>
+			</p>
+			<?php
+		};
 		?>
 		<?php
 		$fixed_border_style = isset( $settings['fixed_border_style'] ) ? sanitize_key( $settings['fixed_border_style'] ) : 'none';
@@ -125,12 +177,19 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					</label>
 				</div>
 				<div id="sitestaffr-fixed-widget-preview"></div>
+				<?php // With no background the icon is shown on a white and a dark page (#707), filled in by admin-widget-settings.js. ?>
+				<div class="sitestaffr-ws-icon-contrast" data-icon-contrast hidden>
+					<div class="sitestaffr-ws-icon-contrast-page" data-contrast-page="light"><span class="sitestaffr-ws-icon-contrast-art" aria-hidden="true"></span><span><?php esc_html_e( 'White page', 'sitestaffr' ); ?></span></div>
+					<div class="sitestaffr-ws-icon-contrast-page" data-contrast-page="dark"><span class="sitestaffr-ws-icon-contrast-art" aria-hidden="true"></span><span><?php esc_html_e( 'Dark page', 'sitestaffr' ); ?></span></div>
+					<p class="sitestaffr-ws-icon-contrast-warning" data-contrast-warning role="status" hidden></p>
+				</div>
 			</div>
 			<div class="sitestaffr-ws-fields-col">
 
 				<!-- Presets: the default experience — one click + brand color -->
 				<div class="sitestaffr-ws-presets" data-preset-section="fixed">
 					<h4 class="sitestaffr-ws-presets-title"><?php esc_html_e( 'Style presets', 'sitestaffr' ); ?></h4>
+					<?php $sitestaffr_launcher_notes(); ?>
 					<div class="sitestaffr-ws-presets-cards" role="group" aria-label="<?php esc_attr_e( 'Visual presets', 'sitestaffr' ); ?>">
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'round' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="round"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--round" aria-hidden="true"></span><?php esc_html_e( 'Round', 'sitestaffr' ); ?></button>
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'soft' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="soft"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--soft" aria-hidden="true"></span><?php esc_html_e( 'Soft', 'sitestaffr' ); ?></button>
@@ -139,8 +198,9 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'outline' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="outline"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--outline" aria-hidden="true"></span><?php esc_html_e( 'Outline', 'sitestaffr' ); ?></button>
 						<button type="button" class="sitestaffr-ws-preset-card<?php echo 'neon' === $fixed_preset ? ' is-active' : ''; ?>" data-preset="neon"><span class="sitestaffr-ws-preset-swatch sitestaffr-ws-preset-swatch--neon" aria-hidden="true"></span><?php esc_html_e( 'Neon', 'sitestaffr' ); ?></button>
 					</div>
+					<?php $sitestaffr_color_note(); ?>
 					<div class="sitestaffr-ws-presets-side">
-						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact" data-launcher-color-field<?php echo $launcher_colored ? ' hidden' : ''; ?>>
 							<label for="fixed_brand_color"><?php esc_html_e( 'Brand color', 'sitestaffr' ); ?></label>
 							<input type="text" id="fixed_brand_color" class="sitestaffr-color-field sitestaffr-ws-brand-color" data-brand-section="fixed" data-default-color="#1FB6CC" value="<?php echo esc_attr( SiteStaffr_Brand::section_color( $settings, 'fixed' ) ); ?>" />
 							<span class="sitestaffr-brand-chip"><span class="sitestaffr-brand-chip-swatch"></span><span class="sitestaffr-brand-chip-hex"></span></span>
@@ -162,6 +222,20 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 								<span class="sitestaffr-ws-px-suffix">px</span>
 							</div>
 						</div>
+						<?php
+						// Off shows the icon alone in a halo (#707). A labeled pill (Workshop, Talk Now) keeps its background,
+						// so the switch gives way to a note there; admin-widget-settings.js repeats this as the style changes.
+						$fixed_icon_bg = ! isset( $settings['fixed_icon_bg'] ) || $settings['fixed_icon_bg'];
+						?>
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact sitestaffr-ws-icon-bg" data-icon-bg-field<?php echo $launcher_pill ? ' hidden' : ''; ?>>
+							<label class="sitestaffr-ws-toggle-label">
+								<input type="checkbox" id="fixed_icon_bg" name="sitestaffr_widget_settings[fixed_icon_bg]" value="1" <?php checked( $fixed_icon_bg ); ?> />
+								<span class="sitestaffr-ws-toggle-switch"></span>
+								<span class="sitestaffr-ws-toggle-text"><?php esc_html_e( 'Background', 'sitestaffr' ); ?></span>
+							</label>
+							<span class="sitestaffr-ws-toggle-description"><?php esc_html_e( 'Turn off to show only the icon, with a soft halo so it shows on any page.', 'sitestaffr' ); ?></span>
+						</div>
+						<p class="sitestaffr-ws-launcher-note description" data-icon-bg-pill-note<?php echo $launcher_pill ? '' : ' hidden'; ?>><?php esc_html_e( 'Your chat style shows words on this button, so it keeps its background.', 'sitestaffr' ); ?></p>
 					</div>
 					<input type="hidden" id="fixed_preset" name="sitestaffr_widget_settings[fixed_preset]" value="<?php echo esc_attr( $fixed_preset ); ?>" />
 				</div>
@@ -179,28 +253,55 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 				<!-- Icon -->
 				<div class="sitestaffr-ws-group">
 					<h4><?php esc_html_e( 'Icon', 'sitestaffr' ); ?></h4>
-					<div class="sitestaffr-ws-field-row">
-						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
-							<label for="fixed_icon"><?php esc_html_e( 'Type', 'sitestaffr' ); ?></label>
-							<select id="fixed_icon" name="sitestaffr_widget_settings[fixed_icon]">
-								<option value="typing" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'typing' ); ?>><?php esc_html_e( 'Typing bubble', 'sitestaffr' ); ?></option>
-								<option value="bubble" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'bubble' ); ?>><?php esc_html_e( 'Speech bubble', 'sitestaffr' ); ?></option>
-								<option value="chat" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'chat' ); ?>><?php esc_html_e( 'Chat', 'sitestaffr' ); ?></option>
-								<option value="sparkle" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'sparkle' ); ?>><?php esc_html_e( 'AI sparkle', 'sitestaffr' ); ?></option>
-								<option value="waveform" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'waveform' ); ?>><?php esc_html_e( 'Voice waveform', 'sitestaffr' ); ?></option>
-								<option value="microphone" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'microphone' ); ?>><?php esc_html_e( 'Microphone', 'sitestaffr' ); ?></option>
-								<option value="sitestaffr" <?php selected( isset( $settings['fixed_icon'] ) ? $settings['fixed_icon'] : 'typing', 'sitestaffr' ); ?>><?php esc_html_e( 'SiteStaffr', 'sitestaffr' ); ?></option>
-								<?php // Kept renderable but not offered — see $valid_fixed_icons in
-								// sanitize_widget_settings(). Shown only to the site already using it, so
-								// nobody's saved choice silently changes underneath them. ?>
-								<?php if ( isset( $settings['fixed_icon'] ) && 'headset' === $settings['fixed_icon'] ) : ?>
-								<option value="headset" selected><?php esc_html_e( 'Headset (retired)', 'sitestaffr' ); ?></option>
-								<?php endif; ?>
-								<?php if ( isset( $settings['fixed_icon'] ) && 'phone' === $settings['fixed_icon'] ) : ?>
-								<option value="phone" selected><?php esc_html_e( 'Phone (retired)', 'sitestaffr' ); ?></option>
-								<?php endif; ?>
-							</select>
+					<?php
+					// Icons as pictures (#707): filled icons only. A saved older icon stays as a "Current" tile, so an
+					// update changes nobody's button; its picture is drawn by admin-widget-settings.js.
+					$fixed_icon     = isset( $settings['fixed_icon'] ) ? sanitize_key( $settings['fixed_icon'] ) : 'typing';
+					$fixed_own_svg  = isset( $settings['fixed_icon_svg'] ) ? (string) $settings['fixed_icon_svg'] : '';
+					$fixed_has_own  = '' !== SiteStaffr_Launcher_Icon::sanitize_svg( $fixed_own_svg );
+					$fixed_icon_tile = static function ( $name, $art, $label, $current ) {
+						?>
+						<button type="button" class="sitestaffr-ws-icon-tile<?php echo $current ? ' is-active' : ''; ?>" data-icon="<?php echo esc_attr( $name ); ?>" aria-pressed="<?php echo $current ? 'true' : 'false'; ?>">
+							<span class="sitestaffr-ws-icon-tile-art" aria-hidden="true"><?php echo wp_kses( $art, SiteStaffr_Launcher_Icon::allowed_html() ); ?></span>
+							<span class="sitestaffr-ws-icon-tile-label"><?php echo esc_html( $label ); ?></span>
+						</button>
+						<?php
+					};
+					?>
+					<input type="hidden" id="fixed_icon" name="sitestaffr_widget_settings[fixed_icon]" value="<?php echo esc_attr( $fixed_icon ); ?>" />
+					<div class="sitestaffr-ws-icon-picker" data-icon-picker="fixed">
+						<div class="sitestaffr-ws-icon-tiles" role="group" aria-label="<?php esc_attr_e( 'Icon', 'sitestaffr' ); ?>">
+							<?php
+							if ( in_array( $fixed_icon, SiteStaffr_Launcher_Icon::LEGACY, true ) ) {
+								/* translators: %s: name of the icon the button shows now, e.g. Typing bubble. */
+								$fixed_icon_tile( $fixed_icon, '', sprintf( __( '%s (current)', 'sitestaffr' ), SiteStaffr_Launcher_Icon::label( $fixed_icon ) ), true );
+							}
+							foreach ( array_merge( array_keys( SiteStaffr_Launcher_Icon::FILLED ), array( 'sitestaffr' ) ) as $fixed_icon_name ) {
+								$fixed_icon_tile( $fixed_icon_name, SiteStaffr_Launcher_Icon::svg( $fixed_icon_name ), SiteStaffr_Launcher_Icon::label( $fixed_icon_name ), $fixed_icon_name === $fixed_icon );
+							}
+							?>
 						</div>
+						<p class="sitestaffr-ws-icon-own-title"><?php esc_html_e( 'Your own', 'sitestaffr' ); ?></p>
+						<div class="sitestaffr-ws-icon-tiles" role="group" aria-label="<?php esc_attr_e( 'Your own icon', 'sitestaffr' ); ?>" data-icon-own-tiles>
+							<?php
+							if ( $fixed_has_own ) {
+								$fixed_icon_tile( 'custom', SiteStaffr_Launcher_Icon::svg( 'custom', $fixed_own_svg ), SiteStaffr_Launcher_Icon::label( 'custom' ), 'custom' === $fixed_icon );
+							}
+							?>
+							<label class="sitestaffr-ws-icon-tile sitestaffr-ws-icon-tile--upload" data-icon-upload-tile<?php echo $fixed_has_own ? ' hidden' : ''; ?>>
+								<input type="file" id="fixed_icon_upload" class="screen-reader-text" accept=".svg,image/svg+xml" />
+								<span class="sitestaffr-ws-icon-tile-art" aria-hidden="true"><span class="dashicons dashicons-upload"></span></span>
+								<span class="sitestaffr-ws-icon-tile-label"><?php esc_html_e( 'Upload SVG', 'sitestaffr' ); ?></span>
+							</label>
+						</div>
+						<div class="sitestaffr-ws-icon-own" data-icon-own<?php echo $fixed_has_own ? '' : ' hidden'; ?>>
+							<p><strong><?php esc_html_e( 'Your icon', 'sitestaffr' ); ?></strong> &middot; <?php esc_html_e( 'one color, so it takes your Icon color.', 'sitestaffr' ); ?></p>
+							<p class="description"><?php esc_html_e( 'SVG up to 50 KB. Only its shapes are kept, and they are filled solid; anything else in the file is removed on upload.', 'sitestaffr' ); ?></p>
+							<p><button type="button" class="button-link" data-icon-upload-replace><?php esc_html_e( 'Replace', 'sitestaffr' ); ?></button> &middot; <button type="button" class="button-link" data-icon-upload-remove><?php esc_html_e( 'Remove', 'sitestaffr' ); ?></button></p>
+						</div>
+						<p class="sitestaffr-ws-icon-upload-message" data-icon-upload-message role="status" aria-live="polite"></p>
+					</div>
+					<div class="sitestaffr-ws-field-row">
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_icon_size"><?php esc_html_e( 'Size', 'sitestaffr' ); ?></label>
 							<div class="sitestaffr-ws-input-px">
@@ -208,11 +309,11 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 								<span class="sitestaffr-ws-px-suffix">px</span>
 							</div>
 						</div>
-						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact" data-launcher-color-field<?php echo $launcher_colored ? ' hidden' : ''; ?>>
 							<label for="fixed_icon_color"><?php esc_html_e( 'Color', 'sitestaffr' ); ?></label>
 							<input type="text" id="fixed_icon_color" name="sitestaffr_widget_settings[fixed_icon_color]" value="<?php echo esc_attr( isset( $settings['fixed_icon_color'] ) ? $settings['fixed_icon_color'] : '#ffffff' ); ?>" class="sitestaffr-color-field" data-default-color="#ffffff" />
 						</div>
-						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
+						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact" data-launcher-color-field<?php echo $launcher_colored ? ' hidden' : ''; ?>>
 							<label for="fixed_hover_icon_color"><?php esc_html_e( 'Hover Color', 'sitestaffr' ); ?></label>
 							<input type="text" id="fixed_hover_icon_color" name="sitestaffr_widget_settings[fixed_hover_icon_color]" value="<?php echo esc_attr( isset( $settings['fixed_hover_icon_color'] ) ? $settings['fixed_hover_icon_color'] : '' ); ?>" class="sitestaffr-color-field" data-default-color="" />
 						</div>
@@ -222,7 +323,8 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 				<!-- Colors -->
 				<div class="sitestaffr-ws-group">
 					<h4><?php esc_html_e( 'Colors', 'sitestaffr' ); ?></h4>
-					<div class="sitestaffr-ws-field-row">
+					<?php $sitestaffr_color_note(); ?>
+					<div class="sitestaffr-ws-field-row" data-launcher-color-field<?php echo $launcher_colored ? ' hidden' : ''; ?>>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_background_color"><?php esc_html_e( 'Background', 'sitestaffr' ); ?></label>
 							<input type="text" id="fixed_background_color" name="sitestaffr_widget_settings[fixed_background_color]" value="<?php echo esc_attr( isset( $settings['fixed_background_color'] ) ? $settings['fixed_background_color'] : '#1FB6CC' ); ?>" class="sitestaffr-color-field" data-default-color="#1FB6CC" />
@@ -302,37 +404,38 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 					<div class="sitestaffr-ws-radius-heading">
 						<span class="sitestaffr-ws-radius-heading-label"><?php esc_html_e( 'Border Radius', 'sitestaffr' ); ?></span>
 						<label class="sitestaffr-ws-radius-lock-toggle<?php echo $fixed_radius_locked ? ' is-locked' : ''; ?>" data-radius-lock-toggle="fixed" title="<?php esc_attr_e( 'Toggle corner lock', 'sitestaffr' ); ?>">
-							<input type="checkbox" id="fixed_border_radius_locked" name="sitestaffr_widget_settings[fixed_border_radius_locked]" value="1" <?php checked( $fixed_radius_locked ); ?> />
+							<input type="checkbox" id="fixed_border_radius_locked" name="sitestaffr_widget_settings[fixed_border_radius_locked]" value="1" <?php checked( $fixed_radius_locked ); ?> <?php disabled( $launcher_shaped ); ?> />
 							<span class="dashicons <?php echo esc_attr( $fixed_radius_locked ? 'dashicons-lock' : 'dashicons-unlock' ); ?>" data-radius-lock-icon="fixed" aria-hidden="true"></span>
 							<span class="screen-reader-text"><?php esc_html_e( 'Lock all border radius corners', 'sitestaffr' ); ?></span>
 						</label>
 					</div>
+					<?php $sitestaffr_launcher_notes(); ?>
 					<div class="sitestaffr-ws-field-row sitestaffr-ws-radius-group" data-radius-group="fixed">
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_border_radius_top"><?php esc_html_e( 'Top', 'sitestaffr' ); ?></label>
 							<div class="sitestaffr-ws-input-px">
-								<input type="number" id="fixed_border_radius_top" class="sitestaffr-ws-radius-input" data-radius-role="primary" name="sitestaffr_widget_settings[fixed_border_radius_top]" value="<?php echo esc_attr( $fixed_radius_top ); ?>" min="0" max="200" />
+								<input type="number" id="fixed_border_radius_top" class="sitestaffr-ws-radius-input" data-radius-role="primary" name="sitestaffr_widget_settings[fixed_border_radius_top]" value="<?php echo esc_attr( $fixed_radius_top ); ?>" min="0" max="200" <?php disabled( $launcher_shaped ); ?> />
 								<span class="sitestaffr-ws-px-suffix">px</span>
 							</div>
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_border_radius_right"><?php esc_html_e( 'Right', 'sitestaffr' ); ?></label>
 							<div class="sitestaffr-ws-input-px">
-								<input type="number" id="fixed_border_radius_right" class="sitestaffr-ws-radius-input" data-radius-role="linked" name="sitestaffr_widget_settings[fixed_border_radius_right]" value="<?php echo esc_attr( $fixed_radius_right ); ?>" min="0" max="200" />
+								<input type="number" id="fixed_border_radius_right" class="sitestaffr-ws-radius-input" data-radius-role="linked" name="sitestaffr_widget_settings[fixed_border_radius_right]" value="<?php echo esc_attr( $fixed_radius_right ); ?>" min="0" max="200" <?php disabled( $launcher_shaped ); ?> />
 								<span class="sitestaffr-ws-px-suffix">px</span>
 							</div>
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_border_radius_bottom"><?php esc_html_e( 'Bottom', 'sitestaffr' ); ?></label>
 							<div class="sitestaffr-ws-input-px">
-								<input type="number" id="fixed_border_radius_bottom" class="sitestaffr-ws-radius-input" data-radius-role="linked" name="sitestaffr_widget_settings[fixed_border_radius_bottom]" value="<?php echo esc_attr( $fixed_radius_bottom ); ?>" min="0" max="200" />
+								<input type="number" id="fixed_border_radius_bottom" class="sitestaffr-ws-radius-input" data-radius-role="linked" name="sitestaffr_widget_settings[fixed_border_radius_bottom]" value="<?php echo esc_attr( $fixed_radius_bottom ); ?>" min="0" max="200" <?php disabled( $launcher_shaped ); ?> />
 								<span class="sitestaffr-ws-px-suffix">px</span>
 							</div>
 						</div>
 						<div class="sitestaffr-ws-field sitestaffr-ws-field--compact">
 							<label for="fixed_border_radius_left"><?php esc_html_e( 'Left', 'sitestaffr' ); ?></label>
 							<div class="sitestaffr-ws-input-px">
-								<input type="number" id="fixed_border_radius_left" class="sitestaffr-ws-radius-input" data-radius-role="linked" name="sitestaffr_widget_settings[fixed_border_radius_left]" value="<?php echo esc_attr( $fixed_radius_left ); ?>" min="0" max="200" />
+								<input type="number" id="fixed_border_radius_left" class="sitestaffr-ws-radius-input" data-radius-role="linked" name="sitestaffr_widget_settings[fixed_border_radius_left]" value="<?php echo esc_attr( $fixed_radius_left ); ?>" min="0" max="200" <?php disabled( $launcher_shaped ); ?> />
 								<span class="sitestaffr-ws-px-suffix">px</span>
 							</div>
 						</div>
@@ -415,17 +518,13 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 		<div class="sitestaffr-ws-section-header">
 			<div class="sitestaffr-ws-section-title">
 				<h3><?php esc_html_e( 'Button Widget', 'sitestaffr' ); ?></h3>
-				<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'An inline button you can place anywhere in your content using the shortcode. Fully customizable text, colors, icons, and styling. Ideal for embedding within pages or posts.', 'sitestaffr' ); ?>"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>
+				<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'An inline button you can place anywhere in your content using the shortcode. Each button keeps its own look and its own instructions to the AI. Anything you set in the shortcode itself still wins.', 'sitestaffr' ); ?>"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>
 			</div>
 			<button type="button" class="button button-secondary" id="sitestaffr-button-add">
 				<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
 				<?php esc_html_e( 'Add a Button', 'sitestaffr' ); ?>
 			</button>
 		</div>
-
-		<p class="sitestaffr-ws-button-list-hint description">
-			<?php esc_html_e( 'Each button keeps its own look and its own instructions to the AI. Anything you set in the shortcode itself still wins.', 'sitestaffr' ); ?>
-		</p>
 
 		<?php
 		// One card per button. Default is simply the first of them, not a separate concept: it
@@ -1075,10 +1174,6 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 			</button>
 		</div>
 
-		<p class="sitestaffr-ws-button-list-hint description">
-			<?php esc_html_e( 'Each form is a set of questions your agent asks. Any button can point at one.', 'sitestaffr' ); ?>
-		</p>
-
 		<div id="sitestaffr-form-list" class="sitestaffr-ws-button-list"></div>
 
 		<?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/form-editor.php'; ?>
@@ -1097,12 +1192,12 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 	<div class="sitestaffr-ws-section sitestaffr-ws-gtm-section" data-section="analytics">
 		<div class="sitestaffr-ws-section-header">
 			<div class="sitestaffr-ws-section-title">
-				<h3><span class="dashicons dashicons-chart-bar"></span><?php esc_html_e( 'Analytics Integration', 'sitestaffr' ); ?></h3>
+				<h3><?php esc_html_e( 'Analytics Integration', 'sitestaffr' ); ?></h3>
+				<span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'SiteStaffr automatically pushes two conversion events to the Google Tag Manager dataLayer as visitors use your widget — nothing to configure on our end. Use Google Tag Manager to forward them to Google Analytics 4, Google Ads, Meta, or any other platform.', 'sitestaffr' ); ?>"><span class="dashicons dashicons-info" aria-hidden="true"></span></span>
 			</div>
 			<span class="sitestaffr-ws-gtm-badge"><?php esc_html_e( 'Google Tag Manager', 'sitestaffr' ); ?></span>
 		</div>
 		<div class="sitestaffr-ws-section-body">
-			<p class="sitestaffr-ws-gtm-intro"><?php esc_html_e( 'SiteStaffr automatically pushes two conversion events to the Google Tag Manager dataLayer as visitors use your widget — nothing to configure on our end. Use Google Tag Manager to forward them to Google Analytics 4, Google Ads, Meta, or any other platform.', 'sitestaffr' ); ?></p>
 
 			<table class="sitestaffr-ws-gtm-table">
 				<thead>
@@ -1325,6 +1420,8 @@ $button_radius_locked = isset( $settings['button_border_radius_locked'] ) ? (boo
 		</div>
 	</div>
 </div>
+
+<?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/form-look-dialog.php'; ?>
 
 <?php
 // The business-wide instruction editor, in a dialog. Opened from a button's "From your

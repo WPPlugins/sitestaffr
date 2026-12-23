@@ -49,7 +49,7 @@ class SiteStaffr_AI_Summary_Generator {
         $calls_table = $wpdb->prefix . 'phoneease_calls';
         $call_data = $wpdb->get_row(
             $wpdb->prepare(
-                "SELECT call_duration, started_at, persona FROM $calls_table WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted plugin table name.
+                "SELECT call_duration, started_at, persona, service_type FROM $calls_table WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted plugin table name.
                 $call_id
             )
         );
@@ -64,6 +64,16 @@ class SiteStaffr_AI_Summary_Generator {
             );
         }
 
+        // #466: a form sent from a page already has its recap (the answers, built at insert).
+        // Nothing here may send it to the AI.
+        if ( isset( $call_data->service_type ) && SiteStaffr_Call_Manager::is_form( $call_data->service_type ) ) {
+            return new WP_Error(
+                'form_submission',
+                'Form submissions have no AI recap',
+                array( 'call_id' => $call_id )
+            );
+        }
+
         // A button that declares the fields it collects gets its recap built from them, with no
         // AI call. ⚠️ Keyed on the button DECLARING fields, not on the key `onboarding`.
         // ⚠️ Resolve through SiteStaffr_Buttons::collected_fields(), not the record: once a button
@@ -75,15 +85,18 @@ class SiteStaffr_AI_Summary_Generator {
 
         // Last chance to catch a value the agent heard and never wrote down. Fills blanks only.
         // Keep it on the path every conversation takes, not inside the button-declared branch below.
-        // ⚠️ It CANNOT reach the lead: PHP passes arrays by value, so this only updates the local
-        // copy used for the recap. `SiteStaffr_Leads::maybe_flag_qualified_lead` is a sibling
-        // callback on `sitestaffr_call_completed` and writes `lead_email` from the array the hook
-        // dispatched; anything that must appear on the LEAD has to be written through that path.
+        // ⚠️ PHP passes arrays by value, so this updates only the local copy used for the recap.
+        // `SiteStaffr_Leads::maybe_flag_qualified_lead` is a sibling callback on
+        // `sitestaffr_call_completed` (same priority, registered after this one) and was handed the
+        // array the hook dispatched, so a recovered phone never reached the conversation row (#704).
+        // The result is therefore handed on through remember_recovered_fields(), which the lead
+        // flag reads.
         $contact_fields = $this->recover_missing_declared_fields(
             $call_id,
             $contact_fields,
             $declared_fields
         );
+        self::remember_recovered_fields( $call_id, $contact_fields );
 
         if ( ! empty( $declared_fields ) && ! empty( $contact_fields ) && is_array( $contact_fields ) && array_filter( $contact_fields, 'strlen' ) ) {
             $recap_html = $this->build_onboarding_recap_html( $contact_fields, $declared_fields );
@@ -351,6 +364,31 @@ class SiteStaffr_AI_Summary_Generator {
         return array(
             'summary' => $summary_text,
         );
+    }
+
+    /**
+     * Contact fields after transcript recovery, by call id, for the rest of this request.
+     *
+     * @var array<int,array>
+     */
+    private static $recovered_fields = array();
+
+    /**
+     * Keep a call's recovered contact fields for the lead flag, which runs after the recap in the
+     * same request. Never persisted: it exists only to carry the value across two callbacks.
+     */
+    public static function remember_recovered_fields( $call_id, $contact_fields ) {
+        self::$recovered_fields[ absint( $call_id ) ] = is_array( $contact_fields ) ? $contact_fields : array();
+    }
+
+    /**
+     * The contact fields to store on a conversation: the recovered set when the recap step ran for
+     * it in this request, else what the save carried. Recovery only fills blanks, so the recovered
+     * set is a superset of the original.
+     */
+    public static function recovered_contact_fields( $call_id, $contact_fields ) {
+        $call_id = absint( $call_id );
+        return isset( self::$recovered_fields[ $call_id ] ) ? self::$recovered_fields[ $call_id ] : $contact_fields;
     }
 
     /**
@@ -1024,7 +1062,7 @@ class SiteStaffr_AI_Summary_Generator {
             ),
         );
 
-        return wp_kses( (string) $text, $allowed_tags );
+        return SiteStaffr_Leads::unlink_unsafe_mailto( wp_kses( (string) $text, $allowed_tags ) );
     }
 
     /**
@@ -1177,8 +1215,8 @@ class SiteStaffr_AI_Summary_Generator {
                 continue;
             }
 
-            if ( 'email' === $key && is_email( $raw_value ) ) {
-                $value_html = '<a href="mailto:' . esc_attr( $raw_value ) . '">' . esc_html( $raw_value ) . '</a>';
+            if ( 'email' === $key && '' !== SiteStaffr_Leads::mailto_email( $raw_value ) ) {
+                $value_html = '<a href="' . esc_url( 'mailto:' . $raw_value, array( 'mailto' ) ) . '">' . esc_html( $raw_value ) . '</a>';
             } elseif ( 'phone' === $key ) {
                 $clean_phone = preg_replace( '/[^\d+]/', '', $raw_value );
                 $value_html  = '<a href="tel:' . esc_attr( $clean_phone ) . '">' . esc_html( $raw_value ) . '</a>';

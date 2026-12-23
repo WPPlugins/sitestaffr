@@ -72,10 +72,15 @@
 	-webkit-tap-highlight-color: transparent;
 }
 
-/* Color properties use attribute selector for Elementor specificity */
-[data-sitestaffr-widget] .sitestaffr-button-widget {
+/* ⚠️ `:not(#sitestaffr-theme-guard)` matches every button; it is there for its ID weight
+   (#371). Themes color bare <button>s with chains like Twenty Twenty-One's
+   `.has-background button:not(:hover):not(:active):not(.has-text-color)` (0,4,1), which
+   outranked these colors, so every style showed the theme's dark fill. Every rule below
+   that sets these three properties needs the same guard or it stops applying. */
+[data-sitestaffr-widget] .sitestaffr-button-widget:not(#sitestaffr-theme-guard) {
 	background: var(--btn-background);
 	color: var(--btn-text-color);
+	border-color: var(--btn-bdc);
 }
 
 /* Full width variant */
@@ -88,7 +93,7 @@
    =========================== */
 
 /* Hover colors — idle state only (listening/speaking/thinking states have fixed colors) */
-[data-sitestaffr-widget] .sitestaffr-button-widget:not(.state-listening):not(.state-thinking):not(.state-speaking):not(.state-searching):not(.state-error):hover {
+[data-sitestaffr-widget] .sitestaffr-button-widget:not(#sitestaffr-theme-guard):not(.state-listening):not(.state-thinking):not(.state-speaking):not(.state-searching):not(.state-error):hover {
 	background: var(--btn-hover-background);
 	color: var(--btn-hover-icon-color, var(--btn-icon-color));
 }
@@ -378,7 +383,7 @@
    ERROR STATE
    =========================== */
 
-.sitestaffr-button-widget.state-error {
+.sitestaffr-button-widget.state-error:not(#sitestaffr-theme-guard) {
 	background: #e74c3c;
 	animation: sitestaffr-button-shake 0.5s ease;
 }
@@ -455,7 +460,7 @@
 
 /* High contrast mode support */
 @media (prefers-contrast: high) {
-	.sitestaffr-button-widget {
+	[data-sitestaffr-widget] .sitestaffr-button-widget:not(#sitestaffr-theme-guard) {
 		border: 2px solid currentColor;
 	}
 }

@@ -293,55 +293,12 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			return;
 		}
 
-		$default_email_raw = isset( $_POST['default_email'] ) ? sanitize_text_field( wp_unslash( $_POST['default_email'] ) ) : '';
-		if ( '' !== trim( $default_email_raw ) && ! is_email( sanitize_email( $default_email_raw ) ) ) {
-			wp_send_json_error( array( 'message' => __( 'Please enter a valid email address.', 'sitestaffr' ) ) );
+		// The body lives in SiteStaffr_Email_Recipients::save_from_input(), shared with the SiteStaffr
+		// App's Emails screen (plugin #658). The nonce and capability above stay here.
+		$saved = SiteStaffr_Email_Recipients::save_from_input( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked above; each field is unslashed and sanitized inside.
+		if ( is_wp_error( $saved ) ) {
+			wp_send_json_error( array( 'message' => $saved->get_error_message() ) );
 			return;
-		}
-
-		$input = array(
-			'default' => array(
-				'email' => $default_email_raw,
-				'cc'    => isset( $_POST['default_cc'] ) ? sanitize_textarea_field( wp_unslash( $_POST['default_cc'] ) ) : '',
-			),
-			'events'  => array(),
-		);
-
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each field is sanitized below.
-		$posted = isset( $_POST['events'] ) && is_array( $_POST['events'] ) ? wp_unslash( $_POST['events'] ) : array();
-
-		foreach ( array_keys( SiteStaffr_Email_Recipients::events() ) as $event_key ) {
-			$row       = isset( $posted[ $event_key ] ) && is_array( $posted[ $event_key ] ) ? $posted[ $event_key ] : array();
-			$row_email = isset( $row['email'] ) ? sanitize_text_field( $row['email'] ) : '';
-
-			// A present but invalid address is a typo, not a request for the default.
-			// Reject it rather than silently redirecting the event.
-			if ( '' !== trim( $row_email ) && ! is_email( sanitize_email( $row_email ) ) ) {
-				wp_send_json_error( array(
-					/* translators: %s: the notification event name. */
-					'message' => sprintf( __( 'Please enter a valid email address for "%s".', 'sitestaffr' ), $event_key ),
-				) );
-				return;
-			}
-
-			$input['events'][ $event_key ] = array(
-				'enabled' => ! empty( $row['enabled'] ) && 'false' !== $row['enabled'] && '0' !== (string) $row['enabled'],
-				'email'   => $row_email,
-				'cc'      => isset( $row['cc'] ) ? sanitize_textarea_field( $row['cc'] ) : '',
-			);
-		}
-
-		$saved = SiteStaffr_Email_Recipients::save( $input );
-
-		// The scope stays in sitestaffr_settings, where the sender reads it. Merged
-		// directly: sanitize_settings() is on admin_init and does not fire for admin-ajax.php.
-		if ( isset( $_POST['notification_scope'] ) ) {
-			$scope    = SiteStaffr_Notification_Scope::sanitize( sanitize_text_field( wp_unslash( $_POST['notification_scope'] ) ) );
-			$settings = get_option( 'sitestaffr_settings', array() );
-			$settings = is_array( $settings ) ? $settings : array();
-
-			$settings[ SiteStaffr_Notification_Scope::SETTING_KEY ] = $scope;
-			update_option( 'sitestaffr_settings', $settings );
 		}
 
 		wp_send_json_success( array(
@@ -433,6 +390,75 @@ trait SiteStaffr_Admin_Notification_Ajax_Trait {
 			$detail = $handler->get_last_mail_error();
 			wp_send_json_error( array( 'message' => __( 'Failed to email the review link.', 'sitestaffr' ) . ( $detail ? ' ' . $detail : '' ) ) );
 		}
+	}
+
+	/**
+	 * Settings → Email Notifications → Your app link → Reset (plugin #588, mockup 4). Every App
+	 * link, transcript link and pass stops working; the new link is emailed only to this user.
+	 */
+	public function ajax_reset_app_link() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$email = (string) wp_get_current_user()->user_email;
+		$done  = SiteStaffr_App_Reset::reset( $email, null, '' );
+		if ( is_wp_error( $done ) ) {
+			wp_send_json_error( array( 'message' => $done->get_error_message() ) );
+			return;
+		}
+
+		wp_send_json_success( array(
+			'email'  => $email,
+			'mailed' => (bool) $done['mailed'],
+			'url'    => $done['url'],
+			'team'   => wp_list_pluck( SiteStaffr_App_Reset::team( $email ), 'email' ),
+		) );
+	}
+
+	/**
+	 * Settings → Email Notifications → SiteStaffr App → Remove every phone and computer (P9,
+	 * plugin #688): every pass and every passkey ends; the link stays the same.
+	 */
+	public function ajax_remove_app_devices() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+		SiteStaffr_App::remove_all_devices();
+		wp_send_json_success( array( 'message' => __( 'Every phone and computer is locked until it unlocks with a code.', 'sitestaffr' ) ) );
+	}
+
+	/** The one tap that sends the new link to the team (Ruling 2026-11-02: never automatic). */
+	public function ajax_send_app_link_team() {
+		if ( ! check_ajax_referer( 'sitestaffr_admin_nonce', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'sitestaffr' ) ) );
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'sitestaffr' ) ) );
+			return;
+		}
+
+		$sent = SiteStaffr_App_Reset::send_team( (string) wp_get_current_user()->user_email );
+		if ( is_wp_error( $sent ) ) {
+			wp_send_json_error( array( 'message' => $sent->get_error_message() ) );
+			return;
+		}
+
+		wp_send_json_success( array(
+			/* translators: %d: number of people */
+			'message' => sprintf( _n( 'Sent to %d person.', 'Sent to %d people.', count( $sent ), 'sitestaffr' ), count( $sent ) ),
+		) );
 	}
 
 	private function merge_unique_email_recipients( $emails ) {

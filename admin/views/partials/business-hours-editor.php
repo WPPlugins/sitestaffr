@@ -74,6 +74,8 @@ $hours_value = isset( $value ) ? $value : '';
         <?php endforeach; ?>
     </div>
 
+    <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/timezone-notice.php'; ?>
+
     <!-- Hidden input to store the actual value for form submission -->
     <input type="hidden" id="business_hours" name="sitestaffr_settings[business_hours]" value="<?php echo esc_attr( $hours_value ); ?>" />
 </div>

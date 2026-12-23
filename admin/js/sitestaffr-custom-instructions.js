@@ -27,6 +27,8 @@
  */
 ( function ( $ ) {
 	'use strict';
+	// jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+	var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
 	function init( rootEl, opts ) {
 		opts = opts || {};
@@ -137,7 +139,7 @@
 		$form.find( '.sitestaffr-ci-cancel' ).on( 'click', resetForm );
 
 		$saveBtn.on( 'click', function () {
-			var text = $.trim( $textarea.val() );
+			var text = ssTrim( $textarea.val() );
 			if ( ! text || text.length > maxLength ) {
 				return;
 			}

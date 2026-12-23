@@ -1,5 +1,5 @@
 /**
- * The leads page's optional install button (plugin #445, 5-rev3) and freshness.
+ * The leads page's optional install button (plugin #445, 5-rev3), freshness, and Print (#580).
  *
  * Install is never required (Mario, 2026-10-17). Where the browser offers its own
  * install prompt (Chrome and Edge on Android, Windows, Mac and ChromeOS), the button
@@ -34,6 +34,14 @@
 				updated.textContent = 1 === minutes ? 'Updated 1 min ago' : 'Updated ' + minutes + ' min ago';
 			}
 		}, 60000 );
+	}
+
+	// Everyone's Print (plugin #580): the stylesheet's print rules leave the app around the list out.
+	var print = document.querySelector( '[data-print]' );
+	if ( print ) {
+		print.addEventListener( 'click', function () {
+			window.print();
+		} );
 	}
 
 	var box = document.querySelector( '.lp-install' );

@@ -25,12 +25,17 @@ class SiteStaffr_Header_Status {
 	/** Whether any published content holds the [sitestaffr_button] shortcode. */
 	const PLACED_TRANSIENT = 'sitestaffr_button_placed';
 
+	/** The trial's length in days: middleware config/billing.js trial.duration_days. */
+	const TRIAL_DAYS = 30;
+
 	/** The signals resolve() reads, with values that mean "nothing is wrong". */
 	public static function defaults() {
 		return array(
 			'reachable'        => true,  // The last request to SiteStaffr got an answer.
 			'status'           => '',    // subscription_status from the billing cache.
 			'inactive'         => false, // SiteStaffr_Billing_State::is_subscription_inactive().
+			'grace'            => false, // Past due, still answering in the service's grace (#387).
+			'payment_free_text' => false, // Past due beyond grace, answering by Free text (#714).
 			'trial_expires_ts' => null,
 			'free'             => false,
 			'free_used_up'     => false, // This Free month's conversations are spent.
@@ -45,6 +50,7 @@ class SiteStaffr_Header_Status {
 	 * @param array $s Signals; see defaults().
 	 * @return array{key:string,tone:string,label:string,detail:string,title:string,target:string}
 	 *               target is dashboard, usage, buy (Usage & Billing at buying minutes) or widget.
+	 *               The header links only a warn state to it; an ok state is plain status (#605).
 	 */
 	public static function resolve( array $s ) {
 		$s = array_merge( self::defaults(), $s );
@@ -62,6 +68,16 @@ class SiteStaffr_Header_Status {
 				return self::state( 'paused_trial', 'warn', __( 'Paused', 'sitestaffr' ), __( 'Your trial ended', 'sitestaffr' ), __( 'Visitors see a contact form until you choose a plan', 'sitestaffr' ), 'usage' );
 			}
 			return self::state( 'paused_ended', 'warn', __( 'Paused', 'sitestaffr' ), __( 'Your subscription ended', 'sitestaffr' ), __( 'Visitors see a contact form until you choose a plan', 'sitestaffr' ), 'usage' );
+		}
+
+		// Still answering, but only until the grace runs out: never "everything is fine" (#387).
+		if ( $s['grace'] ) {
+			return self::state( 'answering_payment_due', 'warn', __( 'Answering visitors', 'sitestaffr' ), __( 'Payment needs attention', 'sitestaffr' ), __( 'Your last payment didn\'t go through. Update your card so your agent keeps answering', 'sitestaffr' ), 'usage' );
+		}
+
+		// Beyond grace with the Free plan on: voice is off and text runs on Free until the card works (#714).
+		if ( $s['payment_free_text'] ) {
+			return self::state( 'text_only_payment', 'warn', __( 'Text only', 'sitestaffr' ), __( 'Payment needs attention', 'sitestaffr' ), __( 'Your last payment didn\'t go through. Voice is off and text chat runs on the Free plan until you update your card', 'sitestaffr' ), 'usage' );
 		}
 
 		if ( ! $s['on_site'] ) {
@@ -83,11 +99,15 @@ class SiteStaffr_Header_Status {
 
 		$fine = __( 'Everything that keeps your agent working is fine', 'sitestaffr' );
 
-		if ( 'trial_active' === $s['status'] && null !== $s['trial_expires_ts'] ) {
-			// Rounded up, so 8 days and 11 hours reads "9 days left" and the last hours read "1 day left".
-			$days = max( 1, (int) ceil( ( (int) $s['trial_expires_ts'] - (int) $s['now'] ) / DAY_IN_SECONDS ) );
-			/* translators: %d: days left in the free trial. */
-			$left = sprintf( _n( 'Trial, %d day left', 'Trial, %d days left', $days, 'sitestaffr' ), $days );
+		// Past its end only a comped site still answers here; it gets the mode, not "ends today" daily.
+		if ( 'trial_active' === $s['status'] && null !== $s['trial_expires_ts'] && (int) $s['trial_expires_ts'] > (int) $s['now'] ) {
+			$days = self::trial_days_left( $s['trial_expires_ts'], $s['now'] );
+			if ( $days > 0 ) {
+				/* translators: %d: days left in the free trial. */
+				$left = sprintf( _n( 'Trial, %d day left', 'Trial, %d days left', $days, 'sitestaffr' ), $days );
+			} else {
+				$left = __( 'Trial ends today', 'sitestaffr' );
+			}
 			return self::state( 'answering_trial', 'ok', __( 'Answering visitors', 'sitestaffr' ), $left, $fine, 'usage' );
 		}
 
@@ -99,6 +119,35 @@ class SiteStaffr_Header_Status {
 			$detail = __( 'Text and voice', 'sitestaffr' );
 		}
 		return self::state( 'answering', 'ok', __( 'Answering visitors', 'sitestaffr' ), $detail, $fine, 'dashboard' );
+	}
+
+	/**
+	 * Whole trial days left, by the middleware's rule (`trialDaysLeft`, middleware #459): New York
+	 * calendar days from today to the day the trial ends, so 1 on the day before and 0 on the last
+	 * day. The Usage & Billing plan bar shows the middleware's count; rounding hours up here read
+	 * one day more than it before the trial's time of day, and "1 day left" on the last day (#677).
+	 * Not wp_date(): a calendar or digit filter on it would change the dates compared.
+	 * Capped at the trial's length like the middleware's, which also keeps an absurd cached date
+	 * (year 10,000,000 does not parse back) from throwing on every SiteStaffr page.
+	 *
+	 * @param int $expires_ts When the trial ends.
+	 * @param int $now_ts     Now.
+	 * @return int 0 on the last day and after it.
+	 */
+	public static function trial_days_left( $expires_ts, $now_ts ) {
+		if ( (int) $expires_ts <= (int) $now_ts ) {
+			return 0;
+		}
+		if ( (int) $expires_ts - (int) $now_ts > ( self::TRIAL_DAYS + 1 ) * DAY_IN_SECONDS ) {
+			return self::TRIAL_DAYS;
+		}
+		return min( self::TRIAL_DAYS, max( 0, self::new_york_day( $expires_ts ) - self::new_york_day( $now_ts ) ) );
+	}
+
+	/** Days since the epoch of the New York calendar date of a moment. */
+	private static function new_york_day( $ts ) {
+		$date = ( new DateTimeImmutable( '@' . (int) $ts ) )->setTimezone( new DateTimeZone( 'America/New_York' ) )->format( 'Y-m-d' );
+		return intdiv( ( new DateTimeImmutable( $date, new DateTimeZone( 'UTC' ) ) )->getTimestamp(), DAY_IN_SECONDS );
 	}
 
 	/**
@@ -125,6 +174,9 @@ class SiteStaffr_Header_Status {
 		}
 
 		$s['inactive']        = SiteStaffr_Billing_State::is_subscription_inactive();
+		$s['payment_free_text'] = SiteStaffr_Billing_State::past_due_on_free_text( $cache );
+		// In grace or on add-on minutes: answering, but the card still fails (#387, #714).
+		$s['grace']             = SiteStaffr_Billing_State::past_due_answering( $cache ) && ! $s['payment_free_text'];
 		$s['free']            = SiteStaffr_Billing_State::is_free_plan( $cache );
 		$s['voice_exhausted'] = ! $s['free'] && $voice_out;
 		if ( $s['free'] ) {

@@ -1,5 +1,7 @@
 (function($) {
     'use strict';
+    // jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+    var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
     var pollTimer = null;
     var completeRetries = 0;
@@ -1220,8 +1222,8 @@
         $(document).on('click', '.sitestaffr-blog-save-topic', function() {
             var $btn       = $(this);
             var $row       = $btn.closest('tr');
-            var newTopic   = $.trim($row.find('.sitestaffr-blog-edit-topic-input').val());
-            var newKeyword = $.trim($row.find('.sitestaffr-blog-edit-keyword-input').val());
+            var newTopic   = ssTrim($row.find('.sitestaffr-blog-edit-topic-input').val());
+            var newKeyword = ssTrim($row.find('.sitestaffr-blog-edit-keyword-input').val());
 
             if (!newTopic || !newKeyword) {
                 notify(sitestaffrBlogData.i18n.editRequired);
@@ -1457,7 +1459,7 @@
         // has nothing to lose and runs straight away — same rule as Settings.
         $btn.on('click', function() {
             if (($('#business_profile').val() || '').trim() === '') { run(); return; }
-            $confirm.removeAttr('hidden');
+            $confirm.prop('hidden', false);
         });
         $card.on('click', '.sitestaffr-profile-write-go', run);
         $card.on('click', '.sitestaffr-profile-write-cancel', function() { $confirm.attr('hidden', true); });

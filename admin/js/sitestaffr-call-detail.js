@@ -11,6 +11,8 @@
 
 (function($) {
     'use strict';
+    // jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+    var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
     var d = window.sitestaffrCallDetailData;
     if (!d) {
@@ -67,21 +69,27 @@
         $('.sitestaffr-ban-ip-btn').on('click', async function() {
             var $btn = $(this);
             var identifier = String($btn.data('identifier') || '').trim();
+            var visitorId = String($btn.data('visitor-id') || '').trim();
             var callId = String($btn.data('call-id') || '').trim();
-            if (!identifier) {
+            if (!identifier && !visitorId) {
                 return;
             }
 
+            // With a device ID the ban covers the device (and the IP when there is one); without it, the IP only.
             var banOk = await window.SiteStaffrModal.confirm({
-                message: d.i18n.confirmBan + ' ' + identifier,
+                message: (visitorId ? d.i18n.confirmBanVisitor : d.i18n.confirmBan.replace('%s', function () { return identifier; }))
+                    + ($btn.data('ban-contacts') ? ' ' + d.i18n.banContacts.replace('%s', function () { return String($btn.data('ban-contacts')); }) : ''),
                 danger: true
             });
             if (!banOk) {
                 return;
             }
 
-            var originalText = $btn.text();
-            $btn.prop('disabled', true).text(d.i18n.banning);
+            // The button is an icon with a name; only the name changes while the ban runs.
+            var $label = $btn.find('.sitestaffr-rail-label');
+            var originalText = $label.text();
+            $btn.prop('disabled', true);
+            $label.text(d.i18n.banning);
 
             $.ajax({
                 url: ajaxurl,
@@ -89,13 +97,15 @@
                 data: {
                     action: 'sitestaffr_ban_visitor',
                     identifier: identifier,
+                    visitor_id: visitorId,
+                    call_id: callId,
                     reason: 'Banned from conversation details (Conversation #' + callId + ')',
                     nonce: d.banNonce
                 }
             }).done(function(response) {
                 var isSuccess = !!(response && response.success);
                 var message = isSuccess
-                    ? d.i18n.banSuccess
+                    ? (visitorId ? d.i18n.banVisitorSuccess : d.i18n.banSuccess) + (response.data && response.data.notice ? ' ' + response.data.notice : '')
                     : ((response && response.data && response.data.message) ? response.data.message : d.i18n.banFailed);
 
                 var noticeClass = isSuccess ? 'notice-success' : 'notice-error';
@@ -104,15 +114,21 @@
                 );
 
                 if (isSuccess) {
-                    $btn.replaceWith('<span class="sitestaffr-status-badge sitestaffr-status-banned">' + d.i18n.banned + '</span>');
+                    // The same "Visitor banned" icon the page renders for an already-banned visitor.
+                    $btn.removeClass('sitestaffr-ban-ip-btn').addClass('sitestaffr-rail-banned')
+                        .prop('disabled', false).attr({ 'aria-disabled': 'true', 'aria-label': d.i18n.visitorBanned })
+                        .off('click').removeData();
+                    $label.text(d.i18n.visitorBanned);
                 } else {
-                    $btn.prop('disabled', false).text(originalText);
+                    $btn.prop('disabled', false);
+                    $label.text(originalText);
                 }
             }).fail(function() {
                 $('#sitestaffr-call-detail-notice-anchor').after(
                     $('<div class="notice notice-error is-dismissible"><p>' + d.i18n.banFailedRetry + '</p></div>')
                 );
-                $btn.prop('disabled', false).text(originalText);
+                $btn.prop('disabled', false);
+                $label.text(originalText);
             });
         });
 
@@ -256,23 +272,93 @@
             });
         });
 
-        // Copy text to the clipboard and say so on the button for a moment.
+        // Copy text to the clipboard and say so on the button for a moment. Every copy button is an
+        // icon, so it shows a check and is renamed "Copied" instead, and keeps its size.
         function copyWithFeedback($btn, text) {
             if (!text || !navigator.clipboard) return;
             navigator.clipboard.writeText(text).then(function() {
-                var original = $btn.html();
-                $btn.text(d.i18n.copied);
-                setTimeout(function() { $btn.html(original); }, 1500);
+                var $icon = $btn.find('.dashicons');
+                var iconClass = ($icon.attr('class') || '').match(/dashicons-(?!yes\b)[\w-]+/);
+                var label = $btn.attr('aria-label');
+                var $name = $btn.find('.sitestaffr-rail-label');
+                var name = $name.text();
+                var shortName = $name.attr('data-short');
+                if (iconClass) $icon.removeClass(iconClass[0]).addClass('dashicons-yes');
+                $btn.attr('aria-label', d.i18n.copied);
+                $name.text(d.i18n.copied);
+                if (shortName) $name.attr('data-short', d.i18n.copied);
+                setTimeout(function() {
+                    if (iconClass) $icon.removeClass('dashicons-yes').addClass(iconClass[0]);
+                    $btn.attr('aria-label', label);
+                    $name.text(name);
+                    if (shortName) $name.attr('data-short', shortName);
+                }, 1500);
             }).catch(function() {});
         }
+
+        // On a phone the actions are a bar along the bottom, and More opens the four rare ones above
+        // it. Elsewhere More is hidden and every action is always in the strip.
+        var $rail = $('.sitestaffr-rail');
+        var $more = $rail.find('.sitestaffr-rail-more');
+        function setMoreOpen(open) {
+            $rail.toggleClass('is-open', open);
+            $more.attr('aria-expanded', open ? 'true' : 'false');
+        }
+        $more.on('click', function() {
+            var open = !$rail.hasClass('is-open');
+            setMoreOpen(open);
+            if (open) {
+                $rail.find('.sitestaffr-rail-quiet .sitestaffr-rail-btn').first().trigger('focus');
+            }
+        });
+        $rail.on('click', '.sitestaffr-rail-quiet .sitestaffr-rail-btn', function() {
+            setMoreOpen(false);
+        });
+        $(document).on('click', function(e) {
+            if ($rail.hasClass('is-open') && !$(e.target).closest('.sitestaffr-rail').length) {
+                setMoreOpen(false);
+            }
+        }).on('keydown', function(e) {
+            if ('Escape' === e.key && $rail.hasClass('is-open')) {
+                setMoreOpen(false);
+                $more.trigger('focus');
+            }
+        });
+
+        // Copy the name, company, phone and email shown on the person card, one per line.
+        $('.sitestaffr-copy-person-btn').on('click', function() {
+            var lines = [];
+            var $name = $('.sitestaffr-pp-name');
+            if ($name.length && !$name.hasClass('is-unnamed')) {
+                lines.push(ssTrim($name.text()));
+            }
+            lines.push(ssTrim($('.sitestaffr-pp-org').text()));
+            $('.sitestaffr-pp-reach .sitestaffr-pp-reach-label').each(function() {
+                lines.push(ssTrim($(this).text()));
+            });
+            copyWithFeedback($(this), lines.filter(Boolean).join('\n'));
+        });
 
         // Copy the shareable transcript link (the tokenized viewer page).
         $('.sitestaffr-action-share').on('click', function() {
             copyWithFeedback($(this), String($(this).data('share-url') || ''));
         });
 
-        // Copy the recap as plain text.
+        // Copy the recap as plain text. A form lead's answers copy as "Question: answer" lines.
         $('.sitestaffr-copy-recap-btn').on('click', function() {
+            var $answers = $('.sitestaffr-summary-body .sitestaffr-answers > div, .sitestaffr-summary-body .sitestaffr-answers-tick');
+            if ($answers.length) {
+                copyWithFeedback($(this), $answers.map(function() {
+                    var $dt = $(this).children('dt');
+                    if (!$dt.length) {
+                        return ssTrim($(this).text());
+                    }
+                    var $dd = $(this).children('dd').clone();
+                    $dd.find('br').replaceWith('\n');
+                    return ssTrim($dt.text()) + ': ' + ssTrim($dd.text());
+                }).get().join('\n'));
+                return;
+            }
             copyWithFeedback($(this), $('.sitestaffr-summary-body').text().replace(/\n{3,}/g, '\n\n').trim());
         });
 
@@ -282,7 +368,7 @@
                 var $item = $(this);
                 var $body = $item.find('.sitestaffr-transcript-item-body').clone();
                 $body.find('.sitestaffr-tv-sources').remove();
-                return $item.find('.sitestaffr-transcript-speaker').text() + ' (' + $item.find('.sitestaffr-transcript-time').text() + '): ' + $.trim($body.text());
+                return $item.find('.sitestaffr-transcript-speaker').text() + ' (' + $item.find('.sitestaffr-transcript-time').text() + '): ' + ssTrim($body.text());
             }).get();
             copyWithFeedback($(this), lines.join('\n'));
         });

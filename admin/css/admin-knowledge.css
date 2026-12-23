@@ -189,13 +189,13 @@
 }
 
 .sitestaffr-knowledge-controls .button-primary {
-	background: var(--sitestaffr-teal);
-	border-color: var(--sitestaffr-teal);
+	background: var(--sitestaffr-teal-dark);
+	border-color: var(--sitestaffr-teal-dark);
 }
 
 .sitestaffr-knowledge-controls .button-primary:hover {
-	background: var(--sitestaffr-teal-dark);
-	border-color: var(--sitestaffr-teal-dark);
+	background: var(--sitestaffr-teal-ink);
+	border-color: var(--sitestaffr-teal-ink);
 }
 
 .sitestaffr-knowledge-controls .button-primary:disabled {
@@ -387,7 +387,6 @@
 	padding: 12px 16px;
 	background: #fff8eb;
 	border: 1px solid #f59e0b;
-	border-left-width: 4px;
 	border-radius: var(--sitestaffr-radius-sm);
 	color: #5c3d00;
 	font-size: 13px;

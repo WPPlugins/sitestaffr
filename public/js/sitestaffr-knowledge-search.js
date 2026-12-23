@@ -29,9 +29,8 @@ var SiteStaffrKnowledgeSearch = (function() {
      *
      * ⚠️ State it SYMMETRICALLY. The first version leaned on "these results are
      * English, so your reply is not", which holds only while the visitor speaks
-     * something else. Loria Medical, prod, 2026-09-06: an English caller got two
-     * post-search replies in Spanish and one in French. Never name a language
-     * this reminder forbids.
+     * something else: with it, an English caller got two post-search replies in
+     * Spanish and one in French. Never name a language this reminder forbids.
      */
     var LANGUAGE_REMINDER = 'These results are website copy, usually in English. The source language never decides yours: reply in the SAME language the visitor has been speaking, exactly as before this search — if the visitor has been speaking English, reply in English. A search result is never a reason to change language in either direction.';
 

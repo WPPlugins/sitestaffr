@@ -93,12 +93,15 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-logger.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-setup-api.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-text.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-business-hours.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-contact-details.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-business-enrichment.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-rest-api.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-ban-manager.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-auth-token.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-account-contact.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-found-via.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-registration.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-call-manager.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/sitestaffr-source-chunks.php';
@@ -117,6 +120,11 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-brand.php';
 
         /**
+         * The chat button's filled icons, the owner's uploaded icon and its halo (#707).
+         */
+        require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-launcher-icon.php';
+
+        /**
          * Match my site: the color, font and corners the owner's theme already uses (#395).
          */
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-style.php';
@@ -127,6 +135,7 @@ class SiteStaffr {
         // Plan labels and minutes for the owner emails, which send from billing refreshes anywhere.
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-keep-voice.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-billing-state.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-wizard-plan-state.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-free-plan.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-header-status.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-compressor.php';
@@ -134,21 +143,44 @@ class SiteStaffr {
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-transcript-viewer.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads-page.php';
+        // SiteStaffr App: the link shows a locked page; an emailed code or a passkey unlocks it.
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-grants.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-access.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-codes.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-health-terms.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-agent.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-emails.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-health-terms.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-health-terms-page.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-health-terms-wizard.php';
+        SiteStaffr_Health_Terms_Wizard::init();
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-reset.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-app-passkeys.php';
+        SiteStaffr_App_Passkeys::init();
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-leads-everyone.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-notification-scope.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-agent-health-alerts.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-heads-up.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-weekly-summary.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-salesforce.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-triage.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-report.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-dashboard-print.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-paper.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-insights.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-coaching.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-test-mode.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-report.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-review.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-theme-text.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-content-chunker.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-manual-knowledge.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-custom-instructions.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-coverage.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-review-ask.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-getting-started.php';
 
         /**
          * Page Cards: a one-line, linkable directory entry per published page, so the
@@ -173,12 +205,22 @@ class SiteStaffr {
         // A brand-new site may have no visitors to drive WP-Cron, and some hosts drop
         // cron events. Every admin page load re-arms an unfinished job.
         add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'ensure_scheduled' ) );
+        add_action( 'admin_init', array( 'SiteStaffr_Theme_Text', 'note_start' ) );
         // Updating is one operation: read new and edited pages, rewrite the profile. It runs
         // on Update now or, for owners who opted in, minutes after a content change.
         // There is no recurring pass; 1.42.10's daily one is retired on upgrade.
         add_action( 'sitestaffr_knowledge_auto_index', array( 'SiteStaffr_Identity_Job', 'auto_index' ) );
         add_action( 'admin_init', array( 'SiteStaffr_Identity_Job', 'retire_daily_auto_index' ) );
         add_action( 'save_post', array( 'SiteStaffr_Identity_Job', 'on_content_changed' ), 10, 2 );
+
+        // Embeds what the job stored as text only, and what older versions left that way.
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-embed-backfill.php';
+        add_action( SiteStaffr_Embed_Backfill::HOOK, array( 'SiteStaffr_Embed_Backfill', 'run' ) );
+        add_action( 'admin_init', array( 'SiteStaffr_Embed_Backfill', 'ensure_scheduled' ) );
+        if ( wp_doing_cron() ) {
+            // An owner may not open wp-admin for weeks after an update.
+            add_action( 'init', array( 'SiteStaffr_Embed_Backfill', 'ensure_scheduled' ) );
+        }
 
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-blog-manager.php';
 
@@ -202,6 +244,13 @@ class SiteStaffr {
         // Agent-health alerts ride the billing-cache refresh rather than their own cron.
         add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Agent_Health_Alerts', 'maybe_alert' ) );
         add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Free_Plan', 'maybe_send_denied_email' ) );
+        // The heads-up before the agent stops (trial ending, voice minutes running out) rides it too (#533).
+        add_action( 'sitestaffr_billing_cache_refreshed', array( 'SiteStaffr_Heads_Up', 'maybe_warn' ) );
+
+        // The Monday summary (#533). Hourly, re-armed on `init` so a site nobody opens in wp-admin still sends it.
+        add_action( SiteStaffr_Weekly_Summary::HOOK, array( 'SiteStaffr_Weekly_Summary', 'run_tick' ) );
+        add_action( SiteStaffr_Weekly_Summary::HOOK, array( 'SiteStaffr_Health_Terms', 'refresh' ) );
+        add_action( 'init', array( 'SiteStaffr_Weekly_Summary', 'schedule' ) );
 
         // Pull-delivery poller: recovers posts whose middleware push was blocked
         // by host bot-protection (parked middleware-side, 24h TTL). Every 5 min.
@@ -272,6 +321,12 @@ class SiteStaffr {
 
         // Page Expert Mode navigation reads this cache.
         add_action( 'save_post', array( 'SiteStaffr_Knowledge_Manager', 'clear_site_pages_cache' ) );
+        add_action( 'deleted_post', array( 'SiteStaffr_Knowledge_Manager', 'clear_site_pages_cache' ) );
+        // Once Polylang is off, its languages' lists can no longer be found to clear.
+        add_action( 'deactivated_plugin', array( 'SiteStaffr_Knowledge_Manager', 'clear_site_pages_cache' ) );
+        // A page the owner takes down is forgotten, whether or not automatic updates are on.
+        add_action( 'save_post', array( 'SiteStaffr_Knowledge_Manager', 'on_post_saved' ) );
+        add_action( 'deleted_post', array( 'SiteStaffr_Knowledge_Manager', 'on_post_deleted' ), 10, 2 );
         // The Settings notice reports how much the agent has left to read from a cached count.
         add_action( 'save_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
         add_action( 'deleted_post', array( 'SiteStaffr_Admin', 'clear_needs_index_count_cache' ) );
@@ -290,13 +345,18 @@ class SiteStaffr {
         // directory, because the hooks above only card newly saved pages.
         add_action( 'admin_init', array( 'SiteStaffr_Page_Cards', 'maybe_bootstrap' ) );
 
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-spam-check.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-form-submissions.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-ajax-router.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-request-guards.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-middleware-client.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/modules/class-sitestaffr-widget-module-loader.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-public-conversation-usage.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-conversation-thread.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-widget.php';
         require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-button-widget.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'public/class-sitestaffr-form-endpoint.php';
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-form-renderer.php';
 
         $this->loader = new SiteStaffr_Loader();
     }
@@ -451,10 +511,14 @@ class SiteStaffr {
         // Takes 3 of the 4 args: $call_id, $call_status, $contact_fields.
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Leads', 'maybe_flag_qualified_lead', 5, 3 );
 
+        // After the lead step stores lead_phone/lead_email: a banned one locks the device (#647).
+        $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Ban_Manager', 'lock_device_if_contact_banned', 6, 1 );
+
         // Priority 20 so it runs AFTER the qualified-lead flag. It only schedules a
         // non-blocking WP-Cron push; bulk backfill does not fire this hook.
         $this->loader->add_action( 'sitestaffr_call_completed', 'SiteStaffr_Salesforce', 'maybe_push_on_completed', 20, 3 );
         $this->loader->add_action( SiteStaffr_Salesforce::PUSH_HOOK, 'SiteStaffr_Salesforce', 'push_lead', 10, 1 );
+        $this->loader->add_action( SiteStaffr_Salesforce::RETRY_HOOK, 'SiteStaffr_Salesforce', 'push_lead', 10, 2 );
 
         // Topic and unanswered questions for the Dashboard. This only QUEUES a WP-Cron event; the
         // middleware call never runs inside the visitor's save request.
@@ -464,6 +528,8 @@ class SiteStaffr {
 
         // #453: a text-chat usage report that timed out during the visitor's save gets one retry here.
         $this->loader->add_action( SiteStaffr_Public_Conversation_Usage::TEXT_USAGE_RETRY_HOOK, 'SiteStaffr_Public_Conversation_Usage', 'retry_text_usage', 10, 2 );
+        $this->loader->add_action( SiteStaffr_Conversation_Thread::COMPLETE_HOOK, 'SiteStaffr_Conversation_Thread', 'complete_pending', 10, 1 );
+        $this->loader->add_action( 'admin_init', 'SiteStaffr_Conversation_Thread', 'sweep_after_admin_page' );
 
     }
 
@@ -480,6 +546,17 @@ class SiteStaffr {
         new SiteStaffr_Widget();
 
         new SiteStaffr_Button_Widget();
+
+        // Forms on a page (#466): the public submit route.
+        add_action( 'rest_api_init', array( 'SiteStaffr_Form_Endpoint', 'register_routes' ) );
+        // Page-form rate counters (#692) are option rows; expired ones go with core's daily transient cleanup.
+        add_action( 'delete_expired_transients', array( 'SiteStaffr_Public_Request_Guards', 'form_buckets_sweep' ) );
+        // Forms on a page (#466): the shortcode, the block and their assets.
+        SiteStaffr_Form_Renderer::register();
+        // Forms on a page (#466): the Form tab's "On a page" list is cached until a post changes.
+        foreach ( array( 'save_post', 'deleted_post', 'trashed_post' ) as $sitestaffr_hook ) {
+            add_action( $sitestaffr_hook, array( 'SiteStaffr_Form_Renderer', 'flush_pages_cache' ) );
+        }
 
     }
 
@@ -498,6 +575,7 @@ class SiteStaffr {
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Leads_Page', 'maybe_render' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Usage_Report', 'maybe_render_report_page' );
         $this->loader->add_action( 'template_redirect', 'SiteStaffr_Blog_Review', 'maybe_render_review' );
+        $this->loader->add_action( 'template_redirect', 'SiteStaffr_Health_Terms_Page', 'maybe_render' );
     }
 
     /**
@@ -546,6 +624,10 @@ class SiteStaffr {
             return;
         }
 
+        // Taken before the call, which can take seconds with its billing retries: requests that
+        // arrive meanwhile (admin-ajax included) must not each start another round (#389).
+        set_transient( 'sitestaffr_site_registration_recent', 1, 5 * MINUTE_IN_SECONDS );
+
         if ( ! class_exists( 'SiteStaffr_Site_Registration' ) ) {
             require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-site-registration.php';
         }
@@ -563,7 +645,10 @@ class SiteStaffr {
             }
         }
 
-        set_transient( 'sitestaffr_site_registration_recent', 1, 6 * HOUR_IN_SECONDS );
+        // Billing still told to try again after its quick retries: the site has no billing record,
+        // so its voice minutes go unmetered until it lands. Check back in minutes, not hours (#389).
+        $retry_soon = class_exists( 'SiteStaffr_Site_Registration' ) && SiteStaffr_Site_Registration::billing_retry_soon();
+        set_transient( 'sitestaffr_site_registration_recent', 1, $retry_soon ? 5 * MINUTE_IN_SECONDS : 6 * HOUR_IN_SECONDS );
     }
 
     /**
@@ -586,9 +671,6 @@ class SiteStaffr {
             update_option( 'sitestaffr_middleware_url', str_replace( 'sitestaffr-middleware-', 'phoneease-middleware-', $current_mw_url ) );
         }
 
-        $stored_version = get_option( 'sitestaffr_version', '0.0.0' );
-        $current_version = SITESTAFFR_VERSION;
-
         // A stale transient from older upgrade logic must not block the checks.
         if ( get_transient( 'sitestaffr_db_upgrade_completed' ) ) {
             delete_transient( 'sitestaffr_db_upgrade_completed' );
@@ -597,6 +679,12 @@ class SiteStaffr {
         SiteStaffr_Database::upgrade_database();
 
         SiteStaffr_Database::run_minute_based_migration();
+
+        // The Blog Agent topic queue moves out of the shared settings option (#402). Reads also
+        // migrate it on first use, so this only makes sure it happens without waiting for a visit.
+        if ( class_exists( 'SiteStaffr_Blog_Manager' ) && false === get_option( SiteStaffr_Blog_Manager::TOPIC_QUEUE_OPTION, false ) ) {
+            SiteStaffr_Blog_Manager::migrate_topic_queue();
+        }
 
         // Idempotent and never overwrites a record the owner has edited. The default is
         // computed rather than stored, so this only ever writes Onboarding.
@@ -607,14 +695,8 @@ class SiteStaffr {
         // remove the `contact_fields` list it copied.
         SiteStaffr_Forms::migrate_from_buttons();
 
-        // Not a strict upgrade check: this also repairs a stored version newer than current.
-        if ( $stored_version !== $current_version ) {
-            update_option( 'sitestaffr_version', $current_version );
-
-            // Refresh the per-site API secret on version change.
-            if ( class_exists( 'SiteStaffr_Site_Registration' ) && SiteStaffr_Site_Registration::is_registered() ) {
-                SiteStaffr_Site_Registration::register_site();
-            }
+        if ( class_exists( 'SiteStaffr_Site_Registration' ) ) {
+            SiteStaffr_Site_Registration::sync_plugin_version();
         }
 
         // Obsolete auto-placement migration flags (after v0.14.166).

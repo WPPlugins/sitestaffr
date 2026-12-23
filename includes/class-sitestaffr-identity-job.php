@@ -22,11 +22,14 @@ class SiteStaffr_Identity_Job {
 	/** Each save pushes this out again, so a burst of edits produces one run at the end. */
 	const AUTO_DEBOUNCE_SECONDS = 300;
 
-	/** Chunks embedded per middleware call. */
+	/** Chunks stored per pass. */
 	const BATCH_SIZE = 10;
 
 	/** A job with no progress for this long is treated as dead and can be restarted. */
 	const STALL_SECONDS = 600;
+
+	/** A page still being opened after this long means its request died. */
+	const OPENING_SECONDS = 120;
 
 	/** Never empty: an absent job reads as idle. */
 	public static function get_state() {
@@ -76,7 +79,8 @@ class SiteStaffr_Identity_Job {
 
 		$scope      = ( 'changed' === $scope ) ? 'changed' : 'all';
 		$target     = self::sanitize_target( $target );
-		$candidates = self::get_candidates( $scope );
+		$to_check   = array();
+		$candidates = self::get_candidates( $scope, $to_check );
 		if ( is_wp_error( $candidates ) ) {
 			return self::put_state( array(
 				'status'     => 'failed',
@@ -85,29 +89,8 @@ class SiteStaffr_Identity_Job {
 			) );
 		}
 
-		// Nothing changed is not a failure. Regenerating the profile anyway would spend a
-		// generation to say the same thing.
-		if ( empty( $candidates ) && 'changed' === $scope ) {
-			return self::put_state( array(
-				'status'      => 'up_to_date',
-				'finished_at' => time(),
-				'queue'       => array(),
-				'total_posts' => 0,
-				'posts_done'  => 0,
-				'synced'      => 0,
-				'skipped'     => 0,
-				'current'     => '',
-				'error'       => '',
-				'error_code'  => '',
-			) );
-		}
-
-		if ( empty( $candidates ) ) {
-			return self::put_state( array(
-				'status'     => 'failed',
-				'error'      => __( 'Your website does not have enough text content to learn from yet.', 'sitestaffr' ),
-				'error_code' => 'no_content',
-			) );
+		if ( empty( $candidates ) && empty( $to_check ) ) {
+			return self::finish_with_nothing( $scope );
 		}
 
 		// WHICH text a run writes is the caller's decision, recorded here rather than re-read
@@ -118,6 +101,10 @@ class SiteStaffr_Identity_Job {
 			'refresh_profile' => 'none' !== $target,
 			'profile_updated' => false,
 			'started_at'      => time(),
+			'scope'           => $scope,
+			'to_check'        => array_values( $to_check ),
+			'check_seconds'   => 0,
+			'opening'         => 0,
 			'queue'           => array_values( $candidates ),
 			'total_posts'     => count( $candidates ),
 			'posts_done'      => 0,
@@ -130,7 +117,90 @@ class SiteStaffr_Identity_Job {
 
 		self::schedule_tick();
 
+		// Asked for here, not when the job ends, so a job that fails or stalls is covered too. It
+		// waits until this job is out of the way.
+		SiteStaffr_Embed_Backfill::request();
+
 		return $state;
+	}
+
+	private static function finish_with_nothing( $scope ) {
+		// Nothing changed is not a failure. Regenerating the profile anyway would spend a
+		// generation to say the same thing.
+		if ( 'changed' === $scope ) {
+			return self::put_state( array(
+				'status'      => 'up_to_date',
+				'finished_at' => time(),
+				'queue'       => array(),
+				'to_check'    => array(),
+				'total_posts' => 0,
+				'posts_done'  => 0,
+				'synced'      => 0,
+				'skipped'     => 0,
+				'current'     => '',
+				'error'       => '',
+				'error_code'  => '',
+			) );
+		}
+
+		return self::put_state( array(
+			'status'     => 'failed',
+			'error'      => __( 'Your website does not have enough text content to learn from yet.', 'sitestaffr' ),
+			'error_code' => 'no_content',
+		) );
+	}
+
+	/**
+	 * Open one page whose text may come from a shared theme template (#825). After the last one the
+	 * queue is built again, so what was found takes its normal rank and the page cap holds.
+	 */
+	private static function check_next_page( array $state ) {
+		$to_check = $state['to_check'];
+		$page     = array_shift( $to_check );
+		$post_id  = isset( $page['id'] ) ? (int) $page['id'] : 0;
+
+		// Saved and scheduled first. A page that kills this request must not end the run or be
+		// opened again, and scheduling after a slow page would write back an old copy of the cron
+		// list, dropping what other requests queued meanwhile.
+		self::put_state( array( 'status' => 'syncing', 'to_check' => $to_check, 'opening' => time() ) );
+		self::schedule_tick();
+
+		$started = microtime( true );
+		$post    = get_post( $post_id );
+		if ( $post && ! SiteStaffr_Knowledge_Manager::was_removed_by_owner( $post_id ) ) {
+			try {
+				SiteStaffr_Theme_Text::check( $post );
+			} catch ( \Throwable $e ) {
+				SiteStaffr_Logger::warning( 'Theme text check failed: ' . $e->getMessage() );
+			}
+		}
+		$seconds = (float) $state['check_seconds'] + microtime( true ) - $started;
+
+		if ( ! empty( $to_check ) && $seconds < SiteStaffr_Theme_Text::SECONDS_PER_RUN ) {
+			self::put_state( array( 'check_seconds' => $seconds, 'opening' => 0 ) );
+			return;
+		}
+
+		self::build_queue( $state );
+	}
+
+	private static function build_queue( array $state ) {
+		$queue = self::get_candidates( $state['scope'] );
+		if ( is_wp_error( $queue ) ) {
+			$queue = $state['queue'];
+		}
+		if ( empty( $queue ) ) {
+			self::finish_with_nothing( $state['scope'] );
+			return;
+		}
+
+		self::put_state( array(
+			'to_check'    => array(),
+			'opening'     => 0,
+			'queue'       => array_values( $queue ),
+			'total_posts' => count( $queue ),
+		) );
+		self::schedule_tick();
 	}
 
 	/** Nudge cron so the work starts now, not on the next visitor's page load. */
@@ -310,6 +380,17 @@ class SiteStaffr_Identity_Job {
 			set_time_limit( 120 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged
 		}
 
+		if ( ! empty( $state['to_check'] ) && is_array( $state['to_check'] ) ) {
+			self::check_next_page( $state );
+			return;
+		}
+
+		// Another request is still opening the last page, and will build the queue from it.
+		if ( ! empty( $state['opening'] ) && time() - (int) $state['opening'] < self::OPENING_SECONDS ) {
+			wp_schedule_single_event( time() + 30, self::TICK_HOOK );
+			return;
+		}
+
 		$queue = isset( $state['queue'] ) && is_array( $state['queue'] ) ? $state['queue'] : array();
 
 		if ( ! empty( $queue ) ) {
@@ -329,11 +410,20 @@ class SiteStaffr_Identity_Job {
 				'skipped'    => (int) $state['skipped'] + ( $synced ? 0 : 1 ),
 			) );
 
+			// Reading the page can be slow. The cron list this request loaded is old by now, and
+			// saving it back would drop what other requests queued meanwhile.
+			wp_cache_delete( 'alloptions', 'options' );
 			self::schedule_tick();
 			return;
 		}
 
 		$state = self::get_state();
+
+		// The last page opened ended its request before the queue was built.
+		if ( isset( $state['scope'] ) && empty( $state['total_posts'] ) ) {
+			self::build_queue( $state );
+			return;
+		}
 
 		// Indexing is done. Unless the owner opted in, that is the whole job: the prose
 		// describing the business is theirs to rewrite.
@@ -379,10 +469,11 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * @param string $scope 'all' or 'changed'.
+	 * @param string $scope    'all' or 'changed'.
+	 * @param array  $to_check Filled with the {id,title} of pages to open before deciding.
 	 * @return array|WP_Error List of {id,title}.
 	 */
-	private static function get_candidates( $scope = 'all' ) {
+	private static function get_candidates( $scope = 'all', &$to_check = array() ) {
 		$admin = new SiteStaffr_Admin( 'sitestaffr', SITESTAFFR_VERSION );
 		if ( ! method_exists( $admin, 'get_auto_sync_candidates_for_rest' ) ) {
 			return new WP_Error( 'unavailable', __( 'Content scan is unavailable.', 'sitestaffr' ) );
@@ -407,6 +498,10 @@ class SiteStaffr_Identity_Job {
 		$candidates = $admin->get_auto_sync_candidates_for_rest( 'knowledge' );
 		$candidates = is_array( $candidates ) ? $candidates : array();
 
+		if ( method_exists( $admin, 'get_theme_text_pages_to_check' ) ) {
+			$to_check = $admin->get_theme_text_pages_to_check();
+		}
+
 		if ( 'changed' !== $scope || empty( $candidates ) ) {
 			return $candidates;
 		}
@@ -428,13 +523,24 @@ class SiteStaffr_Identity_Job {
 	}
 
 	/**
-	 * Chunk and embed one post by calling the REST handlers directly: no HTTP hop, no
-	 * logged-in session needed.
+	 * Chunk and store one post, text only, by calling the REST handlers directly: no HTTP hop, no
+	 * logged-in session needed. SiteStaffr_Embed_Backfill adds the embeddings afterwards.
 	 *
-	 * @return bool Whether the post produced any chunks to embed.
+	 * @return bool Whether the post produced any chunks.
 	 */
 	private static function sync_post( $post_id ) {
-		if ( $post_id <= 0 ) {
+		// The queue was written when the run started; the page may have come down since.
+		$post = $post_id > 0 ? get_post( $post_id ) : null;
+		if ( ! SiteStaffr_Knowledge_Manager::is_public_post( $post ) || ! SiteStaffr_Knowledge_Manager::may_read_unasked( $post )
+			|| SiteStaffr_Knowledge_Manager::was_removed_by_owner( $post_id ) ) {
+			return false;
+		}
+
+		// Its text may have gone since it was found, or the theme changed mid-run; the page itself
+		// is the only place that says.
+		if ( class_exists( 'SiteStaffr_Theme_Text' ) && SiteStaffr_Theme_Text::could_draw( $post )
+			&& ( ! SiteStaffr_Content_Chunker::is_theme_drawn( $post )
+				|| ( SiteStaffr_Theme_Text::is_confirmed( $post ) && ! SiteStaffr_Theme_Text::check( $post ) ) ) ) {
 			return false;
 		}
 
@@ -462,9 +568,21 @@ class SiteStaffr_Identity_Job {
 			$embed->set_param( 'chunk_indices', $indices );
 			$embed->set_param( 'is_last', ( $end >= $total ) );
 			$embed->set_param( 'text_only', true );
+			$embed->set_param( 'automatic', true );
+
+			// The owner can remove the page while it is being read. Their choice wins.
+			if ( SiteStaffr_Knowledge_Manager::was_removed_by_owner( $post_id, true ) ) {
+				delete_transient( 'sitestaffr_sync_' . $post_id );
+				return false;
+			}
 			$api->knowledge_embed_batch( $embed );
 
 			$done = $end;
+		}
+
+		if ( SiteStaffr_Knowledge_Manager::was_removed_by_owner( $post_id, true ) ) {
+			SiteStaffr_Knowledge_Manager::delete_post_chunks( $post_id );
+			return false;
 		}
 
 		return true;

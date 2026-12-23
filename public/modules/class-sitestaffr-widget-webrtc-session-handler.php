@@ -8,6 +8,24 @@
 class SiteStaffr_Widget_WebRTC_Session_Handler {
 
 	/**
+	 * Will the call screen show a Type button? A button widget always does; the site widget does
+	 * unless its mode is voice only.
+	 *
+	 * @param string $persona_raw     The persona the browser sent ('' for the site widget).
+	 * @param array  $widget_settings The widget settings option.
+	 * @return bool
+	 */
+	public static function voice_can_type( $persona_raw, array $widget_settings ) {
+		if ( '' !== (string) $persona_raw ) {
+			return true;
+		}
+
+		$mode = isset( $widget_settings['mode'] ) ? sanitize_key( $widget_settings['mode'] ) : 'both';
+
+		return 'voice' !== $mode;
+	}
+
+	/**
 	 * AJAX handler for WebRTC SDP exchange.
 	 *
 	 * Proxies SDP offer/answer to middleware with HMAC authentication.
@@ -87,20 +105,25 @@ class SiteStaffr_Widget_WebRTC_Session_Handler {
 			'business_description' => isset( $saved_settings['business_context'] ) ? $saved_settings['business_context'] : get_option( 'sitestaffr_business_description', '' ),
 			'business_hours'       => isset( $saved_settings['business_hours'] ) ? $saved_settings['business_hours'] : get_option( 'sitestaffr_business_hours', '' ),
 			'business_phone'       => isset( $saved_settings['business_phone'] ) ? $saved_settings['business_phone'] : get_option( 'sitestaffr_business_phone', '' ),
-			'custom_greeting'      => isset( $saved_settings['custom_greeting'] ) ? sanitize_text_field( $saved_settings['custom_greeting'] ) : '',
+			'custom_greeting'      => SiteStaffr_Page_Language::owner_greeting( $saved_settings, SiteStaffr_Page_Language::from_request() ),
 			'custom_greeting_tone' => isset( $saved_settings['custom_greeting_tone'] ) ? sanitize_key( $saved_settings['custom_greeting_tone'] ) : 'warm_neutral',
 			'custom_instructions'       => $get_realtime_custom_instructions( $saved_settings ),
 			'custom_instructions_user'  => SiteStaffr_Business_Enrichment::get_user_custom_instructions(),
 			'ai_voice'             => isset( $widget_settings['ai_voice'] ) ? $widget_settings['ai_voice'] : 'marin',
 			'notification_email'       => ! empty( $saved_settings['notification_email'] ) ? $saved_settings['notification_email'] : get_option( 'admin_email' ),
 			'collect_contact'          => isset( $saved_settings['ai_collect_contact'] ) ? (bool) $saved_settings['ai_collect_contact'] : true,
+			'contact_policy'           => SiteStaffr_Contact_Details::policy( $saved_settings ),
 			'disregard_personal_info'  => isset( $saved_settings['ai_disregard_personal_info'] ) ? (bool) $saved_settings['ai_disregard_personal_info'] : false,
 		);
 		// Accept optional persona from the shortcode. The permitted set is the buttons this owner
 		// created; a tampered key can only select among those, and anything else is 'default'.
 		// Instruction text is resolved here, server-side — the browser sends only the key.
 		$persona_raw   = SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' );
-		$business_info = array_merge( $business_info, SiteStaffr_Buttons::request_payload( $persona_raw ) );
+		$business_info = array_merge( $business_info, SiteStaffr_Buttons::request_payload( $persona_raw, SiteStaffr_Page_Language::from_request() ) );
+		$business_info['voice_can_type'] = self::voice_can_type( $persona_raw, $widget_settings );
+		// Open or closed right now (middleware #483), worked out per request: pages are cached, this call is not.
+		$business_info = SiteStaffr_Business_Hours::attach_open_status( $business_info );
+		$business_info = SiteStaffr_Health_Terms::attach_flag( $business_info );
 		// Include page-specific knowledge context if available.
 		$current_post_id = isset( $_POST['current_post_id'] ) ? absint( wp_unslash( $_POST['current_post_id'] ) ) : 0;
 		$knowledge_mode  = isset( $saved_settings['knowledge_mode'] ) ? sanitize_key( $saved_settings['knowledge_mode'] ) : 'search';
@@ -108,14 +131,14 @@ class SiteStaffr_Widget_WebRTC_Session_Handler {
 		if ( ! empty( $chunks ) ) {
 			// Cap at 3 chunks for WebRTC to stay within HTTP header size limits (~8KB).
 			$business_info['knowledge_context'] = array(
-				'current_page'    => get_the_title( $current_post_id ),
+				'current_page'    => SiteStaffr_Knowledge_Manager::get_visitor_page_title( $current_post_id ),
 				'current_post_id' => $current_post_id,
 				'chunks'          => array_slice( $chunks, 0, 3 ),
 				'mode'            => $knowledge_mode,
 			);
 		} elseif ( SiteStaffr_Knowledge_Manager::has_knowledge() ) {
 			$business_info['knowledge_context'] = array(
-				'current_page'    => ( $current_post_id > 0 ) ? get_the_title( $current_post_id ) : '',
+				'current_page'    => SiteStaffr_Knowledge_Manager::get_visitor_page_title( $current_post_id ),
 				'current_post_id' => $current_post_id > 0 ? $current_post_id : null,
 				'chunks'          => array(),
 				'has_knowledge'   => true,
@@ -156,7 +179,11 @@ class SiteStaffr_Widget_WebRTC_Session_Handler {
 			$business_info,
 			$ip_address,
 			$account_id,
-			$installation_id
+			$installation_id,
+			true,
+			SiteStaffr_Public_Middleware_Client::previous_call_id_from_request(),
+			SiteStaffr_Public_Middleware_Client::previous_call_secret_from_request(),
+			SiteStaffr_Public_Middleware_Client::reconnect_binding_from_request()
 		);
 
 		if ( 'request_error' === $webrtc_operation['result'] ) {
@@ -167,10 +194,8 @@ class SiteStaffr_Widget_WebRTC_Session_Handler {
 
 		if ( 'middleware_error' === $webrtc_operation['result'] ) {
 			if ( '' !== $webrtc_operation['status_body_for_log'] ) {
-				SiteStaffr_Logger::legacy( sprintf(
-					SiteStaffr_Public_Middleware_Client::log_prefix_webrtc_sdp_ajax() . SiteStaffr_Public_Middleware_Client::log_fmt_middleware_returned_status_body(),
-					$webrtc_operation['status_body_for_log']
-				) );
+				// Not "Middleware returned N - ...": the logger blanks the reason after those words (#857).
+				SiteStaffr_Logger::warning( SiteStaffr_Public_Middleware_Client::log_prefix_webrtc_sdp_ajax() . 'Voice start refused: ' . $webrtc_operation['status_body_for_log'] );
 			}
 			wp_send_json_error( $webrtc_operation['error_payload'], $webrtc_operation['status_code'] );
 			return;

@@ -26,7 +26,7 @@ class SiteStaffr_Brand {
 	/**
 	 * The brand as stored; before maybe_migrate() has stored it, the seed it would store.
 	 *
-	 * @return array{colors:string[],logo_id:int,icon_id:int}
+	 * @return array{colors:string[],logo_id:int,icon_id:int,app_header:string}
 	 */
 	public static function get() {
 		$stored = get_option( self::OPTION, null );
@@ -44,8 +44,9 @@ class SiteStaffr_Brand {
 
 		return array(
 			'colors'  => array( self::section_color( is_array( $widget ) ? $widget : array(), 'fixed' ) ),
-			'logo_id' => 0,
-			'icon_id' => 0,
+			'logo_id'    => 0,
+			'icon_id'    => 0,
+			'app_header' => '',
 		);
 	}
 
@@ -163,16 +164,87 @@ class SiteStaffr_Brand {
 		return array_slice( $colors, 0, self::MAX_COLORS );
 	}
 
-	/** Normalize a brand: 1–5 colors (never empty) and non-negative logo/icon IDs. */
+	/**
+	 * Normalize a brand: 1–5 colors (never empty), non-negative logo/icon IDs, and the owner's
+	 * pick for the SiteStaffr App header ('logo', 'mark', or '' to follow the logo's shape).
+	 * Every key kept is named here; anything else is dropped.
+	 */
 	public static function sanitize( $input ) {
 		$input  = is_array( $input ) ? $input : array();
 		$colors = self::sanitize_colors( isset( $input['colors'] ) ? $input['colors'] : array() );
 
 		return array(
-			'colors'  => $colors ? $colors : array( self::DEFAULT_COLOR ),
-			'logo_id' => isset( $input['logo_id'] ) ? absint( $input['logo_id'] ) : 0,
-			'icon_id' => isset( $input['icon_id'] ) ? absint( $input['icon_id'] ) : 0,
+			'colors'     => $colors ? $colors : array( self::DEFAULT_COLOR ),
+			'logo_id'    => isset( $input['logo_id'] ) ? absint( $input['logo_id'] ) : 0,
+			'icon_id'    => isset( $input['icon_id'] ) ? absint( $input['icon_id'] ) : 0,
+			'app_header' => isset( $input['app_header'] ) && in_array( $input['app_header'], self::APP_HEADER_PICKS, true ) ? $input['app_header'] : '',
 		);
+	}
+
+	/** The owner's picks for the App header: the logo alone, or the icon and the business name. */
+	const APP_HEADER_PICKS = array( 'logo', 'mark' );
+
+	/**
+	 * Whether a logo is wide enough to show alone in the App header (header round 1, number 1):
+	 * at least twice as wide as it is tall. No stored size (an SVG) counts as wide.
+	 *
+	 * @param int $width  Pixels.
+	 * @param int $height Pixels.
+	 * @return bool
+	 */
+	public static function is_wide( $width, $height ) {
+		$width  = (int) $width;
+		$height = (int) $height;
+		if ( $width <= 1 || $height <= 1 ) {
+			return true;
+		}
+		return $width / $height >= 2;
+	}
+
+	/**
+	 * The logo the App header may show: the one chosen here, else the WordPress site logo. Not the
+	 * site icon, which is the header's icon. Its URL and size, or null when there is none.
+	 *
+	 * @return array{id:int,url:string,width:int,height:int}|null
+	 */
+	public static function app_logo() {
+		$brand = self::get();
+		foreach ( array( (int) $brand['logo_id'], (int) get_theme_mod( 'custom_logo' ) ) as $candidate ) {
+			if ( $candidate > 0 && wp_attachment_is_image( $candidate ) ) {
+				$src = wp_get_attachment_image_src( $candidate, 'medium' );
+				if ( is_array( $src ) && ! empty( $src[0] ) ) {
+					return array(
+						'id'     => $candidate,
+						'url'    => (string) $src[0],
+						'width'  => (int) $src[1],
+						'height' => (int) $src[2],
+					);
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * What the App header shows by the logo's shape (number 5's preset): 'logo' for a wide logo,
+	 * 'mark' for any other, '' with no logo (nothing to pick).
+	 */
+	public static function app_header_preset() {
+		$logo = self::app_logo();
+		if ( null === $logo ) {
+			return '';
+		}
+		return self::is_wide( $logo['width'], $logo['height'] ) ? 'logo' : 'mark';
+	}
+
+	/** What the App header shows: the owner's pick, else the preset. '' with no logo. */
+	public static function app_header_choice() {
+		$preset = self::app_header_preset();
+		if ( '' === $preset ) {
+			return '';
+		}
+		$brand = self::get();
+		return '' !== $brand['app_header'] ? $brand['app_header'] : $preset;
 	}
 
 	/**

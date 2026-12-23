@@ -524,6 +524,7 @@ class SiteStaffr_AI_Client {
 			'site_token'       => $this->site_token,
 			'topic'            => $args['topic'],
 			'keyword'          => isset( $args['keyword'] ) ? $args['keyword'] : '',
+			'hub'              => isset( $args['hub'] ) ? $args['hub'] : '',
 			'business_context' => isset( $args['business_context'] ) ? $args['business_context'] : array(),
 			'existing_content' => isset( $args['existing_content'] ) ? $args['existing_content'] : array(),
 			'categories'       => isset( $args['categories'] ) ? $args['categories'] : array(),

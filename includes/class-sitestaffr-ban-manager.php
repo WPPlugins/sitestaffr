@@ -1,7 +1,8 @@
 <?php
 /**
- * Bans for phone numbers, web visitors and IP addresses in one option, keyed by
- * prefixed identifier: phone:+15555550142, visitor:abc123, ip:192.0.2.1.
+ * Bans for phone numbers, emails, web visitors and IP addresses in one option, keyed by
+ * prefixed identifier: phone:+15555550142, email:a@b.co, visitor:abc123, ip:192.0.2.1.
+ * A row with `expires_at` (Unix time) stops counting after it; a row without one is permanent.
  *
  * @package SiteStaffr
  */
@@ -16,19 +17,29 @@ class SiteStaffr_Ban_Manager {
 	/** Stops legacy rows being re-imported once the unified list is emptied. */
 	const LEGACY_MIGRATION_FLAG = 'sitestaffr_bans_legacy_migrated';
 
+	/** The device ID the widget keeps in the sitestaffr_vid cookie: 32 lowercase hex characters. */
+	const VISITOR_ID_PATTERN = '/^[a-f0-9]{32}$/';
+
+	/** ⚠️ Must match the transient SiteStaffr_Public_Request_Guards::is_banned_visitor() reads. */
+	const DEVICE_LOCK_PREFIX = 'sitestaffr_vlock_';
+
+	const VALID_TYPES = array( 'phone', 'email', 'visitor', 'ip' );
+
 	/**
-	 * @param    string    $type         Ban type ('phone', 'visitor', 'ip').
-	 * @param    string    $identifier   Identifier to ban (phone number, visitor hash, IP address).
+	 * @param    string    $type         Ban type ('phone', 'email', 'visitor', 'ip').
+	 * @param    string    $identifier   Identifier to ban (phone number, email, visitor hash, IP address).
 	 * @param    string    $reason       Ban reason (optional).
 	 * @param    array     $metadata     Additional metadata (optional).
+	 * @param    int       $expires_at   Unix time the ban ends; 0 for permanent.
 	 * @return   bool|WP_Error           True on success, WP_Error on failure.
 	 */
-	public static function ban( $type, $identifier, $reason = '', $metadata = array() ) {
+	public static function ban( $type, $identifier, $reason = '', $metadata = array(), $expires_at = 0 ) {
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
 		$reason     = sanitize_text_field( $reason );
+		$expires_at = max( 0, (int) $expires_at );
 
-		$valid_types = array( 'phone', 'visitor', 'ip' );
+		$valid_types = self::VALID_TYPES;
 		if ( ! in_array( $type, $valid_types, true ) ) {
 			SiteStaffr_Logger::legacy( "SiteStaffr Ban: Invalid ban type '{$type}'" );
 			return new WP_Error(
@@ -56,13 +67,33 @@ class SiteStaffr_Ban_Manager {
 			}
 
 			$identifier = self::normalize_ip_identifier( $identifier );
+		} elseif ( 'email' === $type ) {
+			$identifier = self::normalize_email( $identifier );
+			if ( '' === $identifier ) {
+				SiteStaffr_Logger::legacy( 'SiteStaffr Ban: Invalid email address' );
+				return new WP_Error(
+					'invalid_email',
+					'Invalid email address.'
+				);
+			}
+		} elseif ( 'visitor' === $type ) {
+			if ( ! self::is_valid_visitor_id( $identifier ) ) {
+				SiteStaffr_Logger::legacy( 'SiteStaffr Ban: Invalid visitor ID' );
+				return new WP_Error(
+					'invalid_visitor',
+					'Invalid visitor ID format.'
+				);
+			}
 		}
 
 		$key = $type . ':' . $identifier;
 
-		$banned_users = self::get_all_bans_raw();
+		$banned_users = self::drop_expired( self::get_all_bans_raw() );
 
-		if ( isset( $banned_users[ $key ] ) ) {
+		// A ban that would end sooner is a repeat; one that lasts longer (or for good) replaces it,
+		// so an owner can make a 24-hour IP ban permanent.
+		$existing_end = isset( $banned_users[ $key ]['expires_at'] ) ? (int) $banned_users[ $key ]['expires_at'] : 0;
+		if ( isset( $banned_users[ $key ] ) && ( 0 === $existing_end || ( $expires_at > 0 && $expires_at <= $existing_end ) ) ) {
 			SiteStaffr_Logger::legacy( "SiteStaffr Ban: Already banned - {$key}" );
 			return new WP_Error(
 				'already_banned',
@@ -78,7 +109,7 @@ class SiteStaffr_Ban_Manager {
 
 		$display = self::build_display_name( $type, $identifier, $metadata );
 
-		$banned_users[ $key ] = array(
+		$row = array(
 			'type'       => $type,
 			'identifier' => $identifier,
 			'display'    => $display,
@@ -89,6 +120,10 @@ class SiteStaffr_Ban_Manager {
 			'source'     => ( 'phone' === $type ) ? 'phone' : 'webrtc',
 			'metadata'   => $metadata,
 		);
+		if ( $expires_at > 0 ) {
+			$row['expires_at'] = $expires_at;
+		}
+		$banned_users[ $key ] = $row;
 
 		$updated = update_option( self::OPTION_NAME, $banned_users, false );
 
@@ -114,11 +149,7 @@ class SiteStaffr_Ban_Manager {
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
 
-		if ( 'phone' === $type ) {
-			$identifier = self::format_phone_number( $identifier );
-		} elseif ( 'ip' === $type ) {
-			$identifier = self::normalize_ip_identifier( $identifier );
-		}
+		$identifier = self::normalize_identifier( $type, $identifier );
 
 		$key = $type . ':' . $identifier;
 
@@ -195,15 +226,14 @@ class SiteStaffr_Ban_Manager {
 		$type       = sanitize_text_field( $type );
 		$identifier = sanitize_text_field( $identifier );
 
-		if ( 'phone' === $type ) {
-			$identifier = self::format_phone_number( $identifier );
-		} elseif ( 'ip' === $type ) {
-			$identifier = self::normalize_ip_identifier( $identifier );
+		$identifier = self::normalize_identifier( $type, $identifier );
+		if ( '' === $identifier ) {
+			return false;
 		}
 
 		$key = $type . ':' . $identifier;
 
-		$banned_users = self::get_all_bans_raw();
+		$banned_users = self::drop_expired( self::get_all_bans_raw() );
 
 		if ( isset( $banned_users[ $key ] ) ) {
 			return true;
@@ -229,11 +259,68 @@ class SiteStaffr_Ban_Manager {
 	}
 
 	/**
+	 * Whether a phone number or email a visitor gave is banned. Either may be empty.
+	 *
+	 * @param string $phone Phone in any format.
+	 * @param string $email Email in any case.
+	 * @return bool
+	 */
+	public static function is_contact_banned( $phone, $email ) {
+		$phone = trim( (string) $phone );
+		$email = trim( (string) $email );
+		return ( '' !== $phone && self::is_banned( 'phone', $phone ) )
+			|| ( '' !== $email && self::is_banned( 'email', $email ) );
+	}
+
+	/**
+	 * When a finished conversation captured a banned phone or email, lock the device it came from
+	 * for 24 hours, so its next chat is refused. Hooked to `sitestaffr_call_completed` after the
+	 * lead step that stores lead_phone and lead_email.
+	 *
+	 * ⚠️ A transient, never a row in the owner's list: what a visitor says is not the owner's
+	 * decision, and the save that fires this is a public endpoint (see
+	 * SiteStaffr_Public_Request_Guards::lock_device_for_abuse()). The device is read from the
+	 * conversation row, not a cookie: this can run in a request that is not the visitor's.
+	 *
+	 * @param int $call_id Conversation ID.
+	 * @return bool True when a lock was set.
+	 */
+	public static function lock_device_if_contact_banned( $call_id ) {
+		global $wpdb;
+		$call_id = absint( $call_id );
+		if ( ! $call_id || ! isset( $wpdb ) ) {
+			return false;
+		}
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT visitor_id, lead_phone, lead_email FROM %i WHERE id = %d',
+				$wpdb->prefix . 'phoneease_calls',
+				$call_id
+			)
+		);
+		if ( ! $row ) {
+			return false;
+		}
+
+		$visitor_id = isset( $row->visitor_id ) ? (string) $row->visitor_id : '';
+		if ( ! self::is_valid_visitor_id( $visitor_id ) ) {
+			return false;
+		}
+		if ( ! self::is_contact_banned( isset( $row->lead_phone ) ? $row->lead_phone : '', isset( $row->lead_email ) ? $row->lead_email : '' ) ) {
+			return false;
+		}
+
+		SiteStaffr_Logger::legacy( sprintf( 'SiteStaffr Ban: Conversation %d captured a banned contact; device locked for 24 hours', $call_id ) );
+		return set_transient( self::DEVICE_LOCK_PREFIX . $visitor_id, array( 'call_id' => $call_id ), DAY_IN_SECONDS );
+	}
+
+	/**
 	 * @param    array    $filters    Optional filters (type, source, ban_type).
-	 * @return   array                Formatted bans, most recent first.
+	 * @return   array                Formatted bans, most recent first. Expired bans are left out.
 	 */
 	public static function get_bans( $filters = array() ) {
-		$banned_users = self::get_all_bans_raw();
+		$banned_users = self::drop_expired( self::get_all_bans_raw() );
 
 		if ( empty( $banned_users ) ) {
 			return array();
@@ -267,6 +354,8 @@ class SiteStaffr_Ban_Manager {
 				'banned_by'   => $data['banned_by'],
 				'metadata'    => isset( $data['metadata'] ) ? $data['metadata'] : array(),
 				'flagged_at'  => $data['flagged_at'],
+				'expires_at'  => isset( $data['expires_at'] ) ? (int) $data['expires_at'] : 0,
+				'ends'        => ! empty( $data['expires_at'] ) ? wp_date( 'M j, Y g:i A', (int) $data['expires_at'], new DateTimeZone( 'America/New_York' ) ) : '',
 			);
 		}
 
@@ -275,6 +364,42 @@ class SiteStaffr_Ban_Manager {
 		});
 
 		return $formatted;
+	}
+
+	/** Whether an identifier is a device ID as the widget generates it. */
+	public static function is_valid_visitor_id( $identifier ) {
+		return is_string( $identifier ) && 1 === preg_match( self::VISITOR_ID_PATTERN, $identifier );
+	}
+
+	/** The rows whose `expires_at` has not passed; rows without one never expire. */
+	private static function drop_expired( $banned_users ) {
+		$now = time();
+		return array_filter(
+			$banned_users,
+			static function ( $row ) use ( $now ) {
+				return ! is_array( $row ) || empty( $row['expires_at'] ) || (int) $row['expires_at'] > $now;
+			}
+		);
+	}
+
+	/** One stored form per identifier, so any spelling of it finds the same key. */
+	private static function normalize_identifier( $type, $identifier ) {
+		if ( 'phone' === $type ) {
+			return self::format_phone_number( $identifier );
+		}
+		if ( 'ip' === $type ) {
+			return self::normalize_ip_identifier( $identifier );
+		}
+		if ( 'email' === $type ) {
+			return self::normalize_email( $identifier );
+		}
+		return $identifier;
+	}
+
+	/** Lowercased address, or '' when it is not one. */
+	private static function normalize_email( $email ) {
+		$email = strtolower( trim( (string) $email ) );
+		return ( '' !== $email && is_email( $email ) ) ? sanitize_email( $email ) : '';
 	}
 
 	/** Raw ban rows; migrates legacy phone-only bans on first access. */
@@ -387,14 +512,15 @@ class SiteStaffr_Ban_Manager {
 				return self::format_phone_display( $identifier );
 
 			case 'visitor':
+				$short_id = substr( $identifier, 0, 8 );
 				if ( ! empty( $metadata['ip_address'] ) ) {
-					// Mask the IPv4 address for privacy.
-					$ip_parts = explode( '.', $metadata['ip_address'] );
+					// Mask the IPv4 address for privacy. IPv6 (and anything else) shows the ID alone.
+					$ip_parts = explode( '.', (string) $metadata['ip_address'] );
 					if ( count( $ip_parts ) === 4 ) {
-						return sprintf( 'Web Visitor (%s.%s.x.x)', $ip_parts[0], $ip_parts[1] );
+						return sprintf( 'Web Visitor (%s, %s.%s.x.x)', $short_id, $ip_parts[0], $ip_parts[1] );
 					}
 				}
-				return sprintf( 'Web Visitor (%s)', substr( $identifier, 0, 8 ) );
+				return sprintf( 'Web Visitor (%s)', $short_id );
 
 			case 'ip':
 				return sprintf( 'IP: %s', $identifier );

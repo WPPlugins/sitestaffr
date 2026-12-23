@@ -1,0 +1,116 @@
+/**
+ * The shared usage report (plugin 284, approved report-rev1, 2026-10-26), ported from
+ * C:\Users\miral\Documents\SiteStaffr\design-reviews\2026-10-26-unlimited-billing-r3\mockups\report.html.
+ *
+ * On screen: a page of cards that also reads on a phone. On paper: two US Letter sheets.
+ * Loaded after sitestaffr-fonts.css, sitestaffr-global.css (tokens), sitestaffr-usage-charts.css
+ * and assets/css/sitestaffr-paper.css, the letterhead and page box every owner PDF shares
+ * (plugin #643): the page margins, the business's name and "Page N of M" at the foot of each
+ * page, and no browser header or footer with the private share link. Only what is the Usage
+ * report's own lives here. Colors come only from the --sitestaffr-* tokens.
+ *
+ * @package    SiteStaffr
+ * @subpackage SiteStaffr/admin/css
+ */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body.sitestaffr-rp { background: var(--sitestaffr-bg); color: var(--sitestaffr-text); font: 14px/1.45 var(--sitestaffr-font); -webkit-font-smoothing: antialiased; }
+.sitestaffr-rp .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The bar over the sheet: month and print. Never printed. */
+.rp-bar { position: sticky; top: 0; z-index: 5; background: var(--sitestaffr-surface); border-bottom: 1px solid var(--sitestaffr-border); }
+.rp-bar-in { max-width: 8.5in; margin: 0 auto; padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rp-cycle { display: inline-flex; align-items: center; border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-pill); padding: 3px; }
+.rp-cycle a { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border-radius: 50%; color: var(--sitestaffr-teal-dark); }
+.rp-cycle a.is-off { color: var(--sitestaffr-gray-border); }
+.rp-cycle span { padding: 0 8px; font-weight: 600; color: var(--sitestaffr-teal-ink); white-space: nowrap; }
+.rp-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 16px; border: 0; border-radius: var(--sitestaffr-radius); background: var(--sitestaffr-teal-dark); color: var(--sitestaffr-surface); font: 600 14px/1 var(--sitestaffr-font); cursor: pointer; white-space: nowrap; }
+.rp-btn .sm { display: none; }
+
+/* The sheet. */
+.sheet { max-width: 8.5in; margin: 20px auto; padding: 0.5in 0.55in; background: var(--sitestaffr-surface); border: 1px solid var(--sitestaffr-border); border-radius: var(--sitestaffr-radius-lg); display: flex; flex-direction: column; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sheet .grow { flex: 1 1 auto; }
+.sheet + .sheet { padding-top: 0.3in; }
+/* The letterhead, tiles, panels and foot are the shared paper's; these are this report's own. */
+.r-tiles.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.r-tile .s strong { color: var(--sitestaffr-text); }
+
+.r-grid.two, .r-grid.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.r-grid.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.r-wide-sm { display: none; }
+/* Page 2's head (the title again) is for paper only. */
+.r-cont { display: none; }
+.r-panel h2 span { font-weight: 400; color: var(--sitestaffr-text-muted); }
+
+/* The shared charts, at paper size. */
+.sheet .sitestaffr-ch .line { stroke-width: 2.5; }
+.sheet .sitestaffr-ch-hl { gap: 8px 10px; margin-top: 10px; padding: 12px 14px; }
+.sheet .sitestaffr-ch-hl li { gap: 8px; }
+.sheet .sitestaffr-ch-hl b { font-size: 16px; }
+.sheet .sitestaffr-ch-hl span { font-size: 12px; }
+.sheet .sitestaffr-ch-donut-row { gap: 12px; }
+.sheet .sitestaffr-ch-donut-row .sitestaffr-ch-donut { width: 84px; }
+.sheet .sitestaffr-ch-legend { font-size: 12.5px; }
+.sheet .sitestaffr-ch-legend li { margin-bottom: 4px; }
+.sheet .sitestaffr-ch-legend b { font-size: 15px; }
+.sheet .sitestaffr-ch-table { font-size: 12px; }
+.sheet .sitestaffr-ch-table th { font-size: 11px; padding: 0 6px 5px; }
+.sheet .sitestaffr-ch-table td { padding: 4px 6px; }
+/* Page 2: Top pages, Week by week below it, then Where conversations started, each the full width (#610). */
+.r-sources { margin-top: 10px; }
+.sheet .sitestaffr-ch-weeks { max-width: 260px; margin: 0 auto; }
+.sheet .sitestaffr-ub-pc { gap: 8px; }
+.sheet .sitestaffr-ub-rank th:first-child { width: 46%; }
+.sheet .sitestaffr-ub-rank th:nth-child(2) { width: 18%; }
+.sheet .sitestaffr-ub-weeks small { display: block; font-size: 11px; }
+.sheet .sitestaffr-ub-rk { width: 20px; height: 20px; font-size: 11px; }
+/* Where conversations started is a table here (#643): the name, what it is under it, then the counts. */
+/* The same column widths as Top pages, so the Leads columns line up down the page. */
+.sheet .sitestaffr-ub-srct th:first-child { width: 46%; }
+.sheet .sitestaffr-ub-srct th:nth-child(2) { width: 18%; }
+.sheet .sitestaffr-ub-srct td:first-child b { display: block; font-weight: 600; color: var(--sitestaffr-text); }
+.sheet .sitestaffr-ub-srct td:first-child small { display: block; font-size: 11px; color: var(--sitestaffr-text-muted); }
+.sheet .sitestaffr-ub-srct td b { color: var(--sitestaffr-teal-ink); }
+.sheet .sitestaffr-ub-srct tr.is-none td:not(:first-child) { color: var(--sitestaffr-text-muted); }
+.sheet .sitestaffr-ub-src-one { font-size: 14px; }
+
+
+/* Screen only (#610): Chrome's print margins make the printable width narrower than this, and the
+   phone layout then printed page 1 so tall that its bottom row was cut off. */
+@media screen and (max-width: 760px) {
+	.rp-bar-in { padding: 8px 12px; }
+	.rp-btn .lg { display: none; }
+	.rp-btn .sm { display: inline; }
+	.sheet { margin: 12px; padding: 18px 16px; }
+	.r-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+	.r-period { text-align: left; }
+	.r-logo img { max-height: 42px; }
+	.r-h1 { font-size: 23px; }
+	.r-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.r-grid.two, .r-grid.n2, .r-grid.n3 { grid-template-columns: 1fr; }
+	.sheet .sitestaffr-ch-hl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	/* The report keeps each donut beside its legend on phones, as report-rev1 draws it. */
+	.sheet .sitestaffr-ch-donut-row { flex-direction: row; align-items: center; gap: 12px; }
+	.r-wide-lg { display: none; }
+	.r-wide-sm { display: block; }
+	.sitestaffr-ch-weeks { max-width: 300px; }
+	.r-foot { flex-direction: column; align-items: flex-start; }
+}
+
+/*
+ * Paper (#610, #643). The sheet fills the page's content box, which the shared paper's margins
+ * set, and is never clipped: a fixed 11in sheet with overflow hidden cut off page 1's last row
+ * once margins narrowed it. A panel that does not fit moves whole to the next page.
+ */
+@media print {
+	body.sitestaffr-rp { background: none; }
+	.rp-bar { display: none; }
+	.sheet { width: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; break-after: page; }
+	.sheet:last-child { break-after: auto; }
+	.sheet + .sheet { padding-top: 0; }
+	.r-cont { display: flex; }
+	.sitestaffr-ch-hl { break-inside: avoid; }
+	/* A long list of buttons can outgrow a page: then it breaks between rows, never inside one. */
+	.sitestaffr-ch-table tr { break-inside: avoid; }
+}

@@ -110,12 +110,23 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 			)
 			: $this->sanitize_widget_settings( $raw );
 
+		// The Chat Window's Publish also updates Settings → Brand with the brand window's logo and color
+		// (#598). First, because a Brand save repaints the launchers that follow it in this same option,
+		// and the merge below must start from that.
+		$brand = null;
+		if ( 'chat' === $section && isset( $_POST['brand'] ) && is_array( $_POST['brand'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- check_ajax_referer() above.
+			$brand = $this->save_chat_brand( wp_unslash( $_POST['brand'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each value is validated in save_chat_brand().
+		}
+
 		// Merge with existing settings so the other section is preserved.
 		$existing = get_option( 'sitestaffr_widget_settings', array() );
 		$merged   = array_merge( $existing, $sanitized );
 		update_option( 'sitestaffr_widget_settings', $merged );
 
 		$response = array( 'message' => __( 'Settings saved.', 'sitestaffr' ) );
+		if ( null !== $brand ) {
+			$response['brand'] = $brand;
+		}
 
 		// Default's style IS the widget settings, so this save changed its record too.
 		if ( 'button' === $section && class_exists( 'SiteStaffr_Buttons' ) ) {
@@ -124,6 +135,129 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		}
 
 		wp_send_json_success( $response );
+	}
+
+	/**
+	 * The chat button's own icon (#707): `op=upload` stores an SVG's text (read in the browser) after
+	 * SiteStaffr_Launcher_Icon::sanitize_svg() and picks it; `op=remove` clears it and goes back to the
+	 * default filled icon. The reply carries the button's markup for the preview.
+	 *
+	 * @return void
+	 */
+	public function ajax_launcher_icon() {
+		check_ajax_referer( 'sitestaffr_save_widget_settings', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		$settings = get_option( 'sitestaffr_widget_settings', array() );
+		$settings = is_array( $settings ) ? $settings : array();
+		$op       = isset( $_POST['op'] ) ? sanitize_key( wp_unslash( $_POST['op'] ) ) : '';
+
+		if ( 'remove' === $op ) {
+			$settings['fixed_icon_svg'] = '';
+			if ( ! isset( $settings['fixed_icon'] ) || 'custom' === $settings['fixed_icon'] ) {
+				$settings['fixed_icon'] = SiteStaffr_Launcher_Icon::DEFAULT_ICON;
+			}
+			update_option( 'sitestaffr_widget_settings', $settings );
+			wp_send_json_success( array( 'icon' => $settings['fixed_icon'] ) );
+			return;
+		}
+
+		if ( 'upload' !== $op ) {
+			wp_send_json_error( array( 'message' => __( 'Unknown request.', 'sitestaffr' ) ), 400 );
+			return;
+		}
+
+		$raw   = isset( $_POST['svg'] ) && is_string( $_POST['svg'] ) ? wp_unslash( $_POST['svg'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned by SiteStaffr_Launcher_Icon::sanitize_svg() below.
+		$why   = '';
+		$clean = SiteStaffr_Launcher_Icon::sanitize_svg( $raw, $why );
+		if ( '' === $clean ) {
+			$message = 'too_big' === $why
+				? __( 'That SVG is over 50 KB, or grows past it once its shapes are filled. Try a simpler icon.', 'sitestaffr' )
+				: __( 'That file has no shapes we can use. Upload an SVG icon made of shapes.', 'sitestaffr' );
+			wp_send_json_error( array( 'message' => $message ), 400 );
+			return;
+		}
+
+		$settings['fixed_icon_svg'] = $clean;
+		$settings['fixed_icon']     = 'custom';
+		update_option( 'sitestaffr_widget_settings', $settings );
+
+		wp_send_json_success(
+			array(
+				'icon' => 'custom',
+				'svg'  => wp_kses( SiteStaffr_Launcher_Icon::svg( 'custom', $clean ), SiteStaffr_Launcher_Icon::allowed_html() ),
+			)
+		);
+	}
+
+	/**
+	 * Write the Chat Window brand window's logo and color to Settings → Brand (#598).
+	 *
+	 * `icon` is a Media Library image ID, or 0 for the WordPress site icon (the chat's logo is the
+	 * Brand icon). `color` becomes the Brand's primary color: a Brand color already in the list moves
+	 * to the front; a new one goes in front of the others, or takes the old primary's place when the
+	 * Brand already holds MAX_COLORS, so no other color the owner chose is dropped. Anything else,
+	 * or nothing that differs from the Brand, writes nothing.
+	 *
+	 * A new primary repaints the launchers that follow the Brand (SiteStaffr_Brand::save()). The
+	 * Widget & Button page still holds their old colors and its autosave would write them back, so
+	 * the reply carries every repainted field for the page to adopt, and the button records.
+	 *
+	 * @param array $raw Posted `brand` fields.
+	 * @return array{colors:string[],icon:int,site:string,repainted:array<string,string>,buttons?:array} The Brand as it now stands.
+	 */
+	private function save_chat_brand( array $raw ) {
+		$brand = SiteStaffr_Brand::get();
+		$next  = $brand;
+
+		if ( isset( $raw['icon'] ) && is_scalar( $raw['icon'] ) ) {
+			$id = absint( $raw['icon'] );
+			if ( 0 === $id || wp_attachment_is_image( $id ) ) {
+				$next['icon_id'] = $id;
+			}
+		}
+
+		$color = isset( $raw['color'] ) && is_scalar( $raw['color'] ) ? sanitize_hex_color( strtolower( trim( (string) $raw['color'] ) ) ) : '';
+		$color = $color ? SiteStaffr_Brand::sanitize_colors( array( $color ) ) : array();
+		if ( $color ) {
+			$others = array_values( array_diff( $brand['colors'], $color ) );
+			if ( count( $others ) >= SiteStaffr_Brand::MAX_COLORS ) {
+				array_shift( $others );
+			}
+			$next['colors'] = SiteStaffr_Brand::sanitize_colors( array_merge( $color, $others ) );
+		}
+
+		$repainted = array();
+		$updated   = array();
+		if ( $next !== $brand ) {
+			$before  = get_option( 'sitestaffr_widget_settings', array() );
+			$saved   = SiteStaffr_Brand::save( $next );
+			$next    = $saved['brand'];
+			$updated = $saved['updated'];
+			$after   = get_option( 'sitestaffr_widget_settings', array() );
+			foreach ( is_array( $after ) ? $after : array() as $key => $value ) {
+				if ( is_string( $value ) && sanitize_hex_color( $value ) && ( ! isset( $before[ $key ] ) || $before[ $key ] !== $value ) ) {
+					$repainted[ sanitize_key( $key ) ] = $value;
+				}
+			}
+		}
+
+		$out = array(
+			'colors'    => $next['colors'],
+			'icon'      => (int) $next['icon_id'],
+			// "Your site's color" falls back to the Brand primary, so it may have just moved too.
+			'site'      => SiteStaffr_Panel_Look::site_brand(),
+			'repainted' => $repainted,
+		);
+		if ( in_array( 'button', $updated, true ) && class_exists( 'SiteStaffr_Buttons' ) ) {
+			$out['buttons'] = SiteStaffr_Buttons::all();
+		}
+
+		return $out;
 	}
 
 	/**
@@ -149,7 +283,7 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		// Only the panel's own keys, each validated by SiteStaffr_Panel_Look::sanitize(); nothing is saved.
 		$raw    = array();
 		$posted = isset( $_POST['settings'] ) && is_array( $_POST['settings'] ) ? wp_unslash( $_POST['settings'] ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- check_ajax_referer() above; each key is sanitized by SiteStaffr_Panel_Look::sanitize().
-		foreach ( array_merge( array( 'panel_look', 'panel_overrides' ), SiteStaffr_Panel_Look::CONTROL_KEYS ) as $key ) {
+		foreach ( array_merge( array( 'panel_look', 'panel_overrides' ), SiteStaffr_Panel_Look::CONTROL_KEYS, SiteStaffr_Panel_Look::language_keys() ) as $key ) {
 			if ( isset( $posted[ $key ] ) && is_scalar( $posted[ $key ] ) ) {
 				$raw[ $key ] = (string) $posted[ $key ];
 			}
@@ -157,8 +291,18 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		$mode = isset( $_POST['mode'] ) && is_string( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$mode = in_array( $mode, array( 'voice', 'text', 'both' ), true ) ? $mode : null;
 
+		// An unpublished logo from the brand window (#598): a Media Library image, or 0 for the WordPress site icon.
+		$logo = null;
+		if ( isset( $_POST['icon'] ) && is_scalar( $_POST['icon'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- check_ajax_referer() above.
+			$logo = SiteStaffr_Panel_Look::icon_url( absint( wp_unslash( $_POST['icon'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		}
+
+		// The language the preview draws in (#703): the main language's page, or the second language's. Never free text.
+		$view = isset( $_POST['preview_language'] ) && is_string( $_POST['preview_language'] ) ? sanitize_key( wp_unslash( $_POST['preview_language'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- check_ajax_referer() above.
+		$lang = class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::preview_language( $view ) : null;
+
 		$stored = get_option( 'sitestaffr_widget_settings', array() );
-		wp_send_json_success( SiteStaffr_Panel_Look::preview_render( is_array( $stored ) ? $stored : array(), $raw, $mode ) );
+		wp_send_json_success( SiteStaffr_Panel_Look::preview_render( is_array( $stored ) ? $stored : array(), $raw, $mode, $logo, $lang ) );
 	}
 
 	/**
@@ -186,7 +330,7 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		}
 
 		$raw = array();
-		foreach ( array( 'color', 'font', 'radius', 'source', 'confirmed' ) as $key ) {
+		foreach ( array( 'color', 'font', 'text_font', 'radius', 'source', 'confirmed' ) as $key ) {
 			if ( isset( $_POST[ $key ] ) && is_scalar( $_POST[ $key ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
 				$raw[ $key ] = sanitize_text_field( wp_unslash( $_POST[ $key ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 			}
@@ -473,6 +617,11 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 			return new WP_Error( 'sitestaffr_form_malformed', __( 'That form could not be read.', 'sitestaffr' ) );
 		}
 
+		// Custom CSS is printed into the page as-is, so only a user who may already write raw
+		// HTML may change it (#466). Everyone else's save keeps the stored CSS.
+		$existing = SiteStaffr_Forms::get( sanitize_key( (string) $decoded['key'] ) );
+		$decoded  = SiteStaffr_Forms::guard_custom_css( $decoded, $existing, current_user_can( 'unfiltered_html' ) );
+
 		return SiteStaffr_Forms::save( $decoded );
 	}
 
@@ -539,6 +688,11 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 
 			// ⚠️ A new form starts EMPTY of instructions and stays that way for an ordinary
 			// setup. Seeding a default instruction here defeats the whole feature.
+			// A duplicate copies the source's stored custom CSS even when this user lacks
+			// unfiltered_html (#466). That is safe: the CSS was written by a user who was allowed to
+			// (or already passed sanitize_css()), and guard_custom_css() on every save stops this user
+			// from changing it afterwards. Nesting it under the NEW key's class is a convenience, not
+			// containment: a nested selector with `&` can match outside the form.
 			$record = null !== $source ? $source : SiteStaffr_Forms::blank();
 			$record['key']          = $new_key;
 			$record['name']         = '' !== $name ? $name : __( 'New form', 'sitestaffr' );
@@ -556,6 +710,39 @@ trait SiteStaffr_Admin_Widget_Settings_Ajax_Trait {
 		}
 
 		wp_send_json_error( array( 'message' => __( 'Unknown operation.', 'sitestaffr' ) ), 400 );
+	}
+
+	/**
+	 * AJAX: the Look dialog's preview (#466). The same renderer as the page, in preview mode, for
+	 * an unsaved copy of the form. Nothing is stored.
+	 *
+	 * @return void
+	 */
+	public function ajax_form_preview() {
+		check_ajax_referer( 'sitestaffr_save_widget_settings', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above; SiteStaffr_Forms::clean() sanitizes every field.
+		$raw = isset( $_POST['form_record'] ) && is_string( $_POST['form_record'] ) ? json_decode( wp_unslash( $_POST['form_record'] ), true ) : null;
+		if ( ! is_array( $raw ) ) {
+			wp_send_json_error( array( 'message' => __( 'That form could not be read.', 'sitestaffr' ) ), 400 );
+			return;
+		}
+
+		$key = isset( $raw['key'] ) ? sanitize_key( (string) $raw['key'] ) : '';
+		$raw = SiteStaffr_Forms::guard_custom_css( $raw, '' !== $key ? SiteStaffr_Forms::get( $key ) : null, current_user_can( 'unfiltered_html' ) );
+		$css = SiteStaffr_Forms::sanitize_css( isset( $raw['look']['custom_css'] ) ? $raw['look']['custom_css'] : '' );
+
+		wp_send_json_success(
+			array(
+				'html'      => SiteStaffr_Form_Renderer::render( SiteStaffr_Forms::clean( $raw ), array( 'preview' => true ) ),
+				'css_error' => is_wp_error( $css ) ? $css->get_error_message() : '',
+			)
+		);
 	}
 
 	/**

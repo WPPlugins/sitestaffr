@@ -101,6 +101,8 @@ class SiteStaffr_Activator {
                 array_merge(
                     array(
                         'chat_preset' => 'refined',
+                        // A new site starts on a filled icon (#707); older sites keep the one they show.
+                        'fixed_icon'  => 'fill-chat',
                     ),
                     SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS['refined']
                 )

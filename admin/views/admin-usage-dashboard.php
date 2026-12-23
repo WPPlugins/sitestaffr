@@ -5,8 +5,9 @@
  * Top row: the plan, the voice minutes (the Dashboard's own block) and what the agent brought
  * in. Under it, only when the minutes will not last or are used up, "Keep voice answering":
  * an add-on pack sized to the shortfall, or the next plan up at the prorated price the
- * middleware's upgrade preview returns. Then one chart ("Will your voice minutes last?"),
- * what used the minutes, the longest voice conversations and the shareable report.
+ * middleware's upgrade preview returns. Then the charts (every one with a tooltip), Top pages
+ * beside Week by week, Where conversations started, and the shareable report (rounds 5 to 7, #592).
+ * A yearly plan or a comped site counts calendar months, not its one long Stripe period (#593).
  *
  * Display only. Stripe is commercial truth and Firestore entitlement truth; this screen reads
  * the WordPress-side billing cache and the local conversation rows, and writes nothing.
@@ -28,6 +29,7 @@ if ( ! defined( 'WPINC' ) ) {
 
 require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-keep-voice.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-charts.php';
 
 // Get subscription settings
 $subscription = get_option( 'sitestaffr_subscription', array() );
@@ -205,24 +207,16 @@ if ( $sitestaffr_admin_view_query_service->billing_snapshot_table_exists() ) {
 
 if ( ! empty( $cycle_activity_rows ) ) {
 	foreach ( $cycle_activity_rows as $cycle_activity_row ) {
-		$first_call_raw = isset( $cycle_activity_row->first_call_at ) ? $cycle_activity_row->first_call_at : '';
-		$first_call_ts = ! empty( $first_call_raw ) ? strtotime( $first_call_raw ) : false;
-		if ( false === $first_call_ts ) {
-			continue;
-		}
+		// A month of rows on the site's clock can reach into two cycles: both its ends count (#601).
+		foreach ( array( 'first_call_at', 'last_call_at' ) as $cycle_activity_field ) {
+			$cycle_call_ts = isset( $cycle_activity_row->$cycle_activity_field ) ? SiteStaffr_Usage_Cycle::site_ts( $cycle_activity_row->$cycle_activity_field ) : false;
+			if ( false === $cycle_call_ts ) {
+				continue;
+			}
+			$offset = SiteStaffr_Usage_Cycle::offset_of( $cycle_call_ts, $sitestaffr_base_cycle, time() );
 
-		$offset = ( (int) gmdate( 'Y', $base_period_start_ts ) - (int) gmdate( 'Y', $first_call_ts ) ) * 12;
-		$offset += (int) gmdate( 'n', $base_period_start_ts ) - (int) gmdate( 'n', $first_call_ts );
-		if ( $offset < 0 ) {
-			$offset = 0;
+			$available_cycle_offsets[ $offset ] = $offset;
 		}
-
-		$candidate_start = strtotime( '-' . $offset . ' month', $base_period_start_ts );
-		if ( false !== $candidate_start && $candidate_start > $first_call_ts ) {
-			$offset++;
-		}
-
-		$available_cycle_offsets[ $offset ] = $offset;
 	}
 }
 ksort( $available_cycle_offsets );
@@ -243,8 +237,9 @@ $period_end_dt           = $sitestaffr_cycle['query_end_dt'];
 // Resolve historical cycle snapshot (if available) for that cycle's plan and add-ons.
 $historical_cycle_snapshot = array();
 if ( $is_historical_cycle ) {
+	// Snapshots are keyed by the billing period in UTC, not the site's clock.
 	$historical_cycle_snapshot = $sitestaffr_admin_view_query_service->get_billing_cycle_snapshot(
-		$period_start_dt,
+		gmdate( 'Y-m-d H:i:s', $selected_cycle_start_ts ),
 		gmdate( 'Y-m-d H:i:s', $cycle_end_ts )
 	);
 }
@@ -255,32 +250,65 @@ if ( $is_historical_cycle && ! empty( $historical_cycle_snapshot ) ) {
 	$snapshot_addon    = isset( $historical_cycle_snapshot['addon_minutes_remaining'] ) ? max( 0, (int) $historical_cycle_snapshot['addon_minutes_remaining'] ) : 0;
 }
 
-// Get usage statistics for the selected period (datetime-precise).
-$usage_stats    = $usage_manager->get_usage_stats( $period_start_dt, $period_end_dt );
-$total_used     = $usage_stats['included_used'] + $usage_stats['purchased_used'];
-$billable_calls = isset( $usage_stats['billable_calls'] ) ? (int) $usage_stats['billable_calls'] : 0;
-$period_counts  = $sitestaffr_admin_view_query_service->get_dashboard_period_counts( $period_start_dt, $period_end_dt );
-$total_conversations_count = isset( $period_counts['total_calls'] ) ? (int) $period_counts['total_calls'] : (int) $usage_stats['total_calls'];
-$filtered_calls = max( 0, $total_conversations_count - $billable_calls );
-$voice_calls    = isset( $period_counts['voice_calls'] ) ? (int) $period_counts['voice_calls'] : 0;
-$text_calls     = isset( $period_counts['text_calls'] ) ? (int) $period_counts['text_calls'] : 0;
-
-if ( $is_historical_cycle && ! empty( $historical_cycle_snapshot ) ) {
-	$cycle_capacity_minutes = max( 0, $snapshot_quota + (int) $usage_stats['purchased_used'] + $snapshot_addon );
-}
-
-// Leads captured this cycle — the outcome metric.
-$cycle_leads_count = class_exists( 'SiteStaffr_Leads' )
-	? SiteStaffr_Leads::get_lead_count_between( $period_start_dt, $period_end_dt )
-	: 0;
-
 // All dates display in Eastern Time (site-wide convention).
 $usage_display_tz = new DateTimeZone( 'America/New_York' );
 $usage_now_ts     = time();
 
+// Line icons, as in the approved mockup.
+$usage_svg_kses = array(
+	'svg'    => array( 'class' => true, 'viewbox' => true, 'aria-hidden' => true, 'focusable' => true ),
+	'rect'   => array( 'x' => true, 'y' => true, 'width' => true, 'height' => true, 'rx' => true ),
+	'path'   => array( 'd' => true ),
+	'circle' => array( 'cx' => true, 'cy' => true, 'r' => true ),
+);
+$usage_icons = array(
+	'prev'  => '<path d="m15 18-6-6 6-6"/>',
+	'next'  => '<path d="m9 18 6-6-6-6"/>',
+	'card'  => '<rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22"/>',
+	'clock' => '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+	'chat'  => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+	'print' => '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+	'mic'   => '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/>',
+	'alert' => '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>',
+	'plus'  => '<path d="M12 5v14M5 12h14"/>',
+	'user'  => '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+	'moon'  => '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+	'page'  => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+	'cal'   => '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+	'up'    => '<path d="m18 15-6-6-6 6"/>',
+	'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
+);
+$usage_icon = static function ( $name, $class = 'sitestaffr-ub-i' ) use ( $usage_icons, $usage_svg_kses ) {
+	return wp_kses( '<svg class="' . $class . '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $usage_icons[ $name ] . '</svg>', $usage_svg_kses );
+};
+$usage_n = static function ( $n ) {
+	return number_format_i18n( (int) $n );
+};
+
+// Activity for the cycle on screen and for the one before it: the very numbers the shared report
+// prints (SiteStaffr_Usage_Cycle::get_stats()), so the page and the report cannot disagree.
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-charts.php';
+$usage_cycle_stats         = SiteStaffr_Usage_Cycle::get_stats( $selected_cycle_offset );
+$usage_prev_stats          = SiteStaffr_Usage_Cycle::get_stats( $selected_cycle_offset + 1, false );
+$usage_summary             = SiteStaffr_Usage_Summary::build( $usage_cycle_stats, $usage_prev_stats, $usage_display_tz );
+$total_used                = (int) $usage_cycle_stats['minutes_used'];
+$total_conversations_count = (int) $usage_cycle_stats['conversations'];
+$voice_calls               = (int) $usage_cycle_stats['voice'];
+$text_calls                = (int) $usage_cycle_stats['text'];
+$cycle_leads_count         = (int) $usage_cycle_stats['leads'];
+
+if ( $is_historical_cycle && ! empty( $historical_cycle_snapshot ) ) {
+	$cycle_capacity_minutes = max( 0, $snapshot_quota + (int) $usage_cycle_stats['purchased_used'] + $snapshot_addon );
+}
+
 // The day the plan's minutes come back, or the trial ends.
 $next_billing_raw = isset( $billing_cache['subscription_current_period_end'] ) ? $billing_cache['subscription_current_period_end'] : $subscription['next_billing_date'];
 $next_billing_ts  = ! empty( $next_billing_raw ) ? strtotime( $next_billing_raw ) : false;
+// A yearly plan's voice minutes come back every month, not at the end of the year (#593).
+$usage_monthly_reset_ts = SiteStaffr_Usage_Cycle::monthly_reset_ts( is_array( $billing_cache ) ? $billing_cache : array(), $usage_now_ts );
+if ( $usage_monthly_reset_ts > 0 ) {
+	$next_billing_ts = $usage_monthly_reset_ts;
+}
 if ( ( $usage_is_trial || $usage_trial_ended ) && ! empty( $billing_cache['trial_expires_at'] ) ) {
 	$trial_ts = strtotime( $billing_cache['trial_expires_at'] );
 	if ( $trial_ts ) {
@@ -288,11 +316,26 @@ if ( ( $usage_is_trial || $usage_trial_ended ) && ! empty( $billing_cache['trial
 	}
 }
 $usage_reset_ts    = ( $next_billing_ts && $next_billing_ts > $usage_now_ts ) ? (int) $next_billing_ts : 0;
-$usage_reset_label = $usage_reset_ts ? wp_date( 'F j', $usage_reset_ts, $usage_display_tz ) : '';
+$usage_reset_label = $usage_reset_ts ? SiteStaffr_Usage_Cycle::reset_date( $usage_reset_ts, 'F j', $usage_display_tz ) : '';
 // A comped site renews nothing: its synthesized date is a promise nothing keeps (#284).
 if ( $usage_is_exempt || $usage_is_canceled || $usage_trial_ended ) {
 	$usage_reset_ts    = 0;
 	$usage_reset_label = '';
+}
+
+/*
+ * "Used" beside "left" (#601). A yearly plan's page counts calendar months, but its minutes come
+ * back on the plan's own day each month, and "left" is what remains since then: the ring and the
+ * pace count used minutes over that same span, so used and left add up.
+ */
+$usage_allowance_used = (int) $total_used;
+$usage_pace_start_ts  = (int) $selected_cycle_start_ts;
+if ( ! $is_historical_cycle ) {
+	$usage_allowance = SiteStaffr_Usage_Cycle::allowance_month( is_array( $billing_cache ) ? $billing_cache : array(), $usage_now_ts );
+	if ( null !== $usage_allowance ) {
+		$usage_allowance_used = SiteStaffr_Usage_Cycle::minutes_between( $usage_allowance['start_ts'], $usage_now_ts );
+		$usage_pace_start_ts  = (int) $usage_allowance['start_ts'];
+	}
 }
 
 /*
@@ -302,9 +345,9 @@ if ( $usage_is_exempt || $usage_is_canceled || $usage_trial_ended ) {
 $usage_pace_end_ts = $usage_reset_ts ? $usage_reset_ts : (int) $cycle_end_ts;
 $usage_pace        = SiteStaffr_Usage_Keep_Voice::pace(
 	array(
-		'used'     => (int) $total_used,
+		'used'     => (int) $usage_allowance_used,
 		'left'     => (int) $total,
-		'start_ts' => (int) $selected_cycle_start_ts,
+		'start_ts' => $usage_pace_start_ts,
 		'end_ts'   => (int) $usage_pace_end_ts,
 		'now_ts'   => $usage_now_ts,
 	)
@@ -338,6 +381,7 @@ $usage_offer = SiteStaffr_Usage_Keep_Voice::offer(
 	)
 );
 $usage_runs_out_label = ! empty( $usage_pace['runs_out_ts'] ) ? wp_date( 'F j', (int) $usage_pace['runs_out_ts'], $usage_display_tz ) : '';
+$usage_runs_out_day   = ! empty( $usage_pace['runs_out_ts'] ) ? wp_date( 'M j', (int) $usage_pace['runs_out_ts'], $usage_display_tz ) : '';
 
 /*
  * Moving up starts a new subscription today (the middleware's checkout cancels the old one
@@ -346,7 +390,7 @@ $usage_runs_out_label = ! empty( $usage_pace['runs_out_ts'] ) ? wp_date( 'F j', 
  * renewal (#480).
  */
 $usage_move_renews_ts    = SiteStaffr_Usage_Keep_Voice::next_month_same_day( $usage_now_ts, $usage_display_tz );
-$usage_move_renews_label = wp_date( 'F j', $usage_move_renews_ts, $usage_display_tz );
+$usage_move_renews_label = wp_date( 'M j', $usage_move_renews_ts, $usage_display_tz );
 $usage_move_day_label    = wp_date( 'jS', $usage_now_ts, $usage_display_tz );
 $usage_credit_range      = '';
 if ( $usage_reset_ts ) {
@@ -354,34 +398,9 @@ if ( $usage_reset_ts ) {
 		/* translators: 1: today, like "Oct 20". 2: the last day of the current cycle, like "Oct 31". */
 		__( '%1$s to %2$s', 'sitestaffr' ),
 		wp_date( 'M j', $usage_now_ts, $usage_display_tz ),
-		wp_date( 'M j', $usage_reset_ts - DAY_IN_SECONDS, $usage_display_tz )
+		SiteStaffr_Usage_Cycle::reset_date( $usage_reset_ts - DAY_IN_SECONDS, 'M j', $usage_display_tz )
 	);
 }
-
-// The cycle as the page names it: "October 2026", or "October 20 to November 19".
-$usage_cycle_last_ts = ( $cycle_end_ts - $selected_cycle_start_ts > DAY_IN_SECONDS ) ? $cycle_end_ts - DAY_IN_SECONDS : $cycle_end_ts;
-$usage_same_month    = wp_date( 'Y-m', $selected_cycle_start_ts, $usage_display_tz ) === wp_date( 'Y-m', $usage_cycle_last_ts, $usage_display_tz );
-$usage_cycle_name    = ( $usage_same_month && '1' === wp_date( 'j', $selected_cycle_start_ts, $usage_display_tz ) )
-	? wp_date( 'F Y', $selected_cycle_start_ts, $usage_display_tz )
-	: sprintf(
-		/* translators: 1: first day of the cycle, 2: last day, like "Oct 20" and "Nov 19". */
-		__( '%1$s to %2$s', 'sitestaffr' ),
-		wp_date( 'M j', $selected_cycle_start_ts, $usage_display_tz ),
-		wp_date( 'M j', $usage_cycle_last_ts, $usage_display_tz )
-	);
-$usage_cycle_range = $usage_same_month
-	? sprintf(
-		/* translators: 1: first day of the cycle, like "October 1". 2: the day of the month it ends, like "31". */
-		__( '%1$s to %2$s', 'sitestaffr' ),
-		wp_date( 'F j', $selected_cycle_start_ts, $usage_display_tz ),
-		wp_date( 'j', $usage_cycle_last_ts, $usage_display_tz )
-	)
-	: sprintf(
-		/* translators: 1: first day of the cycle, 2: last day, like "October 20" and "November 19". */
-		__( '%1$s to %2$s', 'sitestaffr' ),
-		wp_date( 'F j', $selected_cycle_start_ts, $usage_display_tz ),
-		wp_date( 'F j', $usage_cycle_last_ts, $usage_display_tz )
-	);
 
 // Cycle arrows: older and newer cycles the site has activity in.
 $selected_cycle_index = array_search( $selected_cycle_offset, $available_cycle_offsets, true );
@@ -403,73 +422,34 @@ $usage_cycle_url = static function ( $offset ) {
 $older_cycle_url = ( $selected_cycle_index < count( $available_cycle_offsets ) - 1 ) ? $usage_cycle_url( $available_cycle_offsets[ $selected_cycle_index + 1 ] ) : '';
 $newer_cycle_url = ( $selected_cycle_index > 0 ) ? $usage_cycle_url( $available_cycle_offsets[ $selected_cycle_index - 1 ] ) : '';
 
-// "Will your voice minutes last?": the running total day by day, then the pace to the reset.
-$usage_daily_map = array();
-foreach ( (array) $sitestaffr_admin_view_query_service->get_daily_minutes_rows( $period_start_dt, $period_end_dt ) as $daily_row ) {
-	$usage_daily_map[ (string) $daily_row->day_key ] = (int) $daily_row->total;
-}
-$usage_daily  = array();
-$chart_cursor = strtotime( gmdate( 'Y-m-d', strtotime( $period_start_dt ) ) );
-$chart_last   = strtotime( gmdate( 'Y-m-d', strtotime( $period_end_dt ) ) );
-while ( false !== $chart_cursor && false !== $chart_last && $chart_cursor <= $chart_last ) {
-	$cursor_key    = gmdate( 'Y-m-d', $chart_cursor );
-	$usage_daily[] = isset( $usage_daily_map[ $cursor_key ] ) ? $usage_daily_map[ $cursor_key ] : 0;
-	$chart_cursor  = strtotime( '+1 day', $chart_cursor );
-}
-$usage_running = SiteStaffr_Usage_Keep_Voice::cumulative( $usage_daily );
+// "Voice minutes this month": the running total day by day, the pace to the reset, the cap.
+$usage_running     = SiteStaffr_Usage_Keep_Voice::cumulative( array_column( $usage_summary['days'], 'minutes' ) );
 $usage_used_by_day = ! empty( $usage_running ) ? (int) end( $usage_running ) : 0;
-
-$chart_days     = max( 1, (int) round( ( $cycle_end_ts - $selected_cycle_start_ts ) / DAY_IN_SECONDS ) );
-$chart_now_i    = max( 0, count( $usage_running ) - 1 );
-$chart_show_pace = $usage_metered && $usage_pace['has_pace'] && $usage_reset_ts;
-$chart_capacity = $usage_metered ? (int) $voice_cycle_minutes : $cycle_capacity_minutes;
+$chart_days        = max( 1, (int) round( ( $cycle_end_ts - $selected_cycle_start_ts ) / DAY_IN_SECONDS ) );
+$chart_now_i       = $is_historical_cycle ? null : max( 0, count( $usage_running ) - 1 );
+$chart_show_pace   = $usage_metered && $usage_pace['has_pace'] && $usage_reset_ts;
+$chart_capacity    = $usage_metered ? (int) $voice_cycle_minutes : $cycle_capacity_minutes;
 if ( $usage_is_exempt ) {
-	$chart_capacity = null;
+	$chart_capacity = null; // No voice cap (mockup 3): the line alone.
 }
 $chart_capacity_label = '';
 if ( null !== $chart_capacity && $chart_capacity > 0 ) {
 	if ( $usage_is_trial ) {
 		/* translators: %s: voice minutes in the trial. */
-		$chart_capacity_label = sprintf( __( '%s in the trial', 'sitestaffr' ), number_format_i18n( $chart_capacity ) );
-	} elseif ( $usage_metered && (int) $purchased > 0 ) {
-		$chart_capacity_label = sprintf(
-			/* translators: 1: voice minutes this cycle, 2: from the plan, 3: add-on minutes. */
-			__( '%1$s this cycle: %2$s from your plan + %3$s add-on', 'sitestaffr' ),
-			number_format_i18n( $chart_capacity ),
-			number_format_i18n( $chart_capacity - (int) $purchased ),
-			number_format_i18n( (int) $purchased )
-		);
-	} else {
+		$chart_capacity_label = sprintf( __( '%s in the trial', 'sitestaffr' ), $usage_n( $chart_capacity ) );
+	} elseif ( ! $usage_summary['is_month'] ) {
 		/* translators: %s: voice minutes the cycle holds. */
-		$chart_capacity_label = sprintf( __( '%s this cycle', 'sitestaffr' ), number_format_i18n( $chart_capacity ) );
+		$chart_capacity_label = sprintf( __( '%s this cycle', 'sitestaffr' ), $usage_n( $chart_capacity ) );
+	} elseif ( $usage_metered && (int) $purchased > 0 ) {
+		/* translators: %s: voice minutes this month, the plan's and the add-on minutes. */
+		$chart_capacity_label = sprintf( __( '%s this month', 'sitestaffr' ), $usage_n( $chart_capacity ) );
+	} else {
+		/* translators: %s: voice minutes a month, like "300". */
+		$chart_capacity_label = sprintf( __( '%s a month', 'sitestaffr' ), $usage_n( $chart_capacity ) );
 	}
 }
-$chart_reset_label = '';
-if ( $usage_reset_ts ) {
-	$chart_reset_label = $usage_is_trial
-		/* translators: %s: day the trial ends, like "Oct 31". */
-		? sprintf( __( 'Trial ends %s', 'sitestaffr' ), wp_date( 'M j', $usage_reset_ts, $usage_display_tz ) )
-		/* translators: %s: day the minutes reset, like "Nov 1". */
-		: sprintf( __( 'Resets %s', 'sitestaffr' ), wp_date( 'M j', $usage_reset_ts, $usage_display_tz ) );
-} else {
-	$chart_reset_label = wp_date( 'M j', $usage_cycle_last_ts, $usage_display_tz );
-}
-$chart_x_labels_lg = array( array( 0, wp_date( 'M j', $selected_cycle_start_ts, $usage_display_tz ), false ) );
-foreach ( array( 7, 14, 21 ) as $chart_tick_day ) {
-	if ( $chart_tick_day < $chart_days - 3 && abs( $chart_tick_day - $chart_now_i ) > 3 ) {
-		$chart_x_labels_lg[] = array( $chart_tick_day, wp_date( 'M j', $selected_cycle_start_ts + $chart_tick_day * DAY_IN_SECONDS, $usage_display_tz ), false );
-	}
-}
-$chart_x_labels_sm = array( $chart_x_labels_lg[0] );
-if ( ! $is_historical_cycle && $chart_now_i > 2 && $chart_now_i < $chart_days - 3 ) {
-	$chart_x_labels_lg[] = array( $chart_now_i, __( 'Today', 'sitestaffr' ), true );
-	$chart_x_labels_sm[] = array( $chart_now_i, __( 'Today', 'sitestaffr' ), true );
-}
-$chart_x_labels_lg[] = array( $chart_days, $chart_reset_label, false );
-$chart_x_labels_sm[] = array( $chart_days, $chart_reset_label, false );
-
 $chart_runout_x = null;
-if ( 'short' === $usage_minutes_state && ! empty( $usage_pace['runs_out_ts'] ) ) {
+if ( 'short' === $usage_minutes_state && ! empty( $usage_pace['runs_out_ts'] ) && null !== $chart_now_i ) {
 	$chart_runout_x = $chart_now_i + ( (int) $usage_pace['runs_out_ts'] - $usage_now_ts ) / DAY_IN_SECONDS;
 }
 $chart_in = array(
@@ -477,34 +457,54 @@ $chart_in = array(
 	'days'           => $chart_days,
 	'pace_end'       => $chart_show_pace ? $usage_used_by_day + $usage_pace['need'] : null,
 	'runout_x'       => $chart_runout_x,
+	'runout_label'   => null !== $chart_runout_x ? $usage_runs_out_day : '',
 	'short'          => 'ok' !== $usage_minutes_state,
 	'capacity'       => $chart_capacity,
 	'capacity_label' => $chart_capacity_label,
-	/* translators: %s: voice minutes used so far this cycle. */
-	'now_label'      => sprintf( $is_historical_cycle ? __( '%s used', 'sitestaffr' ) : __( '%s used today', 'sitestaffr' ), number_format_i18n( $usage_used_by_day ) ),
-	'runout_label'   => '' !== $usage_runs_out_label
-		/* translators: %s: day the voice minutes run out at this pace, like "Oct 29". */
-		? array( __( 'Runs out', 'sitestaffr' ), sprintf( __( 'around %s', 'sitestaffr' ), wp_date( 'M j', (int) $usage_pace['runs_out_ts'], $usage_display_tz ) ) )
-		: array(),
 	'aria'           => sprintf(
-		/* translators: 1: voice minutes used so far, 2: voice minutes the cycle holds. */
-		__( '%1$s voice minutes used so far this cycle, of %2$s', 'sitestaffr' ),
-		number_format_i18n( $usage_used_by_day ),
-		null !== $chart_capacity ? number_format_i18n( (int) $chart_capacity ) : '-'
+		/* translators: 1: voice minutes used so far, 2: the cycle, like "October 2026". */
+		__( '%1$s voice minutes used, %2$s, as a running total', 'sitestaffr' ),
+		$usage_n( $usage_used_by_day ),
+		$usage_summary['name']
 	),
 );
-
-// What used the minutes, and the longest voice conversations.
-$usage_breakdown = $sitestaffr_admin_view_query_service->get_voice_minutes_breakdown( $period_start_dt, $period_end_dt, 5 );
-$usage_breakdown_total = (int) $usage_breakdown['widget'] + (int) $usage_breakdown['button'];
-$usage_longest   = $sitestaffr_admin_view_query_service->get_longest_voice_calls( $period_start_dt, $period_end_dt, 5 );
-
-// "About $1.41 per lead on your $69 plan": what they pay a month over the leads, for a paid plan
-// only. A cycle is a month, so a yearly plan counts as a twelfth of its price, and says so.
-$usage_cost_per_lead = '';
-if ( ! $is_historical_cycle && $usage_price['cents'] > 0 && $cycle_leads_count > 0 && ! $usage_is_trial && ! $usage_is_canceled && ! $usage_trial_ended ) {
-	$usage_cost_per_lead = '$' . number_format( $usage_price['per_month'] / $cycle_leads_count, 2 );
+// Hover, tap or tab to a day (#592 round 5, mockup 3): the voice line says the running total, the bars the day's numbers.
+$chart_in['tips']   = array();
+$usage_day_tips     = array();
+foreach ( $usage_summary['days'] as $usage_i => $usage_day ) {
+	if ( isset( $usage_running[ $usage_i ] ) ) {
+		$chart_in['tips'][ $usage_i ] = array(
+			SiteStaffr_Usage_Summary::day_label( $usage_day['key'], 'M j' ),
+			/* translators: %s: voice minutes used from the start of the cycle to that day. */
+			sprintf( _n( '%s voice minute used so far', '%s voice minutes used so far', (int) $usage_running[ $usage_i ], 'sitestaffr' ), $usage_n( $usage_running[ $usage_i ] ) ),
+		);
+	}
+	$usage_day_tips[ $usage_i ] = array(
+		SiteStaffr_Usage_Summary::day_label( $usage_day['key'], 'D, M j' ),
+		sprintf(
+			/* translators: 1: conversations, 2: leads. */
+			__( '%1$s, %2$s', 'sitestaffr' ),
+			/* translators: %s: conversations. */
+			sprintf( _n( '%s conversation', '%s conversations', (int) $usage_day['conversations'], 'sitestaffr' ), $usage_n( $usage_day['conversations'] ) ),
+			/* translators: %s: leads. */
+			sprintf( _n( '%s lead', '%s leads', (int) $usage_day['leads'], 'sitestaffr' ), $usage_n( $usage_day['leads'] ) )
+		),
+		/* translators: %s: voice minutes. */
+		$usage_summary['has_voice'] ? sprintf( _n( '%s voice minute', '%s voice minutes', (int) $usage_day['minutes'], 'sitestaffr' ), $usage_n( $usage_day['minutes'] ) ) : '',
+	);
 }
+
+if ( $usage_summary['is_month'] ) {
+	$usage_voice_chart_title = $is_historical_cycle
+		/* translators: %s: a month, like "September". */
+		? sprintf( __( 'Voice minutes in %s', 'sitestaffr' ), wp_date( 'F', $selected_cycle_start_ts, $usage_display_tz ) )
+		: __( 'Voice minutes this month', 'sitestaffr' );
+} else {
+	$usage_voice_chart_title = $is_historical_cycle ? __( 'Voice minutes that cycle', 'sitestaffr' ) : __( 'Voice minutes this cycle', 'sitestaffr' );
+}
+
+// Where conversations started (#592 round 7, 5-rev2), the same count the shared report prints (#605).
+$usage_sources = SiteStaffr_Usage_Cycle::sources( $period_start_dt, $period_end_dt );
 
 // A Free or comped site that never subscribed has no billing portal to open.
 $show_manage_subscription = ! ( ( $usage_is_free || $usage_is_exempt ) && empty( $billing_cache['subscription_current_period_end'] ) );
@@ -515,15 +515,191 @@ if ( $usage_is_trial || $usage_is_free || $usage_is_canceled || $usage_trial_end
 	$usage_choose_plans = $usage_plans;
 }
 // The trial panel names the smallest plan that holds a month at this pace.
-$usage_trial_fit = null;
-if ( $usage_is_trial && $usage_pace['has_pace'] ) {
-	foreach ( $usage_plans as $fit_key => $fit_plan ) {
-		if ( (int) $fit_plan['minutes'] >= (int) $usage_pace['month'] ) {
-			$usage_trial_fit = $fit_plan;
-			break;
+$usage_trial_fit = $usage_is_trial ? SiteStaffr_Usage_Keep_Voice::pace_fit_plan( $usage_plans, $usage_pace ) : null;
+// The slim plan card (round 4, mockup 1): a name, a few facts and one action, one situation at a time.
+$usage_plan_title  = ( null !== $usage_plan && ! $usage_is_free && ! $usage_is_trial && ! $usage_trial_ended )
+	/* translators: %s: plan name, like "Business". */
+	? sprintf( __( '%s plan', 'sitestaffr' ), $usage_plan_name )
+	: $usage_plan_name;
+$usage_plan_facts  = array(); // Escaped html, <b> allowed.
+$usage_plan_action = $show_manage_subscription ? 'portal' : '';
+$usage_plan_chooser_label = '';
+$usage_free_at_cap = $usage_is_free && null !== $usage_free_usage && $usage_free_usage['limit'] > 0 && $usage_free_usage['used'] >= $usage_free_usage['limit'];
+// A paid_price() result as the plan card says it: "$69 a month", "$690 a year", or nothing at $0.
+$usage_price_text = static function ( array $price ) {
+	if ( $price['cents'] <= 0 ) {
+		return '';
+	}
+	/* translators: %s: the price in dollars. */
+	return esc_html( sprintf( 'year' === $price['interval'] ? __( '$%s a year', 'sitestaffr' ) : __( '$%s a month', 'sitestaffr' ), $price['amount'] ) );
+};
+$usage_price_fact  = $usage_price_text( $usage_price );
+if ( $usage_is_exempt ) {
+	/*
+	 * No voice cap (mockup 3, approved 2026-10-26), one of three situations. Paying: the middleware
+	 * sent the subscription's real charge, so it is a Stripe customer whose voice is not metered.
+	 * Comped on a plan: "No charge". Comped set up as a trial or with no plan: "Complimentary".
+	 */
+	$usage_exempt_price = SiteStaffr_Usage_Keep_Voice::paid_price( null !== $usage_plan ? (int) $usage_plan['price'] : 0, is_array( $billing_cache ) ? $billing_cache : array() );
+	$usage_exempt_renew = ! empty( $billing_cache['subscription_current_period_end'] ) ? (int) strtotime( $billing_cache['subscription_current_period_end'] ) : 0;
+	if ( $usage_exempt_price['real'] && $usage_exempt_price['cents'] > 0 && null !== $usage_plan ) {
+		$usage_plan_facts[] = $usage_price_text( $usage_exempt_price );
+		if ( $usage_exempt_renew > $usage_now_ts ) {
+			/* translators: %s: renewal date, like "Nov 3". */
+			$usage_plan_facts[] = esc_html( sprintf( __( 'Renews %s', 'sitestaffr' ), wp_date( 'M j', $usage_exempt_renew, $usage_display_tz ) ) );
+		}
+	} elseif ( null !== $usage_plan && 'trial' !== $plan_key ) {
+		$usage_plan_facts[] = esc_html__( 'No charge', 'sitestaffr' );
+		$usage_plan_action  = 'support';
+	} else {
+		$usage_plan_title  = __( 'Complimentary', 'sitestaffr' );
+		$usage_plan_action = 'support';
+	}
+	$usage_plan_facts[] = esc_html__( 'No voice cap', 'sitestaffr' );
+} elseif ( $usage_is_free ) {
+	if ( null !== $usage_free_usage ) {
+		/* translators: %s: conversations a month on the Free plan. */
+		$usage_plan_facts[] = esc_html( sprintf( __( 'Text chat, %s AI conversations a month', 'sitestaffr' ), $usage_n( $usage_free_usage['limit'] ) ) );
+		if ( null !== $usage_free_usage['resets_ts'] ) {
+			/* translators: %s: day the Free month resets, like "November 1". */
+			$usage_plan_facts[] = esc_html( sprintf( __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] ) ) );
 		}
 	}
+	if ( ! $usage_free_at_cap ) {
+		$usage_plan_facts[] = esc_html__( 'Voice comes with a paid plan', 'sitestaffr' );
+	}
+	$usage_plan_action        = 'chooser';
+	$usage_plan_chooser_label = $usage_free_at_cap ? __( 'Restore full access', 'sitestaffr' ) : __( 'Compare paid plans', 'sitestaffr' );
+} elseif ( $usage_is_trial ) {
+	// Choose now and the days left come off the first bill (#665, journey round 1 mockup 3-usage).
+	// Only while the middleware sends today's count; until then the bar keeps its old facts.
+	$usage_credit_days = class_exists( 'SiteStaffr_Billing_State' ) ? SiteStaffr_Billing_State::trial_credit_days( $billing_cache, $usage_now_ts ) : 0;
+	if ( '' !== $usage_reset_label && $usage_credit_days > 0 ) {
+		/* translators: 1: day the trial ends, like "October 31". 2: trial days left. */
+		$usage_plan_facts[] = esc_html( sprintf( _n( 'Ends %1$s, %2$s day left', 'Ends %1$s, %2$s days left', $usage_credit_days, 'sitestaffr' ), $usage_reset_label, $usage_n( $usage_credit_days ) ) );
+	} elseif ( '' !== $usage_reset_label ) {
+		/* translators: %s: day the trial ends, like "October 31". */
+		$usage_plan_facts[] = esc_html( sprintf( __( 'Ends %s', 'sitestaffr' ), $usage_reset_label ) );
+	}
+	if ( $usage_credit_days > 0 ) {
+		$usage_plan_facts[] = sprintf(
+			/* translators: 1: "Choose now:" in bold. 2: trial days left. */
+			esc_html( _n( '%1$s the %2$s day left comes off your first bill', '%1$s the %2$s days left come off your first bill', $usage_credit_days, 'sitestaffr' ) ),
+			'<b class="sitestaffr-ub-credit">' . esc_html__( 'Choose now:', 'sitestaffr' ) . '</b>',
+			esc_html( $usage_n( $usage_credit_days ) )
+		);
+	} else {
+		/* translators: %s: voice minutes in the trial. */
+		$usage_plan_facts[] = esc_html( sprintf( __( '%s voice minutes in the trial', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) );
+	}
+	if ( null !== $usage_trial_fit ) {
+		/* translators: %s: plan, like "Business". */
+		$usage_plan_facts[] = sprintf( esc_html__( '%s covers your pace', 'sitestaffr' ), '<b>' . esc_html( $usage_trial_fit['label'] ) . '</b>' );
+	}
+	$usage_plan_action        = 'chooser';
+	$usage_plan_chooser_label = __( 'Choose a plan', 'sitestaffr' );
+} elseif ( $usage_trial_ended ) {
+	$usage_plan_facts[]       = esc_html__( 'Ended, so voice is off', 'sitestaffr' );
+	$usage_plan_action        = 'chooser';
+	$usage_plan_chooser_label = __( 'Choose a plan', 'sitestaffr' );
+} elseif ( $usage_is_canceled ) {
+	$usage_plan_facts[]       = esc_html__( 'Canceled', 'sitestaffr' );
+	$usage_plan_facts[]       = esc_html__( 'Nothing more will be charged', 'sitestaffr' );
+	$usage_plan_facts[]       = esc_html__( 'Then the Free plan: text chat, 50 conversations a month', 'sitestaffr' );
+	$usage_plan_action        = 'chooser';
+	$usage_plan_chooser_label = __( 'Restart a plan', 'sitestaffr' );
+} elseif ( $usage_payment_due ) {
+	if ( '' !== $usage_price_fact && ! empty( $billing_cache['subscription_current_period_start'] ) ) {
+		/* translators: 1: the price in dollars, 2: the day it was due, like "October 1". */
+		$usage_plan_facts[] = sprintf( esc_html__( '$%1$s was due %2$s', 'sitestaffr' ), esc_html( $usage_price['amount'] ), '<b>' . esc_html( wp_date( 'F j', strtotime( $billing_cache['subscription_current_period_start'] ), $usage_display_tz ) ) . '</b>' );
+	}
+	/* translators: %s: voice minutes a month. */
+	$usage_plan_facts[] = esc_html( sprintf( __( '%s voice minutes a month', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) );
+} elseif ( $scheduled_downgrade_plan && isset( $usage_plans[ $scheduled_downgrade_plan ] ) ) {
+	$usage_down = $usage_plans[ $scheduled_downgrade_plan ];
+	if ( '' !== $usage_price_fact ) {
+		$usage_plan_facts[] = $usage_price_fact;
+	}
+	/* translators: 1: plan, like "Starter". 2: the day it starts, like "November 1". */
+	$usage_plan_facts[] = sprintf( esc_html__( 'Changes to %1$s on %2$s', 'sitestaffr' ), '<b>' . esc_html( $usage_down['label'] ) . '</b>', esc_html( $usage_reset_label ) );
+	if ( $usage_pace['has_pace'] && (int) $usage_pace['month'] > (int) $usage_down['minutes'] ) {
+		/* translators: 1: plan, 2: its voice minutes, 3: minutes a month at this pace. */
+		$usage_plan_facts[] = esc_html( sprintf( __( '%1$s has %2$s voice minutes; you use about %3$s', 'sitestaffr' ), $usage_down['label'], $usage_n( $usage_down['minutes'] ), $usage_n( SiteStaffr_Usage_Keep_Voice::about( $usage_pace['month'] ) ) ) );
+	}
+	$usage_plan_action = 'keep_plan';
+} else {
+	if ( '' !== $usage_price_fact ) {
+		$usage_plan_facts[] = $usage_price_fact;
+	}
+	// The plan renews when Stripe bills it: a yearly plan's minutes reset monthly, its price yearly.
+	$usage_renews_ts = ( $usage_monthly_reset_ts > 0 && ! empty( $billing_cache['subscription_current_period_end'] ) ) ? (int) strtotime( $billing_cache['subscription_current_period_end'] ) : $usage_reset_ts;
+	if ( '' !== $usage_reset_label && $usage_renews_ts > $usage_now_ts ) {
+		/* translators: %s: renewal date, like "Nov 1". */
+		$usage_plan_facts[] = esc_html( sprintf( __( 'Renews %s', 'sitestaffr' ), wp_date( wp_date( 'Y', $usage_renews_ts, $usage_display_tz ) !== wp_date( 'Y', $usage_now_ts, $usage_display_tz ) ? 'M j, Y' : 'M j', $usage_renews_ts, $usage_display_tz ) ) );
+	}
+	/* translators: %s: voice minutes a month. */
+	$usage_plan_facts[] = esc_html( sprintf( __( '%s voice minutes a month', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) );
 }
+
+/*
+ * Move up a plan from the plan card (#592 round 6, 1-rev1): the next plan up only, and only on an
+ * active paid plan with nothing else to sort out first. Never on the top plan, a trial, Free, a
+ * canceled or past-due plan, a comped site, or while a downgrade is scheduled (that card offers
+ * "Keep" instead). The server refuses any other target too (ajax_preview_upgrade) and reads the
+ * billing cache through the same method, so a missing or partial cache hides the button (#663).
+ */
+$usage_move_next = ( 'portal' === $usage_plan_action && ! $usage_payment_due && ! $usage_is_canceled )
+	? SiteStaffr_Usage_Keep_Voice::move_up_plan_from_cache( $billing_cache, $usage_plans, (bool) $scheduled_downgrade_plan )
+	: null;
+// Keep voice answering offers the same move, so it follows the endpoints' rule too (a yearly plan
+// or a pending cancellation gets the minutes pack alone).
+if ( null !== $usage_offer && null === SiteStaffr_Usage_Keep_Voice::move_up_plan_from_cache( $billing_cache, $usage_plans ) ) {
+	$usage_offer['next'] = null;
+}
+
+// The window both "Move to ..." buttons open: the plan card's, or Keep voice answering's (the same next plan up).
+$usage_move_target = null !== $usage_move_next ? $usage_move_next : ( ( null !== $usage_offer && null !== $usage_offer['next'] ) ? $usage_offer['next'] : null );
+
+// The voice minutes card: what the ring says under "voice minutes", one line.
+$usage_ring_sub = '';
+if ( $usage_payment_due ) {
+	$usage_ring_sub = __( 'Kept while the payment is sorted out', 'sitestaffr' );
+} elseif ( $usage_is_canceled ) {
+	$usage_ring_sub = __( 'Add-on minutes never expire', 'sitestaffr' );
+} elseif ( $usage_trial_ended ) {
+	$usage_ring_sub = __( 'The trial has ended', 'sitestaffr' );
+} elseif ( 'out' === $usage_minutes_state ) {
+	$usage_ring_sub = __( 'Voice is off', 'sitestaffr' );
+} elseif ( 'short' === $usage_minutes_state && '' !== $usage_runs_out_label ) {
+	// A no-break space keeps "Oct 29" together when the line wraps in the card.
+	/* translators: %s: the day the voice minutes run out at this pace, like "Oct 29". */
+	$usage_ring_sub = sprintf( __( 'Runs out around %s', 'sitestaffr' ), str_replace( ' ', "\xC2\xA0", $usage_runs_out_day ) );
+} elseif ( $usage_reset_ts ) {
+	$usage_ring_sub = $usage_is_trial
+		/* translators: %s: day the trial ends, like "Oct 31". */
+		? sprintf( __( 'Trial ends %s', 'sitestaffr' ), wp_date( 'M j', $usage_reset_ts, $usage_display_tz ) )
+		/* translators: %s: day the minutes reset, like "Nov 1". */
+		: sprintf( __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Usage_Cycle::reset_date( $usage_reset_ts, 'M j', $usage_display_tz ) );
+}
+$usage_ring_arc = $voice_cycle_minutes > 0 ? round( SiteStaffr_Dashboard_Report::RING_LENGTH * (int) $total / $voice_cycle_minutes, 1 ) : 0;
+// The ring's tooltip (#592 round 5, mockup 3): used and left, the reset, and where the pace ends up by then.
+/* translators: 1: voice minutes used, 2: voice minutes left. */
+$usage_ring_tip = array( sprintf( __( '%1$s used, %2$s left', 'sitestaffr' ), $usage_n( $usage_allowance_used ), $usage_n( $total ) ) );
+if ( $usage_reset_ts && ! $is_historical_cycle ) {
+	$usage_ring_tip[] = $usage_is_trial
+		/* translators: %s: day the trial ends, like "Oct 31". */
+		? sprintf( __( 'Trial ends %s', 'sitestaffr' ), wp_date( 'M j', $usage_reset_ts, $usage_display_tz ) )
+		/* translators: %s: day the minutes reset, like "Nov 1". */
+		: sprintf( __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Usage_Cycle::reset_date( $usage_reset_ts, 'M j', $usage_display_tz ) );
+	if ( $usage_pace['has_pace'] ) {
+		/* translators: %s: voice minutes used by the reset at this pace. */
+		$usage_ring_tip[] = sprintf( __( 'About %s by then at this pace', 'sitestaffr' ), $usage_n( SiteStaffr_Usage_Keep_Voice::about( (int) $usage_allowance_used + $usage_pace['need'] ) ) );
+	}
+}
+
+// No voice cap (mockup 3): the ring is this cycle's voice minutes against the cycle before's, never a cap.
+$usage_prev_minutes = is_array( $usage_prev_stats ) ? (int) $usage_prev_stats['minutes_used'] : 0;
+$usage_vs_prev_arc  = $usage_prev_minutes > 0 ? round( SiteStaffr_Dashboard_Report::RING_LENGTH * min( 1, (int) $total_used / $usage_prev_minutes ), 1 ) : 0;
 
 $billing_success_messages = array(
 	'checkout_success'   => __( 'Checkout completed. Billing state will sync automatically in a few moments.', 'sitestaffr' ),
@@ -533,45 +709,24 @@ $billing_success_messages = array(
 );
 
 $billing_error_messages = array(
-	'missing_account'        => __( 'Billing account ID is missing. Re-run site registration before using billing actions.', 'sitestaffr' ),
-	'invalid_request'        => __( 'Invalid billing request.', 'sitestaffr' ),
-	'invalid_plan'           => __( 'Invalid plan selected.', 'sitestaffr' ),
-	'invalid_addon'          => __( 'Invalid add-on selected.', 'sitestaffr' ),
-	'request_failed'         => __( 'Could not reach billing service. Please try again.', 'sitestaffr' ),
-	'invalid_response'       => __( 'Billing service returned an unexpected response. Please try again.', 'sitestaffr' ),
-	'missing_middleware_url' => __( 'Billing configuration is incomplete (missing middleware URL).', 'sitestaffr' ),
-	'missing_api_secret'     => __( 'Billing configuration is incomplete (missing API secret).', 'sitestaffr' ),
-	'invalid_redirect_host'  => __( 'Billing service returned an untrusted redirect URL.', 'sitestaffr' ),
+	'missing_account'          => __( 'Billing account ID is missing. Re-run site registration before using billing actions.', 'sitestaffr' ),
+	'invalid_request'          => __( 'Invalid billing request.', 'sitestaffr' ),
+	'invalid_plan'             => __( 'Invalid plan selected.', 'sitestaffr' ),
+	'invalid_addon'            => __( 'Invalid add-on selected.', 'sitestaffr' ),
+	'request_failed'           => __( 'Could not reach billing service. Please try again.', 'sitestaffr' ),
+	'has_plan'                 => __( 'This site already has a plan, so nothing was charged.', 'sitestaffr' ) . ' ' . __( 'Questions about your plan? Write to support@sitestaffr.com.', 'sitestaffr' ),
+	'invalid_response'         => __( 'Billing service returned an unexpected response. Please try again.', 'sitestaffr' ),
+	'missing_middleware_url'   => __( 'Billing configuration is incomplete (missing middleware URL).', 'sitestaffr' ),
+	'missing_api_secret'       => __( 'Billing configuration is incomplete (missing API secret).', 'sitestaffr' ),
+	'invalid_redirect_host'    => __( 'Billing service returned an untrusted redirect URL.', 'sitestaffr' ),
+	// The renewal billed the lower plan before Keep my plan arrived. The move-up offer works once
+	// the renewal lands, which normally takes seconds.
+	'downgrade_already_billed' => __( 'Your plan already renewed on the lower plan, so it can no longer be kept. Give this page a minute to catch up, then reload it and move back up a plan from here.', 'sitestaffr' ),
 );
 
 // Shareable analytics report (print-ready standalone page, leads-page model).
 $usage_report_url = class_exists( 'SiteStaffr_Usage_Report' ) ? SiteStaffr_Usage_Report::get_page_url() : '';
 
-// Line icons, as in the approved mockup.
-$usage_svg_kses = array(
-	'svg'    => array( 'class' => true, 'viewbox' => true, 'aria-hidden' => true, 'focusable' => true ),
-	'rect'   => array( 'x' => true, 'y' => true, 'width' => true, 'height' => true, 'rx' => true ),
-	'path'   => array( 'd' => true ),
-	'circle' => array( 'cx' => true, 'cy' => true, 'r' => true ),
-);
-$usage_icons = array(
-	'prev'  => '<path d="m15 18-6-6 6-6"/>',
-	'next'  => '<path d="m9 18 6-6-6-6"/>',
-	'card'  => '<rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22"/>',
-	'clock' => '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
-	'check' => '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/>',
-	'chat'  => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-	'print' => '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
-	'link'  => '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-	'mic'   => '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/>',
-	'alert' => '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>',
-);
-$usage_icon = static function ( $name, $class = 'sitestaffr-ub-i' ) use ( $usage_icons, $usage_svg_kses ) {
-	return wp_kses( '<svg class="' . $class . '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $usage_icons[ $name ] . '</svg>', $usage_svg_kses );
-};
-$usage_n = static function ( $n ) {
-	return number_format_i18n( (int) $n );
-};
 
 // The page's own minutes block is the one warning: no balance banner above it.
 $sitestaffr_suppress_low_balance_alert = true;
@@ -620,31 +775,7 @@ if ( $usage_metered ) {
 
 	<div class="sitestaffr-ub">
 		<div class="sitestaffr-rc-titlerow">
-			<div>
-				<h1 class="sitestaffr-rc-title"><?php esc_html_e( 'Usage & Billing', 'sitestaffr' ); ?></h1>
-				<p class="sitestaffr-rc-subline">
-					<?php
-					if ( $usage_is_free ) {
-						$usage_subline_plan = __( 'Free plan', 'sitestaffr' );
-					} elseif ( $usage_is_trial || $usage_trial_ended ) {
-						$usage_subline_plan = __( 'Free trial', 'sitestaffr' );
-					} elseif ( null === $usage_plan ) {
-						$usage_subline_plan = $usage_plan_name;
-					} else {
-						/* translators: %s: plan name, like "Business". */
-						$usage_subline_plan = sprintf( __( '%s plan', 'sitestaffr' ), $usage_plan_name );
-					}
-					echo esc_html(
-						sprintf(
-							/* translators: 1: plan, like "Business plan". 2: the cycle, like "October 1 to 31". */
-							__( '%1$s · %2$s · times in Eastern (ET)', 'sitestaffr' ),
-							$usage_subline_plan,
-							$usage_cycle_range
-						)
-					);
-					?>
-				</p>
-			</div>
+			<h1 class="sitestaffr-rc-title"><?php esc_html_e( 'Usage & Billing', 'sitestaffr' ); ?></h1>
 			<div class="sitestaffr-ub-tools">
 				<span class="sitestaffr-ub-cycle">
 					<?php if ( '' !== $older_cycle_url ) : ?>
@@ -652,7 +783,7 @@ if ( $usage_metered ) {
 					<?php else : ?>
 						<a class="is-off" aria-hidden="true"><?php echo $usage_icon( 'prev' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>
 					<?php endif; ?>
-					<span><?php echo esc_html( $usage_cycle_name ); ?></span>
+					<span><?php echo esc_html( $usage_summary['name'] ); ?></span>
 					<?php if ( '' !== $newer_cycle_url ) : ?>
 						<a class="sitestaffr-cycle-nav-btn" href="<?php echo esc_url( $newer_cycle_url ); ?>" aria-label="<?php esc_attr_e( 'Next cycle', 'sitestaffr' ); ?>"><?php echo $usage_icon( 'next' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>
 					<?php else : ?>
@@ -660,10 +791,10 @@ if ( $usage_metered ) {
 					<?php endif; ?>
 				</span>
 				<?php if ( '' !== $usage_report_url ) : ?>
-					<button type="button" class="sitestaffr-ub-ghost sitestaffr-print-page" data-print-url="<?php echo esc_attr( add_query_arg( 'cycle', max( 0, $selected_cycle_offset ), $usage_report_url ) ); ?>">
-						<?php echo $usage_icon( 'print' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-						<span class="sitestaffr-ub-lg"><?php esc_html_e( 'Print or share', 'sitestaffr' ); ?></span><span class="sitestaffr-ub-sm"><?php esc_html_e( 'Report', 'sitestaffr' ); ?></span>
-					</button>
+					<?php // The report is the thing to print or share: it opens in a new tab, and its address is the share link. An icon with a tooltip, as on the Dashboard (#592 round 6, mockup 3). ?>
+					<a class="sitestaffr-rc-btn sitestaffr-rc-btn--sm sitestaffr-rc-btn--ghost sitestaffr-rc-print sitestaffr-ub-report-link" href="<?php echo esc_url( add_query_arg( 'cycle', max( 0, $selected_cycle_offset ), $usage_report_url ) ); ?>" target="_blank" rel="noopener" aria-label="<?php esc_attr_e( 'Print or share', 'sitestaffr' ); ?>" data-tip-h="<?php esc_attr_e( 'Print or share', 'sitestaffr' ); ?>" data-tip-pos="below">
+						<?php echo $usage_icon( 'print', 'sitestaffr-rc-print-icon' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					</a>
 				<?php endif; ?>
 			</div>
 		</div>
@@ -676,6 +807,10 @@ if ( $usage_metered ) {
 					<?php
 					if ( 'unpaid' === $status_key ) {
 						esc_html_e( 'Your last payment did not go through, so your agent is paused and visitors see your contact form. Update your card to turn it back on.', 'sitestaffr' );
+					} elseif ( SiteStaffr_Billing_State::past_due_on_free_text( $billing_cache ) ) {
+						esc_html_e( 'Your last payment did not go through, so voice is off and your agent answers by text on the Free plan. Update your card to turn everything back on.', 'sitestaffr' );
+					} elseif ( ! empty( $billing_cache['past_due_text_free'] ) && SiteStaffr_Billing_State::in_grace( $billing_cache ) ) {
+						esc_html_e( 'Your last payment did not go through. Your agent keeps answering for a short grace period, then voice turns off and text chat runs on the Free plan. Update your card to keep it all on.', 'sitestaffr' );
 					} else {
 						esc_html_e( 'Your last payment did not go through. Your agent keeps answering for a short grace period, then pauses and visitors see your contact form. Update your card to keep it on.', 'sitestaffr' );
 					}
@@ -691,643 +826,370 @@ if ( $usage_metered ) {
 			</div>
 		<?php endif; ?>
 
-		<div class="sitestaffr-ub-top"<?php echo null === $usage_offer ? ' id="purchase-minutes"' : ''; ?>>
-			<section class="sitestaffr-rc-panel sitestaffr-ub-plan">
-				<h3><?php esc_html_e( 'Your plan', 'sitestaffr' ); ?> <span class="sitestaffr-ub-pill<?php echo 'ok' === $usage_status_tone ? '' : esc_attr( ' is-' . $usage_status_tone ); ?>"><?php echo esc_html( $usage_status_label ); ?></span></h3>
-				<?php if ( $usage_is_exempt ) : ?>
-					<b class="sitestaffr-ub-big"><?php echo esc_html( $usage_plan_name ); ?></b><span class="sitestaffr-ub-muted"><?php esc_html_e( 'Provided by SiteStaffr', 'sitestaffr' ); ?></span>
-					<ul class="sitestaffr-ub-facts">
-						<li><?php esc_html_e( 'Nothing to pay', 'sitestaffr' ); ?></li>
-						<li><?php esc_html_e( 'Voice and text chat on every page', 'sitestaffr' ); ?></li>
-					</ul>
-					<p class="sitestaffr-ub-note"><?php echo $usage_icon( 'chat' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><?php esc_html_e( 'Questions about this account:', 'sitestaffr' ); ?> <a class="sitestaffr-ub-link" href="<?php echo esc_url( 'mailto:support@sitestaffr.com' ); ?>"><?php esc_html_e( 'contact support', 'sitestaffr' ); ?></a></span></p>
-				<?php elseif ( $usage_is_free ) : ?>
-					<?php $usage_free_at_cap = null !== $usage_free_usage && $usage_free_usage['limit'] > 0 && $usage_free_usage['used'] >= $usage_free_usage['limit']; ?>
-					<b class="sitestaffr-ub-big"><?php echo esc_html( $usage_plan_name ); ?></b>
-					<ul class="sitestaffr-ub-facts">
-						<?php if ( null !== $usage_free_usage ) : ?>
-							<?php /* translators: %s: conversations a month on the Free plan. */ ?>
-							<li><?php echo esc_html( sprintf( __( 'Text chat, up to %s AI conversations a month', 'sitestaffr' ), $usage_n( $usage_free_usage['limit'] ) ) ); ?></li>
-							<?php /* translators: 1: conversations used this month, 2: monthly limit. */ ?>
-							<li><b><?php echo esc_html( sprintf( __( '%1$s of %2$s conversations this month', 'sitestaffr' ), $usage_n( $usage_free_usage['used'] ), $usage_n( $usage_free_usage['limit'] ) ) ); ?></b></li>
-							<?php if ( $usage_free_at_cap && $usage_free_usage['denied'] > 0 ) : ?>
-								<?php /* translators: %s: visitors shown the contact form this month. */ ?>
-								<li><?php echo esc_html( sprintf( _n( '%s visitor saw your contact form instead', '%s visitors saw your contact form instead', (int) $usage_free_usage['denied'], 'sitestaffr' ), $usage_n( $usage_free_usage['denied'] ) ) ); ?></li>
-							<?php endif; ?>
-							<?php if ( null !== $usage_free_usage['resets_ts'] ) : ?>
-								<?php /* translators: %s: day the Free month resets, like "November 1". */ ?>
-								<li><?php echo esc_html( sprintf( __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] ) ) ); ?></li>
-							<?php endif; ?>
-						<?php endif; ?>
-						<?php if ( ! $usage_free_at_cap ) : ?>
-							<li><?php esc_html_e( 'Voice, the Blog Agent and AI Visibility come with a paid plan', 'sitestaffr' ); ?></li>
-						<?php endif; ?>
-					</ul>
-					<p class="sitestaffr-ub-note"><?php echo $usage_icon( $usage_free_at_cap ? 'clock' : 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><button type="button" class="sitestaffr-rc-linkbtn" data-open-plan-chooser><?php echo esc_html( $usage_free_at_cap ? __( 'Restore full access', 'sitestaffr' ) : __( 'Compare paid plans', 'sitestaffr' ) ); ?></button></span></p>
-				<?php elseif ( $usage_is_trial ) : ?>
-					<b class="sitestaffr-ub-big"><?php echo esc_html( $usage_plan_name ); ?></b>
-					<?php if ( '' !== $usage_reset_label ) : ?>
-						<?php /* translators: %s: day the trial ends, like "October 31". */ ?>
-						<span class="sitestaffr-ub-muted"><?php echo esc_html( sprintf( __( 'Ends %s', 'sitestaffr' ), $usage_reset_label ) ); ?></span>
-					<?php endif; ?>
-					<ul class="sitestaffr-ub-facts">
-						<?php /* translators: %s: voice minutes in the trial. */ ?>
-						<li><?php echo esc_html( sprintf( __( '%s voice minutes in the trial', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) ); ?></li>
-						<?php if ( $usage_pace['has_pace'] ) : ?>
-							<?php /* translators: %s: voice minutes a month at the current pace. */ ?>
-							<li><?php echo esc_html( sprintf( __( 'At your pace a month would use about %s voice minutes', 'sitestaffr' ), $usage_n( SiteStaffr_Usage_Keep_Voice::about( $usage_pace['month'] ) ) ) ); ?></li>
-							<?php if ( null !== $usage_trial_fit ) : ?>
-								<li><b>
-								<?php
-								echo esc_html(
-									sprintf(
-										/* translators: 1: plan, 2: its monthly price, 3: its voice minutes. */
-										__( '%1$s ($%2$s, %3$s voice minutes) covers it', 'sitestaffr' ),
-										$usage_trial_fit['label'],
-										$usage_trial_fit['price'],
-										$usage_n( $usage_trial_fit['minutes'] )
-									)
-								);
-								?>
-								</b></li>
-							<?php endif; ?>
-						<?php endif; ?>
-					</ul>
-					<?php /* translators: %s: day the trial ends, like "October 31". */ ?>
-					<p class="sitestaffr-ub-note"><?php echo $usage_icon( 'clock' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><button type="button" class="sitestaffr-rc-linkbtn" data-open-plan-chooser><?php echo esc_html( '' !== $usage_reset_label ? sprintf( __( 'Choose a plan before %s to keep voice on', 'sitestaffr' ), $usage_reset_label ) : __( 'Choose a plan to keep voice on', 'sitestaffr' ) ); ?></button></span></p>
-				<?php elseif ( $usage_trial_ended ) : ?>
-					<b class="sitestaffr-ub-big"><?php echo esc_html( $usage_plan_name ); ?></b>
-					<ul class="sitestaffr-ub-facts">
-						<li><?php esc_html_e( 'The trial has ended, so voice is off', 'sitestaffr' ); ?></li>
-					</ul>
-					<p class="sitestaffr-ub-note"><?php echo $usage_icon( 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><button type="button" class="sitestaffr-rc-linkbtn" data-open-plan-chooser><?php esc_html_e( 'Choose a plan', 'sitestaffr' ); ?></button></span></p>
-				<?php elseif ( $usage_is_canceled ) : ?>
-					<b class="sitestaffr-ub-big"><?php echo esc_html( $usage_plan_name ); ?></b><span class="sitestaffr-ub-muted"><?php esc_html_e( 'Canceled', 'sitestaffr' ); ?></span>
-					<ul class="sitestaffr-ub-facts">
-						<li><?php esc_html_e( 'Nothing more will be charged', 'sitestaffr' ); ?></li>
-						<?php if ( (int) $purchased > 0 ) : ?>
-							<li><?php esc_html_e( 'Your agent keeps answering until the add-on minutes run out', 'sitestaffr' ); ?></li>
-						<?php endif; ?>
-						<li><?php esc_html_e( 'Then the Free plan: text chat, 50 conversations a month', 'sitestaffr' ); ?></li>
-					</ul>
-					<p class="sitestaffr-ub-note"><?php echo $usage_icon( 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><button type="button" class="sitestaffr-rc-linkbtn" data-open-plan-chooser><?php esc_html_e( 'Restart a plan', 'sitestaffr' ); ?></button></span></p>
-				<?php else : ?>
-					<b class="sitestaffr-ub-big"><?php echo esc_html( $usage_plan_name ); ?></b>
-					<?php if ( $usage_price['cents'] > 0 ) : ?>
-						<?php /* translators: %s: the price in dollars. */ ?>
-						<span class="sitestaffr-ub-muted"><?php echo esc_html( sprintf( $usage_price_yearly ? __( '$%s a year', 'sitestaffr' ) : __( '$%s a month', 'sitestaffr' ), $usage_price['amount'] ) ); ?></span>
-					<?php endif; ?>
-					<ul class="sitestaffr-ub-facts">
-						<?php if ( $usage_payment_due ) : ?>
-							<?php if ( $usage_price['cents'] > 0 && ! empty( $billing_cache['subscription_current_period_start'] ) ) : ?>
-								<li>
-								<?php
-								echo wp_kses(
-									sprintf(
-										/* translators: 1: the price in dollars, 2: the day it was due, like "October 1". */
-										__( '$%1$s was due %2$s', 'sitestaffr' ),
-										esc_html( $usage_price['amount'] ),
-										'<b>' . esc_html( wp_date( 'F j', strtotime( $billing_cache['subscription_current_period_start'] ), $usage_display_tz ) ) . '</b>'
-									),
-									array( 'b' => array() )
-								);
-								?>
-								</li>
-							<?php endif; ?>
-						<?php elseif ( $scheduled_downgrade_plan && isset( $usage_plans[ $scheduled_downgrade_plan ] ) ) : ?>
-							<?php $usage_down = $usage_plans[ $scheduled_downgrade_plan ]; ?>
-							<li><b>
+		<div class="sitestaffr-rc-scores sitestaffr-ub-kpis<?php echo $usage_summary['has_voice'] ? '' : ' is-three'; ?>">
+			<?php if ( $usage_is_free ) : ?>
+				<div class="sitestaffr-rc-score">
+					<?php if ( null !== $usage_free_usage ) : ?>
+						<?php /* translators: 1: conversations used this month, 2: monthly limit. */ ?>
+						<b><?php echo esc_html( sprintf( __( '%1$s of %2$s', 'sitestaffr' ), $usage_n( $usage_free_usage['used'] ), $usage_n( $usage_free_usage['limit'] ) ) ); ?></b>
+						<div class="sitestaffr-rc-lbl"><?php esc_html_e( 'AI conversations this month', 'sitestaffr' ); ?></div>
+						<?php if ( null !== $usage_free_usage['resets_ts'] ) : ?>
+							<div class="sitestaffr-rc-sub">
 							<?php
 							echo esc_html(
-								sprintf(
-									/* translators: 1: plan, 2: its price, 3: its voice minutes, 4: the day it starts, like "November 1". */
-									__( 'Changes to %1$s ($%2$s, %3$s voice minutes) on %4$s', 'sitestaffr' ),
-									$usage_down['label'],
-									$usage_down['price'],
-									$usage_n( $usage_down['minutes'] ),
-									$usage_reset_label
-								)
+								$usage_free_at_cap
+									/* translators: %s: day the Free month resets, like "November 1". */
+									? sprintf( __( 'Visitors see your contact form until %s', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] ) )
+									/* translators: %s: day the Free month resets, like "November 1". */
+									: sprintf( __( 'Resets %s', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] ) )
 							);
 							?>
-							</b></li>
-							<?php if ( $usage_pace['has_pace'] && (int) $usage_pace['month'] > (int) $usage_down['minutes'] ) : ?>
-								<?php /* translators: 1: plan, 2: its voice minutes, 3: minutes a month at this pace. */ ?>
-								<li><?php echo esc_html( sprintf( __( '%1$s has %2$s voice minutes a month; at this pace you use about %3$s', 'sitestaffr' ), $usage_down['label'], $usage_n( $usage_down['minutes'] ), $usage_n( SiteStaffr_Usage_Keep_Voice::about( $usage_pace['month'] ) ) ) ); ?></li>
-							<?php endif; ?>
-							<?php /* translators: %s: voice minutes a month on the current plan. */ ?>
-							<li><?php echo esc_html( sprintf( __( '%s voice minutes until then', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) ); ?></li>
-						<?php elseif ( '' !== $usage_reset_label ) : ?>
-							<li>
-							<?php
-							echo wp_kses(
-								$usage_price['cents'] > 0
-									? sprintf(
-										$usage_price_yearly
-											/* translators: 1: renewal date, like "November 1". 2: the yearly price. */
-											? __( 'Renews %1$s at %2$s a year', 'sitestaffr' )
-											/* translators: 1: renewal date, like "November 1". 2: the monthly price. */
-											: __( 'Renews %1$s at %2$s', 'sitestaffr' ),
-										'<b>' . esc_html( $usage_reset_label ) . '</b>',
-										'<b>$' . esc_html( $usage_price['amount'] ) . '</b>'
-									)
-									/* translators: %s: renewal date, like "November 1". */
-									: sprintf( __( 'Renews %s', 'sitestaffr' ), '<b>' . esc_html( $usage_reset_label ) . '</b>' ),
-								array( 'b' => array() )
-							);
-							?>
-							</li>
-						<?php endif; ?>
-						<?php if ( ! $scheduled_downgrade_plan || $usage_payment_due ) : ?>
-							<?php /* translators: %s: voice minutes a month. */ ?>
-							<li><?php echo esc_html( sprintf( __( '%s voice minutes each month', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) ); ?></li>
-							<li><?php esc_html_e( 'Text chat included, no per-conversation fees', 'sitestaffr' ); ?></li>
-						<?php endif; ?>
-					</ul>
-					<?php if ( $scheduled_downgrade_plan && isset( $usage_plans[ $scheduled_downgrade_plan ] ) && ! $usage_payment_due ) : ?>
-						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sitestaffr-ub-note sitestaffr-ub-cancel-downgrade">
-							<input type="hidden" name="action" value="sitestaffr_cancel_downgrade">
-							<?php wp_nonce_field( 'sitestaffr_cancel_downgrade' ); ?>
-							<?php echo $usage_icon( 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-							<?php /* translators: %s: the current plan, like "Business". */ ?>
-							<span><button type="submit" class="sitestaffr-rc-linkbtn"><?php echo esc_html( sprintf( __( 'Keep %s', 'sitestaffr' ), $usage_plan_name ) ); ?></button></span>
-						</form>
-					<?php elseif ( $show_manage_subscription ) : ?>
-						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" target="_blank" class="sitestaffr-ub-note sitestaffr-billing-note-manage-form">
-							<input type="hidden" name="action" value="sitestaffr_billing_portal">
-							<?php wp_nonce_field( 'sitestaffr_billing_portal' ); ?>
-							<?php echo $usage_icon( 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-							<span><button type="submit" class="sitestaffr-rc-linkbtn sitestaffr-button-manage-subscription"><?php echo esc_html( $usage_payment_due ? __( 'Update payment in your billing portal', 'sitestaffr' ) : __( 'Manage billing and receipts', 'sitestaffr' ) ); ?></button></span>
-						</form>
-					<?php endif; ?>
-				<?php endif; ?>
-			</section>
-
-			<?php if ( $usage_is_free ) : ?>
-				<section class="sitestaffr-rc-panel sitestaffr-ub-mins">
-					<h3><?php esc_html_e( 'This month', 'sitestaffr' ); ?></h3>
-					<p class="sitestaffr-ub-cap"><?php esc_html_e( 'The Free plan counts conversations, not minutes.', 'sitestaffr' ); ?></p>
-					<?php if ( null !== $usage_free_usage ) : ?>
-					<div class="sitestaffr-rc-mins<?php echo $usage_free_at_cap ? ' is-out' : ''; ?>">
-						<p class="sitestaffr-ub-plainmin">
-							<?php /* translators: 1: conversations used this month, 2: monthly limit. */ ?>
-							<b><?php echo esc_html( sprintf( __( '%1$s of %2$s', 'sitestaffr' ), $usage_n( $usage_free_usage['used'] ), $usage_n( $usage_free_usage['limit'] ) ) ); ?></b>
-							<?php esc_html_e( 'AI conversations this month', 'sitestaffr' ); ?>
-							<small>
-							<?php
-							if ( $usage_free_at_cap && null !== $usage_free_usage['resets_ts'] ) {
-								/* translators: %s: day the Free month resets, like "November 1". */
-								echo esc_html( sprintf( __( 'New visitors see your contact form until %s, and their details still reach you.', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] ) ) );
-							} elseif ( null !== $usage_free_usage['resets_ts'] ) {
-								/* translators: %s: day the Free month resets, like "November 1". */
-								echo esc_html( sprintf( __( 'Free plan, text chat. Resets %s.', 'sitestaffr' ), SiteStaffr_Free_Plan::format_date( $usage_free_usage['resets_ts'] ) ) );
-							} else {
-								esc_html_e( 'Free plan, text chat.', 'sitestaffr' );
-							}
-							?>
-							</small>
-						</p>
-					</div>
-					<?php endif; ?>
-				</section>
-			<?php elseif ( $usage_is_exempt ) : ?>
-				<section class="sitestaffr-rc-panel sitestaffr-ub-mins">
-					<h3><?php esc_html_e( 'Voice minutes', 'sitestaffr' ); ?></h3>
-					<p class="sitestaffr-ub-plainmin">
-						<b><?php esc_html_e( 'Not counted', 'sitestaffr' ); ?></b>
-						<?php esc_html_e( 'Voice minutes are not counted on this site', 'sitestaffr' ); ?>
-						<?php /* translators: %s: voice minutes of conversations this cycle. */ ?>
-						<small><?php echo esc_html( sprintf( __( '%s minutes of voice conversations this cycle, for your own records.', 'sitestaffr' ), $usage_n( $total_used ) ) ); ?></small>
-					</p>
-				</section>
-			<?php elseif ( $is_historical_cycle ) : ?>
-				<section class="sitestaffr-rc-panel sitestaffr-ub-mins">
-					<h3><?php esc_html_e( 'Voice minutes', 'sitestaffr' ); ?></h3>
-					<p class="sitestaffr-ub-cap"><?php esc_html_e( 'Only voice uses minutes. Text chat is never counted.', 'sitestaffr' ); ?></p>
-					<p class="sitestaffr-ub-plainmin">
-						<b><?php echo esc_html( $usage_n( $total_used ) ); ?></b>
-						<?php
-						echo esc_html(
-							null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0
-								/* translators: %s: voice minutes the cycle held. */
-								? sprintf( __( 'voice minutes used of %s', 'sitestaffr' ), $usage_n( $cycle_capacity_minutes ) )
-								: __( 'voice minutes used', 'sitestaffr' )
-						);
-						?>
-						<?php /* translators: %s: the last day of the cycle, like "September 30". */ ?>
-						<small><?php echo esc_html( sprintf( __( 'That cycle ended %s.', 'sitestaffr' ), wp_date( 'F j', $usage_cycle_last_ts, $usage_display_tz ) ) ); ?></small>
-					</p>
-				</section>
-			<?php else : ?>
-				<section class="sitestaffr-rc-panel sitestaffr-ub-mins">
-					<h3><?php esc_html_e( 'Voice minutes', 'sitestaffr' ); ?></h3>
-					<p class="sitestaffr-ub-cap"><?php esc_html_e( 'Only voice uses minutes. Text chat is never counted.', 'sitestaffr' ); ?></p>
-					<?php $usage_arc = $voice_cycle_minutes > 0 ? round( SiteStaffr_Dashboard_Report::RING_LENGTH * (int) $total / $voice_cycle_minutes, 1 ) : 0; ?>
-					<div class="sitestaffr-rc-mins<?php echo 'ok' === $usage_minutes_state ? '' : esc_attr( ' is-' . $usage_minutes_state ); ?>">
-						<div class="sitestaffr-rc-meter">
-							<?php /* translators: 1: voice minutes left, 2: voice minutes this cycle. */ ?>
-							<div class="sitestaffr-rc-ring" role="img" aria-label="<?php echo esc_attr( sprintf( __( '%1$d of %2$d voice minutes left', 'sitestaffr' ), (int) $total, (int) $voice_cycle_minutes ) ); ?>">
-								<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-									<circle class="sitestaffr-rc-ring-track" cx="60" cy="60" r="52"/>
-									<?php if ( $usage_arc > 0 ) : ?>
-									<circle class="sitestaffr-rc-ring-arc" cx="60" cy="60" r="52" stroke-dasharray="<?php echo esc_attr( $usage_arc . ' ' . SiteStaffr_Dashboard_Report::RING_LENGTH ); ?>" transform="rotate(-90 60 60)"/>
-									<?php endif; ?>
-								</svg>
-								<?php $usage_left_text = $usage_n( $total ); ?>
-								<div class="sitestaffr-rc-ring-n<?php echo strlen( $usage_left_text ) > 3 ? ' is-long' : ''; ?>">
-									<b><?php echo esc_html( $usage_left_text ); ?></b>
-									<?php /* translators: %s: voice minutes this cycle, like "340". */ ?>
-									<span><?php echo esc_html( sprintf( __( 'of %s left', 'sitestaffr' ), $usage_n( $voice_cycle_minutes ) ) ); ?></span>
-								</div>
 							</div>
-							<ul class="sitestaffr-rc-split">
-								<?php if ( 0 === (int) $included && 0 === (int) $purchased ) : ?>
-									<li><?php esc_html_e( 'None left from your plan', 'sitestaffr' ); ?></li>
-								<?php else : ?>
-									<?php /* translators: %s: voice minutes left from the plan. */ ?>
-									<li><?php echo esc_html( sprintf( __( '%s from your plan', 'sitestaffr' ), $usage_n( $included ) ) ); ?></li>
-								<?php endif; ?>
-								<?php if ( (int) $purchased > 0 ) : ?>
-									<?php /* translators: %s: add-on voice minutes left. */ ?>
-									<li><?php echo esc_html( sprintf( __( '%s add-on, never expire', 'sitestaffr' ), $usage_n( $purchased ) ) ); ?></li>
-								<?php endif; ?>
-								<?php if ( '' !== $usage_reset_label ) : ?>
-									<li class="sitestaffr-rc-reset">
-									<?php
-									echo esc_html(
-										$usage_is_trial
-											/* translators: %s: day the trial ends, like "October 31". */
-											? sprintf( __( 'Trial ends %s', 'sitestaffr' ), $usage_reset_label )
-											/* translators: %s: day the plan's minutes reset, like "November 1". */
-											: sprintf( __( 'Resets %s', 'sitestaffr' ), $usage_reset_label )
-									);
-									?>
-									</li>
-								<?php endif; ?>
-							</ul>
+						<?php endif; ?>
+					<?php else : ?>
+						<b><?php esc_html_e( 'Free', 'sitestaffr' ); ?></b>
+						<div class="sitestaffr-rc-lbl"><?php esc_html_e( 'text chat', 'sitestaffr' ); ?></div>
+					<?php endif; ?>
+				</div>
+			<?php elseif ( $usage_metered ) : ?>
+				<div class="sitestaffr-rc-score sitestaffr-ub-ringcard sitestaffr-rc-mins<?php echo 'ok' === $usage_minutes_state ? '' : esc_attr( ' is-' . $usage_minutes_state ); ?>" data-usage-metric="minutes-used" data-value="<?php echo esc_attr( (int) $total_used ); ?>">
+					<?php /* translators: 1: voice minutes left, 2: voice minutes this cycle. */ ?>
+					<div class="sitestaffr-rc-ring has-tip" role="img" tabindex="0" aria-label="<?php echo esc_attr( sprintf( __( '%1$d of %2$d voice minutes left', 'sitestaffr' ), (int) $total, (int) $voice_cycle_minutes ) ); ?>" data-tip-h="<?php echo esc_attr( $usage_ring_tip[0] ); ?>" data-tip="<?php echo esc_attr( implode( '|', array_slice( $usage_ring_tip, 1 ) ) ); ?>" data-tip-pos="right">
+						<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+							<circle class="sitestaffr-rc-ring-track" cx="60" cy="60" r="52"/>
+							<?php if ( $usage_ring_arc > 0 ) : ?>
+							<circle class="sitestaffr-rc-ring-arc" cx="60" cy="60" r="52" stroke-dasharray="<?php echo esc_attr( $usage_ring_arc . ' ' . SiteStaffr_Dashboard_Report::RING_LENGTH ); ?>" transform="rotate(-90 60 60)"/>
+							<?php endif; ?>
+						</svg>
+						<?php $usage_left_text = $usage_n( $total ); ?>
+						<div class="sitestaffr-rc-ring-n<?php echo strlen( $usage_left_text ) > 3 ? ' is-long' : ''; ?>">
+							<b><?php echo esc_html( $usage_left_text ); ?></b>
+							<?php /* translators: %s: voice minutes this cycle, like "300". */ ?>
+							<span><?php echo esc_html( sprintf( __( 'of %s left', 'sitestaffr' ), $usage_n( $voice_cycle_minutes ) ) ); ?></span>
 						</div>
-						<?php if ( $usage_payment_due ) : ?>
-							<p class="sitestaffr-rc-pace"><?php echo $usage_icon( 'clock', 'sitestaffr-rc-i' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><?php esc_html_e( 'Your minutes are kept while the payment is sorted out', 'sitestaffr' ); ?></span></p>
-						<?php elseif ( $usage_is_canceled ) : ?>
-							<p class="sitestaffr-rc-pace"><?php echo $usage_icon( 'check', 'sitestaffr-rc-i' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><?php esc_html_e( 'Add-on minutes never expire', 'sitestaffr' ); ?></span></p>
-						<?php elseif ( 'out' === $usage_minutes_state ) : ?>
-							<p class="sitestaffr-rc-pace">
-								<?php echo $usage_icon( 'mic', 'sitestaffr-rc-i' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<span>
-									<?php
-									echo esc_html(
-										'' !== $usage_reset_label && ! $usage_is_trial
-											/* translators: %s: day the plan's minutes reset, like "November 1". */
-											? sprintf( __( 'Voice is off until you add minutes or they reset %s. Text chat is still answering.', 'sitestaffr' ), $usage_reset_label )
-											: __( 'Voice is off until you add minutes. Text chat is still answering.', 'sitestaffr' )
-									);
-									?>
-									<?php if ( ! $usage_is_trial && ! $usage_trial_ended ) : ?>
-									<button type="button" class="sitestaffr-rc-linkbtn" data-open-buy-modal<?php echo null !== $usage_offer ? ' data-buy-packs="' . esc_attr( $usage_offer['packs'] ) . '"' : ''; ?>><?php esc_html_e( 'Add voice minutes', 'sitestaffr' ); ?></button>
-									<?php endif; ?>
-								</span>
-							</p>
-						<?php elseif ( 'short' === $usage_minutes_state ) : ?>
-							<p class="sitestaffr-rc-pace">
-								<?php echo $usage_icon( 'clock', 'sitestaffr-rc-i' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<?php /* translators: %s: the day the voice minutes run out at this pace, like "October 29". */ ?>
-								<span><b><?php echo esc_html( sprintf( __( 'Runs out around %s', 'sitestaffr' ), $usage_runs_out_label ) ); ?></b>
-								<?php if ( ! $usage_is_trial ) : ?>
-								<button type="button" class="sitestaffr-rc-linkbtn sitestaffr-burn-cta" data-open-buy-modal<?php echo null !== $usage_offer ? ' data-buy-packs="' . esc_attr( $usage_offer['packs'] ) . '"' : ''; ?>><?php esc_html_e( 'Buy more minutes', 'sitestaffr' ); ?></button>
-								<?php endif; ?>
-								</span>
-							</p>
-						<?php elseif ( '' !== $usage_reset_label ) : ?>
-							<p class="sitestaffr-rc-pace"><?php echo $usage_icon( 'check', 'sitestaffr-rc-i' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><?php echo esc_html( $usage_is_trial ? __( 'On pace to last until the trial ends', 'sitestaffr' ) : __( 'On pace to last until they reset', 'sitestaffr' ) ); ?></span></p>
+					</div>
+					<div>
+						<div class="sitestaffr-rc-lbl"><?php esc_html_e( 'voice minutes', 'sitestaffr' ); ?></div>
+						<?php if ( '' !== $usage_ring_sub ) : ?>
+							<div class="sitestaffr-rc-sub"><?php echo esc_html( $usage_ring_sub ); ?></div>
 						<?php endif; ?>
 					</div>
-				</section>
-			<?php endif; ?>
-
-			<section class="sitestaffr-rc-panel sitestaffr-ub-got">
-				<h3><?php esc_html_e( 'What it brought in', 'sitestaffr' ); ?></h3>
-				<p class="sitestaffr-ub-cap"><?php echo esc_html( $is_historical_cycle ? __( 'That cycle', 'sitestaffr' ) : __( 'This cycle so far', 'sitestaffr' ) ); ?></p>
-				<div class="sitestaffr-ub-pair">
-					<div><b data-usage-metric="leads"><?php echo esc_html( $usage_n( $cycle_leads_count ) ); ?></b><span><?php echo esc_html( _n( 'person left their details', 'people left their details', (int) $cycle_leads_count, 'sitestaffr' ) ); ?></span></div>
-					<?php /* translators: 1: voice conversations, 2: text conversations. */ ?>
-					<div><b data-usage-metric="conversations"><?php echo esc_html( $usage_n( $total_conversations_count ) ); ?></b><span><?php echo esc_html( sprintf( __( 'conversations: %1$s by voice, %2$s by text', 'sitestaffr' ), $usage_n( $voice_calls ), $usage_n( $text_calls ) ) ); ?></span></div>
 				</div>
-				<div class="sitestaffr-ub-cost">
-					<?php if ( '' !== $usage_cost_per_lead ) : ?>
-						<?php /* translators: %s: the cost per lead, like "$1.41". */ ?>
-						<b><?php echo esc_html( sprintf( __( 'About %s', 'sitestaffr' ), $usage_cost_per_lead ) ); ?></b>
-						<?php if ( $usage_price_yearly ) : ?>
-							<?php /* translators: 1: the plan's yearly price, like "690". 2: a twelfth of it, like "57.50". */ ?>
-							<?php echo esc_html( sprintf( __( 'per lead, counting your $%1$s yearly plan as $%2$s a month', 'sitestaffr' ), $usage_price['amount'], number_format( $usage_price['per_month'], 2 ) ) ); ?><br>
-						<?php else : ?>
-							<?php /* translators: %s: the plan's monthly price, like "69". */ ?>
-							<?php echo esc_html( sprintf( __( 'per lead on your $%s plan', 'sitestaffr' ), $usage_price['amount'] ) ); ?><br>
-						<?php endif; ?>
+			<?php elseif ( $usage_is_exempt && $usage_vs_prev_arc > 0 ) : ?>
+				<?php // No voice cap (mockup 3): the ring is this cycle against the cycle before, never against a cap. ?>
+				<div class="sitestaffr-rc-score sitestaffr-ub-ringcard" data-usage-metric="minutes-used" data-value="<?php echo esc_attr( (int) $total_used ); ?>">
+					<?php /* translators: 1: voice minutes this cycle, 2: "268 in September". */ ?>
+					<div class="sitestaffr-rc-ring" role="img" aria-label="<?php echo esc_attr( sprintf( __( '%1$s voice minutes, %2$s', 'sitestaffr' ), $usage_n( $total_used ), $usage_summary['compare']['minutes'] ) ); ?>">
+						<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+							<circle class="sitestaffr-rc-ring-track" cx="60" cy="60" r="52"/>
+							<circle class="sitestaffr-rc-ring-arc" cx="60" cy="60" r="52" stroke-dasharray="<?php echo esc_attr( $usage_vs_prev_arc . ' ' . SiteStaffr_Dashboard_Report::RING_LENGTH ); ?>" transform="rotate(-90 60 60)"/>
+						</svg>
+						<?php $usage_used_text = $usage_n( $total_used ); ?>
+						<div class="sitestaffr-rc-ring-n<?php echo strlen( $usage_used_text ) > 3 ? ' is-long' : ''; ?>">
+							<b><?php echo esc_html( $usage_used_text ); ?></b>
+							<span><?php esc_html_e( 'min', 'sitestaffr' ); ?></span>
+						</div>
+					</div>
+					<div>
+						<div class="sitestaffr-rc-lbl"><?php esc_html_e( 'voice minutes', 'sitestaffr' ); ?></div>
+						<div class="sitestaffr-rc-sub"><?php echo esc_html( $usage_summary['compare']['minutes'] ); ?></div>
+					</div>
+				</div>
+			<?php else : ?>
+				<?php // A past cycle, or no cycle before to compare with: the number, as the report prints it. ?>
+				<div class="sitestaffr-rc-score" data-usage-metric="minutes-used" data-value="<?php echo esc_attr( (int) $total_used ); ?>">
+					<b><?php echo esc_html( $usage_n( $total_used ) ); ?></b>
+					<div class="sitestaffr-rc-lbl"><?php esc_html_e( 'voice minutes', 'sitestaffr' ); ?></div>
+					<?php if ( '' !== $usage_summary['compare']['minutes'] ) : ?>
+						<div class="sitestaffr-rc-sub"><?php echo esc_html( $usage_summary['compare']['minutes'] ); ?></div>
+					<?php elseif ( null !== $cycle_capacity_minutes && $cycle_capacity_minutes > 0 ) : ?>
+						<?php /* translators: %s: voice minutes the cycle held. */ ?>
+						<div class="sitestaffr-rc-sub"><?php echo esc_html( sprintf( __( 'of %s', 'sitestaffr' ), $usage_n( $cycle_capacity_minutes ) ) ); ?></div>
 					<?php endif; ?>
-					<a class="sitestaffr-ub-link" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr' ) ); ?>"><?php esc_html_e( 'See how your agent did on the Dashboard', 'sitestaffr' ); ?></a>
 				</div>
-			</section>
+			<?php endif; ?>
+			<div class="sitestaffr-rc-score">
+				<b data-usage-metric="leads"><?php echo esc_html( $usage_n( $cycle_leads_count ) ); ?></b>
+				<div class="sitestaffr-rc-lbl"><?php echo esc_html( _n( 'lead', 'leads', (int) $cycle_leads_count, 'sitestaffr' ) ); ?></div>
+				<?php if ( '' !== $usage_summary['compare']['leads'] ) : ?>
+					<div class="sitestaffr-rc-sub"><?php echo wp_kses( $usage_summary['compare']['leads'], SiteStaffr_Usage_Summary::KSES ); ?></div>
+				<?php endif; ?>
+			</div>
+			<div class="sitestaffr-rc-score">
+				<b data-usage-metric="conversations"><?php echo esc_html( $usage_n( $total_conversations_count ) ); ?></b>
+				<div class="sitestaffr-rc-lbl"><?php echo esc_html( _n( 'conversation', 'conversations', (int) $total_conversations_count, 'sitestaffr' ) ); ?></div>
+				<?php if ( '' !== $usage_summary['compare']['conversations'] ) : ?>
+					<div class="sitestaffr-rc-sub"><?php echo wp_kses( $usage_summary['compare']['conversations'], SiteStaffr_Usage_Summary::KSES ); ?></div>
+				<?php endif; ?>
+			</div>
+			<?php if ( $usage_summary['has_voice'] ) : ?>
+			<div class="sitestaffr-rc-score">
+				<b class="sitestaffr-ub-len"><?php echo esc_html( $usage_summary['avg'] ); ?></b>
+				<div class="sitestaffr-rc-lbl"><?php esc_html_e( 'avg voice conversation', 'sitestaffr' ); ?></div>
+				<?php if ( '' !== $usage_summary['compare']['avg'] ) : ?>
+					<div class="sitestaffr-rc-sub"><?php echo esc_html( $usage_summary['compare']['avg'] ); ?></div>
+				<?php endif; ?>
+			</div>
+			<?php endif; ?>
 		</div>
 
-		<?php if ( null !== $usage_offer ) : ?>
-			<?php
-			$offer_short_about = SiteStaffr_Usage_Keep_Voice::about( $usage_offer['shortfall'] );
-			$offer_month_about = SiteStaffr_Usage_Keep_Voice::about( $usage_offer['month'] );
-			$offer_spare_about = SiteStaffr_Usage_Keep_Voice::about( $usage_offer['spare'] );
-			$offer_reset_month = wp_date( 'F', $usage_reset_ts, $usage_display_tz );
-			$offer_cycle_month = wp_date( 'F', $usage_now_ts, $usage_display_tz );
-			$offer_next        = $usage_offer['next'];
-			?>
-			<section class="sitestaffr-rc-panel sitestaffr-kv" id="purchase-minutes">
-				<?php if ( $usage_offer['used_up'] ) : ?>
-					<h3><?php echo $usage_icon( 'mic' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Turn voice back on', 'sitestaffr' ); ?></h3>
-					<p class="sitestaffr-ub-cap">
-						<?php /* translators: %s: day the plan's minutes reset, like "November 1". */ ?>
-						<?php echo esc_html( sprintf( __( 'Your voice minutes ran out, so visitors can type but not talk until you add minutes or they reset %s.', 'sitestaffr' ), $usage_reset_label ) ); ?>
-						<?php if ( $usage_pace['has_pace'] && $usage_offer['shortfall'] > 0 ) : ?>
-							<?php /* translators: 1: this month, like "October". 2: voice minutes the rest of it needs at this pace. */ ?>
-							<?php echo esc_html( sprintf( __( 'At this pace the rest of %1$s needs about %2$s more.', 'sitestaffr' ), $offer_cycle_month, $usage_n( $offer_short_about ) ) ); ?>
-						<?php endif; ?>
-					</p>
-				<?php else : ?>
-					<?php /* translators: %s: day the plan's minutes reset, like "November 1". */ ?>
-					<h3><?php echo $usage_icon( 'clock' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Keep voice answering until %s', 'sitestaffr' ), $usage_reset_label ) ); ?></h3>
-					<p class="sitestaffr-ub-cap">
-						<?php
+		<section class="sitestaffr-rc-panel sitestaffr-ub-plan sitestaffr-ub-gap" id="purchase-minutes" aria-label="<?php esc_attr_e( 'Your plan', 'sitestaffr' ); ?>">
+			<div class="sitestaffr-ub-planbar">
+				<span class="sitestaffr-ub-plan-name"><?php echo $usage_icon( 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( $usage_plan_title ); ?></span>
+				<?php if ( ! empty( $usage_plan_facts ) ) : ?>
+					<ul class="sitestaffr-ub-plan-facts">
+						<?php foreach ( $usage_plan_facts as $usage_fact ) : ?>
+							<li><?php echo wp_kses( $usage_fact, array( 'b' => array( 'class' => true ) ) ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+				<?php if ( 'portal' === $usage_plan_action && null !== $usage_move_next ) : ?>
+					<?php // Manage billing steps back to a link so the one button is the move up (#592 round 6, 1-rev1). ?>
+					<div class="sitestaffr-ub-plan-act sitestaffr-ub-plan-acts">
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" target="_blank" class="sitestaffr-billing-note-manage-form">
+							<input type="hidden" name="action" value="sitestaffr_billing_portal">
+							<?php wp_nonce_field( 'sitestaffr_billing_portal' ); ?>
+							<button type="submit" class="sitestaffr-ub-textlink sitestaffr-button-manage-subscription"><?php esc_html_e( 'Manage billing', 'sitestaffr' ); ?></button>
+						</form>
+						<?php /* translators: %s: the plan, like "Pro". */ ?>
+						<button type="button" class="sitestaffr-ub-ghost sitestaffr-upgrade-plan-card sitestaffr-ub-move" data-plan="<?php echo esc_attr( $usage_move_next['key'] ); ?>"><?php echo esc_html( sprintf( __( 'Move to %s', 'sitestaffr' ), $usage_move_next['label'] ) ); ?></button>
+					</div>
+				<?php elseif ( 'portal' === $usage_plan_action ) : ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" target="_blank" class="sitestaffr-ub-plan-act sitestaffr-billing-note-manage-form">
+						<input type="hidden" name="action" value="sitestaffr_billing_portal">
+						<?php wp_nonce_field( 'sitestaffr_billing_portal' ); ?>
+						<button type="submit" class="sitestaffr-ub-ghost sitestaffr-button-manage-subscription"><?php echo $usage_icon( 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Manage billing', 'sitestaffr' ); ?></button>
+					</form>
+				<?php elseif ( 'keep_plan' === $usage_plan_action ) : ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sitestaffr-ub-plan-act sitestaffr-ub-cancel-downgrade">
+						<input type="hidden" name="action" value="sitestaffr_cancel_downgrade">
+						<?php wp_nonce_field( 'sitestaffr_cancel_downgrade' ); ?>
+						<?php /* translators: %s: the current plan, like "Business". */ ?>
+						<button type="submit" class="sitestaffr-ub-ghost"><?php echo esc_html( sprintf( __( 'Keep %s', 'sitestaffr' ), $usage_plan_name ) ); ?></button>
+					</form>
+				<?php elseif ( 'chooser' === $usage_plan_action ) : ?>
+					<button type="button" class="sitestaffr-ub-ghost sitestaffr-ub-plan-act" data-open-plan-chooser><?php echo esc_html( $usage_plan_chooser_label ); ?></button>
+				<?php elseif ( 'support' === $usage_plan_action ) : ?>
+					<a class="sitestaffr-ub-ghost sitestaffr-ub-plan-act" href="<?php echo esc_url( 'mailto:support@sitestaffr.com' ); ?>"><?php echo $usage_icon( 'chat' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Contact support', 'sitestaffr' ); ?></a>
+				<?php endif; ?>
+			</div>
+			<?php if ( null !== $usage_offer ) : ?>
+				<?php $offer_next = $usage_offer['next']; ?>
+				<div class="sitestaffr-kv" role="status">
+					<p class="sitestaffr-kv-msg"><?php echo $usage_icon( $usage_offer['used_up'] ? 'mic' : 'clock' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span>
+					<?php
+					if ( $usage_offer['used_up'] ) {
 						echo wp_kses(
 							sprintf(
-								/* translators: 1: the day the minutes run out, like "October 29". 2: minutes short of the reset. */
-								__( 'At this pace your voice minutes run out around %1$s, about %2$s short of the reset. Text chat keeps answering either way.', 'sitestaffr' ),
-								'<b>' . esc_html( $usage_runs_out_label ) . '</b>',
-								esc_html( $usage_n( $offer_short_about ) )
+								/* translators: 1: "Turn voice back on." in bold. 2: day the minutes reset, like "Nov 1". */
+								esc_html__( '%1$s Your voice minutes ran out, so visitors can type but not talk until you add minutes or they reset %2$s.', 'sitestaffr' ),
+								'<b>' . esc_html__( 'Turn voice back on.', 'sitestaffr' ) . '</b>',
+								esc_html( SiteStaffr_Usage_Cycle::reset_date( $usage_reset_ts, 'M j', $usage_display_tz ) )
 							),
 							array( 'b' => array() )
 						);
-						?>
-						<?php if ( null !== $offer_next ) : ?>
-							<?php esc_html_e( 'Either of these keeps voice on:', 'sitestaffr' ); ?>
-						<?php endif; ?>
-					</p>
-				<?php endif; ?>
-
-				<div class="sitestaffr-kv-pair<?php echo null === $offer_next ? ' is-one' : ''; ?>">
-					<div class="sitestaffr-kv-opt">
-						<p class="sitestaffr-kv-kick"><?php esc_html_e( 'Top up this month', 'sitestaffr' ); ?></p>
-						<h4>
-						<?php
-						echo esc_html(
-							1 === $usage_offer['packs']
-								/* translators: %s: voice minutes in one pack. */
-								? sprintf( __( '1 pack of %s voice minutes', 'sitestaffr' ), $usage_n( $usage_offer['pack_minutes'] ) )
-								/* translators: 1: number of packs, 2: voice minutes in them. */
-								: sprintf( __( '%1$s packs, %2$s voice minutes', 'sitestaffr' ), $usage_n( $usage_offer['packs'] ), $usage_n( $usage_offer['pack_minutes'] ) )
-						);
-						?>
-						</h4>
-						<?php /* translators: %s: price in dollars. */ ?>
-						<p class="sitestaffr-kv-price"><?php echo esc_html( sprintf( __( '$%s, charged once', 'sitestaffr' ), $usage_n( $usage_offer['pack_price'] ) ) ); ?></p>
-						<ul>
-							<?php if ( $usage_offer['used_up'] ) : ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Voice turns back on once the payment goes through', 'sitestaffr' ); ?></li>
-								<?php if ( $usage_offer['lasts'] ) : ?>
-									<?php /* translators: 1: reset day, like "November 1". 2: minutes to spare. */ ?>
-									<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Lasts until %1$s at this pace, with about %2$s to spare', 'sitestaffr' ), $usage_reset_label, $usage_n( $offer_spare_about ) ) ); ?></li>
-								<?php endif; ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Choose 1 to 10 packs on the next step. Add-on minutes never expire', 'sitestaffr' ); ?></li>
-							<?php else : ?>
-								<?php if ( $usage_offer['lasts'] ) : ?>
-									<?php /* translators: 1: reset day, like "November 1". 2: minutes to spare. */ ?>
-									<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Lasts until your reset on %1$s at this pace, with about %2$s to spare', 'sitestaffr' ), $usage_reset_label, $usage_n( $offer_spare_about ) ) ); ?></li>
-								<?php endif; ?>
-								<?php /* translators: %s: next month, like "November". */ ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Add-on minutes never expire, so what is left carries into %s', 'sitestaffr' ), $offer_reset_month ) ); ?></li>
-								<?php if ( $usage_price['cents'] > 0 ) : ?>
-								<?php /* translators: 1: plan, 2: its price. */ ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( $usage_price_yearly ? __( 'Your plan stays %1$s at $%2$s a year', 'sitestaffr' ) : __( 'Your plan stays %1$s at $%2$s a month', 'sitestaffr' ), $usage_plan_name, $usage_price['amount'] ) ); ?></li>
-								<?php endif; ?>
-							<?php endif; ?>
-						</ul>
-						<?php /* translators: 1: voice minutes, 2: price in dollars. */ ?>
-						<button type="button" class="sitestaffr-ub-btn" data-open-buy-modal data-buy-packs="<?php echo esc_attr( $usage_offer['packs'] ); ?>"><?php echo esc_html( sprintf( __( 'Add %1$s minutes for $%2$s', 'sitestaffr' ), $usage_n( $usage_offer['pack_minutes'] ), $usage_n( $usage_offer['pack_price'] ) ) ); ?></button>
-						<small><?php esc_html_e( 'Paid on the secure checkout page that opens next.', 'sitestaffr' ); ?></small>
-					</div>
-
-					<?php if ( null !== $offer_next ) : ?>
-					<div class="sitestaffr-kv-opt sitestaffr-kv-move" data-plan="<?php echo esc_attr( $offer_next['key'] ); ?>" data-plan-label="<?php echo esc_attr( $offer_next['label'] ); ?>" data-plan-price="<?php echo esc_attr( $offer_next['price'] ); ?>" data-plan-minutes="<?php echo esc_attr( $offer_next['minutes'] ); ?>" data-current-label="<?php echo esc_attr( $usage_plan_name ); ?>" data-addon="<?php echo esc_attr( (int) $purchased ); ?>" data-credit-range="<?php echo esc_attr( $usage_credit_range ); ?>" data-renews="<?php echo esc_attr( $usage_move_renews_label ); ?>" data-billing-day="<?php echo esc_attr( $usage_move_day_label ); ?>" data-month-pace="<?php echo esc_attr( $usage_pace['has_pace'] ? $offer_month_about : 0 ); ?>">
-						<p class="sitestaffr-kv-kick"><?php esc_html_e( 'Move up a plan', 'sitestaffr' ); ?></p>
-						<?php /* translators: 1: plan, 2: its voice minutes. */ ?>
-						<h4><?php echo esc_html( sprintf( __( '%1$s, %2$s voice minutes a month', 'sitestaffr' ), $offer_next['label'], $usage_n( $offer_next['minutes'] ) ) ); ?></h4>
-						<?php /* translators: %s: monthly price in dollars. The prorated price for today replaces this once the billing service returns it. */ ?>
-						<p class="sitestaffr-kv-price" data-move-price><?php echo esc_html( sprintf( __( '$%s a month', 'sitestaffr' ), $offer_next['price'] ) ); ?></p>
-						<ul>
-							<?php if ( $usage_offer['used_up'] ) : ?>
-								<?php /* translators: %s: voice minutes on the new plan. */ ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Voice turns back on today with %s minutes', 'sitestaffr' ), $usage_n( $offer_next['minutes'] ) ) ); ?></li>
-							<?php else : ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<?php
-								echo esc_html(
-									(int) $purchased > 0
-										/* translators: 1: voice minutes on the new plan, 2: add-on minutes held. */
-										? sprintf( __( 'Starts today: your minutes refill to %1$s, and your %2$s add-on minutes stay', 'sitestaffr' ), $usage_n( $offer_next['minutes'] ), $usage_n( $purchased ) )
-										/* translators: %s: voice minutes on the new plan. */
-										: sprintf( __( 'Starts today: your minutes refill to %s', 'sitestaffr' ), $usage_n( $offer_next['minutes'] ) )
-								);
-								?>
-								</li>
-							<?php endif; ?>
-							<?php if ( $usage_pace['has_pace'] ) : ?>
-								<li><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<?php
-								if ( ! $offer_next['covers'] ) {
-									/* translators: 1: minutes a month at this pace, 2: plan, 3: its voice minutes. */
-									echo esc_html( sprintf( __( 'At this pace you use about %1$s a month, more than %2$s\'s %3$s', 'sitestaffr' ), $usage_n( $offer_month_about ), $offer_next['label'], $usage_n( $offer_next['minutes'] ) ) );
-								} elseif ( $usage_offer['used_up'] ) {
-									/* translators: 1: minutes a month at this pace, 2: plan, 3: its voice minutes. */
-									echo esc_html( sprintf( __( 'At this pace you use about %1$s a month, and %2$s has %3$s', 'sitestaffr' ), $usage_n( $offer_month_about ), $offer_next['label'], $usage_n( $offer_next['minutes'] ) ) );
-								} else {
-									/* translators: 1: minutes a month at this pace, 2: plan. */
-									echo esc_html( sprintf( __( 'At this pace you use about %1$s a month, so %2$s covers every month, not just this one', 'sitestaffr' ), $usage_n( $offer_month_about ), $offer_next['label'] ) );
-								}
-								?>
-								</li>
-							<?php endif; ?>
-							<li data-move-credit><?php echo $usage_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<span>
-								<?php
-								echo esc_html(
-									sprintf(
-										/* translators: 1: new plan, 2: its price, 3: current plan, 4: renewal date, like "November 20". */
-										__( 'Today\'s price is %1$s\'s $%2$s less a credit for the %3$s days you have not used. Renews %4$s', 'sitestaffr' ),
-										$offer_next['label'],
-										$offer_next['price'],
-										$usage_plan_name,
-										$usage_move_renews_label
-									)
-								);
-								?>
-								</span>
-							</li>
-						</ul>
-						<?php /* translators: %s: the plan, like "Pro". */ ?>
-						<button type="button" class="sitestaffr-ub-btn sitestaffr-upgrade-plan-card" data-plan="<?php echo esc_attr( $offer_next['key'] ); ?>"><?php echo esc_html( sprintf( __( 'Review the move to %s', 'sitestaffr' ), $offer_next['label'] ) ); ?></button>
-						<small><?php esc_html_e( 'The exact amount is shown again before you pay. Nothing changes until you confirm.', 'sitestaffr' ); ?></small>
-					</div>
-					<?php endif; ?>
-				</div>
-				<p class="sitestaffr-kv-foot">
-					<?php
-					if ( 0 === (int) $total ) {
-						esc_html_e( 'You have no minutes left from your plan and no add-on minutes.', 'sitestaffr' );
-					} elseif ( (int) $purchased > 0 && (int) $included > 0 ) {
-						echo esc_html(
-							sprintf(
-								null !== $offer_next
-									/* translators: 1: minutes left, 2: from the plan, 3: add-on. */
-									? __( 'Both count the %1$s minutes you have now: %2$s from your plan and %3$s add-on.', 'sitestaffr' )
-									/* translators: 1: minutes left, 2: from the plan, 3: add-on. */
-									: __( 'Counts the %1$s minutes you have now: %2$s from your plan and %3$s add-on.', 'sitestaffr' ),
-								$usage_n( $total ),
-								$usage_n( $included ),
-								$usage_n( $purchased )
-							)
-						);
 					} else {
-						$offer_all_from = (int) $purchased > 0 ? __( 'all add-on', 'sitestaffr' ) : __( 'all from your plan', 'sitestaffr' );
-						echo esc_html(
+						echo wp_kses(
 							sprintf(
-								null !== $offer_next
-									/* translators: 1: minutes left, 2: "all from your plan" or "all add-on". */
-									? __( 'Both count the %1$s minutes you have now, %2$s.', 'sitestaffr' )
-									/* translators: 1: minutes left, 2: "all from your plan" or "all add-on". */
-									: __( 'Counts the %1$s minutes you have now, %2$s.', 'sitestaffr' ),
-								$usage_n( $total ),
-								$offer_all_from
-							)
+								/* translators: 1: "Keep voice answering." in bold. 2: run-out day, like "Oct 29". 3: minutes short. 4: reset day, like "Nov 1". */
+								esc_html__( '%1$s Minutes run out around %2$s, about %3$s short of the %4$s reset.', 'sitestaffr' ),
+								'<b>' . esc_html__( 'Keep voice answering.', 'sitestaffr' ) . '</b>',
+								esc_html( $usage_runs_out_day ),
+								esc_html( $usage_n( SiteStaffr_Usage_Keep_Voice::about( $usage_offer['shortfall'] ) ) ),
+								esc_html( SiteStaffr_Usage_Cycle::reset_date( $usage_reset_ts, 'M j', $usage_display_tz ) )
+							),
+							array( 'b' => array() )
 						);
 					}
 					?>
-				</p>
-			</section>
-		<?php endif; ?>
-
-		<?php if ( ! $usage_is_free ) : ?>
-			<div class="sitestaffr-ub-row<?php echo $usage_is_exempt ? ' is-one' : ''; ?>">
-				<?php if ( ! $usage_is_exempt ) : ?>
-				<section class="sitestaffr-rc-panel sitestaffr-ub-last">
-					<?php if ( $is_historical_cycle ) : ?>
-						<h3><?php esc_html_e( 'Voice minutes that cycle', 'sitestaffr' ); ?></h3>
-						<p class="sitestaffr-ub-cap"><?php esc_html_e( 'Voice minutes used, as a running total through the cycle', 'sitestaffr' ); ?></p>
-					<?php elseif ( ! $chart_show_pace ) : ?>
-						<h3><?php esc_html_e( 'Voice minutes this cycle', 'sitestaffr' ); ?></h3>
-						<p class="sitestaffr-ub-cap"><?php esc_html_e( 'Voice minutes used so far this cycle, as a running total', 'sitestaffr' ); ?></p>
-					<?php elseif ( 'out' === $usage_minutes_state ) : ?>
-						<h3><?php esc_html_e( 'Voice minutes this cycle', 'sitestaffr' ); ?></h3>
-						<p class="sitestaffr-ub-cap"><?php echo esc_html( $usage_is_trial ? __( 'Voice minutes used so far in the trial, and what this pace would need by its end', 'sitestaffr' ) : __( 'Voice minutes used so far this cycle, and what this pace would need by the reset', 'sitestaffr' ) ); ?></p>
-					<?php else : ?>
-						<h3><?php esc_html_e( 'Will your voice minutes last?', 'sitestaffr' ); ?></h3>
-						<p class="sitestaffr-ub-cap"><?php echo esc_html( $usage_is_trial ? __( 'Voice minutes used so far in the trial, and where this pace ends up by its end', 'sitestaffr' ) : __( 'Voice minutes used so far this cycle, and where this pace ends up by the reset', 'sitestaffr' ) ); ?></p>
-					<?php endif; ?>
-					<?php
-					// The renderer escapes everything it prints.
-					?>
-					<div class="sitestaffr-ub-chart-lg"><?php echo self::usage_last_chart_svg( array_merge( $chart_in, array( 'x_labels' => $chart_x_labels_lg ) ), 'lg' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
-					<div class="sitestaffr-ub-chart-sm"><?php echo self::usage_last_chart_svg( array_merge( $chart_in, array( 'x_labels' => $chart_x_labels_sm ) ), 'sm' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
-					<div class="sitestaffr-ub-legend">
-						<span><i></i><?php esc_html_e( 'Used so far', 'sitestaffr' ); ?></span>
-						<?php if ( $chart_show_pace ) : ?>
-							<span><i class="p<?php echo 'ok' === $usage_minutes_state ? ' ok' : ''; ?>"></i><?php esc_html_e( 'At this pace', 'sitestaffr' ); ?></span>
-						<?php endif; ?>
-						<?php if ( null !== $chart_capacity && $chart_capacity > 0 ) : ?>
-							<span><i class="c"></i><?php esc_html_e( 'What this cycle holds', 'sitestaffr' ); ?></span>
+					</span></p>
+					<div class="sitestaffr-kv-btns">
+						<?php /* translators: 1: voice minutes, 2: price in dollars. */ ?>
+						<button type="button" class="sitestaffr-ub-btn" data-open-buy-modal data-buy-packs="<?php echo esc_attr( $usage_offer['packs'] ); ?>"><?php echo $usage_icon( 'plus' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Add %1$s minutes for $%2$s', 'sitestaffr' ), $usage_n( $usage_offer['pack_minutes'] ), $usage_n( $usage_offer['pack_price'] ) ) ); ?></button>
+						<?php if ( null !== $offer_next ) : ?>
+							<?php /* translators: %s: the plan, like "Pro". */ ?>
+							<button type="button" class="sitestaffr-ub-ghost sitestaffr-upgrade-plan-card sitestaffr-kv-move" data-plan="<?php echo esc_attr( $offer_next['key'] ); ?>"><?php echo esc_html( sprintf( __( 'Move to %s', 'sitestaffr' ), $offer_next['label'] ) ); ?></button>
 						<?php endif; ?>
 					</div>
-				</section>
-				<?php endif; ?>
+				</div>
+			<?php endif; ?>
+		</section>
 
-				<section class="sitestaffr-rc-panel sitestaffr-ub-used">
-					<h3><?php esc_html_e( 'What used them', 'sitestaffr' ); ?></h3>
-					<?php /* translators: 1: voice minutes, 2: voice conversations. */ ?>
-					<p class="sitestaffr-ub-cap" data-usage-metric="minutes-used" data-value="<?php echo esc_attr( (int) $total_used ); ?>"><?php echo esc_html( sprintf( __( '%1$s voice minutes from %2$s voice conversations', 'sitestaffr' ), $usage_n( $usage_breakdown_total ), $usage_n( $usage_breakdown['conversations'] ) ) ); ?></p>
-					<?php if ( $usage_breakdown_total > 0 ) : ?>
-						<?php $usage_channel_max = max( 1, (int) $usage_breakdown['widget'], (int) $usage_breakdown['button'] ); ?>
-						<p class="sitestaffr-ub-subhead"><?php esc_html_e( 'Where the conversation started', 'sitestaffr' ); ?></p>
-						<div class="sitestaffr-ub-bars">
-							<?php
-							foreach (
-								array(
-									array( __( 'Chat widget', 'sitestaffr' ), (int) $usage_breakdown['widget'] ),
-									array( __( 'Buttons on pages', 'sitestaffr' ), (int) $usage_breakdown['button'] ),
-								) as $usage_bar
-							) :
-								?>
-								<span class="t"><?php echo esc_html( $usage_bar[0] ); ?></span><span class="bar"><i style="width:<?php echo esc_attr( number_format( 100 * $usage_bar[1] / $usage_channel_max, 1, '.', '' ) ); ?>%"></i></span><b><?php echo esc_html( $usage_n( $usage_bar[1] ) ); ?> <small><?php esc_html_e( 'min', 'sitestaffr' ); ?></small></b>
-							<?php endforeach; ?>
-						</div>
-						<?php if ( ! empty( $usage_breakdown['pages'] ) ) : ?>
-							<?php $usage_page_max = max( 1, (int) $usage_breakdown['pages'][0]['minutes'] ); ?>
-							<p class="sitestaffr-ub-subhead"><?php esc_html_e( 'Which page they were on', 'sitestaffr' ); ?></p>
-							<div class="sitestaffr-ub-bars">
-								<?php foreach ( $usage_breakdown['pages'] as $usage_page_row ) : ?>
-									<span class="t" title="<?php echo esc_attr( $usage_page_row['page'] ); ?>"><?php echo esc_html( '' !== $usage_page_row['title'] ? $usage_page_row['title'] : $usage_page_row['page'] ); ?></span><span class="bar"><i style="width:<?php echo esc_attr( number_format( 100 * $usage_page_row['minutes'] / $usage_page_max, 1, '.', '' ) ); ?>%"></i></span><b><?php echo esc_html( $usage_n( $usage_page_row['minutes'] ) ); ?> <small><?php esc_html_e( 'min', 'sitestaffr' ); ?></small></b>
-								<?php endforeach; ?>
-							</div>
-						<?php endif; ?>
-					<?php endif; ?>
-					<?php if ( $text_calls > 0 || $filtered_calls > 0 ) : ?>
-						<p class="sitestaffr-ub-note"><?php echo $usage_icon( 'chat' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span>
-						<?php
-						if ( $text_calls > 0 && $filtered_calls > 0 ) {
-							/* translators: 1: text conversations, 2: conversations filtered as spam. */
-							echo esc_html( sprintf( __( '%1$s text conversations and %2$s filtered as spam are not counted.', 'sitestaffr' ), $usage_n( $text_calls ), $usage_n( $filtered_calls ) ) );
-						} elseif ( $text_calls > 0 ) {
-							/* translators: %s: text conversations. */
-							echo esc_html( sprintf( _n( '%s text conversation is not counted.', '%s text conversations are not counted.', $text_calls, 'sitestaffr' ), $usage_n( $text_calls ) ) );
-						} else {
-							/* translators: %s: conversations filtered as spam. */
-							echo esc_html( sprintf( _n( '%s conversation filtered as spam is not counted.', '%s conversations filtered as spam are not counted.', $filtered_calls, 'sitestaffr' ), $usage_n( $filtered_calls ) ) );
-						}
-						?>
-						</span></p>
-					<?php endif; ?>
-				</section>
-			</div>
-
-			<section class="sitestaffr-rc-panel sitestaffr-ub-wide">
-				<h3><?php esc_html_e( 'Longest voice conversations', 'sitestaffr' ); ?></h3>
-				<p class="sitestaffr-ub-cap"><?php echo esc_html( $is_historical_cycle ? __( 'The five that used the most minutes that cycle. Open one to read or hear it.', 'sitestaffr' ) : __( 'The five that used the most minutes this cycle. Open one to read or hear it.', 'sitestaffr' ) ); ?></p>
-				<?php
-				// The renderer escapes everything it prints.
-				echo $this->render_usage_longest_calls_html( $usage_longest ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-				?>
-				<p class="sitestaffr-ub-note"><a class="sitestaffr-ub-link sitestaffr-usage-all-link" href="<?php echo esc_url( admin_url( 'admin.php?page=sitestaffr-view-calls' ) ); ?>"><?php esc_html_e( 'All conversations', 'sitestaffr' ); ?></a></p>
-			</section>
+		<?php if ( ! empty( $usage_summary['highlights'] ) ) : ?>
+			<ul class="sitestaffr-ch-hl sitestaffr-ub-gap" aria-label="<?php esc_attr_e( 'Highlights', 'sitestaffr' ); ?>">
+				<?php foreach ( $usage_summary['highlights'] as $usage_hl ) : ?>
+					<li><?php echo $usage_icon( $usage_hl['icon'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><div><b<?php echo '' !== $usage_hl['title'] ? ' title="' . esc_attr( $usage_hl['title'] ) . '"' : ''; ?>><?php echo esc_html( $usage_hl['value'] ); ?></b><span><?php echo esc_html( $usage_hl['label'] ); ?></span></div></li>
+				<?php endforeach; ?>
+			</ul>
 		<?php endif; ?>
 
-		<?php if ( '' !== $usage_report_url ) : ?>
-			<section class="sitestaffr-rc-panel sitestaffr-ub-foot">
-				<?php /* translators: %s: "this cycle" or "that cycle". */ ?>
-				<p><b><?php echo esc_html( $is_historical_cycle ? __( 'Share that cycle.', 'sitestaffr' ) : __( 'Share this cycle.', 'sitestaffr' ) ); ?></b> <?php esc_html_e( 'A read-only page with these numbers, for a client or a partner. No login needed, and no visitor names or contact details on it.', 'sitestaffr' ); ?></p>
-				<div class="sitestaffr-ub-tools">
-					<button type="button" class="sitestaffr-ub-ghost sitestaffr-print-page" data-print-url="<?php echo esc_attr( add_query_arg( 'cycle', max( 0, $selected_cycle_offset ), $usage_report_url ) ); ?>"><?php echo $usage_icon( 'print' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Print or save as PDF', 'sitestaffr' ); ?></button>
-					<button type="button" class="sitestaffr-ub-ghost sitestaffr-copy-report-link" data-report-url="<?php echo esc_attr( add_query_arg( 'cycle', max( 0, $selected_cycle_offset ), $usage_report_url ) ); ?>" data-copied-label="<?php esc_attr_e( 'Link copied', 'sitestaffr' ); ?>"><?php echo $usage_icon( 'link' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Copy share link', 'sitestaffr' ); ?></button>
+		<?php $usage_show_voice_chart = ! $usage_is_free && $usage_summary['has_voice']; ?>
+		<div class="sitestaffr-ub-two sitestaffr-ub-gap<?php echo $usage_show_voice_chart ? '' : ' is-one'; ?>">
+			<?php if ( $usage_show_voice_chart ) : ?>
+			<section class="sitestaffr-rc-panel sitestaffr-ub-last">
+				<h3><?php echo esc_html( $usage_voice_chart_title ); ?></h3>
+				<div class="sitestaffr-ub-chart-lg"><?php echo SiteStaffr_Usage_Charts::running_total( array_merge( $chart_in, array( 'x_labels' => SiteStaffr_Usage_Charts::axis( $selected_cycle_start_ts, $chart_days, $chart_now_i, $usage_display_tz, 'lg', false ) ) ), 'lg' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes. ?></div>
+				<div class="sitestaffr-ub-chart-sm"><?php echo SiteStaffr_Usage_Charts::running_total( array_merge( $chart_in, array( 'x_labels' => SiteStaffr_Usage_Charts::axis( $selected_cycle_start_ts, $chart_days, $chart_now_i, $usage_display_tz, 'sm', false ) ) ), 'sm' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
+			</section>
+			<?php endif; ?>
+			<section class="sitestaffr-rc-panel">
+				<h3><?php esc_html_e( 'Conversations a day', 'sitestaffr' ); ?></h3>
+				<?php
+				$usage_bars_in = array(
+					'values' => array_column( $usage_summary['days'], 'conversations' ),
+					'days'   => $chart_days,
+					/* translators: %s: the cycle, like "October 2026". */
+					'aria'   => sprintf( __( 'Conversations each day, %s', 'sitestaffr' ), $usage_summary['name'] ),
+					'empty'  => __( 'No conversations yet in this cycle.', 'sitestaffr' ),
+					'tips'   => $usage_day_tips,
+				);
+				?>
+				<div class="sitestaffr-ub-chart-lg"><?php echo SiteStaffr_Usage_Charts::daily_bars( array_merge( $usage_bars_in, array( 'x_labels' => SiteStaffr_Usage_Charts::axis( $selected_cycle_start_ts, $chart_days, $chart_now_i, $usage_display_tz, 'lg', true ) ) ), 'lg' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
+				<div class="sitestaffr-ub-chart-sm"><?php echo SiteStaffr_Usage_Charts::daily_bars( array_merge( $usage_bars_in, array( 'x_labels' => SiteStaffr_Usage_Charts::axis( $selected_cycle_start_ts, $chart_days, $chart_now_i, $usage_display_tz, 'sm', true ) ) ), 'sm' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></div>
+			</section>
+		</div>
+
+		<?php
+		$usage_after = $usage_summary['after_hours'];
+		$usage_three = (int) ( $voice_calls > 0 ) + (int) ( null !== $usage_after ) + 1;
+		?>
+		<div class="sitestaffr-ub-three sitestaffr-ub-gap n<?php echo (int) $usage_three; ?>">
+			<?php if ( $voice_calls > 0 ) : ?>
+			<section class="sitestaffr-rc-panel">
+				<h3><?php esc_html_e( 'Voice and text', 'sitestaffr' ); ?></h3>
+				<div class="sitestaffr-ch-donut-row">
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes.
+					echo SiteStaffr_Usage_Charts::donut(
+						array(
+							'part'       => $voice_calls,
+							'whole'      => $voice_calls + $text_calls,
+							'center'     => $usage_n( $voice_calls + $text_calls ),
+							'center_sub' => __( 'total', 'sitestaffr' ),
+							/* translators: 1: voice conversations, 2: text conversations. */
+							'aria'       => sprintf( __( '%1$s voice, %2$s text', 'sitestaffr' ), $usage_n( $voice_calls ), $usage_n( $text_calls ) ),
+							'tip'        => array(
+								/* translators: %s: conversations. */
+								sprintf( _n( '%s conversation', '%s conversations', $voice_calls + $text_calls, 'sitestaffr' ), $usage_n( $voice_calls + $text_calls ) ),
+								/* translators: 1: voice conversations, 2: their share, like "14%". */
+								sprintf( __( '%1$s voice (%2$s)', 'sitestaffr' ), $usage_n( $voice_calls ), (int) round( 100 * $voice_calls / max( 1, $voice_calls + $text_calls ) ) . '%' ),
+								/* translators: 1: text conversations, 2: their share, like "86%". */
+								sprintf( __( '%1$s text (%2$s)', 'sitestaffr' ), $usage_n( $text_calls ), (int) round( 100 * $text_calls / max( 1, $voice_calls + $text_calls ) ) . '%' ),
+							),
+						)
+					);
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					echo SiteStaffr_Usage_Charts::legend(
+						array(
+							array( 'value' => $voice_calls, 'label' => __( 'voice', 'sitestaffr' ), 'dot' => '' ),
+							array( 'value' => $text_calls, 'label' => __( 'text', 'sitestaffr' ), 'dot' => 'lo' ),
+						)
+					);
+					?>
 				</div>
 			</section>
+			<?php endif; ?>
+			<?php if ( null !== $usage_after ) : ?>
+			<section class="sitestaffr-rc-panel">
+				<h3><?php esc_html_e( 'After hours', 'sitestaffr' ); ?></h3>
+				<div class="sitestaffr-ch-donut-row">
+					<?php
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes.
+					echo SiteStaffr_Usage_Charts::donut(
+						array(
+							'part'       => (int) $usage_after['after_hours'],
+							'whole'      => (int) $usage_after['total'],
+							'center'     => (int) $usage_after['after_hours_pct'] . '%',
+							'center_sub' => __( 'of all', 'sitestaffr' ),
+							/* translators: %s: a share, like "33%". */
+							'aria'       => sprintf( __( '%s of conversations came after hours', 'sitestaffr' ), (int) $usage_after['after_hours_pct'] . '%' ),
+							'tip'        => array(
+								/* translators: 1: conversations after hours, 2: all conversations. */
+								sprintf( __( '%1$s of %2$s came after hours', 'sitestaffr' ), $usage_n( $usage_after['after_hours'] ), $usage_n( $usage_after['total'] ) ),
+								/* translators: %s: leads from after-hours conversations. */
+								sprintf( _n( '%s became a lead', '%s became leads', (int) $usage_after['after_hours_leads'], 'sitestaffr' ), $usage_n( $usage_after['after_hours_leads'] ) ),
+							),
+						)
+					);
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					echo SiteStaffr_Usage_Charts::legend(
+						array(
+							/* translators: %s: all conversations, like "126". */
+							array( 'value' => (int) $usage_after['after_hours'], 'label' => sprintf( __( 'of %s', 'sitestaffr' ), $usage_n( $usage_after['total'] ) ), 'dot' => '' ),
+							array( 'value' => (int) $usage_after['after_hours_leads'], 'label' => __( 'leads', 'sitestaffr' ), 'dot' => 'no' ),
+						)
+					);
+					?>
+				</div>
+			</section>
+			<?php endif; ?>
+			<section class="sitestaffr-rc-panel">
+				<h3><?php esc_html_e( 'Leads by week', 'sitestaffr' ); ?></h3>
+				<?php echo SiteStaffr_Usage_Charts::week_bars( $usage_summary['weeks'], 'lg', __( 'Leads by week', 'sitestaffr' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes. ?>
+			</section>
+		</div>
+
+		<?php // Top pages beside Week by week, in place of the day-by-day table (#592 round 7, 5-rev2). ?>
+		<div class="sitestaffr-ub-two sitestaffr-ub-gap<?php echo empty( $usage_summary['top_pages'] ) ? ' is-one' : ''; ?>">
+			<?php if ( ! empty( $usage_summary['top_pages'] ) ) : ?>
+			<section class="sitestaffr-rc-panel">
+				<h3><?php esc_html_e( 'Top pages', 'sitestaffr' ); ?></h3>
+				<?php echo SiteStaffr_Usage_Charts::pages_table( $usage_summary['top_pages'], __( 'Not recorded', 'sitestaffr' ), (string) wp_parse_url( sitestaffr_canonical_site_url(), PHP_URL_HOST ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes. ?>
+			</section>
+			<?php endif; ?>
+			<section class="sitestaffr-rc-panel">
+				<h3><?php echo esc_html( isset( $usage_summary['weeks'][0]['by'] ) && 'month' === $usage_summary['weeks'][0]['by'] ? __( 'Month by month', 'sitestaffr' ) : __( 'Week by week', 'sitestaffr' ) ); ?></h3>
+				<?php echo SiteStaffr_Usage_Charts::weeks_table( $usage_summary['weeks'], $usage_summary['has_voice'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes. ?>
+			</section>
+		</div>
+
+		<?php $usage_sources_html = SiteStaffr_Usage_Charts::sources( $usage_sources, admin_url( 'admin.php?page=sitestaffr-widget-settings#ws-tab-button' ) ); ?>
+		<?php if ( '' !== $usage_sources_html ) : ?>
+		<section class="sitestaffr-rc-panel sitestaffr-ub-gap sitestaffr-ub-sources">
+			<h3><?php esc_html_e( 'Where conversations started', 'sitestaffr' ); ?></h3>
+			<?php echo $usage_sources_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the renderer escapes. ?>
+		</section>
 		<?php endif; ?>
 	</div>
 </div>
 
-<?php if ( null !== $usage_offer && null !== $usage_offer['next'] ) : ?>
-<!-- Move up a plan: the prorated price comes from the middleware's upgrade preview, never from WordPress. -->
-<div class="sitestaffr-modal-overlay" id="sitestaffr-upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="sitestaffr-upgrade-modal-title" style="display: none;">
-	<div class="sitestaffr-modal sitestaffr-ub-modal" role="document">
+<?php if ( null !== $usage_move_target ) : ?>
+<!-- Move up a plan (#592 round 6, 1-rev1): the prorated price comes from the middleware's upgrade preview, never from WordPress. -->
+<div class="sitestaffr-modal-overlay" id="sitestaffr-upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="sitestaffr-upgrade-modal-title" style="display: none;" data-plan="<?php echo esc_attr( $usage_move_target['key'] ); ?>" data-plan-label="<?php echo esc_attr( $usage_move_target['label'] ); ?>" data-current-label="<?php echo esc_attr( $usage_plan_name ); ?>" data-renews="<?php echo esc_attr( $usage_move_renews_label ); ?>">
+	<div class="sitestaffr-modal sitestaffr-ub-modal sitestaffr-ub-move-modal" role="document">
 		<div class="sitestaffr-modal-header">
 			<?php /* translators: %s: the plan, like "Pro". */ ?>
-			<h2 id="sitestaffr-upgrade-modal-title"><?php echo esc_html( sprintf( __( 'Move to %s', 'sitestaffr' ), $usage_offer['next']['label'] ) ); ?></h2>
+			<h2 id="sitestaffr-upgrade-modal-title"><?php echo $usage_icon( 'up', 'sitestaffr-ub-move-hi' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php echo esc_html( sprintf( __( 'Move to %s', 'sitestaffr' ), $usage_move_target['label'] ) ); ?></h2>
 			<button type="button" class="sitestaffr-modal-close" aria-label="<?php esc_attr_e( 'Close', 'sitestaffr' ); ?>">
 				<span class="dashicons dashicons-no-alt" aria-hidden="true"></span>
 			</button>
 		</div>
 		<div class="sitestaffr-modal-body">
+			<?php // Now and next, side by side, each in its plan color. ?>
+			<div class="sitestaffr-ub-cmp">
+				<div class="sitestaffr-ub-cmp-plan">
+					<span class="sitestaffr-ub-cmp-tag"><?php esc_html_e( 'Now', 'sitestaffr' ); ?></span>
+					<b class="sitestaffr-ub-pill is-<?php echo esc_attr( $plan_key ); ?>"><?php echo esc_html( $usage_plan_name ); ?></b>
+					<?php /* translators: %s: voice minutes a month. */ ?>
+					<span class="sitestaffr-ub-cmp-min"><?php echo esc_html( sprintf( __( '%s voice minutes', 'sitestaffr' ), $usage_n( $included_quota_minutes ) ) ); ?></span>
+					<?php if ( '' !== $usage_price_fact ) : ?>
+						<span class="sitestaffr-ub-cmp-price"><?php echo $usage_price_fact; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped where it is built. ?></span>
+					<?php endif; ?>
+				</div>
+				<?php echo $usage_icon( 'arrow', 'sitestaffr-ub-cmp-arrow' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<div class="sitestaffr-ub-cmp-plan is-next">
+					<span class="sitestaffr-ub-cmp-tag"><?php esc_html_e( 'Next', 'sitestaffr' ); ?></span>
+					<b class="sitestaffr-ub-pill is-<?php echo esc_attr( $usage_move_target['key'] ); ?>"><?php echo esc_html( $usage_move_target['label'] ); ?></b>
+					<?php /* translators: %s: voice minutes a month, in bold. */ ?>
+					<span class="sitestaffr-ub-cmp-min"><?php echo wp_kses( sprintf( __( '%s voice minutes', 'sitestaffr' ), '<b>' . esc_html( $usage_n( $usage_move_target['minutes'] ) ) . '</b>' ), array( 'b' => array() ) ); ?></span>
+					<span class="sitestaffr-ub-cmp-price" id="sitestaffr-upgrade-next-price"></span>
+				</div>
+			</div>
+			<?php $usage_move_gain = max( 0, (int) $usage_move_target['minutes'] - (int) $included_quota_minutes ); ?>
+			<?php if ( $usage_move_gain > 0 ) : ?>
+				<?php /* translators: %s: more voice minutes a month, like "300 more voice minutes" in bold. */ ?>
+				<p class="sitestaffr-ub-gain"><?php echo $usage_icon( 'plus', 'sitestaffr-ub-gain-i' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span><?php echo wp_kses( sprintf( __( '%s a month, starting today', 'sitestaffr' ), '<b>' . esc_html( sprintf( __( '%s more voice minutes', 'sitestaffr' ), $usage_n( $usage_move_gain ) ) ) . '</b>' ), array( 'b' => array() ) ); ?></span></p>
+			<?php endif; ?>
 			<div class="sitestaffr-upgrade-loading" id="sitestaffr-upgrade-loading">
 				<div class="sitestaffr-upgrade-spinner"></div>
 				<p><?php esc_html_e( 'Getting today\'s price...', 'sitestaffr' ); ?></p>
@@ -1337,22 +1199,35 @@ if ( $usage_metered ) {
 				<p id="sitestaffr-upgrade-error-message"></p>
 			</div>
 			<div class="sitestaffr-upgrade-preview" id="sitestaffr-upgrade-preview" style="display: none;">
-				<p class="sitestaffr-ub-modal-lead" id="sitestaffr-upgrade-lead"></p>
-				<table class="sitestaffr-ub-sum">
-					<tbody>
-						<tr><td id="sitestaffr-upgrade-first-label"></td><td id="sitestaffr-upgrade-first"></td></tr>
-						<tr id="sitestaffr-upgrade-credit-row"><td id="sitestaffr-upgrade-credit-label"></td><td class="minus" id="sitestaffr-upgrade-credit"></td></tr>
-						<tr class="t"><td><?php esc_html_e( 'Due today', 'sitestaffr' ); ?></td><td id="sitestaffr-upgrade-due-today"></td></tr>
-						<tr><td id="sitestaffr-upgrade-then-label"></td><td id="sitestaffr-upgrade-then"></td></tr>
-					</tbody>
-				</table>
-				<p class="sitestaffr-ub-note" id="sitestaffr-upgrade-pace-note" style="display: none;"><?php echo $usage_icon( 'clock' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><span></span></p>
-				<p class="sitestaffr-ub-cap sitestaffr-ub-modal-fine"><?php esc_html_e( 'Paid on the secure checkout page that opens next.', 'sitestaffr' ); ?></p>
+				<?php // What you pay: one dark block. Every amount in it is the middleware's. ?>
+				<div class="sitestaffr-ub-pay">
+					<div class="sitestaffr-ub-pay-row is-due"><span><?php esc_html_e( 'Due today', 'sitestaffr' ); ?></span><b id="sitestaffr-upgrade-due-today"></b></div>
+					<p class="sitestaffr-ub-pay-how" id="sitestaffr-upgrade-how"></p>
+					<div class="sitestaffr-ub-pay-row"><span id="sitestaffr-upgrade-then-label"></span><b id="sitestaffr-upgrade-then"></b></div>
+				</div>
+				<p class="sitestaffr-ub-cap sitestaffr-ub-modal-fine">
+					<?php
+					// The day is a span so the script can set it from the price preview's own renewal date.
+					echo wp_kses(
+						sprintf(
+							/* translators: %s: day of the month, like "27th". */
+							esc_html__( 'Your billing date moves to the %s.', 'sitestaffr' ),
+							'<span id="sitestaffr-upgrade-day">' . esc_html( $usage_move_day_label ) . '</span>'
+						),
+						array( 'span' => array( 'id' => true ) )
+					);
+					if ( (int) $purchased > 0 ) {
+						/* translators: %s: add-on voice minutes. */
+						echo ' ' . esc_html( sprintf( _n( 'Your %s add-on minute stays.', 'Your %s add-on minutes stay.', (int) $purchased, 'sitestaffr' ), $usage_n( $purchased ) ) );
+					}
+					echo ' ' . esc_html__( 'Paid on the secure checkout page that opens next.', 'sitestaffr' );
+					?>
+				</p>
 			</div>
 		</div>
 		<div class="sitestaffr-modal-footer" id="sitestaffr-upgrade-footer" style="display: none;">
-			<button type="button" class="button sitestaffr-modal-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
-			<button type="button" class="button button-primary sitestaffr-modal-confirm" id="sitestaffr-upgrade-confirm"><?php esc_html_e( 'Continue to payment', 'sitestaffr' ); ?></button>
+			<button type="button" class="sitestaffr-ub-btn2 sitestaffr-modal-cancel"><?php esc_html_e( 'Cancel', 'sitestaffr' ); ?></button>
+			<button type="button" class="sitestaffr-ub-btn sitestaffr-modal-confirm" id="sitestaffr-upgrade-confirm"><?php esc_html_e( 'Continue to payment', 'sitestaffr' ); ?></button>
 		</div>
 		<div class="sitestaffr-modal-footer sitestaffr-upgrade-processing-footer" id="sitestaffr-upgrade-processing" style="display: none;">
 			<div class="sitestaffr-upgrade-processing-text">

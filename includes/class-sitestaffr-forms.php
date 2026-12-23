@@ -25,6 +25,12 @@ class SiteStaffr_Forms {
 	/** Set once button `contact_fields` have been migrated into forms. */
 	const MIGRATED_OPTION = 'sitestaffr_forms_migrated';
 
+	/**
+	 * Keys of the forms that have been shown on a page (#692). The public form route takes a lead
+	 * only for these, so a form built for the chat alone cannot be posted to from outside.
+	 */
+	const PAGE_KEYS_OPTION = 'sitestaffr_page_form_keys';
+
 	/** Bounded like a button key so a form key can safely be logged and indexed alongside one. */
 	const MAX_KEY_LENGTH = 50;
 
@@ -48,9 +54,86 @@ class SiteStaffr_Forms {
 	const MAX_GREETING = 300;
 	const MAX_COPY = 300;
 	const MAX_LABEL = 80;
+	/** A Checkbox's label is the wording the visitor agrees to (a texting consent runs long). */
+	const MAX_CHECKBOX_LABEL = 400;
 
 	/** How the agent handles a question the form is not there to answer. */
 	const OFF_TOPIC_MODES = array( 'brief', 'free', 'stay' );
+
+	// #466: how the form looks on a page.
+	const MAX_BUTTON_TEXT = 40;
+	const MAX_CSS         = 5000;
+	const MAX_NOTIFY      = 3;
+	const CORNERS         = array( 'rounded', 'square', 'pill' );
+	const LABEL_MODES     = array( 'above', 'caps', 'inside' );
+	const FORM_STYLES     = array( 'simple', 'refined', 'soft', 'compact' );
+	const BACKGROUNDS     = array( 'light', 'dark' );
+	const FIELD_MODES     = array( 'boxed', 'underline', 'filled' );
+	const BUTTON_SHAPES   = array( 'filled', 'outline' );
+	const BUTTON_CASES    = array( 'normal', 'upper' );
+	const BUTTON_SIZES    = array( 'regular', 'large' );
+	const SPACINGS        = array( 'comfortable', 'compact', 'roomy' );
+	const COLOR_KEYS      = array( 'background', 'text', 'label', 'line', 'button_text' );
+
+	/**
+	 * What a form style writes into the look (the chat window's looks work the same way, see
+	 * SiteStaffr_Panel_Look::STYLE_KEYS). The values are mockup 2's four styles. Simple is also what
+	 * every look key falls back to, so a form saved before styles existed keeps its look.
+	 */
+	const LOOK_STYLE_KEYS = array( 'fields', 'labels', 'button_shape', 'button_case', 'button_size', 'button_wide', 'corners', 'spacing' );
+
+	/** What a style never changes: the owner's own choices. Never in LOOK_STYLES, on purpose. */
+	const LOOK_KEPT_KEYS = array( 'background', 'colors', 'button_color', 'button_text', 'custom_css' );
+
+	const LOOK_STYLES = array(
+		'simple'  => array( 'fields' => 'boxed', 'labels' => 'above', 'button_shape' => 'filled', 'button_case' => 'normal', 'button_size' => 'regular', 'button_wide' => false, 'corners' => 'rounded', 'spacing' => 'comfortable' ),
+		'refined' => array( 'fields' => 'underline', 'labels' => 'caps', 'button_shape' => 'filled', 'button_case' => 'upper', 'button_size' => 'large', 'button_wide' => false, 'corners' => 'square', 'spacing' => 'roomy' ),
+		'soft'    => array( 'fields' => 'filled', 'labels' => 'inside', 'button_shape' => 'filled', 'button_case' => 'normal', 'button_size' => 'regular', 'button_wide' => true, 'corners' => 'pill', 'spacing' => 'comfortable' ),
+		'compact' => array( 'fields' => 'boxed', 'labels' => 'above', 'button_shape' => 'outline', 'button_case' => 'normal', 'button_size' => 'regular', 'button_wide' => false, 'corners' => 'square', 'spacing' => 'compact' ),
+	);
+
+	/**
+	 * The page look a new form starts with. Empty button text and color mean "use the default"
+	 * (see look()), so a brand change later still reaches forms nobody customized.
+	 */
+	public static function blank_look() {
+		return array(
+			'button_text'  => '',
+			'button_color' => '',
+			'corners'      => 'rounded',
+			'labels'       => 'above',
+			'custom_css'   => '',
+			'style'        => 'simple',
+			'background'   => 'light',
+			'fields'       => 'boxed',
+			'button_shape' => 'filled',
+			'button_case'  => 'normal',
+			'button_size'  => 'regular',
+			'button_wide'  => false,
+			'spacing'      => 'comfortable',
+			'colors'       => array_fill_keys( self::COLOR_KEYS, '' ),
+		);
+	}
+
+	/** The four form styles by name, for the admin to localize instead of keeping a second copy. */
+	public static function look_styles() {
+		return self::LOOK_STYLES;
+	}
+
+	/** '#rgb' or '#rrggbb' in any case becomes lowercase '#rrggbb'; anything else is ''. */
+	private static function normalize_hex( $value ) {
+		$color = strtolower( trim( is_scalar( $value ) ? (string) $value : '' ) );
+		if ( preg_match( '/^#([0-9a-f])([0-9a-f])([0-9a-f])$/', $color, $short ) ) {
+			$color = '#' . $short[1] . $short[1] . $short[2] . $short[2] . $short[3] . $short[3];
+		}
+		return preg_match( '/^#[0-9a-f]{6}$/', $color ) ? $color : '';
+	}
+
+	/** One enumerated look value: the stored one when known, else the default (the first). */
+	private static function look_choice( $look, $key, $allowed ) {
+		$value = isset( $look[ $key ] ) && is_scalar( $look[ $key ] ) ? (string) $look[ $key ] : '';
+		return in_array( $value, $allowed, true ) ? $value : $allowed[0];
+	}
 
 	public static function blank() {
 		return array(
@@ -66,8 +149,51 @@ class SiteStaffr_Forms {
 				'message' => '',
 			),
 			'off_topic'    => 'brief',
+			// #466: the page form's look, and who gets its lead emails ('' = Settings recipients).
+			'look'         => self::blank_look(),
+			'notify_email' => '',
 			// ADVANCED, and expected to stay empty: an escape hatch for what the controls do not cover.
 			'instructions' => array(),
+			// #701: the owner's words in the site's second language, by language code. Questions keep
+			// theirs on each field (`fields[n].i18n`), so a reorder or a rename carries them along.
+			'i18n'         => array(),
+		);
+	}
+
+	/** The form-level words a second language can carry, with their bounds. */
+	const I18N_COPY = array(
+		'greeting'     => self::MAX_GREETING,
+		'card_heading' => self::MAX_COPY,
+		'button_text'  => self::MAX_BUTTON_TEXT,
+	);
+
+	/**
+	 * The form's own words for a page language (#701). On a page in the owner's main language (or
+	 * any unsupported one) these are the stored words exactly; on a page in the second language
+	 * they are the owner's words for it, '' where they wrote none, so SiteStaffr's own word in
+	 * that language shows instead of a main-language one.
+	 */
+	public static function words_for( $form, $lang = '' ) {
+		$form = is_array( $form ) ? $form : array();
+		$slot = class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::owner_slot( (string) $lang ) : '';
+		if ( '' === $slot ) {
+			$completion = isset( $form['completion'] ) && is_array( $form['completion'] ) ? $form['completion'] : array();
+			return array(
+				'greeting'     => isset( $form['greeting'] ) ? trim( (string) $form['greeting'] ) : '',
+				'card_heading' => isset( $form['card_heading'] ) ? trim( (string) $form['card_heading'] ) : '',
+				'title'        => isset( $completion['title'] ) ? trim( (string) $completion['title'] ) : '',
+				'message'      => isset( $completion['message'] ) ? trim( (string) $completion['message'] ) : '',
+				'button_text'  => isset( $form['look']['button_text'] ) ? trim( (string) $form['look']['button_text'] ) : '',
+			);
+		}
+		$words      = isset( $form['i18n'][ $slot ] ) && is_array( $form['i18n'][ $slot ] ) ? $form['i18n'][ $slot ] : array();
+		$completion = isset( $words['completion'] ) && is_array( $words['completion'] ) ? $words['completion'] : array();
+		return array(
+			'greeting'     => isset( $words['greeting'] ) ? trim( (string) $words['greeting'] ) : '',
+			'card_heading' => isset( $words['card_heading'] ) ? trim( (string) $words['card_heading'] ) : '',
+			'title'        => isset( $completion['title'] ) ? trim( (string) $completion['title'] ) : '',
+			'message'      => isset( $completion['message'] ) ? trim( (string) $completion['message'] ) : '',
+			'button_text'  => isset( $words['button_text'] ) ? trim( (string) $words['button_text'] ) : '',
 		);
 	}
 
@@ -89,7 +215,7 @@ class SiteStaffr_Forms {
 			);
 		}
 
-		if ( ! preg_match( '/^[a-z0-9-]+$/', $key ) ) {
+		if ( ! preg_match( '/^[a-z0-9-]+$/D', $key ) ) {
 			return new WP_Error(
 				'sitestaffr_form_key_chars',
 				__( 'A form key can use lowercase letters, numbers and hyphens only.', 'sitestaffr' )
@@ -125,6 +251,41 @@ class SiteStaffr_Forms {
 		return self::hydrate( $key, $stored[ $key ] );
 	}
 
+	/**
+	 * The keys of forms shown on a page. The first read after updating to this version starts the
+	 * list with every form that exists: a page cache may still be serving one of them, and that page
+	 * will not be rendered again (so never marked) until the cache expires. A lead must not be lost
+	 * to that.
+	 *
+	 * @return string[]
+	 */
+	private static function page_keys() {
+		$stored = get_option( self::PAGE_KEYS_OPTION, null );
+		if ( is_array( $stored ) ) {
+			return $stored;
+		}
+		$forms  = get_option( self::OPTION, array() );
+		$stored = is_array( $forms ) ? array_map( 'strval', array_keys( $forms ) ) : array();
+		update_option( self::PAGE_KEYS_OPTION, $stored, true );
+		return $stored;
+	}
+
+	/** Whether this form has been shown on a page. */
+	public static function is_on_page( $key ) {
+		return in_array( (string) $key, self::page_keys(), true );
+	}
+
+	/** Remember that a page showed this form. Writes only the first time. */
+	public static function mark_on_page( $key ) {
+		$key  = (string) $key;
+		$keys = self::page_keys();
+		if ( '' === $key || in_array( $key, $keys, true ) ) {
+			return;
+		}
+		$keys[] = $key;
+		update_option( self::PAGE_KEYS_OPTION, $keys, true );
+	}
+
 	public static function save( $record ) {
 		if ( ! is_array( $record ) || ! isset( $record['key'] ) ) {
 			return new WP_Error( 'sitestaffr_form_no_key', __( 'A form needs a key.', 'sitestaffr' ) );
@@ -143,6 +304,14 @@ class SiteStaffr_Forms {
 
 		$existing = isset( $stored[ $key ] ) && is_array( $stored[ $key ] ) ? $stored[ $key ] : array();
 		$merged   = array_merge( self::blank(), $existing, $record );
+
+		// Custom CSS that would break out of its wrapper is refused, not silently emptied: the
+		// owner typed it and needs to know it did not take.
+		$look = isset( $merged['look'] ) && is_array( $merged['look'] ) ? $merged['look'] : array();
+		$css  = self::sanitize_css( isset( $look['custom_css'] ) ? $look['custom_css'] : '' );
+		if ( is_wp_error( $css ) ) {
+			return $css;
+		}
 
 		$stored[ $key ] = self::sanitize_record( $key, $merged );
 
@@ -199,10 +368,11 @@ class SiteStaffr_Forms {
 		return $out;
 	}
 
-	public static function resolved_fields( $form ) {
+	/** @param string $lang A page language (#701); '' resolves the owner's own words, as before. */
+	public static function resolved_fields( $form, $lang = '' ) {
 		$fields = isset( $form['fields'] ) && is_array( $form['fields'] ) ? $form['fields'] : array();
 
-		return SiteStaffr_Form_Fields::resolve_all( $fields );
+		return SiteStaffr_Form_Fields::resolve_all( $fields, $lang );
 	}
 
 	public static function instructions_text( $form ) {
@@ -231,34 +401,220 @@ class SiteStaffr_Forms {
 	 * conversation never starts. Asking outright also spends the one turn where a visitor is
 	 * most willing to answer, instead of on a preamble they have to acknowledge.
 	 */
-	public static function resolved_greeting( $form ) {
-		$own    = isset( $form['greeting'] ) ? trim( (string) $form['greeting'] ) : '';
-		$fields = self::resolved_fields( $form );
+	public static function resolved_greeting( $form, $lang = '' ) {
+		$own    = self::words_for( $form, $lang )['greeting'];
+		$fields = self::resolved_fields( $form, $lang );
 		if ( empty( $fields ) ) {
 			return $own;
 		}
 
 		// An owner's intro that asks nothing is completed with the first question too.
 		return SiteStaffr_Buttons::lead_into_first_question(
-			'' !== $own ? $own : SiteStaffr_Buttons::DEFAULT_GREETING_OPENER,
-			$fields[0]['question']
+			'' !== $own ? $own : self::text( 'opener', $lang, SiteStaffr_Buttons::DEFAULT_GREETING_OPENER ),
+			$fields[0]['question'],
+			$lang
 		);
+	}
+
+	/** SiteStaffr's own word in a page language, or $fallback (today's __() text). */
+	public static function text( $key, $lang, $fallback ) {
+		return class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::text( $key, (string) $lang, $fallback ) : $fallback;
 	}
 
 	/**
 	 * ⚠️ Defaults may never mention SiteStaffr — see
 	 * {@see SiteStaffr_Button_Widget::card_copy()} for the incident that rule comes from.
 	 */
-	public static function card_copy( $form ) {
-		$completion = isset( $form['completion'] ) && is_array( $form['completion'] )
-			? $form['completion']
-			: array();
+	public static function card_copy( $form, $lang = '' ) {
+		$words = self::words_for( $form, $lang );
 
 		return array(
-			'heading' => isset( $form['card_heading'] ) ? trim( (string) $form['card_heading'] ) : '',
-			'title'   => isset( $completion['title'] ) ? trim( (string) $completion['title'] ) : '',
-			'message' => isset( $completion['message'] ) ? trim( (string) $completion['message'] ) : '',
+			'heading' => $words['card_heading'],
+			'title'   => $words['title'],
+			'message' => $words['message'],
 		);
+	}
+
+	/**
+	 * Custom CSS as it may be stored and printed (#466).
+	 *
+	 * It is printed inside `<style>.sitestaffr-form--{key}{ ... }</style>`, so the two ways out
+	 * are closing the element and closing the wrapper. Both are closed here, and the checks run
+	 * on the text that will actually be stored, because that is what the browser will parse:
+	 *
+	 * - `<` is removed outright (CSS never needs it), so the element cannot be closed.
+	 * - Backslashes are removed outright. CSS escapes (`\6a avascript:`) are the only way to
+	 *   spell a blocked word past a text filter, and an owner's stylesheet rarely needs them.
+	 * - Comments are removed, including an unterminated one, so a `{` or `}` hidden in a comment
+	 *   cannot throw off the brace count and a comment cannot split a blocked word.
+	 * - `@import`, `expression(`, `javascript:`, `vbscript:`, `behavior:` and `-moz-binding` are
+	 *   removed. This runs in a loop until the text stops changing, because one pass can rebuild
+	 *   a word (`javajavascript:script:` becomes `javascript:` after a single strip). A `url()`
+	 *   pointing at an image or font is allowed; script URLs cannot survive the strip above.
+	 * - Braces must balance, counted the way a browser reads CSS: braces inside a quoted string
+	 *   do not count, and neither do braces inside an unquoted `url()`, which browsers read as
+	 *   one token. A string left open at the end, or braces inside an unquoted `url()`, are
+	 *   refused rather than guessed at. Depth never goes below zero.
+	 *
+	 * Only `unfiltered_html` users may change it at all (guard_custom_css()). The wrapper is NOT
+	 * containment: a nested selector with `&` can match elements outside
+	 * the form. It is a convenience for an administrator who is allowed to publish raw HTML anyway.
+	 * The hard boundary is that `<` is stripped, so CSS cannot leave its `<style>` element.
+	 *
+	 * @return string|WP_Error
+	 */
+	public static function sanitize_css( $css ) {
+		// A form feed is a newline to a CSS parser, so it ends a string like one. Fold it in with the
+		// other line breaks before the brace count below, or `"<FF>}body{...}.x{"` would count as one
+		// quoted string while a browser reads it as a closing brace and a rule outside the wrapper.
+		$css = str_replace( array( "\r\n", "\r", "\f" ), "\n", (string) $css );
+
+		do {
+			$before = $css;
+			$css    = str_replace( array( '<', '\\' ), '', $css );
+			$css    = (string) preg_replace( '~/\*.*?(?:\*/|\z)~s', '', $css );
+			$css    = (string) preg_replace( '/@import[^;]*;?/i', '', $css );
+			$css    = (string) preg_replace( '/expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding/i', '', $css );
+		} while ( $css !== $before );
+
+		$css = trim( $css );
+
+		if ( strlen( $css ) > self::MAX_CSS ) {
+			return new WP_Error(
+				'sitestaffr_form_css_long',
+				/* translators: %d: maximum number of characters. */
+				sprintf( __( 'Custom CSS can be up to %d characters.', 'sitestaffr' ), self::MAX_CSS )
+			);
+		}
+
+		$unpaired = new WP_Error( 'sitestaffr_form_css_braces', __( 'Custom CSS has a { or } without its pair.', 'sitestaffr' ) );
+
+		// An unquoted url( ... ) is one token to a browser, so a brace or quote inside it is
+		// invisible to the browser but visible to the counter below (a stray quote would start a
+		// string there that the browser never sees). Refuse it.
+		if ( preg_match( '/url\(\s*(?!["\'])[^)]*[{}"\']/i', $css ) ) {
+			return $unpaired;
+		}
+
+		$depth  = 0;
+		$length = strlen( $css );
+		for ( $i = 0; $i < $length; $i++ ) {
+			$char = $css[ $i ];
+
+			if ( '"' === $char || "'" === $char ) {
+				// A string ends at its closing quote, or at a newline (a browser drops a broken
+				// string there). Open at the very end of the CSS would swallow the wrapper's
+				// closing brace, so that is refused.
+				$closed = false;
+				for ( $i++; $i < $length; $i++ ) {
+					if ( $css[ $i ] === $char || "\n" === $css[ $i ] ) {
+						$closed = true;
+						break;
+					}
+				}
+				if ( ! $closed ) {
+					return $unpaired;
+				}
+			} elseif ( '{' === $char ) {
+				$depth++;
+			} elseif ( '}' === $char ) {
+				$depth--;
+				if ( $depth < 0 ) {
+					return $unpaired;
+				}
+			}
+		}
+		if ( 0 !== $depth ) {
+			return $unpaired;
+		}
+
+		return $css;
+	}
+
+	/** Up to MAX_NOTIFY valid, unique addresses from a comma, semicolon or space separated list. */
+	public static function parse_emails( $raw ) {
+		$out  = array();
+		$seen = array();
+
+		foreach ( preg_split( '/[\s,;]+/', (string) $raw ) as $part ) {
+			$email = sanitize_email( $part );
+			if ( '' === $email || ! is_email( $email ) || isset( $seen[ strtolower( $email ) ] ) ) {
+				continue;
+			}
+			$seen[ strtolower( $email ) ] = true;
+			$out[]                        = $email;
+			if ( count( $out ) >= self::MAX_NOTIFY ) {
+				break;
+			}
+		}
+
+		return $out;
+	}
+
+	public static function notify_recipients( $form ) {
+		return self::parse_emails( isset( $form['notify_email'] ) ? $form['notify_email'] : '' );
+	}
+
+	/**
+	 * The thank-you heading and message, with the same defaults the chat card uses.
+	 * ⚠️ Defaults may never mention SiteStaffr (see SiteStaffr_Button_Widget::card_copy()).
+	 */
+	public static function thank_you( $form, $lang = '' ) {
+		$copy = self::card_copy( is_array( $form ) ? $form : array(), $lang );
+
+		return array(
+			'title'   => '' !== $copy['title'] ? $copy['title'] : self::text( 'thanks_title', $lang, __( "You're all set", 'sitestaffr' ) ),
+			'message' => '' !== $copy['message'] ? $copy['message'] : self::text( 'thanks_message', $lang, __( "Thanks, we've got your details and someone will be in touch soon.", 'sitestaffr' ) ),
+		);
+	}
+
+	/** The look the renderer uses: stored choices, with "Send" and the brand color as defaults. */
+	public static function look( $form, $lang = '' ) {
+		$look = self::sanitize_look( isset( $form['look'] ) ? $form['look'] : array() );
+
+		// #701: the button's words follow the page; its look does not.
+		if ( class_exists( 'SiteStaffr_Page_Language' ) && '' !== SiteStaffr_Page_Language::owner_slot( (string) $lang ) ) {
+			$look['button_text'] = self::words_for( $form, $lang )['button_text'];
+		}
+		if ( '' === $look['button_text'] ) {
+			$look['button_text'] = self::text( 'send', $lang, __( 'Send', 'sitestaffr' ) );
+		}
+		if ( '' === $look['button_color'] && class_exists( 'SiteStaffr_Brand' ) ) {
+			$brand                = strtolower( (string) SiteStaffr_Brand::primary() );
+			$look['button_color'] = preg_match( '/^#[0-9a-f]{6}$/', $brand ) ? $brand : '';
+		}
+
+		return $look;
+	}
+
+	/** A sanitized copy of an unsaved record, for the admin preview. Never stored. */
+	public static function clean( $record ) {
+		$record = is_array( $record ) ? $record : array();
+		$key    = isset( $record['key'] ) ? (string) $record['key'] : '';
+		if ( is_wp_error( self::validate_key( $key ) ) ) {
+			$key = 'preview';
+		}
+
+		return self::sanitize_record( $key, array_merge( self::blank(), $record ) );
+	}
+
+	/**
+	 * Keep the stored custom CSS unless the current user may write raw HTML (#466). The rest of
+	 * the look still saves, so an editor without the capability can change colors and labels.
+	 */
+	public static function guard_custom_css( $record, $existing, $allowed ) {
+		if ( $allowed || ! is_array( $record ) ) {
+			return $record;
+		}
+
+		$old = ( is_array( $existing ) && isset( $existing['look']['custom_css'] ) ) ? (string) $existing['look']['custom_css'] : '';
+
+		if ( ! isset( $record['look'] ) || ! is_array( $record['look'] ) ) {
+			$record['look'] = is_array( $existing ) && isset( $existing['look'] ) ? $existing['look'] : self::blank_look();
+		}
+		$record['look']['custom_css'] = $old;
+
+		return $record;
 	}
 
 	/**
@@ -272,8 +628,8 @@ class SiteStaffr_Forms {
 	 * Guided Forms reads only `format` and keeps working, so the two repos stay independently
 	 * deployable rather than needing a lockstep release.
 	 */
-	public static function request_payload( $form ) {
-		$wire = SiteStaffr_Form_Fields::wire( self::resolved_fields( $form ) );
+	public static function request_payload( $form, $lang = '' ) {
+		$wire = SiteStaffr_Form_Fields::wire( self::resolved_fields( $form, $lang ) );
 
 		if ( empty( $wire ) ) {
 			return array();
@@ -293,6 +649,11 @@ class SiteStaffr_Forms {
 		$record['completion'] = array_merge(
 			self::blank()['completion'],
 			is_array( $record['completion'] ) ? $record['completion'] : array()
+		);
+
+		$record['look'] = array_merge(
+			self::blank_look(),
+			is_array( $record['look'] ) ? $record['look'] : array()
 		);
 
 		return $record;
@@ -322,6 +683,101 @@ class SiteStaffr_Forms {
 		$clean['instructions'] = self::sanitize_instructions(
 			isset( $record['instructions'] ) ? $record['instructions'] : array()
 		);
+
+		$clean['look']         = self::sanitize_look( isset( $record['look'] ) ? $record['look'] : array() );
+		$clean['notify_email'] = implode( ', ', self::parse_emails( isset( $record['notify_email'] ) ? $record['notify_email'] : '' ) );
+		$clean['i18n']         = self::sanitize_i18n( isset( $record['i18n'] ) ? $record['i18n'] : array() );
+
+		return $clean;
+	}
+
+	/** The form-level second-language words: supported languages only, each bounded like its twin. */
+	private static function sanitize_i18n( $i18n ) {
+		$out = array();
+		if ( ! is_array( $i18n ) || ! class_exists( 'SiteStaffr_Page_Language' ) ) {
+			return $out;
+		}
+		foreach ( SiteStaffr_Page_Language::SUPPORTED as $lang ) {
+			$raw = isset( $i18n[ $lang ] ) && is_array( $i18n[ $lang ] ) ? $i18n[ $lang ] : array();
+			$one = array();
+			foreach ( self::I18N_COPY as $name => $limit ) {
+				$value = self::bounded( isset( $raw[ $name ] ) ? $raw[ $name ] : '', $limit );
+				if ( '' !== $value ) {
+					$one[ $name ] = $value;
+				}
+			}
+			$completion = isset( $raw['completion'] ) && is_array( $raw['completion'] ) ? $raw['completion'] : array();
+			foreach ( array( 'title', 'message' ) as $name ) {
+				$value = self::bounded( isset( $completion[ $name ] ) ? $completion[ $name ] : '', self::MAX_COPY );
+				if ( '' !== $value ) {
+					$one['completion'][ $name ] = $value;
+				}
+			}
+			if ( $one ) {
+				$out[ $lang ] = $one;
+			}
+		}
+		return $out;
+	}
+
+	/** A field's second-language label and options; options never outnumber the main list. */
+	private static function sanitize_field_i18n( $i18n, $type, $main_options ) {
+		$out = array();
+		if ( ! is_array( $i18n ) || ! class_exists( 'SiteStaffr_Page_Language' ) ) {
+			return $out;
+		}
+		foreach ( SiteStaffr_Page_Language::SUPPORTED as $lang ) {
+			$raw = isset( $i18n[ $lang ] ) && is_array( $i18n[ $lang ] ) ? $i18n[ $lang ] : array();
+			$one = array();
+
+			$label = self::bounded( isset( $raw['label'] ) ? $raw['label'] : '', 'checkbox' === $type ? self::MAX_CHECKBOX_LABEL : self::MAX_LABEL );
+			if ( '' !== $label ) {
+				$one['label'] = $label;
+			}
+
+			if ( 'choice' === $type && isset( $raw['options'] ) && is_array( $raw['options'] ) && $main_options ) {
+				$options = array();
+				foreach ( array_slice( array_values( $raw['options'] ), 0, count( $main_options ) ) as $option ) {
+					$options[] = self::bounded( is_scalar( $option ) ? $option : '', 80 );
+				}
+				if ( '' !== implode( '', $options ) ) {
+					$one['options'] = $options;
+				}
+			}
+
+			if ( $one ) {
+				$out[ $lang ] = $one;
+			}
+		}
+		return $out;
+	}
+
+	private static function sanitize_look( $look ) {
+		$look  = is_array( $look ) ? $look : array();
+		$clean = self::blank_look();
+
+		$clean['button_text'] = self::bounded( isset( $look['button_text'] ) ? $look['button_text'] : '', self::MAX_BUTTON_TEXT );
+
+		$clean['button_color'] = self::normalize_hex( isset( $look['button_color'] ) ? $look['button_color'] : '' );
+
+		$clean['corners']      = self::look_choice( $look, 'corners', self::CORNERS );
+		$clean['labels']       = self::look_choice( $look, 'labels', self::LABEL_MODES );
+		$clean['style']        = self::look_choice( $look, 'style', self::FORM_STYLES );
+		$clean['background']   = self::look_choice( $look, 'background', self::BACKGROUNDS );
+		$clean['fields']       = self::look_choice( $look, 'fields', self::FIELD_MODES );
+		$clean['button_shape'] = self::look_choice( $look, 'button_shape', self::BUTTON_SHAPES );
+		$clean['button_case']  = self::look_choice( $look, 'button_case', self::BUTTON_CASES );
+		$clean['button_size']  = self::look_choice( $look, 'button_size', self::BUTTON_SIZES );
+		$clean['spacing']      = self::look_choice( $look, 'spacing', self::SPACINGS );
+		$clean['button_wide']  = isset( $look['button_wide'] ) && filter_var( $look['button_wide'], FILTER_VALIDATE_BOOLEAN );
+
+		$colors = isset( $look['colors'] ) && is_array( $look['colors'] ) ? $look['colors'] : array();
+		foreach ( self::COLOR_KEYS as $color_key ) {
+			$clean['colors'][ $color_key ] = self::normalize_hex( isset( $colors[ $color_key ] ) ? $colors[ $color_key ] : '' );
+		}
+
+		$css                 = self::sanitize_css( isset( $look['custom_css'] ) ? $look['custom_css'] : '' );
+		$clean['custom_css'] = is_wp_error( $css ) ? '' : $css;
 
 		return $clean;
 	}
@@ -364,7 +820,7 @@ class SiteStaffr_Forms {
 			$entry = array(
 				'type'     => $type,
 				'key'      => $key,
-				'label'    => self::bounded( isset( $field['label'] ) ? $field['label'] : '', self::MAX_LABEL ),
+				'label'    => self::bounded( isset( $field['label'] ) ? $field['label'] : '', 'checkbox' === $type ? self::MAX_CHECKBOX_LABEL : self::MAX_LABEL ),
 				'required' => ! isset( $field['required'] ) || ! empty( $field['required'] ),
 			);
 
@@ -376,6 +832,15 @@ class SiteStaffr_Forms {
 					? $field['settings']
 					: array();
 				$entry['settings'] = SiteStaffr_Form_Fields::resolve( array_merge( $entry, array( 'settings' => $raw ) ) )['settings'];
+			}
+
+			$i18n = self::sanitize_field_i18n(
+				isset( $field['i18n'] ) ? $field['i18n'] : array(),
+				$type,
+				isset( $entry['settings']['options'] ) && 'choice' === $type ? $entry['settings']['options'] : array()
+			);
+			if ( $i18n ) {
+				$entry['i18n'] = $i18n;
 			}
 
 			$out[] = $entry;

@@ -161,7 +161,16 @@ $sitestaffr_settings_url = admin_url( 'admin.php?page=sitestaffr-settings' );
 				<li><?php esc_html_e( 'It searches your synced pages and hand-added facts for the specific answer.', 'sitestaffr' ); ?></li>
 				<li><?php esc_html_e( 'If neither has it, it says so and offers to take a message — it does not guess.', 'sitestaffr' ); ?></li>
 			</ol>
-			<p class="description"><?php esc_html_e( 'Your hours, greeting and custom instructions shape how it answers — those live on the Text & Voice Agent tab.', 'sitestaffr' ); ?></p>
+			<p class="description">
+				<?php esc_html_e( 'Your greeting and custom instructions live on the Text & Voice Agent tab.', 'sitestaffr' ); ?>
+				<?php
+				printf(
+					/* translators: %s: link to the Settings screen */
+					esc_html__( 'Your business hours are in %s.', 'sitestaffr' ),
+					'<a href="' . esc_url( admin_url( 'admin.php?page=sitestaffr-settings' ) ) . '">' . esc_html__( 'Settings', 'sitestaffr' ) . '</a>'
+				);
+				?>
+			</p>
 		</details>
 	</section>
 

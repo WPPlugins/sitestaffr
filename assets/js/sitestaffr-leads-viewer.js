@@ -104,6 +104,9 @@
 		var body = new URLSearchParams();
 		body.set( 'sitestaffr_action', 'toggle_handled' );
 		body.set( 'call_id', leadId );
+		// The pass's CSRF value for this action (SiteStaffr App, plugin #653).
+		var csrf = document.querySelector( 'meta[name="sitestaffr-app-csrf"]' );
+		body.set( 'app_csrf', csrf ? csrf.getAttribute( 'content' ) : '' );
 		body.set( 'handled', next ? '1' : '0' );
 
 		fetch( window.location.href, {

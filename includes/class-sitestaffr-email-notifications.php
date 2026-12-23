@@ -37,23 +37,41 @@ class SiteStaffr_Email_Notifications {
 
         $manual = is_array( $recipients ) && ! empty( $recipients );
 
-        // Automatic sends only; a manual "Email Conversation" always sends.
+        // Automatic sends only; a manual "Email Conversation" always sends. The Settings switch is
+        // about conversations: a form that has its own "Email new leads to" address is an explicit
+        // choice, so it sends even with that switch off (#466). A form without its own address
+        // follows the switch like any other lead.
+        $call = null;
         if ( ! $manual && ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_CONVERSATION ) ) {
-            if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-                SiteStaffr_Logger::legacy( 'SiteStaffr Email: Conversation notifications are switched off' );
+            $call = $this->get_call_data( $call_id );
+            $own  = $call && isset( $call->service_type ) && SiteStaffr_Call_Manager::is_form( $call->service_type )
+                && class_exists( 'SiteStaffr_Form_Submissions' ) && ! empty( SiteStaffr_Form_Submissions::recipients_for( $call ) );
+            if ( ! $own ) {
+                if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+                    SiteStaffr_Logger::legacy( 'SiteStaffr Email: Conversation notifications are switched off' );
+                }
+                return false;
             }
-            return false;
         }
 
-        $call = $this->get_call_data( $call_id );
+        if ( null === $call ) {
+            $call = $this->get_call_data( $call_id );
+        }
         if ( ! $call ) {
             SiteStaffr_Logger::legacy( 'SiteStaffr Email: Cannot send notification - call not found: ' . $call_id );
             return false;
         }
 
-        // Explicit picker list, else Settings -> Email Notifications.
+        // #466: a form sent from a page is never billable and has its own lead address.
+        $is_form = isset( $call->service_type ) && SiteStaffr_Call_Manager::is_form( $call->service_type );
+
+        // Explicit picker list, else the form's own address, else Settings -> Email Notifications.
+        $form_to = ( ! $manual && $is_form && class_exists( 'SiteStaffr_Form_Submissions' ) ) ? SiteStaffr_Form_Submissions::recipients_for( $call ) : array();
         if ( $manual ) {
             list( $to, $cc_recipients ) = $this->split_recipients( $recipients );
+        } elseif ( ! empty( $form_to ) ) {
+            $to            = array_shift( $form_to );
+            $cc_recipients = $form_to;
         } else {
             list( $to, $cc_recipients ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_CONVERSATION );
         }
@@ -63,7 +81,7 @@ class SiteStaffr_Email_Notifications {
             return false;
         }
 
-        if ( isset( $call->is_billable ) && $call->is_billable == 0 ) {
+        if ( ! $is_form && isset( $call->is_billable ) && $call->is_billable == 0 ) {
             SiteStaffr_Logger::legacy( "SiteStaffr Email: Call {$call_id} filtered (is_billable=0) - email notification skipped" );
             return false;
         }
@@ -94,12 +112,13 @@ class SiteStaffr_Email_Notifications {
             'call_duration_seconds' => ! empty( $call->call_duration ) ? (int) $call->call_duration : 0,
             'call_status'    => $call->call_status,
             'is_test_call'   => ! empty( $call->is_test_call ),
-            'summary_html'   => ! empty( $call->ai_summary ) ? stripslashes( $call->ai_summary ) : '',
+            'summary_html'   => ! empty( $call->ai_summary ) ? SiteStaffr_Leads::unlink_unsafe_mailto( SiteStaffr_Call_Manager::unslash_recap( $call->ai_summary, isset( $call->service_type ) ? $call->service_type : '' ) ) : '',
             'dashboard_url'  => admin_url( 'admin.php?page=sitestaffr' ),
             'call_detail_url' => $this->get_call_url( $call_id ),
-            'settings_url'   => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            'settings_url'   => self::emails_url( true ),
             'leads_url'      => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
-            'plan_inactive'  => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ),
+            // A form lead is not affected by the plan (forms work on every plan, #466).
+            'plan_inactive'  => ( ! $is_form && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ),
             // Drives the status pill (qualified leads only); flag set at priority 5, before this notify (10).
             'qualified_lead' => ! empty( $call->is_qualified_lead ),
             // Brand primary (Settings -> Brand) for the header and main button (middleware #290); the
@@ -115,21 +134,26 @@ class SiteStaffr_Email_Notifications {
         if ( ! empty( $call->is_qualified_lead ) ) {
             $email_data['lead_name']     = isset( $call->lead_name ) ? (string) $call->lead_name : '';
             $email_data['lead_phone']    = isset( $call->lead_phone ) ? (string) $call->lead_phone : '';
-            $email_data['lead_email']    = isset( $call->lead_email ) ? (string) $call->lead_email : '';
+            // The email's Email button is a mailto: link (#553): an address that would add a hidden copy gets none.
+            $email_data['lead_email']    = isset( $call->lead_email ) ? SiteStaffr_Leads::mailto_email( $call->lead_email ) : '';
             $email_data['lead_interest'] = isset( $call->lead_interest ) ? (string) $call->lead_interest : '';
         }
 
         // "Open in SiteStaffr" deep link and how they reached out; only for someone the leads page
         // lists (qualified, or left a phone or email).
-        $email_data['channel'] = in_array( (string) $call->service_type, array( 'chat_widget', 'chat_button' ), true ) ? 'text' : 'voice';
+        $email_data['channel'] = $is_form ? 'form' : ( in_array( (string) $call->service_type, array( 'chat_widget', 'chat_button' ), true ) ? 'text' : 'voice' );
         if ( class_exists( 'SiteStaffr_Leads' ) && ( ! empty( $call->is_qualified_lead ) || '' !== trim( (string) $call->lead_phone ) || '' !== trim( (string) $call->lead_email ) ) ) {
             $email_data['lead_url'] = SiteStaffr_Leads::get_lead_url( $call_id );
         }
 
         // Chat-ended indicator: only forward allowlisted values; legacy rows /
         // absent column stay omitted so middleware renders nothing.
-        if ( isset( $call->ended_by ) && in_array( $call->ended_by, array( 'ai_ended', 'visitor_left', 'timed_out', 'link_clicked' ), true ) ) {
+        if ( isset( $call->ended_by ) && in_array( $call->ended_by, array( 'ai_ended', 'visitor_left', 'timed_out', 'link_clicked', 'abuse' ), true ) ) {
             $email_data['ended_by'] = $call->ended_by;
+        }
+
+        if ( class_exists( 'SiteStaffr_Health_Terms' ) && SiteStaffr_Health_Terms::handles_patient_info() ) {
+            $email_data = self::without_visitor_details( $email_data, $call_id );
         }
 
         $result = $this->send_via_middleware(
@@ -150,6 +174,28 @@ class SiteStaffr_Email_Notifications {
         $this->log_email_result( $call_id, $recipient_log, $result );
 
         return $result;
+    }
+
+    /**
+     * A lead email for a practice whose visitors may share health details (plugin #765; Mario,
+     * 2026-11-19): nothing the visitor gave leaves the site, not even a name or number, because the
+     * email provider signs no health data agreement. The middleware words the subject from the time
+     * alone and the email links to the lead, where the practice reads the rest.
+     *
+     * @param array $email_data The lead email's fields.
+     * @param int   $call_id    The conversation.
+     * @return array
+     */
+    public static function without_visitor_details( array $email_data, $call_id ) {
+        foreach ( array( 'summary_html', 'lead_name', 'lead_phone', 'lead_email', 'lead_interest' ) as $key ) {
+            unset( $email_data[ $key ] );
+        }
+        if ( empty( $email_data['lead_url'] ) && class_exists( 'SiteStaffr_Leads' ) ) {
+            $email_data['lead_url'] = SiteStaffr_Leads::get_lead_url( $call_id );
+        }
+        $email_data['handles_patient_info'] = true;
+        $email_data['site_timezone']        = function_exists( 'wp_timezone_string' ) ? wp_timezone_string() : '';
+        return $email_data;
     }
 
     /**
@@ -234,7 +280,7 @@ class SiteStaffr_Email_Notifications {
             'post_preview'       => $preview,
             'featured_image_url' => $thumb ? $thumb : '',
             'review_url'         => $review_url,
-            'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            'settings_url'       => self::emails_url( false ),
         );
 
         $result = $this->send_via_middleware(
@@ -478,7 +524,7 @@ class SiteStaffr_Email_Notifications {
             'business_name'      => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
             'notification_email' => $to,
             'dashboard_url'      => admin_url( 'admin.php?page=sitestaffr' ),
-            'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            'settings_url'       => self::emails_url( true ),
             'leads_url'          => class_exists( 'SiteStaffr_Leads' ) ? SiteStaffr_Leads::get_page_url() : '',
             // The three first steps (#532): "Try your agent" opens the site, "Place a button" the
             // Button tab. The middleware uses the site that signed the request, so site_url is a hint.
@@ -528,7 +574,7 @@ class SiteStaffr_Email_Notifications {
             'notification_email' => ! empty( $settings['notification_email'] ) ? $settings['notification_email'] : '',
             'agent_label'        => (string) $agent_label,
             'dashboard_url'      => admin_url( 'admin.php?page=sitestaffr' ),
-            'settings_url'       => admin_url( 'admin.php?page=sitestaffr-settings' ),
+            'settings_url'       => self::emails_url( false ),
             'current_utc'        => gmdate( 'c' ),
         );
         $email_data = array_merge( $email_data, self::brand_fields() );
@@ -580,7 +626,7 @@ class SiteStaffr_Email_Notifications {
                 'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
                 'manage_url'    => isset( $extra['manage_url'] ) ? (string) $extra['manage_url'] : 'https://sitestaffr.com/manage/',
                 'plan_name'     => self::plan_label(),
-                'settings_url'  => admin_url( 'admin.php?page=sitestaffr-settings' ),
+                'settings_url'  => self::emails_url( false ),
             ),
             self::brand_fields()
         );
@@ -617,7 +663,7 @@ class SiteStaffr_Email_Notifications {
             array(
                 'kind'          => (string) $kind,
                 'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
-                'settings_url'  => admin_url( 'admin.php?page=sitestaffr-settings' ),
+                'settings_url'  => self::emails_url( false ),
             ),
             self::brand_fields()
         );
@@ -634,6 +680,76 @@ class SiteStaffr_Email_Notifications {
         }
 
         return $sent;
+    }
+
+    /**
+     * The Monday summary (owner emails concept 6, #533). SiteStaffr draws it in the business's brand
+     * and sends one per site per week; this only asks. Goes where the leads go, under its own switch.
+     *
+     * @param array $data The week's counts and lists (see the middleware's renderWeeklySummary).
+     * @return bool True when the middleware accepted the email (a skipped or already-sent week counts).
+     */
+    public function send_weekly_summary( array $data ) {
+        if ( ! SiteStaffr_Email_Recipients::is_enabled( SiteStaffr_Email_Recipients::EVENT_WEEKLY ) ) {
+            return false;
+        }
+        list( $to, $cc ) = SiteStaffr_Email_Recipients::resolve( SiteStaffr_Email_Recipients::EVENT_WEEKLY );
+        if ( '' === $to || ! is_email( $to ) ) {
+            return false;
+        }
+
+        $sent = (bool) $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_weekly_summary_email(),
+            $to,
+            $this->owner_email_data( $data ),
+            $cc
+        );
+        if ( ! $sent ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: weekly summary failed - ' . $this->last_mail_error );
+        }
+        return $sent;
+    }
+
+    /**
+     * The heads-up before the agent stops (concept 7, #533): 'trial_7d', 'trial_1d' or 'minutes'.
+     * Goes where the alerts go, never to the WordPress admin, and only with "Warn me before it
+     * happens" on.
+     *
+     * @param array $data The trigger and its dates and counts (see the middleware's renderHeadsUp).
+     * @return bool True when the middleware accepted the email.
+     */
+    public function send_heads_up( array $data ) {
+        if ( ! SiteStaffr_Email_Recipients::warns_before_stop() ) {
+            return false;
+        }
+        list( $to, $cc ) = self::health_recipients( false );
+        if ( '' === $to ) {
+            return false;
+        }
+
+        $sent = (bool) $this->send_via_middleware(
+            SiteStaffr_Public_Middleware_Client::path_send_heads_up_email(),
+            $to,
+            $this->owner_email_data( $data ),
+            $cc
+        );
+        if ( ! $sent ) {
+            SiteStaffr_Logger::legacy( 'SiteStaffr Email: heads-up failed - ' . $this->last_mail_error );
+        }
+        return $sent;
+    }
+
+    /** What every owner email carries: the business name, its brand and the Email Notifications link. */
+    private function owner_email_data( array $data ) {
+        $settings = get_option( 'sitestaffr_settings', array() );
+        return array_merge(
+            $data,
+            array(
+                'business_name' => ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : 'SiteStaffr',
+                'settings_url'  => self::emails_url( false ),
+            ),
+            self::brand_fields()
+        );
     }
 
     /**
@@ -716,6 +832,26 @@ class SiteStaffr_Email_Notifications {
         }
         $ts = strtotime( (string) $cache['trial_expires_at'] );
         return ( false !== $ts && $ts > time() ) ? wp_date( 'Y-m-d', $ts, new DateTimeZone( 'America/New_York' ) ) : '';
+    }
+
+    /**
+     * Where an owner email's "Email settings" footer link goes (plugin #658, middleware #449): the
+     * SiteStaffr App's Emails screen. An email that already carries the leads link (the lead email,
+     * the welcome) opens it with that link; every other owner email gets the tokenless address,
+     * which asks for a code before it shows anything. wp-admin's Settings is the fallback when the
+     * App is not loaded.
+     *
+     * @param bool $with_link Whether this email already carries the private leads link.
+     * @return string
+     */
+    public static function emails_url( $with_link ) {
+        if ( $with_link && class_exists( 'SiteStaffr_Leads' ) && class_exists( 'SiteStaffr_App' ) ) {
+            return SiteStaffr_Leads::get_app_url( 'emails' );
+        }
+        if ( class_exists( 'SiteStaffr_App' ) ) {
+            return SiteStaffr_App::entry_url( 'emails' );
+        }
+        return admin_url( 'admin.php?page=sitestaffr-settings' );
     }
 
     /** Widget & Button, opened on its Button tab (admin/js/sitestaffr-tabs.js reads the hash). */
@@ -1000,7 +1136,7 @@ class SiteStaffr_Email_Notifications {
     }
 
     public function get_call_url( $call_id ) {
-        return SiteStaffr_Magic_Link::generate_transcript_url( $call_id );
+        return SiteStaffr_Leads::get_conversation_url( $call_id );
     }
 
     /**

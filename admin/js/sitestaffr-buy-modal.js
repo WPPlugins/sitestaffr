@@ -64,6 +64,13 @@
 			controller.open();
 		});
 
+		// The "voice minutes may run out" email's button lands here with the pack count sized to the gap (#533).
+		var linkedPacks = parseInt(new URLSearchParams(window.location.search).get('buy_packs'), 10);
+		if (Number.isFinite(linkedPacks) && linkedPacks > 0) {
+			openQty = Math.max(MIN_QTY, Math.min(MAX_QTY, linkedPacks));
+			controller.open();
+		}
+
 		// Cancel button (close X + backdrop + Esc are component-handled)
 		$(document).on('click', '#sitestaffr-buy-modal .sitestaffr-modal-cancel', function(e) {
 			e.preventDefault();

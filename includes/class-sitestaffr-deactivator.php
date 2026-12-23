@@ -47,8 +47,12 @@ class SiteStaffr_Deactivator {
 		// Visibility tracker's monthly tick re-arms itself via activation / the
 		// admin_init self-heal in class-sitestaffr.php.
 		wp_clear_scheduled_hook( 'sitestaffr_visibility_tick' );
+		// The Monday summary re-arms on `init` after reactivation.
+		wp_clear_scheduled_hook( 'sitestaffr_weekly_summary_tick' );
 		// Auto-index re-arms itself on the next admin_init after reactivation.
 		wp_clear_scheduled_hook( 'sitestaffr_knowledge_auto_index' );
+		// The embedding backfill keeps its place and re-arms the same way.
+		wp_clear_scheduled_hook( 'sitestaffr_embed_backfill' );
 		// Conversation insights. wp_unschedule_hook() rather than wp_clear_scheduled_hook():
 		// the per-conversation events carry the call id as an argument, and clearing by hook
 		// alone only removes events with no arguments. A conversation whose event is dropped
@@ -57,6 +61,9 @@ class SiteStaffr_Deactivator {
 		wp_unschedule_hook( 'sitestaffr_conversation_insights_backfill' );
 		// Text-usage retries carry their session as arguments too (#453).
 		wp_unschedule_hook( 'sitestaffr_text_usage_retry' );
+		wp_unschedule_hook( 'sitestaffr_thread_complete' );
+		// A dropped Salesforce retry leaves its row "not sent yet" with the manual Retry (#617).
+		wp_unschedule_hook( 'sitestaffr_sf_retry_lead' );
 		// Without the flag, reactivation starts the backfill again (SiteStaffr_Activator), and
 		// it resumes where it stopped. Its sent counter is kept, so the 150 cap still holds.
 		delete_option( 'sitestaffr_insights_backfill_started' );
@@ -79,6 +86,14 @@ class SiteStaffr_Deactivator {
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
 				$timeout_like
+			)
+		);
+
+		// Page-form rate counters (#692) are option rows, not transients.
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
+				$wpdb->esc_like( 'sitestaffr_frl_' ) . '%'
 			)
 		);
 	}

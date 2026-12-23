@@ -301,6 +301,10 @@ if ( ! defined( 'WPINC' ) ) {
             $sitestaffr_brand_icon_id      = SiteStaffr_Brand::icon_id();
             $sitestaffr_brand_icon_url     = $sitestaffr_brand_icon_id ? wp_get_attachment_image_url( $sitestaffr_brand_icon_id, 'thumbnail' ) : '';
             $sitestaffr_brand_icon_is_site = $sitestaffr_brand_icon_id && $sitestaffr_brand_icon_id !== $sitestaffr_brand['icon_id'];
+            // The SiteStaffr App header: the owner's pick, preset from the logo's shape (header
+            // round 1, number 5). No logo the App can show: nothing to pick, so the row hides.
+            $sitestaffr_brand_app_preset = SiteStaffr_Brand::app_header_preset();
+            $sitestaffr_brand_app_choice = SiteStaffr_Brand::app_header_choice();
             ?>
             <section class="sitestaffr-settings-card sitestaffr-settings-card-brand" id="sitestaffr-brand">
                 <header class="sitestaffr-settings-card-header">
@@ -342,6 +346,12 @@ if ( ! defined( 'WPINC' ) ) {
                             <p class="description" id="sitestaffr-brand-logo-source" <?php echo $sitestaffr_brand_logo_is_site ? '' : 'hidden'; ?>>
                                 <?php esc_html_e( 'This is your WordPress site logo. Choose one here to use a different one.', 'sitestaffr' ); ?>
                             </p>
+                            <fieldset id="sitestaffr-brand-app-header" <?php echo '' === $sitestaffr_brand_app_preset ? 'hidden' : ''; ?> data-picked="<?php echo esc_attr( $sitestaffr_brand['app_header'] ); ?>">
+                                <legend><strong><?php esc_html_e( 'In the SiteStaffr App header', 'sitestaffr' ); ?></strong></legend>
+                                <label><input type="radio" name="sitestaffr_brand_app_header" value="logo" <?php checked( 'logo', $sitestaffr_brand_app_choice ); ?> /> <?php esc_html_e( 'Logo', 'sitestaffr' ); ?></label><br />
+                                <label><input type="radio" name="sitestaffr_brand_app_header" value="mark" <?php checked( 'mark', $sitestaffr_brand_app_choice ); ?> /> <?php esc_html_e( 'Icon and name', 'sitestaffr' ); ?></label>
+                                <p class="description"><?php esc_html_e( 'Picked from your logo\'s shape. Change it any time.', 'sitestaffr' ); ?></p>
+                            </fieldset>
                         </div>
                         <div class="sitestaffr-brand-logo sitestaffr-brand-icon">
                             <h3><?php esc_html_e( 'Icon', 'sitestaffr' ); ?></h3>
@@ -476,6 +486,22 @@ if ( ! defined( 'WPINC' ) ) {
                                         <strong><?php echo esc_html( $sitestaffr_event['label'] ); ?></strong>
                                     </label>
                                     <span class="description"><?php echo esc_html( $sitestaffr_event['description'] ); ?></span>
+                                    <?php if ( SiteStaffr_Email_Recipients::EVENT_HEALTH === $sitestaffr_event_key ) : ?>
+                                        <span class="sitestaffr-email-event-scope">
+                                            <label for="sitestaffr-email-health-warn">
+                                                <input
+                                                    type="checkbox"
+                                                    class="sitestaffr-email-event-warn"
+                                                    id="sitestaffr-email-health-warn"
+                                                    <?php checked( ! empty( $sitestaffr_row['warn'] ) ); ?>
+                                                />
+                                                <?php esc_html_e( 'Warn me before it happens', 'sitestaffr' ); ?>
+                                            </label>
+                                            <span class="description">
+                                                <?php esc_html_e( '7 days and 1 day before a trial ends, and when your voice minutes are on course to run out before they reset.', 'sitestaffr' ); ?>
+                                            </span>
+                                        </span>
+                                    <?php endif; ?>
                                     <?php if ( SiteStaffr_Email_Recipients::EVENT_CONVERSATION === $sitestaffr_event_key ) : ?>
                                         <?php
                                         // "Which conversations" moved here with the rest of the
@@ -495,7 +521,7 @@ if ( ! defined( 'WPINC' ) ) {
                                                 </option>
                                             </select>
                                             <span class="description">
-                                                <?php esc_html_e( 'Qualified means they left a phone number or email. Either way, every conversation still appears in your dashboard.', 'sitestaffr' ); ?>
+                                                <?php esc_html_e( 'Qualified means they gave their name and a phone number or email. Either way, every conversation still appears in your dashboard.', 'sitestaffr' ); ?>
                                             </span>
                                         </span>
                                     <?php endif; ?>
@@ -561,6 +587,46 @@ if ( ! defined( 'WPINC' ) ) {
                                 </td>
                             </tr>
                         <?php endforeach; ?>
+                        <?php
+                        // Reset the App link (plugin #588; Reset round 1, number 4). Not a
+                        // .sitestaffr-email-event row: the save collects those.
+                        ?>
+                        <tr class="sitestaffr-email-group">
+                            <th colspan="3" scope="colgroup"><?php esc_html_e( 'SiteStaffr App', 'sitestaffr' ); ?></th>
+                        </tr>
+                        <tr class="sitestaffr-email-app" id="sitestaffr-app-link">
+                            <td class="sitestaffr-email-event-toggle"><span class="rs-appicon dashicons dashicons-smartphone" aria-hidden="true"></span></td>
+                            <td class="sitestaffr-email-event-what">
+                                <strong><?php esc_html_e( 'Your app link', 'sitestaffr' ); ?></strong>
+                                <span class="description"><?php esc_html_e( 'Every email above opens it. Your leads and agent on any phone, with no WordPress sign-in.', 'sitestaffr' ); ?></span>
+                            </td>
+                            <td class="sitestaffr-email-event-to-cell rs-acts">
+                                <a class="button" id="sitestaffr-app-open" href="<?php echo esc_url( SiteStaffr_Leads::get_page_url() ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open the app', 'sitestaffr' ); ?> <span class="dashicons dashicons-external" aria-hidden="true"></span></a>
+                                <button type="button" class="button-link rs-reset" id="sitestaffr-app-reset"><?php esc_html_e( 'Reset link', 'sitestaffr' ); ?></button>
+                                <button type="button" class="button-link rs-reset" id="sitestaffr-app-devices"><?php esc_html_e( 'Remove every phone and computer', 'sitestaffr' ); ?></button>
+                            </td>
+                        </tr>
+                        <tr class="rs-donerow" id="sitestaffr-app-devices-done" hidden>
+                            <td></td>
+                            <td colspan="2">
+                                <div class="sitestaffr-integration-notice is-success rs-done" role="status">
+                                    <p><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span> <span class="rs-said"></span></p>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr class="rs-donerow" id="sitestaffr-app-reset-done" hidden>
+                            <td></td>
+                            <td colspan="2">
+                                <div class="sitestaffr-integration-notice is-success rs-done" role="status">
+                                    <p><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><b><?php esc_html_e( 'Link reset.', 'sitestaffr' ); ?></b> <span class="rs-said"></span></p>
+                                    <?php // Filled from the reset's answer: the team as it stands then, less whoever reset. ?>
+                                    <p class="rs-team" hidden>
+                                        <button type="button" class="button button-primary" id="sitestaffr-app-send-team"><?php esc_html_e( 'Send the new link to your team', 'sitestaffr' ); ?></button>
+                                        <span class="rs-who"></span>
+                                    </p>
+                                </div>
+                            </td>
+                        </tr>
                         </tbody>
                     </table>
 
@@ -639,6 +705,56 @@ if ( ! defined( 'WPINC' ) ) {
                                 ?>
                             </p>
                         </div>
+
+                        <?php
+                        // Agency (#520): which agency can manage this site's billing. One of three
+                        // states shows; the settings script refreshes it from the middleware on load.
+                        if ( $sitestaffr_is_registered ) :
+                            $sitestaffr_agency_view = SiteStaffr_Admin::agency_view();
+                            $sitestaffr_agency_on   = $sitestaffr_agency_view['status'];
+                            ?>
+                        <div class="sitestaffr-account-field sitestaffr-agency-field" id="sitestaffr-agency" data-agency-status="<?php echo esc_attr( $sitestaffr_agency_on ); ?>">
+                            <label for="sitestaffr-agency-code-settings"><?php esc_html_e( 'Agency', 'sitestaffr' ); ?></label>
+                            <div class="sitestaffr-agency">
+                                <div class="sitestaffr-integration-notice is-success sitestaffr-agency-done" data-agency-part="done" role="status" hidden></div>
+
+                                <div data-agency-part="connected" <?php echo 'connected' === $sitestaffr_agency_on ? '' : 'hidden'; ?>>
+                                    <p class="sitestaffr-agency-line">
+                                        <span class="sitestaffr-agency-name">
+                                            <span class="sitestaffr-agency-badge" aria-hidden="true" data-agency-slot="initials"><?php echo esc_html( $sitestaffr_agency_view['initials'] ); ?></span>
+                                            <span data-agency-slot="name"><?php echo esc_html( $sitestaffr_agency_view['name'] ); ?></span>
+                                        </span>
+                                        <span class="sitestaffr-integration-status is-connected"><span class="sitestaffr-integration-dot" aria-hidden="true"></span><?php esc_html_e( 'Connected', 'sitestaffr' ); ?></span>
+                                    </p>
+                                    <p data-agency-slot="access"><?php echo esc_html( $sitestaffr_agency_view['access'] ); ?></p>
+                                    <p data-agency-slot="since"><?php echo esc_html( $sitestaffr_agency_view['since'] ); ?></p>
+                                    <div class="sitestaffr-agency-acts">
+                                        <button type="button" class="button" id="sitestaffr-agency-remove" data-confirm="<?php echo esc_attr( $sitestaffr_agency_view['remove_confirm'] ); ?>"><?php esc_html_e( 'Remove agency access', 'sitestaffr' ); ?></button>
+                                    </div>
+                                </div>
+
+                                <div class="sitestaffr-agency-notice" data-agency-part="removed" role="status" <?php echo 'removed' === $sitestaffr_agency_on ? '' : 'hidden'; ?>>
+                                    <span class="dashicons dashicons-info-outline" aria-hidden="true"></span>
+                                    <div>
+                                        <p class="sitestaffr-agency-notice-title" data-agency-slot="removed_title"><?php echo esc_html( $sitestaffr_agency_view['removed_title'] ); ?></p>
+                                        <p data-agency-slot="removed_body"><?php echo esc_html( $sitestaffr_agency_view['removed_body'] ); ?></p>
+                                    </div>
+                                    <button type="button" class="sitestaffr-agency-dismiss" id="sitestaffr-agency-dismiss" aria-label="<?php esc_attr_e( 'Dismiss', 'sitestaffr' ); ?>"><span class="dashicons dashicons-no-alt" aria-hidden="true"></span></button>
+                                </div>
+
+                                <div data-agency-part="form" <?php echo 'connected' === $sitestaffr_agency_on ? 'hidden' : ''; ?>>
+                                    <p class="sitestaffr-agency-head" data-agency-part="none" <?php echo 'none' === $sitestaffr_agency_on ? '' : 'hidden'; ?>><?php esc_html_e( 'No agency is connected to this site.', 'sitestaffr' ); ?></p>
+                                    <p class="sitestaffr-agency-removed-help" data-agency-part="removed" data-agency-slot="removed_help" <?php echo 'removed' === $sitestaffr_agency_on ? '' : 'hidden'; ?>><?php echo esc_html( $sitestaffr_agency_view['removed_help'] ); ?></p>
+                                    <div class="sitestaffr-agency-row">
+                                        <input type="text" id="sitestaffr-agency-code-settings" class="sitestaffr-agency-input" placeholder="<?php esc_attr_e( 'Example: STUDIO-7K2Q-H8WN', 'sitestaffr' ); ?>" autocomplete="off" spellcheck="false" maxlength="40">
+                                        <button type="button" class="button" id="sitestaffr-agency-connect"><?php esc_html_e( 'Connect', 'sitestaffr' ); ?></button>
+                                    </div>
+                                    <p class="sitestaffr-agency-msg" id="sitestaffr-agency-msg" role="status" hidden></p>
+                                    <p class="sitestaffr-agency-help"><a href="https://sitestaffr.com/help/agency-codes/" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'How agency codes work', 'sitestaffr' ); ?></a></p>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </section>
@@ -764,6 +880,8 @@ if ( ! defined( 'WPINC' ) ) {
                 } )();
                 </script>
             <?php endif; ?>
+
+            <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/spam-protection-card.php'; ?>
         </div>
 
     </div>

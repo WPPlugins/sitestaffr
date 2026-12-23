@@ -51,7 +51,7 @@ class SiteStaffr_Chat_Message_Handler {
 
 		// The permitted set is the buttons this owner created, not three names frozen in code.
 		// Anything else — including a tampered key — becomes 'default'.
-		$button_payload = SiteStaffr_Buttons::request_payload( $persona );
+		$button_payload = SiteStaffr_Buttons::request_payload( $persona, SiteStaffr_Page_Language::from_request() );
 		$persona        = $button_payload['persona'];
 
 		// Include page-specific knowledge context if available.
@@ -74,18 +74,22 @@ class SiteStaffr_Chat_Message_Handler {
 			'business_description' => isset( $settings['business_context'] ) ? $settings['business_context'] : get_option( 'sitestaffr_business_description', '' ),
 			'business_hours'       => isset( $settings['business_hours'] ) ? $settings['business_hours'] : get_option( 'sitestaffr_business_hours', '' ),
 			'business_phone'       => isset( $settings['business_phone'] ) ? $settings['business_phone'] : get_option( 'sitestaffr_business_phone', '' ),
-			'custom_greeting'      => isset( $settings['custom_greeting'] ) ? sanitize_text_field( $settings['custom_greeting'] ) : '',
+			'custom_greeting'      => SiteStaffr_Page_Language::owner_greeting( $settings, SiteStaffr_Page_Language::from_request() ),
 			'custom_greeting_tone' => isset( $settings['custom_greeting_tone'] ) ? sanitize_key( $settings['custom_greeting_tone'] ) : 'warm_neutral',
 			'custom_instructions'       => isset( $settings['custom_instructions'] ) ? $settings['custom_instructions'] : '',
 			'custom_instructions_user'  => SiteStaffr_Business_Enrichment::get_user_custom_instructions(),
 			'persona'                  => $persona,
 			'collect_contact'          => isset( $settings['ai_collect_contact'] ) ? (bool) $settings['ai_collect_contact'] : true,
+			'contact_policy'           => SiteStaffr_Contact_Details::policy( $settings ),
 			'disregard_personal_info'  => isset( $settings['ai_disregard_personal_info'] ) ? (bool) $settings['ai_disregard_personal_info'] : false,
 		);
 
 		// Button instructions, resolved server-side from the key. Merged after the array literal
 		// so the resolved persona wins over the raw one.
 		$business_info = array_merge( $business_info, $button_payload );
+		// Open or closed right now (middleware #483), worked out per request: pages are cached, this call is not.
+		$business_info = SiteStaffr_Business_Hours::attach_open_status( $business_info );
+		$business_info = SiteStaffr_Health_Terms::attach_flag( $business_info );
 
 		$business_info  = SiteStaffr_Business_Enrichment::attach_hot_chunks( $business_info, 'text' );
 		$knowledge_mode = isset( $settings['knowledge_mode'] ) ? sanitize_key( $settings['knowledge_mode'] ) : 'search';
@@ -93,14 +97,14 @@ class SiteStaffr_Chat_Message_Handler {
 		$overview_limit = ( 'page_scoped' === $knowledge_mode ) ? 3 : count( $chunks );
 		if ( ! empty( $chunks ) ) {
 			$business_info['knowledge_context'] = array(
-				'current_page'    => get_the_title( $current_post_id ),
+				'current_page'    => SiteStaffr_Knowledge_Manager::get_visitor_page_title( $current_post_id ),
 				'current_post_id' => $current_post_id,
 				'chunks'          => array_slice( $chunks, 0, $overview_limit ),
 				'mode'            => $knowledge_mode,
 			);
 		} elseif ( SiteStaffr_Knowledge_Manager::has_knowledge() ) {
 			$business_info['knowledge_context'] = array(
-				'current_page'    => ( $current_post_id > 0 ) ? get_the_title( $current_post_id ) : '',
+				'current_page'    => SiteStaffr_Knowledge_Manager::get_visitor_page_title( $current_post_id ),
 				'current_post_id' => $current_post_id > 0 ? $current_post_id : null,
 				'chunks'          => array(),
 				'has_knowledge'   => true,
@@ -198,30 +202,15 @@ class SiteStaffr_Chat_Message_Handler {
 		// Use WP HTTP API with http_api_curl hook for streaming.
 		// Each NDJSON line is validated as JSON and re-encoded before output.
 		$ndjson_buffer  = '';
+		$abuse_locked   = false;
 		$target_url     = $url;
-		$stream_handler = function ( &$handle, $parsed_args, $request_url ) use ( $target_url, &$ndjson_buffer ) {
+		$stream_handler = function ( &$handle, $parsed_args, $request_url ) use ( $target_url, &$ndjson_buffer, &$abuse_locked ) {
 			if ( $request_url !== $target_url ) {
 				return;
 			}
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt
-			curl_setopt( $handle, CURLOPT_WRITEFUNCTION, function ( $ch, $data ) use ( &$ndjson_buffer ) {
-				$ndjson_buffer .= $data;
-				while ( ( $pos = strpos( $ndjson_buffer, "\n" ) ) !== false ) {
-					$line          = substr( $ndjson_buffer, 0, $pos );
-					$ndjson_buffer = substr( $ndjson_buffer, $pos + 1 );
-					$line          = trim( $line );
-					if ( '' === $line ) {
-						continue;
-					}
-					$decoded = json_decode( $line, true );
-					if ( null !== $decoded ) {
-						echo wp_json_encode( $decoded ) . "\n";
-						if ( function_exists( 'flush' ) ) {
-							flush();
-						}
-					}
-				}
-				return strlen( $data );
+			curl_setopt( $handle, CURLOPT_WRITEFUNCTION, function ( $ch, $data ) use ( &$ndjson_buffer, &$abuse_locked ) {
+				return self::relay_stream_chunk( $data, $ndjson_buffer, $abuse_locked );
 			} );
 		};
 
@@ -247,6 +236,62 @@ class SiteStaffr_Chat_Message_Handler {
 		}
 
 		die(); // Standard WordPress AJAX termination
+	}
+
+	/**
+	 * Take one chunk of the middleware's NDJSON stream: re-encode each complete line to the browser,
+	 * and lock the device when the AI ends the chat for abuse.
+	 *
+	 * The lock is applied here, at the server, so it never depends on the visitor's browser sending a
+	 * save afterwards; `$abuse_locked` keeps it to once per request.
+	 *
+	 * @since 1.70.0
+	 * @param string $data          The chunk, which may end mid-line.
+	 * @param string $ndjson_buffer The unfinished line carried between chunks.
+	 * @param bool   $abuse_locked  Whether this request already locked the device.
+	 * @return int Bytes consumed, as cURL's write callback requires.
+	 */
+	public static function relay_stream_chunk( $data, &$ndjson_buffer, &$abuse_locked ) {
+		$ndjson_buffer .= $data;
+		while ( ( $pos = strpos( $ndjson_buffer, "\n" ) ) !== false ) {
+			$line          = substr( $ndjson_buffer, 0, $pos );
+			$ndjson_buffer = substr( $ndjson_buffer, $pos + 1 );
+			$line          = trim( $line );
+			if ( '' === $line ) {
+				continue;
+			}
+			$decoded = json_decode( $line, true );
+			if ( null !== $decoded ) {
+				if ( ! $abuse_locked && self::is_abuse_farewell( $decoded ) ) {
+					$abuse_locked = true;
+					SiteStaffr_Public_Request_Guards::lock_device_for_abuse();
+				}
+				echo wp_json_encode( $decoded ) . "\n";
+				if ( function_exists( 'flush' ) ) {
+					flush();
+				}
+			}
+		}
+		return strlen( $data );
+	}
+
+	/**
+	 * Whether a decoded NDJSON line is the AI ending the chat for abuse: a begin_farewell
+	 * function_call whose arguments (a JSON string, or already an object) carry reason "abuse".
+	 *
+	 * @since 1.70.0
+	 * @param mixed $line One decoded line of the middleware's stream.
+	 * @return bool
+	 */
+	public static function is_abuse_farewell( $line ) {
+		if ( ! is_array( $line ) || ! isset( $line['type'], $line['name'] ) || 'function_call' !== $line['type'] || 'begin_farewell' !== $line['name'] ) {
+			return false;
+		}
+		$args = isset( $line['arguments'] ) ? $line['arguments'] : null;
+		if ( is_string( $args ) ) {
+			$args = json_decode( $args, true );
+		}
+		return is_array( $args ) && isset( $args['reason'] ) && 'abuse' === $args['reason'];
 	}
 
 	/**

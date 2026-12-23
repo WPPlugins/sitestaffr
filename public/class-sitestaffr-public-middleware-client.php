@@ -113,6 +113,16 @@ class SiteStaffr_Public_Middleware_Client {
 		return '/api/email/send-usage-alert';
 	}
 
+	/** "This week at your business" summary (#533). */
+	public static function path_send_weekly_summary_email() {
+		return '/api/email/send-weekly-summary';
+	}
+
+	/** Heads-up before the agent stops: trial ending, voice minutes running out (#533). */
+	public static function path_send_heads_up_email() {
+		return '/api/email/send-heads-up';
+	}
+
 	/** Welcome email (setup wizard completed) middleware path. */
 	public static function path_send_welcome_email() {
 		return '/api/email/send-welcome';
@@ -298,9 +308,9 @@ class SiteStaffr_Public_Middleware_Client {
 		return 'Service temporarily unavailable';
 	}
 
-	/** Middleware generic error prefix. */
-	public static function msg_middleware_error_prefix() {
-		return 'Middleware error: ';
+	/** What a visitor reads when a voice call cannot start (#857). The only copy of the wording. */
+	public static function msg_voice_unavailable() {
+		return __( 'Voice is temporarily unavailable. Please try again shortly.', 'sitestaffr' );
 	}
 
 	/** Middleware connection failure prefix. */
@@ -652,6 +662,27 @@ class SiteStaffr_Public_Middleware_Client {
 		return sprintf( '%d - %s', (int) $status_code, (string) $body );
 	}
 
+	/**
+	 * "status - reason" for the log when a voice call is refused (#857).
+	 *
+	 * A body that is not JSON is only measured: a gateway's error page can echo the request, site token included.
+	 */
+	public static function get_voice_refusal_for_log( $status_code, $body, $decoded_body ) {
+		if ( is_array( $decoded_body ) ) {
+			$parts = array();
+			foreach ( array( 'error_code', 'error', 'message' ) as $key ) {
+				if ( isset( $decoded_body[ $key ] ) && is_string( $decoded_body[ $key ] ) ) {
+					$parts[] = $decoded_body[ $key ];
+				}
+			}
+			$reason = implode( ' ', $parts );
+		} else {
+			$reason = sprintf( 'unreadable body (%d bytes)', strlen( (string) $body ) );
+		}
+
+		return self::get_status_body_for_log( $status_code, substr( sanitize_text_field( $reason ), 0, 200 ) );
+	}
+
 	/** Build middleware error response payload. */
 	public static function build_middleware_error_payload( $message, $details = null, $extra = array() ) {
 		$payload = array(
@@ -943,7 +974,15 @@ class SiteStaffr_Public_Middleware_Client {
 	 *   status_body_for_log:string
 	 * }
 	 */
-	public static function webrtc_session_request( $middleware_url, $site_token, $site_url, $sdp_offer, $api_secret, $business_info, $ip_address, $account_id = '', $installation_id = '', $allow_recovery = true ) {
+	public static function webrtc_session_request( $middleware_url, $site_token, $site_url, $sdp_offer, $api_secret, $business_info, $ip_address, $account_id = '', $installation_id = '', $allow_recovery = true, $previous_call_id = '', $previous_call_secret = '', $reconnect_binding = false ) {
+		// Capability flag: this widget counts abuse strikes itself (voice turns run browser to OpenAI,
+		// so the middleware cannot). Without it the middleware keeps the old single-flag rule for the
+		// session, which is what keeps a pre-1.70 widget safe. Set here so the widget and button
+		// handlers, and the retries below, all send it.
+		if ( is_array( $business_info ) ) {
+			$business_info['abuse_strikes'] = true;
+		}
+
 		$endpoint = self::build_middleware_endpoint( $middleware_url, self::path_webrtc_session() );
 		$query_args = array(
 			'site_token' => $site_token,
@@ -955,6 +994,22 @@ class SiteStaffr_Public_Middleware_Client {
 		if ( '' !== (string) $installation_id ) {
 			$query_args['installation_id'] = (string) $installation_id;
 		}
+		// A reconnect names the call it replaces: on a past-due site the middleware moves that call's
+		// grace to the new one instead of reserving again (#714, middleware #491).
+		$extra_headers = self::extra_headers_sdp();
+		if ( self::is_valid_call_id( $previous_call_id ) ) {
+			$query_args['previous_call_id'] = $previous_call_id;
+			// #585: proves this browser holds that call. A header, so it stays out of URL logs.
+			if ( self::is_valid_call_secret( $previous_call_secret ) ) {
+				$extra_headers['X-SiteStaffr-Previous-Call-Secret'] = $previous_call_secret;
+			}
+		}
+		// #585: the widget keeps each call's secret, so the middleware may require it on a reconnect.
+		// Sent only when the widget says so: a page still serving an older widget would otherwise
+		// have its reconnects refused.
+		if ( true === $reconnect_binding ) {
+			$query_args['reconnect_binding'] = '1';
+		}
 		$endpoint = add_query_arg( $query_args, $endpoint );
 
 		$normalized_response = self::post_signed_sdp_with_json_response(
@@ -964,7 +1019,7 @@ class SiteStaffr_Public_Middleware_Client {
 			$business_info,
 			$ip_address,
 			self::timeout_webrtc_session(),
-			self::extra_headers_sdp()
+			$extra_headers
 		);
 
 		if ( is_wp_error( $normalized_response ) ) {
@@ -974,9 +1029,7 @@ class SiteStaffr_Public_Middleware_Client {
 				'result'              => 'request_error',
 				'status_code'         => self::http_502(),
 				'success_payload'     => null,
-				'error_payload'       => self::build_middleware_error_payload(
-					self::msg_failed_to_connect_to_middleware_prefix() . $error_message
-				),
+				'error_payload'       => self::build_middleware_error_payload( self::msg_voice_unavailable() ),
 				'error_message'       => $error_message,
 				'status_body_for_log' => '',
 			);
@@ -1001,8 +1054,16 @@ class SiteStaffr_Public_Middleware_Client {
 						$ip_address,
 						$retry_identifiers['account_id'],
 						$retry_identifiers['installation_id'],
-						false
+						false,
+						$previous_call_id,
+						$previous_call_secret,
+						$reconnect_binding
 					);
+				}
+
+				// The refusal may be the grace running out while the cache still says in grace (#714).
+				if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+					SiteStaffr_Billing_State::refresh_after_grace_use();
 				}
 
 				return array(
@@ -1038,7 +1099,10 @@ class SiteStaffr_Public_Middleware_Client {
 						$ip_address,
 						$account_id,
 						$installation_id,
-						false
+						false,
+						$previous_call_id,
+						$previous_call_secret,
+						$reconnect_binding
 					);
 				}
 
@@ -1048,14 +1112,14 @@ class SiteStaffr_Public_Middleware_Client {
 					'status_code'         => self::http_403(),
 					'success_payload'     => null,
 					'error_payload'       => self::build_middleware_error_payload(
-						$forbidden['message'],
+						self::msg_voice_unavailable(),
 						null,
 						array(
 							'error_code' => $forbidden['error_code'],
 						)
 					),
 					'error_message'       => '',
-					'status_body_for_log' => '',
+					'status_body_for_log' => self::get_voice_refusal_for_log( $status_code, $body, $normalized_response['decoded_body'] ),
 				);
 			}
 		}
@@ -1066,12 +1130,9 @@ class SiteStaffr_Public_Middleware_Client {
 				'result'              => 'middleware_error',
 				'status_code'         => (int) $status_code,
 				'success_payload'     => null,
-				'error_payload'       => self::build_middleware_error_payload(
-					self::msg_middleware_error_prefix() . $status_code,
-					$body
-				),
+				'error_payload'       => self::build_middleware_error_payload( self::msg_voice_unavailable() ),
 				'error_message'       => '',
-				'status_body_for_log' => self::get_status_body_for_log( $status_code, $body ),
+				'status_body_for_log' => self::get_voice_refusal_for_log( $status_code, $body, $normalized_response['decoded_body'] ),
 			);
 		}
 
@@ -1087,7 +1148,7 @@ class SiteStaffr_Public_Middleware_Client {
 				'result'              => 'invalid_json',
 				'status_code'         => self::http_502(),
 				'success_payload'     => null,
-				'error_payload'       => self::build_middleware_error_payload( self::msg_invalid_middleware_response() ),
+				'error_payload'       => self::build_middleware_error_payload( self::msg_voice_unavailable() ),
 				'error_message'       => '',
 				'status_body_for_log' => '',
 			);
@@ -1110,11 +1171,13 @@ class SiteStaffr_Public_Middleware_Client {
 	 * @param string $channel          Optional. 'text' marks a text chat (recorded, never billed as voice
 	 *                                 minutes). Empty means voice.
 	 * @param string $call_id          Optional. The middleware's id for a voice call (#452).
+	 * @param string $call_secret      Optional. That call's secret (#585), proof the report comes from
+	 *                                 the browser holding the call.
 	 * @return array Voice payloads carry `call_binding: 1` (#452): it tells the middleware this
 	 *               plugin always sends the call id of a real call, so one without it is refused.
 	 *               A middleware released before #452 ignores the key and bills as before.
 	 */
-	public static function build_finalize_usage_payload( $account_id, $installation_id, $session_id, $duration_seconds, $site_url, $channel = '', $call_id = '' ) {
+	public static function build_finalize_usage_payload( $account_id, $installation_id, $session_id, $duration_seconds, $site_url, $channel = '', $call_id = '', $call_secret = '' ) {
 		$payload = array(
 			'account_id'       => $account_id,
 			'installation_id'  => $installation_id,
@@ -1125,6 +1188,9 @@ class SiteStaffr_Public_Middleware_Client {
 		if ( 'text' !== $channel ) {
 			if ( '' !== (string) $call_id ) {
 				$payload['call_id'] = (string) $call_id;
+				if ( self::is_valid_call_secret( $call_secret ) ) {
+					$payload['call_secret'] = $call_secret;
+				}
 			}
 			$payload['call_binding'] = 1;
 		}
@@ -1434,12 +1500,53 @@ class SiteStaffr_Public_Middleware_Client {
 			// the middleware bills only a call it started for this site. Same lesson as above:
 			// a key missing from this list never reaches the browser.
 			'call_id'             => ( isset( $data['call_id'] ) && self::is_valid_call_id( $data['call_id'] ) ) ? $data['call_id'] : '',
+			// #585: sent back with the call id when this call is reconnected.
+			'call_secret'         => ( isset( $data['call_secret'] ) && self::is_valid_call_secret( $data['call_secret'] ) ) ? $data['call_secret'] : '',
 		);
+	}
+
+	/**
+	 * The call a voice reconnect replaces (#714), from the widget's request: a well-formed call id or ''.
+	 * The caller has already checked the nonce.
+	 *
+	 * @return string
+	 */
+	public static function previous_call_id_from_request() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked by the voice session handler.
+		$raw = isset( $_POST['previous_call_id'] ) && is_string( $_POST['previous_call_id'] ) ? sanitize_text_field( wp_unslash( $_POST['previous_call_id'] ) ) : '';
+		return self::is_valid_call_id( $raw ) ? $raw : '';
+	}
+
+	/**
+	 * The secret of the call a voice reconnect replaces (#585), from the widget's request: well formed or ''.
+	 * The caller has already checked the nonce.
+	 *
+	 * @return string
+	 */
+	public static function previous_call_secret_from_request() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked by the voice session handler.
+		$raw = isset( $_POST['previous_call_secret'] ) && is_string( $_POST['previous_call_secret'] ) ? sanitize_text_field( wp_unslash( $_POST['previous_call_secret'] ) ) : '';
+		return self::is_valid_call_secret( $raw ) ? $raw : '';
+	}
+
+	/**
+	 * Whether the widget keeps each call's secret (#585). The caller has already checked the nonce.
+	 *
+	 * @return bool
+	 */
+	public static function reconnect_binding_from_request() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked by the voice session handler.
+		return isset( $_POST['reconnect_binding'] ) && '1' === $_POST['reconnect_binding'];
+	}
+
+	/** Whether a value has the shape of a middleware call secret (32 random bytes, base64url). */
+	public static function is_valid_call_secret( $secret ) {
+		return is_string( $secret ) && 1 === preg_match( '/^[A-Za-z0-9_-]{43}\z/', $secret );
 	}
 
 	/** Whether a value has the shape of a middleware call id. */
 	public static function is_valid_call_id( $call_id ) {
-		return is_string( $call_id ) && 1 === preg_match( '/^[A-Za-z0-9_-]{1,128}$/', $call_id );
+		return is_string( $call_id ) && 1 === preg_match( '/^[A-Za-z0-9_-]{1,128}\z/', $call_id );
 	}
 
 	/**

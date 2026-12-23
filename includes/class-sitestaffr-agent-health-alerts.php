@@ -39,6 +39,14 @@ class SiteStaffr_Agent_Health_Alerts {
 	 */
 	const STATE_FREE = 'free';
 
+	/**
+	 * Past due but still answering (#387): inside the service's grace, on add-on minutes or by Free
+	 * text (#714). The agent still answers, so the "paused until
+	 * payment goes through" email would be false, and the card still fails, so "answering again"
+	 * would be too. No email, and the last cause is kept for when the grace ends or the payment works.
+	 */
+	const STATE_PAYMENT_GRACE = 'payment_grace';
+
 	const VARIANT_ALL_CLEAR = 'all_clear';
 
 	/**
@@ -54,16 +62,13 @@ class SiteStaffr_Agent_Health_Alerts {
 	const OPTION_TRIAL_NOTE = 'sitestaffr_trial_free_note_sent_for';
 
 	/**
-	 * How long after the trial ends the note may still go out. A site that ended its trial before
-	 * this version, or was offline for weeks, gets no stale "your trial ended" email.
+	 * How long after the trial ends the note may still go out. A site offline for weeks, or one
+	 * that updates more than this long after its trial ended, gets no stale "your trial ended" email.
 	 */
 	const TRIAL_NOTE_WINDOW = 14 * 86400;
 
 	/** Unix time of the trial note's last failed send: a failure retries hourly, not every refresh. */
 	const OPTION_TRIAL_NOTE_TRIED = 'sitestaffr_trial_free_note_tried';
-
-	/** Trial length (middleware PLAN_CONFIG.trial.duration_days), for a cache with no trial start. */
-	const TRIAL_DAYS = 30;
 
 	/**
 	 * Classify the billing cache into a health state.
@@ -98,6 +103,12 @@ class SiteStaffr_Agent_Health_Alerts {
 		// customer chose to leave. Only the former earns an email.
 		if ( 'canceled' === $status ) {
 			return self::STATE_CANCELED;
+		}
+
+		// Still answering: in grace, on add-on minutes or by Free text (#387, #714). Strict, as
+		// SiteStaffr_Billing_State reads every one of those flags.
+		if ( 'past_due' === $status && class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::past_due_answering( $cache ) ) {
+			return self::STATE_PAYMENT_GRACE;
 		}
 
 		if ( in_array( $status, array( 'unpaid', 'past_due' ), true ) ) {
@@ -139,7 +150,7 @@ class SiteStaffr_Agent_Health_Alerts {
 			return '';
 		}
 
-		if ( self::STATE_FREE === $current ) {
+		if ( self::STATE_FREE === $current || self::STATE_PAYMENT_GRACE === $current ) {
 			return '';
 		}
 
@@ -180,7 +191,8 @@ class SiteStaffr_Agent_Health_Alerts {
 		}
 
 		$notifier = new SiteStaffr_Email_Notifications();
-		$sent     = $notifier->send_health_alert( $variant );
+		$extra    = self::STATE_TRIAL === $variant ? self::trial_offer( SiteStaffr_Billing_State::get_cache() ) : array();
+		$sent     = $notifier->send_health_alert( $variant, $extra );
 
 		// Persist only after the send is accepted, so a failed send retries on the next refresh.
 		if ( ! $sent ) {
@@ -198,21 +210,26 @@ class SiteStaffr_Agent_Health_Alerts {
 	/**
 	 * Which trial's note is due: its trial_expires_at, or '' when none is.
 	 *
-	 * Due when the site is on Free because a trial ended in the last TRIAL_NOTE_WINDOW. A period end
-	 * from Stripe rules it out here. A former subscriber's cache usually has no period end and can
-	 * carry trial dates, so maybe_send_trial_note() also requires that this site saw this very trial
-	 * running and was never seen paying (SiteStaffr_Billing_State::seen_trial_end(), had_paid_plan()).
+	 * Due when the middleware says the site is on Free because a trial ran out (free_from, #540),
+	 * and that trial ended in the last TRIAL_NOTE_WINDOW. A former subscriber reads 'canceled'.
+	 * The trial must also have run: a site re-registered after an admin Reset, with its trial
+	 * already used, is recorded as an expired trial that started and ended at the same moment.
+	 * maybe_send_trial_note() also skips a site this plugin saw paying (had_paid_plan()).
 	 *
 	 * @param array $cache The billing cache.
 	 * @param int   $now   Unix time.
 	 * @return string
 	 */
 	public static function trial_note_marker( $cache, $now ) {
-		if ( self::STATE_FREE !== self::evaluate( $cache ) || ! empty( $cache['subscription_current_period_end'] ) || empty( $cache['trial_expires_at'] ) ) {
+		if ( self::STATE_FREE !== self::evaluate( $cache ) || ! empty( $cache['subscription_current_period_end'] )
+			|| ! isset( $cache['free_from'] ) || ! in_array( $cache['free_from'], array( 'trial_expired', 'trial_active' ), true )
+			|| empty( $cache['trial_started_at'] ) || empty( $cache['trial_expires_at'] ) ) {
 			return '';
 		}
+		$started = strtotime( (string) $cache['trial_started_at'] );
 		$expires = strtotime( (string) $cache['trial_expires_at'] );
-		if ( false === $expires || $expires > (int) $now || (int) $now - $expires > self::TRIAL_NOTE_WINDOW ) {
+		if ( false === $started || false === $expires || $started >= $expires
+			|| $expires > (int) $now || (int) $now - $expires > self::TRIAL_NOTE_WINDOW ) {
 			return '';
 		}
 		return (string) $cache['trial_expires_at'];
@@ -238,29 +255,76 @@ class SiteStaffr_Agent_Health_Alerts {
 				$data['free_resets_on'] = wp_date( 'Y-m-d', $usage['resets_ts'], new DateTimeZone( 'America/New_York' ) );
 			}
 		}
-		return array_merge( $data, self::trial_counts( $cache ) );
+		$counts = self::trial_counts( $cache );
+		return array_merge( $data, $counts, self::trial_offer( $cache, $counts ) );
+	}
+
+	/**
+	 * What the pay button of an email sent after the trial offers (#830): the plan, why, and the
+	 * voice minutes the trial used, for "talked for 24 minutes". Nothing when unknown.
+	 *
+	 * @param array      $cache  The billing cache.
+	 * @param array|null $counts From trial_counts(), or null to read them.
+	 * @return array
+	 */
+	public static function trial_offer( $cache, $counts = null ) {
+		$start = ! empty( $cache['trial_started_at'] ) ? strtotime( (string) $cache['trial_started_at'] ) : false;
+		$end   = ! empty( $cache['trial_expires_at'] ) ? strtotime( (string) $cache['trial_expires_at'] ) : false;
+		if ( false === $start || false === $end || $start >= $end || ! self::usage_cycle_ready() ) {
+			return array();
+		}
+		$counts = is_array( $counts ) ? $counts : self::trial_counts( $cache );
+		$used   = SiteStaffr_Usage_Cycle::minutes_between( $start, $end );
+		$pick   = SiteStaffr_Usage_Keep_Voice::email_pick(
+			SiteStaffr_Usage_Keep_Voice::plans( SiteStaffr_Usage_Manager::plan_quota_table() ),
+			SiteStaffr_Usage_Keep_Voice::trial_pace( $used, $start, $end ),
+			$used,
+			isset( $counts['trial_conversations'] ) ? $counts['trial_conversations'] : 0
+		);
+		return array_merge( array( 'trial_voice_minutes_used' => max( 0, (int) $used ) ), self::pick_fields( $pick ) );
+	}
+
+	/**
+	 * The billing refresh that sends these emails runs on any request, where the usage clock is not
+	 * loaded: without this the pace was read only when that request happened to be a Usage screen.
+	 */
+	public static function usage_cycle_ready() {
+		if ( ! class_exists( 'SiteStaffr_Usage_Cycle' ) && defined( 'SITESTAFFR_PLUGIN_DIR' ) && is_readable( SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php' ) ) {
+			require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php';
+		}
+		return class_exists( 'SiteStaffr_Usage_Cycle' ) && class_exists( 'SiteStaffr_Usage_Keep_Voice' ) && class_exists( 'SiteStaffr_Usage_Manager' );
+	}
+
+	/** A pick as the email's fields: recommended_plan and plan_fit, each left out when empty. */
+	public static function pick_fields( array $pick ) {
+		$fields = array();
+		if ( ! empty( $pick['plan'] ) ) {
+			$fields['recommended_plan'] = (string) $pick['plan'];
+			if ( ! empty( $pick['fit'] ) ) {
+				$fields['plan_fit'] = (string) $pick['fit'];
+			}
+		}
+		return $fields;
 	}
 
 	/**
 	 * Conversations and leads between the trial's start and end, or nothing when unknown.
 	 * The calls table stores site-local time, so the trial's UTC instants are converted first.
 	 */
-	private static function trial_counts( $cache ) {
+	public static function trial_counts( $cache ) {
 		global $wpdb;
-		$end = ! empty( $cache['trial_expires_at'] ) ? strtotime( (string) $cache['trial_expires_at'] ) : false;
-		if ( false === $end || ! isset( $wpdb ) || ! function_exists( 'get_date_from_gmt' ) ) {
-			return array();
-		}
-		// The account-state reply carries no trial start, so it is usually worked out from the end.
 		$start = ! empty( $cache['trial_started_at'] ) ? strtotime( (string) $cache['trial_started_at'] ) : false;
-		if ( false === $start || $start >= $end ) {
-			$start = $end - self::TRIAL_DAYS * 86400;
+		$end   = ! empty( $cache['trial_expires_at'] ) ? strtotime( (string) $cache['trial_expires_at'] ) : false;
+		if ( false === $start || false === $end || $start >= $end || ! isset( $wpdb ) || ! function_exists( 'get_date_from_gmt' ) ) {
+			return array();
 		}
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT COUNT(*) AS conversations, COALESCE(SUM(is_qualified_lead = 1), 0) AS leads FROM %i
-				 WHERE is_test_call = 0 AND is_billable = 1 AND deleted_at IS NULL
-				   AND created_at >= %s AND created_at < %s',
+				"SELECT COALESCE(SUM(is_billable = 1 AND (service_type IS NULL OR service_type <> 'form')), 0) AS conversations,
+				        COALESCE(SUM(is_qualified_lead = 1 AND (is_billable = 1 OR service_type = 'form')), 0) AS leads
+				 FROM %i
+				 WHERE is_test_call = 0 AND deleted_at IS NULL
+				   AND created_at >= %s AND created_at < %s",
 				$wpdb->prefix . 'phoneease_calls',
 				get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $start ) ),
 				get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $end ) )
@@ -297,12 +361,19 @@ class SiteStaffr_Agent_Health_Alerts {
 		if ( $tried > 0 && time() - $tried < 3600 ) {
 			return;
 		}
-		// Compared as instants: the same trial end may arrive formatted two ways.
-		if ( SiteStaffr_Billing_State::had_paid_plan() || strtotime( SiteStaffr_Billing_State::seen_trial_end() ) !== strtotime( $marker ) ) {
+		if ( SiteStaffr_Billing_State::had_paid_plan() ) {
 			return;
 		}
-		$previous = (string) get_option( self::OPTION_TRIAL_NOTE, '' );
-		if ( ! self::claim_trial_note( $previous, $marker ) ) {
+		// From the database: a compare-and-set against a stale cached mark never matches.
+		$previous = SiteStaffr_Billing_State::option_in_db( self::OPTION_TRIAL_NOTE );
+		if ( $previous === $marker || ! self::claim_trial_note( $previous, $marker ) ) {
+			return;
+		}
+		// Checked again under the claim, from the database: a page load that failed and gave the
+		// claim back after this one's first check has started the hour.
+		$tried = (int) SiteStaffr_Billing_State::option_in_db( self::OPTION_TRIAL_NOTE_TRIED );
+		if ( $tried > 0 && time() - $tried < 3600 ) {
+			self::claim_trial_note( $marker, $previous );
 			return;
 		}
 
@@ -311,9 +382,10 @@ class SiteStaffr_Agent_Health_Alerts {
 			delete_option( self::OPTION_TRIAL_NOTE_TRIED );
 			return;
 		}
-		// Give the claim back only if it is still ours.
+		// The hour starts before the claim is given back, so whoever claims it next sees it. The
+		// claim is given back only if it is still ours.
+		SiteStaffr_Billing_State::start_retry_hour( self::OPTION_TRIAL_NOTE_TRIED );
 		self::claim_trial_note( $marker, $previous );
-		update_option( self::OPTION_TRIAL_NOTE_TRIED, time(), false );
 		SiteStaffr_Logger::legacy( 'SiteStaffr Health: trial note not sent - will retry in an hour' );
 	}
 
@@ -324,7 +396,10 @@ class SiteStaffr_Agent_Health_Alerts {
 	 */
 	private static function claim_trial_note( $from, $to ) {
 		global $wpdb;
-		add_option( self::OPTION_TRIAL_NOTE, '', '', 'no' );
+		// The row has to exist for the UPDATE to find it; created as '', never overwritten.
+		if ( '' === $from ) {
+			SiteStaffr_Billing_State::create_option_row( self::OPTION_TRIAL_NOTE );
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- an atomic compare-and-set; the options API has none. The cache is cleared below.
 		$changed = $wpdb->query(
 			$wpdb->prepare(

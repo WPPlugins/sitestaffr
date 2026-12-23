@@ -105,7 +105,7 @@ class SiteStaffr_Leads {
 	 * Uppercases the first letter of each word segment (segments start at the
 	 * beginning, after whitespace, a hyphen, an apostrophe, or a period) and
 	 * collapses runs of whitespace. Never lowercases, so "McDonald", "MIKE",
-	 * and "DeShawn" pass through untouched: "mike C." → "Mike C.".
+	 * and "DeShawn" pass through untouched: "neal B." → "Neal B.".
 	 */
 	public static function normalize_name( $name ) {
 		$collapsed = preg_replace( '/\s+/u', ' ', (string) $name );
@@ -124,6 +124,93 @@ class SiteStaffr_Leads {
 			},
 			$name
 		);
+	}
+
+	/**
+	 * A visitor's email as it may go into a mailto: link, or '' when it must not (#553).
+	 *
+	 * is_email() accepts ? and = before the @, so `x?bcc=someone@mail.test` passes it, and a
+	 * mailto: link reads that as to=x plus a hidden copy to someone@mail.test. Every mailto:
+	 * built from lead data goes through this; show a refused address as plain text instead.
+	 */
+	public static function mailto_email( $email ) {
+		$email = trim( (string) $email );
+		// # is refused too: everything after it is dropped, so the link would go to someone else.
+		return is_email( $email ) && ! preg_match( '/[?&=%#]/', $email ) ? $email : '';
+	}
+
+	/**
+	 * Recap HTML with every <a> whose href is a mailto: that mailto_email() refuses reduced to a
+	 * plain <a>, so the text stays and the link goes (#553).
+	 *
+	 * The AI writes recap contact rows as mailto: links, and wp_kses keeps a link's ?bcc= part.
+	 * Run on the stored recap and again wherever a recap is printed as HTML (after wp_kses, which
+	 * can turn an obfuscated scheme back into mailto:), because recaps stored before this check
+	 * still carry the links. Only opening tags are read, attribute by attribute the way a
+	 * browser reads them, so a fake href inside another value and unclosed or nested links are
+	 * covered too.
+	 */
+	public static function unlink_unsafe_mailto( $html ) {
+		$html = (string) $html;
+		if ( false === stripos( $html, '<a' ) ) {
+			return $html;
+		}
+		$out    = '';
+		$pos    = 0;
+		$len    = strlen( $html );
+		$offset = 0;
+		while ( preg_match( '@<a(?=[\s/>])@i', $html, $m, PREG_OFFSET_CAPTURE, $offset ) ) {
+			$start  = $m[0][1];
+			$i      = $start + 2;
+			$unsafe = false;
+			// One left-to-right pass over the attributes: no backtracking.
+			while ( true ) {
+				$i += strspn( $html, " \t\n\r\f/", $i );
+				if ( $i >= $len || '>' === $html[ $i ] ) {
+					break;
+				}
+				$name_len = max( 1, strcspn( $html, " \t\n\r\f/>=", $i ) );
+				$name     = strtolower( substr( $html, $i, $name_len ) );
+				$i       += $name_len;
+				$i       += strspn( $html, " \t\n\r\f", $i );
+				$value    = '';
+				if ( $i < $len && '=' === $html[ $i ] ) {
+					++$i;
+					$i += strspn( $html, " \t\n\r\f", $i );
+					$q  = $i < $len ? $html[ $i ] : '';
+					if ( '"' === $q || "'" === $q ) {
+						$close = strpos( $html, $q, $i + 1 );
+						$close = false === $close ? $len : $close;
+						$value = substr( $html, $i + 1, $close - $i - 1 );
+						$i     = min( $len, $close + 1 );
+					} else {
+						$value_len = strcspn( $html, " \t\n\r\f>", $i );
+						$value     = substr( $html, $i, $value_len );
+						$i        += $value_len;
+					}
+				}
+				if ( 'href' === $name && self::is_unsafe_mailto( $value ) ) {
+					$unsafe = true;
+				}
+			}
+			$end = min( $len, $i + 1 );
+			if ( $unsafe ) {
+				$out .= substr( $html, $pos, $start - $pos ) . '<a>';
+				$pos  = $end;
+			}
+			$offset = max( $end, $start + 2 );
+		}
+		return $out . substr( $html, $pos );
+	}
+
+	/** True when an href, decoded the way a browser decodes it, is a mailto: mailto_email() refuses. */
+	private static function is_unsafe_mailto( $href ) {
+		// Numeric references without the ; a browser still reads, then every named one.
+		$href = preg_replace( '/&#(x[0-9a-f]+|\d+);?/i', '&#$1;', (string) $href );
+		$href = html_entity_decode( $href, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		// A browser drops tabs and newlines anywhere in a URL and trims leading controls and spaces.
+		$href = ltrim( str_replace( array( "\t", "\n", "\r" ), '', $href ), "\x00..\x20" );
+		return 0 === stripos( $href, 'mailto:' ) && '' === self::mailto_email( substr( $href, 7 ) );
 	}
 
 	/**
@@ -270,16 +357,23 @@ class SiteStaffr_Leads {
 			return;
 		}
 
+		// ⚠️ A phone the transcript recovery filled in lives only in the recap step's copy of the
+		// fields; without this the row kept an empty phone while the recap and email showed it (#704).
+		if ( class_exists( 'SiteStaffr_AI_Summary_Generator' ) ) {
+			$contact_fields = SiteStaffr_AI_Summary_Generator::recovered_contact_fields( $call_id, $contact_fields );
+		}
+
 		$declared = self::declared_fields_for_persona( isset( $row->persona ) ? $row->persona : '' );
 
 		if ( ! self::is_qualified( $contact_fields, $declared ) ) {
 			SiteStaffr_Logger::legacy( sprintf(
-				'SiteStaffr Leads: skip call %d — not qualified (name=%s phone=%s email=%s)',
+				'SiteStaffr Leads: call %d not qualified (name=%s phone=%s email=%s)',
 				$call_id,
 				'' !== self::value_of_type( $contact_fields, $declared, 'name' ) ? 'yes' : 'no',
 				'' !== self::value_of_type( $contact_fields, $declared, 'phone' ) ? 'yes' : 'no',
 				'' !== self::value_of_type( $contact_fields, $declared, 'email' ) ? 'yes' : 'no'
 			) );
+			self::store_contact_only( $call_id, $contact_fields, $declared );
 			return;
 		}
 
@@ -316,12 +410,87 @@ class SiteStaffr_Leads {
 		}
 	}
 
+	/**
+	 * Keep a captured way to reach the visitor on a conversation that is NOT a qualified lead (#704).
+	 *
+	 * A visitor who asks for a callback and gives a number but no name is not a lead by the bar in
+	 * is_qualified(), and that bar is unchanged: `is_qualified_lead` is never touched here. But the
+	 * number must still show on the conversation (contact card, Waiting) and in the follow-up lists
+	 * that key off `lead_phone` / `lead_email`. Writes only what was captured, so it never blanks a
+	 * value already stored (a resumed save can arrive with fewer fields), and a phone needs at least
+	 * seven digits, an email must be valid.
+	 */
+	private static function store_contact_only( $call_id, $contact_fields, $declared ) {
+		global $wpdb;
+
+		$email = strtolower( self::value_of_type( $contact_fields, $declared, 'email' ) );
+		if ( '' !== $email && ! is_email( $email ) ) {
+			$email = '';
+		}
+		$phone = self::normalize_phone( self::value_of_type( $contact_fields, $declared, 'phone' ) );
+		if ( strlen( preg_replace( '/\D+/', '', $phone ) ) < 7 ) {
+			$phone = '';
+		}
+
+		$data    = array();
+		$formats = array();
+		if ( '' !== $phone ) {
+			$data['lead_phone'] = substr( sanitize_text_field( $phone ), 0, 64 );
+			$formats[]          = '%s';
+		}
+		if ( '' !== $email ) {
+			$data['lead_email'] = substr( sanitize_email( $email ), 0, 191 );
+			$formats[]          = '%s';
+		}
+		if ( empty( $data ) ) {
+			return;
+		}
+
+		$updated = $wpdb->update( $wpdb->prefix . 'phoneease_calls', $data, array( 'id' => $call_id ), $formats, array( '%d' ) );
+		if ( false === $updated ) {
+			SiteStaffr_Logger::legacy( 'SiteStaffr Leads: Failed to store contact for call ' . $call_id . ' - ' . $wpdb->last_error );
+		}
+	}
+
+	/** @var string|null This request's copy of the token; null until first read. */
+	private static $token = null;
+
+	/**
+	 * The token as stored, read from the options table past the object cache: after a reset
+	 * (plugin #588) a persistent cache refilled by a request that raced it could otherwise keep
+	 * the old link working, or keep lead emails carrying it (security review 2026-11-10, finding 2).
+	 *
+	 * Read once per request: a request that checked one link keeps printing that link, never a
+	 * newer one a reset in another request made meanwhile (second review, low 1). The reset in this
+	 * request updates the copy with remember_token().
+	 */
+	public static function stored_token() {
+		if ( null === self::$token ) {
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Deliberately uncached; see above.
+			$value       = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", self::TOKEN_OPTION ) );
+			self::$token = is_string( $value ) ? (string) maybe_unserialize( $value ) : '';
+		}
+		return self::$token;
+	}
+
+	/**
+	 * The token this request now holds: SiteStaffr_App_Reset wrote it. Null forgets the copy, so
+	 * the next read goes to the table (a new request, in tests).
+	 *
+	 * @param string|null $token New token.
+	 */
+	public static function remember_token( $token ) {
+		self::$token = null === $token ? null : (string) $token;
+	}
+
 	/** The leads-page bearer token (64-char hex), generated on first use. */
 	public static function get_or_create_token() {
-		$token = get_option( self::TOKEN_OPTION, '' );
+		$token = self::stored_token();
 		if ( empty( $token ) ) {
 			$token = bin2hex( random_bytes( 32 ) );
 			update_option( self::TOKEN_OPTION, $token, false );
+			self::$token = $token;
 		}
 		return $token;
 	}
@@ -332,7 +501,7 @@ class SiteStaffr_Leads {
 		if ( '' === $token ) {
 			return false;
 		}
-		$stored = (string) get_option( self::TOKEN_OPTION, '' );
+		$stored = self::stored_token();
 		if ( '' === $stored ) {
 			return false;
 		}
@@ -343,6 +512,7 @@ class SiteStaffr_Leads {
 	public static function reset_token() {
 		$token = bin2hex( random_bytes( 32 ) );
 		update_option( self::TOKEN_OPTION, $token, false );
+		self::$token = $token;
 		return $token;
 	}
 
@@ -354,6 +524,37 @@ class SiteStaffr_Leads {
 			),
 			home_url( '/' )
 		);
+	}
+
+	/**
+	 * One conversation inside the SiteStaffr App, for lead emails (P9, plugin #688): the link alone
+	 * shows the locked page, and the conversation opens once this phone is unlocked. Never a signed
+	 * transcript link that shows it to whoever holds the email.
+	 *
+	 * @param int $conversation_id Call row id.
+	 * @return string
+	 */
+	public static function get_conversation_url( $conversation_id ) {
+		return add_query_arg(
+			array(
+				'tab'  => 'leads',
+				'view' => 'all',
+				'lead' => absint( $conversation_id ),
+			),
+			self::get_page_url()
+		);
+	}
+
+	/**
+	 * The SiteStaffr App link opened on one tab (plugin #653). The link alone shows only the locked
+	 * page; the tab is kept so the app opens there once it is unlocked.
+	 *
+	 * @param string $tab home, leads, agent, account or emails; anything else is dropped.
+	 * @return string
+	 */
+	public static function get_app_url( $tab = '' ) {
+		$url = self::get_page_url();
+		return in_array( $tab, SiteStaffr_App::TABS, true ) ? add_query_arg( 'tab', $tab, $url ) : $url;
 	}
 
 	/**
@@ -396,57 +597,25 @@ class SiteStaffr_Leads {
 	}
 
 	/**
-	 * Resolve the current billing-cycle start (MySQL UTC datetime).
-	 *
-	 * Cascade: Stripe period start in the billing cache → the customer's real
-	 * renewal that Blog Agent syncs from middleware (`budget_reset_date` minus one
-	 * month) → first of the current month. This anchors the per-cycle navigation.
-	 */
-	public static function get_current_cycle_start() {
-		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
-			$cache = SiteStaffr_Billing_State::get_cache();
-			if ( is_array( $cache ) && ! empty( $cache['subscription_current_period_start'] ) ) {
-				$ts = strtotime( (string) $cache['subscription_current_period_start'] );
-				if ( false !== $ts ) {
-					return gmdate( 'Y-m-d H:i:s', $ts );
-				}
-			}
-		}
-		if ( class_exists( 'SiteStaffr_Blog_Manager' ) ) {
-			$blog = SiteStaffr_Blog_Manager::get_settings();
-			if ( is_array( $blog ) && ! empty( $blog['budget_reset_date'] ) ) {
-				$reset_ts = strtotime( (string) $blog['budget_reset_date'] );
-				if ( false !== $reset_ts ) {
-					$start_ts = strtotime( '-1 month', $reset_ts );
-					if ( false !== $start_ts ) {
-						return gmdate( 'Y-m-d H:i:s', $start_ts );
-					}
-				}
-			}
-		}
-		return gmdate( 'Y-m-01 00:00:00' );
-	}
-
-	/**
 	 * The [start, end) window and display label for the billing cycle `$offset` cycles before
 	 * the current one (0 = current).
+	 *
+	 * ⚠️ The window is the Usage page's (SiteStaffr_Usage_Cycle::get_window()), edges and all, so the
+	 * two pages count the same cycle. The *_dt edges are on the site's clock, the clock created_at is
+	 * written on (#660); they used to go out as UTC strings, so a lead written just after midnight on
+	 * the 1st counted in the month before on a site west of UTC.
 	 */
 	public static function get_cycle_window( $offset = 0 ) {
-		$offset    = max( 0, (int) $offset );
-		$anchor_ts = strtotime( self::get_current_cycle_start() );
-		if ( false === $anchor_ts ) {
-			$anchor_ts = strtotime( gmdate( 'Y-m-01 00:00:00' ) );
-		}
-		$start_ts = strtotime( '-' . $offset . ' month', $anchor_ts );
-		$end_ts   = strtotime( '+1 month', $start_ts );
-		$display_end = $end_ts - DAY_IN_SECONDS; // End is exclusive; show through the prior day.
+		$window = SiteStaffr_Usage_Cycle::get_window( $offset );
+		// End is exclusive; show through the prior day, in the Usage page's display zone.
+		$display_end = ( new DateTimeImmutable( '@' . $window['end_ts'] ) )->setTimezone( new DateTimeZone( 'America/New_York' ) )->modify( '-1 day' );
 
 		return array(
-			'start_ts' => $start_ts,
-			'end_ts'   => $end_ts,
-			'start_dt' => gmdate( 'Y-m-d H:i:s', $start_ts ),
-			'end_dt'   => gmdate( 'Y-m-d H:i:s', $end_ts ),
-			'label'    => gmdate( 'M j', $start_ts ) . ' – ' . gmdate( 'M j, Y', $display_end ),
+			'start_ts' => $window['start_ts'],
+			'end_ts'   => $window['end_ts'],
+			'start_dt' => $window['start_dt'],
+			'end_dt'   => $window['end_dt'],
+			'label'    => wp_date( 'M j', $window['start_ts'], new DateTimeZone( 'America/New_York' ) ) . ' – ' . $display_end->format( 'M j, Y' ),
 		);
 	}
 
@@ -715,7 +884,7 @@ class SiteStaffr_Leads {
 	/** Guard a CSV cell against spreadsheet formula injection. */
 	public static function csv_safe_cell( $value ) {
 		$value = (string) $value;
-		if ( '' !== $value && in_array( $value[0], array( '=', '+', '-', '@' ), true ) ) {
+		if ( '' !== $value && in_array( $value[0], array( '=', '+', '-', '@', "\t", "\r" ), true ) ) {
 			return "'" . $value;
 		}
 		return $value;
@@ -745,14 +914,15 @@ class SiteStaffr_Leads {
 		}
 	}
 
-	/** CSV rows: a header, then one row per lead. */
+	/**
+	 * CSV rows: a header, then one row per lead. The link opens the conversation in the App, behind
+	 * the pass, never a signed transcript link that works for whoever holds the file (#755).
+	 */
 	public static function build_csv_rows( $leads ) {
 		$rows   = array();
 		$rows[] = array( 'Date', 'Name', 'Phone', 'Email', 'Interest', 'Handled', 'Transcript URL' );
 		foreach ( (array) $leads as $lead ) {
-			$transcript_url = class_exists( 'SiteStaffr_Magic_Link' )
-				? SiteStaffr_Magic_Link::generate_transcript_url( (int) $lead->id )
-				: '';
+			$transcript_url = self::get_conversation_url( (int) $lead->id );
 			$rows[] = array(
 				self::csv_safe_cell( self::format_lead_date( $lead ) ),
 				self::csv_safe_cell( (string) $lead->lead_name ),

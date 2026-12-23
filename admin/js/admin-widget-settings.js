@@ -12,6 +12,8 @@
 
 (function($) {
 	'use strict';
+	// jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+	var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
 	/**
 	 * Initialize live preview functionality when DOM is ready.
@@ -29,6 +31,7 @@
 
 		// Watch for settings changes
 		watchFixedWidgetSettings();
+		initIconPicker();
 		watchButtonWidgetSettings();
 
 		// Initialize copy buttons
@@ -83,6 +86,18 @@
 		// Chat Window tab: presets that pre-fill eight controls, and a live preview.
 		initChatWindow();
 
+		// The Button tab opens on the Default button (#631). Last, so the form row, the
+		// instructions and the preview it fills are all wired first.
+		if ($('#sitestaffr-button-list').length && buttonRecords[defaultButtonKey()]) {
+			openButton(defaultButtonKey());
+
+			// A link from My AI Agent names the button to open.
+			var linked = new URLSearchParams(window.location.search).get('button');
+			if (linked && Object.prototype.hasOwnProperty.call(buttonRecords, linked)) {
+				openButton(linked);
+			}
+		}
+
 	});
 
 	// =========================================================================
@@ -95,6 +110,31 @@
 	// (SiteStaffr_Widget_Settings_Provider::CHAT_PRESETS via data-chat-presets) so there is
 	// one copy of it, not a PHP one and a JS one that drift.
 	// =========================================================================
+
+	function rgbOf(hex) {
+		var h = String(hex || '').replace('#', '');
+		if (h.length === 3) {
+			h = h.replace(/(.)/g, '$1$1');
+		}
+		return [0, 2, 4].map(function(i) { return parseInt(h.substr(i, 2), 16); });
+	}
+
+	function luminance(hex) {
+		var ch = rgbOf(hex).map(function(c) { return Math.pow(c / 255, 2.2); });
+		return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+	}
+
+	// Pure black or white by WCAG luminance, crossing at 0.179 — the server's wcag_ink().
+	function wcagInk(hex) {
+		return luminance(hex) > 0.179 ? '#000000' : '#ffffff';
+	}
+
+	// A mid-tone deepened to take white ink — the server's text_safe_fill().
+	function textSafeFill(hex) {
+		var lum = luminance(hex);
+		var k = (lum > 0.179 && lum < 0.30) ? Math.pow(0.175 / lum, 0.4545) : 1;
+		return '#' + rgbOf(hex).map(function(c) { return ('0' + Math.round(c * k).toString(16)).slice(-2); }).join('');
+	}
 
 	function initChatWindow() {
 		var $section = $('.sitestaffr-ws-section[data-section="chat"]');
@@ -132,31 +172,6 @@
 		// The owner's own colors (#314): which choice each belongs to, and the name its
 		// custom properties carry — CHAT_CUSTOM_COLORS, sent by the server.
 		var CUSTOMS = $section.data('chatCustoms') || {};
-
-		function rgbOf(hex) {
-			var h = String(hex || '').replace('#', '');
-			if (h.length === 3) {
-				h = h.replace(/(.)/g, '$1$1');
-			}
-			return [0, 2, 4].map(function(i) { return parseInt(h.substr(i, 2), 16); });
-		}
-
-		function luminance(hex) {
-			var ch = rgbOf(hex).map(function(c) { return Math.pow(c / 255, 2.2); });
-			return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
-		}
-
-		// Pure black or white by WCAG luminance, crossing at 0.179 — the server's wcag_ink().
-		function wcagInk(hex) {
-			return luminance(hex) > 0.179 ? '#000000' : '#ffffff';
-		}
-
-		// A mid-tone deepened to take white ink — the server's text_safe_fill().
-		function textSafeFill(hex) {
-			var lum = luminance(hex);
-			var k = (lum > 0.179 && lum < 0.30) ? Math.pow(0.175 / lum, 0.4545) : 1;
-			return '#' + rgbOf(hex).map(function(c) { return ('0' + Math.round(c * k).toString(16)).slice(-2); }).join('');
-		}
 
 		function customColor(key) {
 			var val = control(key).val();
@@ -330,8 +345,8 @@
 	// #button_* ids they were written against.
 	// =========================================================================
 
-	// null = every card collapsed, which is how the section loads. A button is only opened by
-	// the owner clicking it.
+	// null = every card collapsed. The section loads with the Default button open (#631), and it
+	// stays open until the owner opens, creates or duplicates another one.
 	var currentButtonKey = null;
 	var buttonRecords = (window.sitestaffr_admin_data && sitestaffr_admin_data.buttons) || {};
 
@@ -454,7 +469,7 @@
 			$list.after($editor);
 			$editor.attr('hidden', 'hidden');
 		} else {
-			$editor.removeAttr('hidden');
+			$editor.prop('hidden', false);
 		}
 
 		initCopyButtons();
@@ -487,6 +502,44 @@
 		return users.length === 1
 			? wsI18n('form_used_by_one')
 			: wsI18n('form_used_by_many').replace('%d', users.length);
+	}
+
+	// "On 2 pages" on a form card (#466); nothing when no page shows it.
+	var formsOnPages = (window.sitestaffr_admin_data && sitestaffr_admin_data.forms_on_pages) || {};
+	function pagesChip(key) {
+		var pages = formsOnPages[key] || [];
+		if (!pages.length) {
+			return '';
+		}
+		var text = pages.length === 1 ? wsI18n('form_pages_one') : wsI18n('form_pages_many').replace('%d', pages.length);
+		return '<span class="sitestaffr-ws-form-card-pages">' + esc(text) + '</span>';
+	}
+
+	/**
+	 * Addresses typed in "Email new leads to" that did not come back from the save (#466). The
+	 * server drops anything that is not an address, repeats, and everything past the third.
+	 */
+	function notifyDropped(typed, saved) {
+		var keep = {};
+		$.each(String(saved || '').split(/[\s,;]+/), function(i, addr) {
+			keep[addr.toLowerCase()] = true;
+		});
+		return $.grep(String(typed || '').split(/[\s,;]+/), function(addr) {
+			return '' !== addr && !keep[addr.toLowerCase()];
+		});
+	}
+
+	/** The note under the field, or '' when every typed address was kept. Plain text, set with .text(). */
+	function notifyNoteText(typed, saved) {
+		var dropped = notifyDropped(typed, saved);
+		if (!dropped.length) {
+			return '';
+		}
+		var text = wsI18n('form_notify_dropped').replace('%s', function() { return dropped.join(', '); });
+		if (!ssTrim(String(saved || ''))) {
+			text += ' ' + wsI18n('form_notify_fallback');
+		}
+		return text;
 	}
 
 	function questionsLabel(record) {
@@ -544,6 +597,7 @@
 						'<span class="sitestaffr-ws-button-card-name">' + esc(record.name || key) + '</span>' +
 						'<span class="sitestaffr-ws-button-card-ci">' + esc(questionsLabel(record)) + '</span>' +
 						'<span class="sitestaffr-ws-form-card-usage">' + esc(usedByLabel(key)) + '</span>' +
+						pagesChip(key) +
 						'<span class="sitestaffr-ws-button-card-actions">' +
 							'<button type="button" class="button-link sitestaffr-ws-form-duplicate" title="' + esc(wsI18n('duplicate')) + '"><span class="dashicons dashicons-admin-page"></span></button>' +
 							'<button type="button" class="button-link sitestaffr-ws-form-delete" title="' + esc(wsI18n('delete')) + '"><span class="dashicons dashicons-trash"></span></button>' +
@@ -575,7 +629,7 @@
 			$list.after($editor);
 			$editor.attr('hidden', 'hidden');
 		} else {
-			$editor.removeAttr('hidden');
+			$editor.prop('hidden', false);
 		}
 	}
 
@@ -620,6 +674,26 @@
 	 * Same reasoning as snapshotButtonEdit: a save can fire after the owner has moved to a
 	 * different card, and reading the fields then would write one form's questions onto another.
 	 */
+	/** After a form save: tell the owner which lead addresses were not kept. Only for the form still open. */
+	function showNotifyNote(snapshot, saved) {
+		var sent;
+		try {
+			sent = snapshot && snapshot.form_record ? JSON.parse(snapshot.form_record) : null;
+		} catch (e) {
+			sent = null;
+		}
+		var $note = $('#sitestaffr-form-notify-note');
+		if (!sent || !saved[sent.key] || sent.key !== currentFormCardKey || $('#sitestaffr-form-notify').val() !== sent.notify_email) {
+			return;
+		}
+		var text = notifyNoteText(sent.notify_email, saved[sent.key].notify_email);
+		if (text) {
+			$note.text(text).prop('hidden', false);
+		} else {
+			$note.attr('hidden', 'hidden').text('');
+		}
+	}
+
 	function snapshotFormEdit() {
 		if (loadingForm || !currentFormCardKey || !formRecords[currentFormCardKey]) {
 			return null;
@@ -692,9 +766,13 @@
 			e.stopPropagation();
 			var key = $(this).closest('.sitestaffr-ws-form-card').attr('data-key');
 			var users = formsUsedBy[key] || [];
+			var pages = formsOnPages[key] || [];
 			var message = users.length
 				? wsI18n('form_delete_used').replace('%s', $.map(users, function(u) { return u.label; }).join(', '))
 				: wsI18n('form_delete_plain');
+			if (pages.length) {
+				message += '\n\n' + wsI18n('form_delete_pages').replace('%s', $.map(pages, function(p) { return p.title; }).join(', '));
+			}
 
 			if (!window.confirm(message)) {
 				return;
@@ -848,7 +926,7 @@
 			loadingForm = true;
 			try {
 				$('#sitestaffr-form-modal-title').text(formRecords[key].name || key);
-				$('#sitestaffr-form-modal-host').append($('#sitestaffr-form-editor').detach().removeAttr('hidden'));
+				$('#sitestaffr-form-modal-host').append($('#sitestaffr-form-editor').detach().prop('hidden', false));
 				loadFormIntoFields();
 			} finally {
 				loadingForm = false;
@@ -1044,11 +1122,11 @@
 		});
 
 		$('#sitestaffr-form-new-name').on('input', function() {
-			$('#sitestaffr-form-create-save').prop('disabled', '' === $.trim($(this).val()));
+			$('#sitestaffr-form-create-save').prop('disabled', '' === ssTrim($(this).val()));
 		});
 
 		$('#sitestaffr-form-create-save').on('click', function() {
-			var name = $.trim($('#sitestaffr-form-new-name').val());
+			var name = ssTrim($('#sitestaffr-form-new-name').val());
 			if ('' === name) {
 				return;
 			}
@@ -1215,7 +1293,7 @@
 	 * @param {string} shorthand Stored value, e.g. "12px 12px 12px 12px".
 	 */
 	function loadRadiusIntoFields(shorthand) {
-		var parts = $.trim(String(shorthand || '')).split(/\s+/).filter(function(p) { return p !== ''; });
+		var parts = ssTrim(String(shorthand || '')).split(/\s+/).filter(function(p) { return p !== ''; });
 
 		if (1 === parts.length) {
 			parts = [parts[0], parts[0], parts[0], parts[0]];
@@ -1331,7 +1409,7 @@
 	}
 
 	function openButton(key) {
-		if (!buttonRecords[key]) {
+		if (!Object.prototype.hasOwnProperty.call(buttonRecords, key)) {
 			return;
 		}
 		flushButtonSave();
@@ -1466,9 +1544,47 @@
 		return (form && form.fields) || [];
 	}
 
+	// #701, #766: the language the Form tab is showing. '' is the main one; otherwise that
+	// language's slot ('es', 'pt'...). Every edit made in another language lands in `i18n[slot]`.
+	var formLang = '';
+
+	function langData() {
+		return (window.sitestaffr_admin_data && sitestaffr_admin_data.form_language) || {};
+	}
+
+	/** SiteStaffr's own words for one other language: { types, words, card_heading }. 1.78's data had only the second. */
+	function langFor(slot) {
+		var data = langData();
+		return (data.langs && data.langs[slot]) || { types: data.types || {}, words: data.words || {}, card_heading: data.card_heading };
+	}
+
+	function langName(slot) {
+		return (langData().names || {})[slot] || slot;
+	}
+
+	function formLanguage() {
+		return window.SiteStaffrFormLanguage;
+	}
+
+	/**
+	 * The `i18n[lang]` object of a form or a field. PHP sends an empty `i18n` as `[]`, and a
+	 * property set on an array does not survive JSON.stringify, so it is swapped for `{}` first.
+	 */
+	function i18nSlot(holder, lang, create) {
+		if (!holder.i18n || Array.isArray(holder.i18n)) {
+			if (!create) return {};
+			holder.i18n = {};
+		}
+		if (!holder.i18n[lang]) {
+			if (!create) return {};
+			holder.i18n[lang] = {};
+		}
+		return holder.i18n[lang];
+	}
+
 	/** A stable, readable key from what the owner typed. This is the enum value the AI sees. */
 	function fieldKeyFrom(label) {
-		return $.trim(String(label || ''))
+		return ssTrim(String(label || ''))
 			.toLowerCase()
 			.replace(/[^a-z0-9]+/g, '_')
 			.replace(/^_+|_+$/g, '')
@@ -1491,7 +1607,7 @@
 	 */
 	function resolveField(field) {
 		var type = fieldType(field && field.type);
-		var raw = $.trim(String((field && field.label) || '')) || type.label || '';
+		var raw = ssTrim(String((field && field.label) || '')) || type.label || '';
 		var renamed = raw.toLowerCase() !== String(type.label || '').toLowerCase();
 
 		return {
@@ -1502,9 +1618,11 @@
 			// card. The question keeps the raw wording, which is what it was written for.
 			label: displayLabel(raw),
 			required: !field || field.required === undefined || !!field.required,
-			question: ((field && field.type) === 'choice')
-				? questionWithOptions(renamed ? derivedQuestion(raw, 'choice') : (type.question || ''), (field.settings && field.settings.options) || [])
-				: (renamed ? derivedQuestion(raw, (field && field.type) || 'text') : (type.question || '')),
+			question: ((field && field.type) === 'checkbox')
+				? questionWithOptions(renamed ? raw : (type.question || ''), ['Yes', 'No'])
+				: ((field && field.type) === 'choice')
+					? questionWithOptions(renamed ? derivedQuestion(raw, 'choice') : (type.question || ''), (field.settings && field.settings.options) || [])
+					: (renamed ? derivedQuestion(raw, (field && field.type) || 'text') : (type.question || '')),
 			// ⚠️ No `readBack` here any more, and no badge for it.
 			//
 			// It was computed from the type and never rendered — the `form_read_back` string
@@ -1526,17 +1644,49 @@
 		};
 	}
 
+	/**
+	 * A stored field as a visitor on a page in `lang` will read it (#701). '' is the main
+	 * language, so the result is resolveField() untouched. `mainLabel` is the main-language
+	 * label, shown under the second-language one; `derived` is true when the owner wrote no
+	 * label in this language and the one shown is what the server makes of the main one.
+	 */
+	function resolveFieldIn(stored, lang) {
+		var base = resolveField(stored);
+		if (!lang) {
+			return base;
+		}
+		var FL = formLanguage();
+		var own = FL.ownWords(stored, lang);
+		var shown;
+		if (lang === 'es') {
+			shown = FL.resolveSpanish(stored, fieldTypes(), langFor('es').types || {});
+		} else if (lang !== 'en') {
+			shown = FL.resolveIn(stored, fieldTypes(), langFor(lang).types || {}, lang, (langFor(lang).words || {}).or);
+		} else {
+			var options = ((stored.settings && stored.settings.options) || []).map(function(value, i) {
+				return ssTrim(own.options[i] || '') || value;
+			});
+			var copy = $.extend({}, stored, { label: own.label || stored.label });
+			if (stored.type === 'choice') {
+				copy.settings = $.extend({}, stored.settings, { options: options });
+			}
+			var english = resolveField(copy);
+			shown = { label: english.label, question: english.question, derived: own.label === '' };
+		}
+		return $.extend({}, base, { mainLabel: base.label, label: shown.label, question: shown.question, derived: shown.derived });
+	}
+
 	/** True when one of the two strings already contains the other, ignoring case. */
 	function labelImplies(label, typeLabel) {
-		var a = $.trim(String(label || '')).toLowerCase();
-		var b = $.trim(String(typeLabel || '')).toLowerCase();
+		var a = ssTrim(String(label || '')).toLowerCase();
+		var b = ssTrim(String(typeLabel || '')).toLowerCase();
 		if (!a || !b) return false;
 		return a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
 	}
 
 	/** Mirrors SiteStaffr_Form_Fields::display_label(): "their job title" → "Job title". */
 	function displayLabel(label) {
-		var out = $.trim(String(label || ''))
+		var out = ssTrim(String(label || ''))
 			.replace(/^(their|your|the\s+visitor'?s|visitor'?s)\s+/i, '')
 			.replace(/\s+/g, ' ');
 		return out ? out.charAt(0).toUpperCase() + out.slice(1) : '';
@@ -1544,8 +1694,8 @@
 
 	/** Mirrors SiteStaffr_Form_Fields::with_options(): "Which service would you like: A, B or C?". */
 	function questionWithOptions(question, options) {
-		var list = $.map(options || [], function(o) { o = $.trim(String(o || '')); return o || null; });
-		question = $.trim(String(question || ''));
+		var list = $.map(options || [], function(o) { o = ssTrim(String(o || '')); return o || null; });
+		question = ssTrim(String(question || ''));
 		if (!list.length || list.length > 6 || !question) return question;
 		var named = list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' or ' + list[list.length - 1];
 		return question.replace(/\?+$/, '') + ': ' + named + '?';
@@ -1554,7 +1704,7 @@
 	/** The label-derived question, mirroring SiteStaffr_Form_Fields::derive_question(). */
 	function derivedQuestion(label, typeId) {
 		// A label that is already a question is the question (see derive_question()).
-		var flat = $.trim(String(label || '').replace(/\s+/g, ' '))
+		var flat = ssTrim(String(label || '').replace(/\s+/g, ' '))
 			.replace(/\b(the\s+visitor'?s|visitor'?s|their)\b/gi, 'your');
 		if (!flat) {
 			return '';
@@ -1567,7 +1717,7 @@
 			return flat.charAt(0).toUpperCase() + flat.slice(1) + '?';
 		}
 
-		var phrase = $.trim(String(label || ''))
+		var phrase = ssTrim(String(label || ''))
 			.replace(/\b(the\s+visitor'?s|visitor'?s|their)\b/gi, 'your')
 			.replace(/\s+/g, ' ');
 
@@ -1663,7 +1813,7 @@
 		}
 
 		$.each(list, function(_, stored) {
-			var field = resolveField(stored);
+			var field = resolveFieldIn(stored, formLang);
 
 			// ⚠️ ONE LINE PER QUESTION: what it is, and what the agent will say. Nothing else.
 			//
@@ -1692,10 +1842,18 @@
 					(list.length > 1
 						? '<button type="button" class="sitestaffr-form-question__handle" title="' + esc(wsI18n('form_reorder')) + '" aria-label="' + esc(wsI18n('form_reorder')) + '"><span class="dashicons dashicons-menu" aria-hidden="true"></span></button>'
 						: '') +
-					'<span class="sitestaffr-ci-text sitestaffr-form-question__ask">' +
-						'<strong>' + esc(field.label) + '</strong>' +
-						'<em> ' + esc(field.question) + '</em>' +
-					'</span>' +
+					(formLang
+						? '<span class="sitestaffr-ci-text sitestaffr-form-question__ask sitestaffr-form-question__ask--lang">' +
+							'<span class="sitestaffr-form-question__names">' +
+								'<strong' + (field.derived ? ' class="is-derived"' : '') + '>' + esc(field.label) + '</strong>' +
+								'<span class="sitestaffr-form-question__was">' + esc(langName(langData().main)) + ': ' + esc(field.mainLabel) + '</span>' +
+							'</span>' +
+							'<em>' + esc(field.question) + '</em>' +
+						'</span>'
+						: '<span class="sitestaffr-ci-text sitestaffr-form-question__ask">' +
+							'<strong>' + esc(field.label) + '</strong>' +
+							'<em> ' + esc(field.question) + '</em>' +
+						'</span>') +
 					tags +
 					'<div class="sitestaffr-ci-actions">' +
 						'<button type="button" class="sitestaffr-btn-cf-edit" title="' + esc(wsI18n('edit')) + '"><span class="dashicons dashicons-edit-page"></span></button>' +
@@ -1761,8 +1919,13 @@
 	 */
 	function renderGreetingPreview() {
 		var $preview = $('#sitestaffr-form-greeting-preview');
-		var own = $.trim($('#sitestaffr-form-greeting').val() || '');
+		var own = ssTrim($('#sitestaffr-form-greeting').val() || '');
 		var fields = currentFormFields();
+
+		if (formLang) {
+			renderSecondGreetingPreview($preview, own, fields);
+			return;
+		}
 
 		if (!fields.length) {
 			$preview.text(own ? wsI18n('form_will_ask') + ' "' + own + '"' : '');
@@ -1773,19 +1936,31 @@
 		$preview.text(wsI18n('form_will_ask') + ' "' + leadIntoFirstQuestion(own || 'Hi there! Happy to help.', first.question) + '"');
 	}
 
+	/** The same preview for the second language: built the way the server builds it for a page in it. */
+	function renderSecondGreetingPreview($preview, own, fields) {
+		var words = langFor(formLang).words || {};
+		var prefix = wsI18n('form_will_ask_in').replace('%s', (langData().labels || {})[formLang] || langName(formLang));
+		if (!fields.length) {
+			$preview.text(own ? prefix + ' \u201c' + own + '\u201d' : '');
+			return;
+		}
+		var line = formLanguage().leadIntoFirstQuestion(own || words.opener || '', resolveFieldIn(fields[0], formLang).question, words, formLang);
+		$preview.text(prefix + ' \u201c' + line + '\u201d');
+	}
+
 	/**
 	 * Mirror of SiteStaffr_Buttons::lead_into_first_question(): "<opening> To start, <question>",
 	 * or the opening untouched when it already asks something. Keep the two in step.
 	 */
 	function leadIntoFirstQuestion(opening, question) {
-		opening = $.trim(opening || '');
-		question = $.trim(question || '');
+		opening = ssTrim(opening || '');
+		question = ssTrim(question || '');
 		if (opening.slice(-1) === '?') return opening;
-		if (!question) return $.trim(opening + ' Let me take a few quick details. What should I put down first?');
+		if (!question) return ssTrim(opening + ' Let me take a few quick details. What should I put down first?');
 		if (!/^(I\b|[A-Z]{2})/.test(question)) {
 			question = question.charAt(0).toLowerCase() + question.slice(1);
 		}
-		return $.trim(opening + ' To start, ' + question);
+		return ssTrim(opening + ' To start, ' + question);
 	}
 
 	/** Write a change back to the open form and mark the section dirty. */
@@ -1798,6 +1973,18 @@
 		renderContactFields();
 		markSectionDirty($('#sitestaffr-btn-cf-list'));
 	}
+
+	// Forms on a page (#466): the "On a page" strip and the Look dialog live in
+	// sitestaffr-form-page.js and reach the open form only through this bridge, so this file's
+	// state (formRecords, currentFormCardKey, the autosave) keeps one owner.
+	var formLoadListeners = [];
+	window.SiteStaffrFormsBridge = {
+		currentKey: function() { return currentFormCardKey; },
+		record: function(key) { return formRecords[key] || null; },
+		update: function(mutate) { updateForm(mutate); },
+		onLoad: function(fn) { formLoadListeners.push(fn); },
+		inDialog: function() { return dialogHoldsEditor(); }
+	};
 
 	function setContactFields(list) {
 		updateForm(function(form) { form.fields = list; });
@@ -1814,6 +2001,45 @@
 		$('#sitestaffr-btn-cf-edit-key').val('');
 		$('.sitestaffr-ws-cf-key-hint').text('');
 		$('#sitestaffr-btn-cf-save').prop('disabled', true);
+		$('#sitestaffr-btn-cf-form').removeAttr('data-lang');
+		syncPanelLanguage();
+	}
+
+	/** The stored question the panel is editing, or null when it is adding a new one. */
+	function editedField() {
+		var key = $('#sitestaffr-btn-cf-edit-key').val();
+		var found = null;
+		$.each(currentFormFields(), function(_, field) {
+			if (key && field.key === key) found = field;
+		});
+		return found;
+	}
+
+	/**
+	 * In a second language the panel edits only the question's words in that language: the
+	 * label and, for a Choice, the options. Type, Required and the key stay shared. Boxes show
+	 * the main-language words in gray so the owner sees what they are translating.
+	 */
+	function syncPanelLanguage() {
+		var lang = $('#sitestaffr-btn-cf-form').attr('data-lang') || '';
+		var field = lang ? editedField() : null;
+		var $labelText = $('#sitestaffr-btn-cf-label-text');
+		var $optionsText = $('#sitestaffr-btn-cf-options-text');
+		if ($labelText.data('main') === undefined) $labelText.data('main', $labelText.text());
+		if ($optionsText.data('main') === undefined) $optionsText.data('main', $optionsText.text());
+
+		if (!lang || !field) {
+			$labelText.text($labelText.data('main'));
+			$optionsText.text($optionsText.data('main'));
+			$('#sitestaffr-btn-cf-options').attr('placeholder', '');
+			return;
+		}
+		var main = ssTrim(field.label || '') || fieldType(field.type).label || '';
+		$labelText.text(wsI18n('form_call_it_in').replace('%s', langName(lang)));
+		$optionsText.text(wsI18n('form_options_in').replace('%s', langName(lang)));
+		$('#sitestaffr-btn-cf-label').attr('placeholder', main);
+		$('#sitestaffr-btn-cf-options').attr('placeholder', ((field.settings && field.settings.options) || []).join('\n'));
+		$('#sitestaffr-cf-name-row').prop('hidden', true);
 	}
 
 	/**
@@ -1828,6 +2054,9 @@
 		$('#sitestaffr-cf-options-row').prop('hidden', type !== 'choice');
 		$('#sitestaffr-cf-scope-row').prop('hidden', type !== 'address');
 		$('#sitestaffr-cf-name-row').prop('hidden', type !== 'name');
+		// A Checkbox's label is the wording the visitor agrees to, so it may run long.
+		$('#sitestaffr-btn-cf-label').attr('maxlength', type === 'checkbox' ? 400 : 60);
+		syncPanelLanguage();
 	}
 
 	/**
@@ -1836,7 +2065,7 @@
 	 * server derives the question from it.
 	 */
 	function syncNameAsk() {
-		var label = $.trim($('#sitestaffr-btn-cf-label').val() || '').toLowerCase();
+		var label = ssTrim($('#sitestaffr-btn-cf-label').val() || '').toLowerCase();
 		var $ask = $('#sitestaffr-btn-cf-name-ask');
 		var match = $ask.find('option').filter(function() {
 			return String($(this).val()).toLowerCase() === label;
@@ -1847,6 +2076,13 @@
 	/** Fill label and key from the chosen type, unless the owner has already typed their own. */
 	function prefillFromType() {
 		var type = fieldType($('#sitestaffr-btn-cf-type').val());
+		// #466: a type may carry a one-line hint (Long answer: "A few sentences...").
+		var hint = type.hint || '';
+		if (hint) {
+			$('#sitestaffr-btn-cf-type-hint').text(hint).prop('hidden', false);
+		} else {
+			$('#sitestaffr-btn-cf-type-hint').text('').attr('hidden', 'hidden');
+		}
 		var $label = $('#sitestaffr-btn-cf-label');
 		var $key = $('#sitestaffr-btn-cf-key');
 
@@ -1919,24 +2155,66 @@
 			updateForm(function(form) { form.off_topic = mode; });
 		});
 
+		// #701: in a second language these boxes hold that language's words, in `i18n[slot]`.
 		$('#sitestaffr-form-greeting').on('input', function() {
 			var greeting = $(this).val();
-			updateForm(function(form) { form.greeting = greeting; });
+			updateForm(function(form) {
+				if (formLang) { i18nSlot(form, formLang, true).greeting = greeting; } else { form.greeting = greeting; }
+			});
 		});
 
 		$('#sitestaffr-form-card-heading').on('input', function() {
 			var heading = $(this).val();
-			updateForm(function(form) { form.card_heading = heading; });
+			updateForm(function(form) {
+				if (formLang) { i18nSlot(form, formLang, true).card_heading = heading; } else { form.card_heading = heading; }
+			});
+		});
+
+		$('#sitestaffr-form-button-text').on('input', function() {
+			var text = $(this).val();
+			updateForm(function(form) {
+				if (formLang) { i18nSlot(form, formLang, true).button_text = text; }
+			});
 		});
 
 		$('#sitestaffr-form-done-title').on('input', function() {
 			var title = $(this).val();
-			updateForm(function(form) { form.completion = $.extend({}, form.completion, { title: title }); });
+			updateForm(function(form) {
+				if (formLang) {
+					var slot = i18nSlot(form, formLang, true);
+					slot.completion = $.extend({}, slot.completion, { title: title });
+				} else {
+					form.completion = $.extend({}, form.completion, { title: title });
+				}
+			});
 		});
 
 		$('#sitestaffr-form-done-message').on('input', function() {
 			var message = $(this).val();
-			updateForm(function(form) { form.completion = $.extend({}, form.completion, { message: message }); });
+			updateForm(function(form) {
+				if (formLang) {
+					var slot = i18nSlot(form, formLang, true);
+					slot.completion = $.extend({}, slot.completion, { message: message });
+				} else {
+					form.completion = $.extend({}, form.completion, { message: message });
+				}
+			});
+		});
+
+		// "Questions in  English (main) | Español": which language the questions and wording show.
+		// Nothing is saved by switching; the edits it leads to are.
+		$(document).on('click', '#sitestaffr-form-lang button', function() {
+			formLang = $(this).attr('data-form-lang') || '';
+			closeContactFieldForm();
+			syncLanguageSwitch();
+			fillWordingFields();
+			renderContactFields();
+		});
+
+		$('#sitestaffr-form-notify').on('input', function() {
+			var notify = $(this).val();
+			$('#sitestaffr-form-notify-note').attr('hidden', 'hidden').text('');
+			updateForm(function(form) { form.notify_email = notify; });
 		});
 
 		// --- Adding and editing a question -----------------------------------
@@ -1986,10 +2264,20 @@
 
 		$('#sitestaffr-btn-cf-save').on('click', function() {
 			var type = $('#sitestaffr-btn-cf-type').val() || 'text';
-			var label = $.trim($('#sitestaffr-btn-cf-label').val());
+			var label = ssTrim($('#sitestaffr-btn-cf-label').val());
 			var key = fieldKeyFrom($('#sitestaffr-btn-cf-key').val()) || fieldKeyFrom(label);
 			if (!key) {
 				return;
+			}
+
+			// #701: in a second language the panel's label and options are that language's words.
+			// The question's own label and options stay as they were.
+			var existing = editedField();
+			var lang = $('#sitestaffr-btn-cf-form').attr('data-lang') || '';
+			var secondEdit = !!lang && !!existing;
+			var typed = label;
+			if (secondEdit) {
+				label = ssTrim(existing.label || '');
 			}
 
 			var entry = {
@@ -2001,13 +2289,40 @@
 
 			if (type === 'choice') {
 				entry.settings = {
-					options: $.map(($('#sitestaffr-btn-cf-options').val() || '').split(/\r\n|\r|\n/), function(line) {
-						line = $.trim(line);
-						return line || null;
-					})
+					options: secondEdit
+						? ((existing.settings && existing.settings.options) || [])
+						: formLanguage().uniqueOptions(($('#sitestaffr-btn-cf-options').val() || '').split(/\r\n|\r|\n/))
 				};
 			} else if (type === 'address') {
 				entry.settings = { scope: $('#sitestaffr-btn-cf-scope').is(':checked') ? 'city' : 'full' };
+			}
+
+			// The other language's words ride along on the question, so a rename or a type change
+			// in the main view does not lose them.
+			var i18n = existing && existing.i18n && !Array.isArray(existing.i18n) ? $.extend(true, {}, existing.i18n) : {};
+			if (!secondEdit && type === 'choice') {
+				var before = (existing && existing.settings && existing.settings.options) || [];
+				$.each(i18n, function(code, own) {
+					if (own && own.options) {
+						own.options = formLanguage().remapOptions(before, entry.settings.options, own.options);
+						if (!own.options.length) delete own.options;
+					}
+				});
+			}
+			if (secondEdit) {
+				var words = { label: typed };
+				if (type === 'choice') {
+					var options = formLanguage().optionsFromLines($('#sitestaffr-btn-cf-options').val(), entry.settings.options);
+					if (options.join('') !== '') words.options = options;
+				}
+				if (words.label || words.options) {
+					i18n[lang] = words;
+				} else {
+					delete i18n[lang];
+				}
+			}
+			if (!$.isEmptyObject(i18n)) {
+				entry.i18n = i18n;
 			}
 
 			var editKey = $('#sitestaffr-btn-cf-edit-key').val();
@@ -2050,6 +2365,12 @@
 				$('#sitestaffr-btn-cf-options').val((settings.options || []).join('\n'));
 				$('#sitestaffr-btn-cf-scope').prop('checked', settings.scope === 'city');
 				$('#sitestaffr-btn-cf-save').prop('disabled', false);
+				if (formLang) {
+					var words = formLanguage().ownWords(field, formLang);
+					$('#sitestaffr-btn-cf-form').attr('data-lang', formLang);
+					$('#sitestaffr-btn-cf-label').val(words.label);
+					$('#sitestaffr-btn-cf-options').val(formLanguage().optionsForEditing(settings.options || [], field.i18n && !Array.isArray(field.i18n) ? field.i18n[formLang] : null).join('\n'));
+				}
 				syncTypeControls();
 				syncNameAsk();
 				$('#sitestaffr-btn-cf-form').show();
@@ -2087,6 +2408,52 @@
 		});
 	}
 
+	function syncLanguageSwitch() {
+		$('#sitestaffr-form-lang button').each(function() {
+			$(this).attr('aria-pressed', ($(this).attr('data-form-lang') || '') === formLang ? 'true' : 'false');
+		});
+		$('#sitestaffr-form-button-text-row').prop('hidden', !formLang);
+	}
+
+	/**
+	 * Fill the wording boxes for the language on show. The main language reads the form's own
+	 * words; a second one reads `i18n[slot]`, and an empty box shows SiteStaffr's own word in that
+	 * language in gray, so the owner sees what a visitor gets if they write nothing.
+	 */
+	function fillWordingFields() {
+		var form = currentForm();
+		var boxes = {
+			greeting: $('#sitestaffr-form-greeting'),
+			card_heading: $('#sitestaffr-form-card-heading'),
+			button_text: $('#sitestaffr-form-button-text'),
+			title: $('#sitestaffr-form-done-title'),
+			message: $('#sitestaffr-form-done-message')
+		};
+		$.each(boxes, function(_, $box) {
+			if ($box.data('main-placeholder') === undefined) $box.data('main-placeholder', $box.attr('placeholder') || '');
+		});
+
+		var values;
+		var hints;
+		if (formLang) {
+			var words = (form && i18nSlot(form, formLang, false)) || {};
+			var own = langFor(formLang).words || {};
+			values = {
+				greeting: words.greeting, card_heading: words.card_heading, button_text: words.button_text,
+				title: (words.completion || {}).title, message: (words.completion || {}).message
+			};
+			hints = { greeting: '', card_heading: langFor(formLang).card_heading, button_text: own.send, title: own.thanks_title, message: own.thanks_message };
+		} else {
+			var completion = (form && form.completion) || {};
+			values = { greeting: form && form.greeting, card_heading: form && form.card_heading, button_text: '', title: completion.title, message: completion.message };
+			hints = {};
+		}
+		$.each(boxes, function(name, $box) {
+			$box.val(values[name] || '');
+			$box.attr('placeholder', formLang ? (hints[name] || '') : $box.data('main-placeholder'));
+		});
+	}
+
 	/**
 	 * Refill every form control from the form the editor is currently showing.
 	 *
@@ -2100,16 +2467,15 @@
 		renderFormPicker();
 		renderOffTopic();
 
-		var completion = (form && form.completion) || {};
-
 		$('#sitestaffr-form-name').val((form && form.name) || '');
-		$('#sitestaffr-form-greeting').val((form && form.greeting) || '');
-		$('#sitestaffr-form-card-heading').val((form && form.card_heading) || '');
-		$('#sitestaffr-form-done-title').val(completion.title || '');
-		$('#sitestaffr-form-done-message').val(completion.message || '');
+		syncLanguageSwitch();
+		fillWordingFields();
+		$('#sitestaffr-form-notify').val((form && form.notify_email) || '');
+		$('#sitestaffr-form-notify-note').attr('hidden', 'hidden').text('');
 
 		closeContactFieldForm();
 		renderContactFields();
+		$.each(formLoadListeners, function(i, fn) { fn(form); });
 	}
 
 	function setInstructions(list) {
@@ -2142,13 +2508,13 @@
 		$('#sitestaffr-btn-ci-text').on('input', function() {
 			var len = $(this).val().length;
 			$('.sitestaffr-ci-char-current').text(len);
-			$('#sitestaffr-btn-ci-save').prop('disabled', 0 === $.trim($(this).val()).length);
+			$('#sitestaffr-btn-ci-save').prop('disabled', 0 === ssTrim($(this).val()).length);
 		});
 
 		$('#sitestaffr-btn-ci-cancel').on('click', closeInstructionForm);
 
 		$('#sitestaffr-btn-ci-save').on('click', function() {
-			var text = $.trim($('#sitestaffr-btn-ci-text').val());
+			var text = ssTrim($('#sitestaffr-btn-ci-text').val());
 			if (!text) {
 				return;
 			}
@@ -2311,10 +2677,10 @@
 				placeholder: wsI18n('name_placeholder'),
 				okLabel: wsI18n('name_ok')
 			}).then(function(name) {
-				if (name === null || !$.trim(name)) {
+				if (name === null || !ssTrim(name)) {
 					return;
 				}
-				manageButton('create', { label: $.trim(name) }, function(data) {
+				manageButton('create', { label: ssTrim(name) }, function(data) {
 					openButton(data.key);
 				});
 			});
@@ -2666,6 +3032,8 @@
 		$('.sitestaffr-ws-reset-preset[data-preset-section="' + section + '"]').prop('disabled', false);
 
 		markSectionDirty($('#' + section + '_preset'));
+		// Neon lets go of the chat style's corners, and leaving it takes them back.
+		if ('fixed' === section) updateFixedWidgetPreview();
 
 		// Animate the change so the preview visibly responds.
 		var previewId = section === 'fixed' ? '#sitestaffr-fixed-widget-preview' : '#sitestaffr-button-widget-preview';
@@ -2763,6 +3131,10 @@
 	var sectionDirty = {};
 
 	function markSectionDirty(target) {
+		// A draft that only its own Publish writes (#584): not this section's autosave.
+		if ($(target).closest('[data-autosave-skip]').length) {
+			return;
+		}
 		var section = $(target).closest('.sitestaffr-ws-section').data('section');
 
 		// The form dialog lives outside every section. Anything edited in it belongs to the
@@ -2834,6 +3206,14 @@
 	 * @returns {string} SVG markup string.
 	 */
 	function getFixedIconSVG(icon) {
+		// The filled icons, the SiteStaffr mark and the owner's own come from PHP (#707), the same markup the site prints.
+		const own = 'custom' === icon ? launcherIcons.custom : (launcherIcons.svgs || {})[icon];
+		if (own) {
+			return own.replace('class="sitestaffr-icon sitestaffr-icon-phone"', 'class="sitestaffr-widget-icon"');
+		}
+		if ('custom' === icon || /^fill-/.test(icon)) {
+			return getFixedIconSVG(launcherIcons.default || 'typing');
+		}
 		if (icon === 'sitestaffr' && sitestaffr_admin_data.sitestaffr_icon_svg) {
 			// Replace outer SVG tag with widget-preview attributes
 			return sitestaffr_admin_data.sitestaffr_icon_svg.replace(
@@ -2898,6 +3278,22 @@
 		// Icon type
 		$('#fixed_icon').on('change', updateFixedWidgetPreview);
 
+		// Background (#707). Bound on the switch itself, so the size is set before the section's autosave reads it.
+		// Fill in once, like a preset: off makes the icon the button's size, on brings an icon that fills the button
+		// back to 24px. Both stay editable after.
+		$('#fixed_icon_bg').on('change', function() {
+			const buttonSize = parseInt($('#fixed_size').val(), 10) || 60;
+			const $iconSize = $('#fixed_icon_size');
+			if (!$(this).is(':checked')) {
+				$iconSize.val(Math.max(12, Math.min(80, buttonSize)));
+			} else if ((parseInt($iconSize.val(), 10) || 24) >= buttonSize * 0.8) {
+				$iconSize.val(24);
+			}
+			updateFixedWidgetPreview();
+		});
+		$('#ws-tab-fixed').on('click', '.sitestaffr-ws-backdrop-btn', updateFixedWidgetPreview)
+			.on('input change', '.sitestaffr-ws-backdrop-color', updateFixedWidgetPreview);
+
 		// Background color
 		$('#fixed_background_color').on('change', updateFixedWidgetPreview);
 
@@ -2923,6 +3319,7 @@
 
 		// Size
 		$('#fixed_size').on('input change', updateFixedWidgetPreview);
+		$('#fixed_mode').on('change', updateFixedWidgetPreview);
 
 		// Glow (read by the Neon preset)
 		$('#fixed_glow_color').on('change', updateFixedWidgetPreview);
@@ -3117,6 +3514,285 @@
 	}
 
 	/**
+	 * What the chat style does to the Fixed Widget launcher on the site (#697). Concierge draws
+	 * min(the look's radius, 10px) corners and Front Desk a circle; Workshop (min(radius, 10px)) and Talk Now
+	 * (fully round) also turn it into a pill that says what to do. All of it replaces the corner fields and
+	 * skips the Neon skin. null when the owner's own settings are the ones that show.
+	 * The server sends the look the site has now, with the launcher's own words; publishing the Chat Window
+	 * tab updates it live.
+	 */
+	var launcherLook = (window.sitestaffr_admin_data || {}).launcher_look || null;
+	var launcherIcons = (window.sitestaffr_admin_data || {}).launcher_icons || { svgs: {}, labels: {}, legacy_map: {}, custom: '' };
+	var launcherIconText = (window.sitestaffr_admin_data || {}).launcher_icon_text || {};
+
+	/** Background off (#707), except on a labeled pill, which keeps its background for its words. */
+	function fixedIconOnly(shape) {
+		const $bg = $('#fixed_icon_bg');
+		return $bg.length > 0 && !$bg.is(':checked') && !(shape && 'pill' === shape.kind);
+	}
+
+	/** An icon on its own must be filled: an older stroke icon shows as its filled match, as on the site. */
+	function filledIconFor(icon) {
+		if ((launcherIcons.svgs || {})[icon] || 'custom' === icon) {
+			return icon;
+		}
+		return (launcherIcons.legacy_map || {})[icon] || launcherIcons.default || 'fill-chat';
+	}
+
+	/** The halo: a 1.5px ring in black or white, whichever the icon color needs, and a soft shadow (the site's CSS). */
+	function haloFilter(halo, extra) {
+		return ['1.5px 0', '-1.5px 0', '0 1.5px', '0 -1.5px'].map(function(o) {
+			return 'drop-shadow(' + o + ' 0 ' + halo + ')';
+		}).join(' ') + ' ' + (extra || 'drop-shadow(0 3px 6px rgba(15, 23, 42, 0.35))');
+	}
+
+	function contrastRatio(a, b) {
+		const la = luminance(a);
+		const lb = luminance(b);
+		return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+	}
+
+	function cssColorToHex(value) {
+		const m = String(value || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+		return m ? '#' + [m[1], m[2], m[3]].map(function(c) { return ('0' + parseInt(c, 10).toString(16)).slice(-2); }).join('') : '';
+	}
+
+	/**
+	 * With no background, the icon on a white and a dark page, and a warning when its color is close to the page the
+	 * preview shows (under 3:1, the WCAG figure for graphics): the halo keeps it visible, a stronger color reads better.
+	 */
+	function updateIconContrast(bare, iconName, iconColor, halo, blend) {
+		const $check = $('[data-icon-contrast]');
+		$check.prop('hidden', !bare);
+		if (!bare) {
+			return;
+		}
+		$check.find('.sitestaffr-ws-icon-contrast-art').each(function(i) {
+			const $art = $(this);
+			const svg = getFixedIconSVG(iconName);
+			// Each tile's gradient needs its own id: the preview button already uses the plain one.
+			$art.html(blend ? svg + blendIconDefs(svg, blend).replace('sitestaffr-preview-icon-blend', 'sitestaffr-preview-icon-blend-' + i) : svg)
+				.css({ color: iconColor, '--ss-knock': halo, '--ss-preview-blend': blend ? 'url(#sitestaffr-preview-icon-blend-' + i + ')' : '' })
+				.toggleClass('sitestaffr-preview-blend-icon', !!blend);
+			$art.find('svg').first().css('filter', haloFilter(halo));
+		});
+		const container = document.querySelector('#sitestaffr-fixed-widget-preview .sitestaffr-preview-widget-container');
+		const page = (container && cssColorToHex(window.getComputedStyle(container).backgroundColor)) || '#ffffff';
+		const $warn = $check.find('[data-contrast-warning]');
+		if (blend) {
+			// The icon is the blend, so what matters is how it stands out from its own halo (round 2026-11-21 mockup 6).
+			const weak = blend.halo_weakest < 3;
+			$warn.text(weak ? String(launcherIconText.blendWarn || '').replace('%s', (Math.floor(blend.halo_weakest * 10) / 10).toFixed(1)) : '').prop('hidden', !weak);
+		} else if (contrastRatio(iconColor, page) < 3) {
+			const kind = luminance(page) > 0.179 ? launcherIconText.white : launcherIconText.dark;
+			$warn.text(String(launcherIconText.warn || '').replace('%s', kind || '')).prop('hidden', false);
+		} else {
+			$warn.text('').prop('hidden', true);
+		}
+	}
+
+	function setFixedIcon(name) {
+		$('#fixed_icon').val(name);
+		$('[data-icon-picker="fixed"] [data-icon]').each(function() {
+			const on = $(this).attr('data-icon') === name;
+			$(this).toggleClass('is-active', on).attr('aria-pressed', on ? 'true' : 'false');
+		});
+	}
+
+	function iconUploadMessage(text, isError) {
+		$('[data-icon-upload-message]').text(text || '').toggleClass('is-error', !!isError);
+	}
+
+	/** The owner's own SVG: sent as text, cleaned and saved by the server, then shown as the "Your icon" tile. */
+	function initIconPicker() {
+		const $picker = $('[data-icon-picker="fixed"]');
+		if (!$picker.length) {
+			return;
+		}
+		// A saved older icon's picture (its "current" tile): the same drawing the preview uses.
+		$picker.find('[data-icon]').each(function() {
+			const $art = $(this).find('.sitestaffr-ws-icon-tile-art');
+			if (!$art.children().length) {
+				$art.html(getFixedIconSVG($(this).attr('data-icon')));
+			}
+		});
+		$picker.on('click', 'button[data-icon]', function() {
+			setFixedIcon($(this).attr('data-icon'));
+			markSectionDirty($('#fixed_icon'));
+			updateFixedWidgetPreview();
+		});
+		$picker.on('click', '[data-icon-upload-replace]', function() {
+			$('#fixed_icon_upload').trigger('click');
+		});
+
+		const post = function(data) {
+			return $.post(ajaxurl, $.extend({ action: 'sitestaffr_launcher_icon', nonce: sitestaffr_admin_data.save_widget_nonce }, data));
+		};
+		const failed = function(xhr) {
+			const r = xhr && xhr.responseJSON;
+			iconUploadMessage((r && r.data && r.data.message) || launcherIconText.failed, true);
+		};
+
+		$('#fixed_icon_upload').on('change', function() {
+			const file = this.files && this.files[0];
+			this.value = '';
+			if (!file) {
+				return;
+			}
+			if (!/\.svg$/i.test(file.name) && 'image/svg+xml' !== file.type) {
+				iconUploadMessage(launcherIconText.not_svg, true);
+				return;
+			}
+			if (file.size > 51200) {
+				iconUploadMessage(launcherIconText.too_big, true);
+				return;
+			}
+			const reader = new FileReader();
+			reader.onload = function() {
+				iconUploadMessage(launcherIconText.uploading, false);
+				post({ op: 'upload', svg: String(reader.result || '') }).done(function(response) {
+					if (!response || !response.success) {
+						failed({ responseJSON: response });
+						return;
+					}
+					launcherIcons.custom = response.data.svg;
+					let $tile = $picker.find('[data-icon="custom"]');
+					if (!$tile.length) {
+						$tile = $('<button type="button" class="sitestaffr-ws-icon-tile" data-icon="custom" aria-pressed="false"><span class="sitestaffr-ws-icon-tile-art" aria-hidden="true"></span><span class="sitestaffr-ws-icon-tile-label"></span></button>');
+						$tile.find('.sitestaffr-ws-icon-tile-label').text((launcherIcons.labels || {}).custom || 'Your icon');
+						$picker.find('[data-icon-own-tiles]').prepend($tile);
+					}
+					// The server's own cleaned markup, passed through wp_kses again on its way here.
+					$tile.find('.sitestaffr-ws-icon-tile-art').html(response.data.svg);
+					$picker.find('[data-icon-upload-tile]').prop('hidden', true);
+					$picker.find('[data-icon-own]').prop('hidden', false);
+					setFixedIcon('custom');
+					iconUploadMessage('', false);
+					updateFixedWidgetPreview();
+				}).fail(failed);
+			};
+			reader.onerror = function() {
+				iconUploadMessage(launcherIconText.failed, true);
+			};
+			reader.readAsText(file);
+		});
+
+		$picker.on('click', '[data-icon-upload-remove]', function() {
+			post({ op: 'remove' }).done(function(response) {
+				if (!response || !response.success) {
+					failed({ responseJSON: response });
+					return;
+				}
+				launcherIcons.custom = '';
+				$picker.find('[data-icon="custom"]').remove();
+				$picker.find('[data-icon-upload-tile]').prop('hidden', false);
+				$picker.find('[data-icon-own]').prop('hidden', true);
+				setFixedIcon(response.data.icon);
+				iconUploadMessage(launcherIconText.removed, false);
+				updateFixedWidgetPreview();
+			}).fail(failed);
+		});
+	}
+	var LAUNCHER_PILLS = { workshop: 18, talk_now: 20, lobby: 26 };
+
+	function fixedLauncherShape() {
+		if (!launcherLook || !launcherLook.look || isNeonPreset('fixed')) return null;
+		const look = launcherLook.look;
+		const shape = {
+			name: (launcherLook.names || {})[look] || '',
+			kind: look in LAUNCHER_PILLS ? 'pill' : 'corners',
+			radius: 'front_desk' === look ? '50%' : ('talk_now' === look ? '999px' : ('lobby' === look ? launcherLook.px + 'px' : ('atrium' === look ? 'min(' + launcherLook.px + 'px, 50%)' : Math.min(launcherLook.px, 10) + 'px'))),
+			wide: look in LAUNCHER_PILLS,
+			padRight: LAUNCHER_PILLS[look] || 0,
+			// Lobby's icon sits 22px in on the site (sitestaffr-panel-looks.css), the other pills' 16px.
+			padLeft: 'lobby' === look ? 22 : 16,
+			pill: null
+		};
+		if (shape.wide) {
+			// A Type only button has no pill under Talk Now; Workshop's second line is the hours, as the browser writes it.
+			const mode = $('#fixed_mode').val() || 'both';
+			const words = ((launcherLook.pills || {})[look] || {})[mode];
+			if (words) {
+				let note = words.note;
+				if ('workshop' === look && launcherLook.show_hours && window.SiteStaffrPanel && window.SiteStaffrPanel.hoursLine) {
+					note = window.SiteStaffrPanel.hoursLine(launcherLook.hours, new Date());
+				}
+				shape.pill = { label: words.label, note: note || '' };
+			}
+		}
+		return shape;
+	}
+
+	/** The launcher's fill and ink while the chat window's Main color paints it (#699); null when the owner's colors show. */
+	function launcherColors() {
+		return launcherLook && launcherLook.colors && !isNeonPreset('fixed') ? launcherLook.colors : null;
+	}
+
+	/**
+	 * The chat window's blend on the launcher (#808), as SiteStaffr_Panel_Look::blend() and launcher_colors()
+	 * work it out: null for one color or a pair no text reads on.
+	 */
+	function launcherBlend(main, spec) {
+		const P = window.SiteStaffrPanel;
+		if (!spec || !P || !P.blendColors) return null;
+		const pair = 'deep' === spec ? P.deepPair(main) : (/^#[0-9a-f]{6}$/i.test(spec) ? [String(main).toLowerCase(), spec.toLowerCase()] : null);
+		if (!pair) return null;
+		const c = P.blendColors(pair[0], pair[1]);
+		if (!c.ink) return null;
+		return { from: c.from, to: c.to, ink: c.ink, halo: c.halo, halo_weakest: c.haloWeakest, mid: P.mixHex(c.from, c.to, 0.5) };
+	}
+
+	/** The gradient an icon with no background fills with, laid over the icon's own drawing box (blend_defs()). */
+	function blendIconDefs(svg, blend) {
+		const m = /viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"/i.exec(String(svg));
+		const box = m ? m.slice(1).map(Number) : [0, 0, 24, 24];
+		return '<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><linearGradient id="sitestaffr-preview-icon-blend" gradientUnits="userSpaceOnUse"'
+			+ ' x1="' + box[0] + '" y1="' + box[1] + '" x2="' + (box[0] + box[2]) + '" y2="' + (box[1] + box[3]) + '">'
+			+ '<stop offset="0" stop-color="' + blend.from + '"/><stop offset="1" stop-color="' + blend.to + '"/></linearGradient></defs></svg>';
+	}
+
+	/** Show the note that fits ("corners" or "shape and label"), and lock the corner fields while the chat style sets them. */
+	function syncLauncherLook() {
+		const colored = !!launcherColors();
+		$('[data-launcher-color-note]').prop('hidden', !colored);
+		$('[data-launcher-color-field]').prop('hidden', colored);
+		const shape = fixedLauncherShape();
+		$('[data-launcher-note]').each(function() {
+			$(this).prop('hidden', !shape || $(this).attr('data-launcher-note') !== shape.kind);
+		});
+		if (shape) {
+			$('[data-launcher-note-name]').text(shape.name);
+		}
+		const pill = !!shape && 'pill' === shape.kind;
+		$('[data-icon-bg-field]').prop('hidden', pill);
+		$('[data-icon-bg-pill-note]').prop('hidden', !pill);
+		const applyLock = $('#fixed_border_radius_locked').data('applyLockState');
+		if (applyLock) applyLock(false);
+	}
+
+	/** The Chat Window tab was just published: its look and corners are the ones the site shows now. */
+	$(document).on('sitestaffr:chat-published', function(e, chat) {
+		if (!launcherLook || !chat) return;
+		const radii = launcherLook.radii || {};
+		const corners = String(chat.corners);
+		launcherLook.look = (chat.look in (launcherLook.names || {})) ? chat.look : '';
+		launcherLook.px = /^\d{1,2}$/.test(corners) ? Math.min(24, Number(corners)) : (radii[corners] || launcherLook.site_radius || 12);
+		launcherLook.show_hours = 'on' === chat.hours;
+		const main = /^#[0-9a-f]{6}$/i.test(String(chat.color || '')) ? chat.color : launcherLook.site_brand;
+		if (main) {
+			const fill = textSafeFill(main);
+			const blend = launcherBlend(main, String(chat.blend || ''));
+			launcherLook.colors = { fill: fill, ink: blend ? blend.ink : wcagInk(fill), blend: blend };
+		}
+		updateFixedWidgetPreview();
+	});
+
+	$(document).on('click', '[data-launcher-note-goto]', function() {
+		const tab = document.getElementById('ws-tab-btn-chat');
+		if (tab) tab.click();
+	});
+
+	/**
 	 * Initialize lock/unlock toggles for border radius controls.
 	 */
 	function initRadiusControls() {
@@ -3143,8 +3819,15 @@
 				const lockIcon = $('[data-radius-lock-icon="' + prefix + '"]');
 				const lockToggle = $('[data-radius-lock-toggle="' + prefix + '"]');
 
+				// While the chat style sets the Fixed Widget's corners these fields do nothing on the site.
+				const shaped = 'fixed' === prefix && !!fixedLauncherShape();
+
 				group.toggleClass('is-locked', locked);
-				linkedInputs.prop('disabled', locked);
+				group.toggleClass('is-launcher-set', shaped);
+				topInput.prop('disabled', shaped);
+				lockInput.prop('disabled', shaped);
+				lockToggle.toggleClass('is-disabled', shaped);
+				linkedInputs.prop('disabled', locked || shaped);
 				lockIcon.toggleClass('dashicons-lock', locked);
 				lockIcon.toggleClass('dashicons-unlock', !locked);
 				lockToggle.toggleClass('is-locked', locked);
@@ -3154,6 +3837,8 @@
 					syncLockedValues();
 				}
 			}
+
+			lockInput.data('applyLockState', applyLockState);
 
 			lockInput.on('change', function() {
 				applyLockState(true);
@@ -3194,14 +3879,19 @@
 		const widget = $('#sitestaffr-preview-fixed');
 		if (widget.length === 0) return;
 
-		const backgroundColor = $('#fixed_background_color').val() || '#10b981';
-		const hoverBackgroundColor = $('#fixed_hover_background_color').val() || backgroundColor;
-		const iconColor = $('#fixed_icon_color').val() || '#ffffff';
-		const hoverIconColor = $('#fixed_hover_icon_color').val() || iconColor;
+		// The chat window's Main color, when it paints the launcher, replaces all four fields, hover included (#699).
+		const painted = launcherColors();
+		const backgroundColor = painted ? painted.fill : ($('#fixed_background_color').val() || '#10b981');
+		const hoverBackgroundColor = painted ? painted.fill : ($('#fixed_hover_background_color').val() || backgroundColor);
+		let iconColor = painted ? painted.ink : ($('#fixed_icon_color').val() || '#ffffff');
+		let hoverIconColor = painted ? painted.ink : ($('#fixed_hover_icon_color').val() || iconColor);
 		const size = ensurePx($('#fixed_size').val(), '60px');
 		const iconSize = ensurePx($('#fixed_icon_size').val(), '24px');
 		const icon = $('#fixed_icon').val() || 'typing';
-		const borderRadius = getBorderRadiusValue('fixed', {
+		// The chat style's launcher corners, when it sets them, replace the fields' (#697).
+		syncLauncherLook();
+		const launcherShape = fixedLauncherShape();
+		const borderRadius = launcherShape ? launcherShape.radius : getBorderRadiusValue('fixed', {
 			top: '20px',
 			right: '20px',
 			bottom: '20px',
@@ -3213,8 +3903,22 @@
 		const tooltipText = $('#fixed_tooltip_text').val() || 'Talk to AI Assistant';
 		const tooltipBehavior = $('#fixed_tooltip_behavior').val() || 'auto';
 
+		// Background off (#707): no fill, border or shadow, a filled icon in a halo. Under the chat window's Main color
+		// the icon takes that color, as on the site.
+		const bare = fixedIconOnly(launcherShape);
+		if (bare && painted) {
+			iconColor = painted.fill;
+			hoverIconColor = painted.fill;
+		}
+		const iconName = bare ? filledIconFor(icon) : icon;
+		const blend = painted && painted.blend ? painted.blend : null;
+		const halo = blend && bare ? blend.halo : wcagInk(iconColor);
+		const hoverHalo = blend && bare ? blend.halo : wcagInk(hoverIconColor);
+
 		// Swap icon SVG based on selected type
-		widget.find('.sitestaffr-widget-trigger').html(getFixedIconSVG(icon));
+		const iconSvg = getFixedIconSVG(iconName);
+		widget.find('.sitestaffr-widget-trigger').html(iconSvg + (blend && bare ? blendIconDefs(iconSvg, blend) : ''))
+			.toggleClass('sitestaffr-preview-blend-icon', !!(blend && bare));
 
 		// Neon skin — the preview uses its own markup rather than the front-end
 		// widget classes, so the skin is applied here instead of by the shipped
@@ -3242,21 +3946,40 @@
 
 		// Update button styles
 		const button = widget.find('.sitestaffr-widget-trigger');
+		const pill = launcherShape ? launcherShape.pill : null;
+		const restKnock = bare ? halo : (blend ? blend.mid : restBackground);
 		button.css({
-			'background-color': restBackground,
-			'width': size,
+			'background-color': bare ? 'transparent' : restBackground,
+			'background-image': blend && !bare ? 'linear-gradient(135deg, ' + blend.from + ', ' + blend.to + ')' : 'none',
+			'--ss-knock': restKnock,
+			// Workshop and Talk Now: a pill that grows with its words, the icon in a slot on the left.
+			'width': launcherShape && launcherShape.wide ? 'auto' : size,
+			'min-width': launcherShape && launcherShape.wide ? size : '',
+			// The live button keeps the pill's padding (the icon's slot, then the words) even with no words under it.
+			'padding': launcherShape && launcherShape.wide ? '0 ' + (launcherShape.padRight + (pill ? 0 : 12)) + 'px 0 ' + launcherShape.padLeft + 'px' : '',
+			'gap': pill ? '12px' : '',
+			'justify-content': launcherShape && launcherShape.wide ? 'flex-start' : '',
 			'height': size,
 			'color': restIconColor,
 			'border-radius': borderRadius,
 			// Neon's edge is the glow, 2px solid, whatever the Border fields say — the skin
 			// sets `border: 2px solid var(--neon)`. The preview drew the Border color.
-			'border': neon
+			'border': bare ? 'none' : neon
 				? '2px solid rgb(' + neonRgb + ')'
 				: ((fixedBorderStyle !== 'none' && fixedBorderWidth !== '0px' && fixedBorderWidth !== '0')
 					? fixedBorderWidth + ' ' + fixedBorderStyle + ' ' + fixedBorderColor
 					: 'none'),
-			'box-shadow': glows ? neonGlow : 'none'
+			'box-shadow': glows && !bare ? neonGlow : 'none'
 		});
+
+		// The pill's words: the same text the live launcher prints (sent by the server), set in its own two lines.
+		widget.find('.sitestaffr-preview-pill').remove();
+		if (pill) {
+			const $pill = $('<span class="sitestaffr-preview-pill"><b></b><small></small></span>');
+			$pill.find('b').text(pill.label).css(('workshop' === launcherLook.look) ? { 'text-transform': 'uppercase', 'letter-spacing': '0.06em' } : {});
+			$pill.find('small').text(pill.note).prop('hidden', !pill.note);
+			button.append($pill);
+		}
 
 		// Update icon size
 		widget.find('.sitestaffr-widget-icon').css({
@@ -3264,7 +3987,12 @@
 			'height': iconSize
 		});
 
-		widget.find('.sitestaffr-widget-icon').css('filter', glows ? neonIconGlow : '');
+		const restIconFilter = bare
+			? haloFilter(halo, glowOn ? neonIconGlow : '')
+			: (glows ? neonIconGlow : '');
+		const hoverIconFilter = bare ? haloFilter(hoverHalo, glowOn ? neonIconGlow : '') : restIconFilter;
+		widget.find('.sitestaffr-widget-icon').css('filter', restIconFilter);
+		updateIconContrast(bare, iconName, iconColor, halo, blend);
 
 		// Apply hover color preview (background + icon)
 		button.off('mouseenter.preview mouseleave.preview');
@@ -3272,18 +4000,20 @@
 			$(this).css({
 				// The Hover background field under every style, Neon included (the skin reads
 				// --widget-hover-bg-color too). It used to be a fixed dark glass here.
-				'background-color': hoverBackgroundColor,
+				'background-color': bare ? 'transparent' : hoverBackgroundColor,
+				'--ss-knock': bare ? hoverHalo : (blend ? blend.mid : hoverBackgroundColor),
 				'color': hoverIconColor,
-				'box-shadow': glows ? neonGlowHover : ''
+				'box-shadow': glows && !bare ? neonGlowHover : ''
 			});
-			$(this).find('.sitestaffr-widget-icon').css('color', hoverIconColor);
+			$(this).find('.sitestaffr-widget-icon').css({ 'color': hoverIconColor, 'filter': hoverIconFilter });
 		}).on('mouseleave.preview', function() {
 			$(this).css({
-				'background-color': restBackground,
+				'background-color': bare ? 'transparent' : restBackground,
+				'--ss-knock': restKnock,
 				'color': restIconColor,
-				'box-shadow': glows ? neonGlow : ''
+				'box-shadow': glows && !bare ? neonGlow : ''
 			});
-			$(this).find('.sitestaffr-widget-icon').css('color', restIconColor);
+			$(this).find('.sitestaffr-widget-icon').css({ 'color': restIconColor, 'filter': restIconFilter });
 		});
 
 		// Update icon color — set both wrapper and SVG for consistent inheritance.
@@ -3665,7 +4395,8 @@
 	function collectSectionFields($section) {
 		var settings = {};
 
-		$section.find('[name^="sitestaffr_widget_settings["]').each(function() {
+		// Controls inside [data-autosave-skip] are saved by their own button (Chat Window Publish, #584).
+		$section.find('[name^="sitestaffr_widget_settings["]').not('[data-autosave-skip] *').each(function() {
 			var name = $(this).attr('name');
 			var key = name.replace('sitestaffr_widget_settings[', '').replace(']', '');
 			if ($(this).is(':checkbox')) {
@@ -3676,7 +4407,7 @@
 		});
 
 		// Color pickers use hidden inputs.
-		$section.find('.sitestaffr-color-field').each(function() {
+		$section.find('.sitestaffr-color-field').not('[data-autosave-skip] *').each(function() {
 			var name = $(this).attr('name');
 			if (name) {
 				var key = name.replace('sitestaffr_widget_settings[', '').replace(']', '');
@@ -3738,6 +4469,7 @@
 						if ('form' === section && response && response.success &&
 							response.data && response.data.forms) {
 							adoptForms(response.data.forms);
+							showNotifyNote(snapshot, response.data.forms);
 						}
 						done(!!(response && response.success));
 					}).fail(function() {
@@ -3748,7 +4480,32 @@
 
 			sectionDirty[section] = auto;
 		});
+
+		// The Chat Window's "Publish and leave" waits for these before it navigates (#598).
+		window.SiteStaffrWidgetSections = sectionDirty;
 	}
+
+	/**
+	 * The Chat Window's Publish moved Settings → Brand's color (#598), and the server repainted the
+	 * launchers that follow it. This page still shows their old colors, and the next autosave would
+	 * write them back: take the server's values instead. The Button tab edits one record at a time,
+	 * so its fields are touched only while the Default button (the record the Brand repaints) is open.
+	 */
+	$(document).on('sitestaffr:brand-repainted', function(event, data) {
+		data = data || {};
+		if (data.buttons) {
+			adoptButtonRecords(data.buttons);
+		}
+		var defaultOpen = 'default' === currentButtonKey;
+		Object.keys(data.repainted || {}).forEach(function(key) {
+			if (0 === key.indexOf('button_') && !defaultOpen) {
+				return;
+			}
+			if (String($('#' + key).val()).toLowerCase() !== String(data.repainted[key]).toLowerCase()) {
+				setColorField(key, data.repainted[key]);
+			}
+		});
+	});
 
 	/**
 	 * Initialize voice preview buttons.

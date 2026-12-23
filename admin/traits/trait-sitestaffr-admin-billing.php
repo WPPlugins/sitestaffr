@@ -107,6 +107,11 @@ trait SiteStaffr_Admin_Billing_Trait {
         }
 
         $result = $this->post_billing_middleware_endpoint( '/api/billing/create-checkout-session', $payload );
+        if ( $this->is_comped_checkout_refusal( $result ) ) {
+            $this->refresh_wizard_billing_cache();
+            wp_safe_redirect( $this->get_billing_admin_redirect_url( array( 'billing_error' => 'has_plan' ) ) );
+            exit;
+        }
         if ( is_wp_error( $result ) ) {
             wp_safe_redirect(
                 $this->get_billing_admin_redirect_url(
@@ -203,6 +208,16 @@ trait SiteStaffr_Admin_Billing_Trait {
         $result = $this->post_billing_middleware_endpoint( '/api/billing/cancel-downgrade', $payload );
 
         if ( is_wp_error( $result ) ) {
+            // Too late once the renewal has billed the lower plan (middleware #382): going back is
+            // now an upgrade. Refresh in case the renewal notice landed while this request ran.
+            $error_data = $result->get_error_data();
+            if ( 'http_409' === $result->get_error_code() && is_array( $error_data ) && isset( $error_data['error'] ) && 'downgrade_already_billed' === $error_data['error'] ) {
+                if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+                    SiteStaffr_Billing_State::maybe_refresh_cache( true );
+                }
+                wp_safe_redirect( $this->get_billing_admin_redirect_url( array( 'billing_error' => 'downgrade_already_billed' ) ) );
+                exit;
+            }
             wp_safe_redirect( $this->get_billing_admin_redirect_url( array( 'billing_error' => 'request_failed' ) ) );
             exit;
         }
@@ -236,12 +251,12 @@ trait SiteStaffr_Admin_Billing_Trait {
     public function ajax_create_wizard_checkout() {
         $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
         if ( empty( $nonce ) || ! wp_verify_nonce( $nonce, 'sitestaffr_setup_wizard' ) ) {
-            wp_send_json_error( array( 'message' => __( 'Security check failed. Please refresh the page and try again.', 'sitestaffr' ) ) );
+            $this->send_wizard_checkout_refusal( 'refresh', '' );
             return;
         }
 
         if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'sitestaffr' ) ), 403 );
+            $this->send_wizard_checkout_refusal( 'refresh', '' );
             return;
         }
 
@@ -250,6 +265,24 @@ trait SiteStaffr_Admin_Billing_Trait {
 
         if ( ! in_array( $plan_name, $valid_plans, true ) ) {
             wp_send_json_error( array( 'message' => 'Invalid plan selected.' ) );
+            return;
+        }
+
+        // A plan bought or changed since the page loaded must stop a second checkout, so read the plan fresh.
+        $cache     = SiteStaffr_Billing_State::get_cache();
+        $synced_at = ! empty( $cache['last_synced_at'] ) ? (int) strtotime( $cache['last_synced_at'] ) : 0;
+        if ( get_option( 'sitestaffr_account_id' ) && get_option( 'sitestaffr_installation_id' ) && ( time() - $synced_at ) > 60 ) {
+            $this->refresh_wizard_billing_cache();
+            $cache = SiteStaffr_Billing_State::get_cache();
+        }
+
+        $plan_state = SiteStaffr_Wizard_Plan_State::from_cache( $cache, time() );
+        if ( 'comped' === $plan_state['kind'] ) {
+            $this->send_wizard_checkout_refusal( 'has_plan', $plan_name );
+            return;
+        }
+        if ( 'paid' === $plan_state['kind'] ) {
+            $this->send_wizard_checkout_refusal( $plan_state['plan'] === $plan_name ? 'same_plan' : 'has_plan_paid', $plan_name );
             return;
         }
 
@@ -269,13 +302,32 @@ trait SiteStaffr_Admin_Billing_Trait {
         $result = $this->post_billing_middleware_endpoint( '/api/billing/create-checkout-session', $payload );
 
         if ( is_wp_error( $result ) ) {
-            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+            $data   = $result->get_error_data();
+            $reason = ( is_array( $data ) && isset( $data['reason'] ) ) ? (string) $data['reason'] : '';
+            if ( $this->is_comped_checkout_refusal( $result ) ) {
+                $this->refresh_wizard_billing_cache();
+                $this->send_wizard_checkout_refusal( 'has_plan', $plan_name );
+            } elseif ( 'same_plan' === $reason || ( '' === $reason && 'http_400' === $result->get_error_code() && isset( $cache['plan_name'] ) && $cache['plan_name'] === $plan_name ) ) {
+                $this->send_wizard_checkout_refusal( 'same_plan', $plan_name );
+            } elseif ( 'subscription_exists' === $reason ) {
+                $this->send_wizard_checkout_refusal( 'has_plan_smaller', $plan_name );
+            } else {
+                $this->send_wizard_checkout_refusal( 'failed', $plan_name );
+            }
             return;
         }
 
         $checkout_url = isset( $result['checkout_url'] ) ? esc_url_raw( $result['checkout_url'] ) : '';
         if ( empty( $checkout_url ) ) {
-            wp_send_json_error( array( 'message' => 'Failed to create checkout session.' ) );
+            $this->send_wizard_checkout_refusal( 'failed', $plan_name );
+            return;
+        }
+
+        // The page navigates straight to this link, so it gets the same Stripe-only host check as the upgrade path (#483).
+        $checkout_host = wp_parse_url( $checkout_url, PHP_URL_HOST );
+        $checkout_host = is_string( $checkout_host ) ? strtolower( $checkout_host ) : '';
+        if ( 'https' !== wp_parse_url( $checkout_url, PHP_URL_SCHEME ) || ! preg_match( '/(^|\\.)stripe\\.com$/', $checkout_host ) ) {
+            $this->send_wizard_checkout_refusal( 'failed', $plan_name );
             return;
         }
 
@@ -284,6 +336,101 @@ trait SiteStaffr_Admin_Billing_Trait {
                 'checkoutUrl' => $checkout_url,
             )
         );
+    }
+
+    /**
+     * Whether the middleware refused a checkout because this site is comped (middleware #558).
+     *
+     * @param array|WP_Error $result Middleware result.
+     * @return bool
+     */
+    private function is_comped_checkout_refusal( $result ) {
+        if ( ! is_wp_error( $result ) || 'http_409' !== $result->get_error_code() ) {
+            return false;
+        }
+        $data = $result->get_error_data();
+        return is_array( $data ) && isset( $data['reason'] ) && 'comped' === $data['reason'];
+    }
+
+    /**
+     * Pull the billing cache from the middleware now (a seam so tests can stand in for the network).
+     */
+    private function refresh_wizard_billing_cache() {
+        SiteStaffr_Billing_State::maybe_refresh_cache( true );
+    }
+
+    /**
+     * Answer a refused setup checkout in words the page shows under the plan cards (#739).
+     * The middleware's own error text is never passed through.
+     *
+     * @param string $kind      refresh, same_plan, has_plan, has_plan_paid, has_plan_smaller or failed.
+     * @param string $plan_name The plan the owner pressed.
+     */
+    private function send_wizard_checkout_refusal( $kind, $plan_name ) {
+        $labels = array(
+            'starter'  => __( 'Starter', 'sitestaffr' ),
+            'business' => __( 'Business', 'sitestaffr' ),
+            'pro'      => __( 'Pro', 'sitestaffr' ),
+        );
+        if ( 'refresh' === $kind ) {
+            wp_send_json_error(
+                array(
+                    'reason'  => 'refresh',
+                    'title'   => __( 'This page needs a refresh.', 'sitestaffr' ),
+                    'message' => __( 'Nothing was charged. Refresh this page and try again.', 'sitestaffr' ),
+                )
+            );
+            return;
+        }
+        if ( 'same_plan' === $kind ) {
+            wp_send_json_error(
+                array(
+                    'reason'  => 'same_plan',
+                    /* translators: %s: plan name, e.g. Starter. */
+                    'title'   => sprintf( __( 'This site is already on %s, so nothing was charged.', 'sitestaffr' ), isset( $labels[ $plan_name ] ) ? $labels[ $plan_name ] : $plan_name ),
+                    'message' => __( 'Change plans in Usage & Billing once setup is done.', 'sitestaffr' ),
+                )
+            );
+            return;
+        }
+        if ( 'has_plan' === $kind || 'has_plan_paid' === $kind || 'has_plan_smaller' === $kind ) {
+            $messages = array(
+                'has_plan'         => __( 'Questions about your plan? Write to support@sitestaffr.com.', 'sitestaffr' ),
+                'has_plan_paid'    => __( 'Change plans in Usage & Billing once setup is done.', 'sitestaffr' ),
+                'has_plan_smaller' => __( 'To move to a smaller plan, use Change plan in Usage & Billing once setup is done.', 'sitestaffr' ),
+            );
+            wp_send_json_error(
+                array(
+                    'reason'  => 'has_plan',
+                    'title'   => __( 'This site already has a plan, so nothing was charged.', 'sitestaffr' ),
+                    'message' => $messages[ $kind ],
+                )
+            );
+            return;
+        }
+        wp_send_json_error(
+            array(
+                'reason'  => 'failed',
+                'title'   => __( 'Checkout did not open.', 'sitestaffr' ),
+                'message' => __( 'Nothing was charged. Check your connection and press the plan again.', 'sitestaffr' ),
+            )
+        );
+    }
+
+    /**
+     * The plan this site may move up to from Usage & Billing, or '' (#592). The same rule the page
+     * uses to show "Move to ...", read from the billing cache: the next plan up, on an active paid
+     * plan that is not Free or comped. A scheduled downgrade does not block it here, because the
+     * "Keep voice answering" offer may still show the move then.
+     *
+     * @return string
+     */
+    private function billing_move_up_plan_key() {
+        require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-keep-voice.php';
+        $cache = class_exists( 'SiteStaffr_Billing_State' ) ? SiteStaffr_Billing_State::get_cache() : array();
+        $cache = is_array( $cache ) ? $cache : array();
+        $next  = SiteStaffr_Usage_Keep_Voice::move_up_plan_from_cache( $cache, SiteStaffr_Usage_Keep_Voice::plans( SiteStaffr_Usage_Manager::plan_quota_table() ) );
+        return null !== $next ? $next['key'] : '';
     }
 
     /**
@@ -305,6 +452,11 @@ trait SiteStaffr_Admin_Billing_Trait {
         $valid_plans = array( 'starter', 'business', 'pro' );
         if ( ! in_array( $plan_name, $valid_plans, true ) ) {
             wp_send_json_error( array( 'message' => __( 'Invalid plan selected.', 'sitestaffr' ) ) );
+            return;
+        }
+        // Only the next plan up, on an active paid plan (#592): the one move the page offers.
+        if ( $plan_name !== $this->billing_move_up_plan_key() ) {
+            wp_send_json_error( array( 'message' => __( 'This plan change is not available here. Use Manage billing to change your plan.', 'sitestaffr' ) ), 409 );
             return;
         }
 
@@ -358,6 +510,11 @@ trait SiteStaffr_Admin_Billing_Trait {
             wp_send_json_error( array( 'message' => __( 'Invalid plan selected.', 'sitestaffr' ) ) );
             return;
         }
+        // Only the next plan up, on an active paid plan (#592): the one move the page offers.
+        if ( $plan_name !== $this->billing_move_up_plan_key() ) {
+            wp_send_json_error( array( 'message' => __( 'This plan change is not available here. Use Manage billing to change your plan.', 'sitestaffr' ) ), 409 );
+            return;
+        }
 
         $account_id      = get_option( 'sitestaffr_account_id', '' );
         $installation_id = get_option( 'sitestaffr_installation_id', '' );
@@ -380,6 +537,11 @@ trait SiteStaffr_Admin_Billing_Trait {
 
         $result = $this->post_billing_middleware_endpoint( '/api/billing/create-checkout-session', $payload );
 
+        if ( $this->is_comped_checkout_refusal( $result ) ) {
+            $this->refresh_wizard_billing_cache();
+            wp_send_json_error( array( 'message' => __( 'This site already has a plan, so nothing was charged.', 'sitestaffr' ) . ' ' . __( 'Questions about your plan? Write to support@sitestaffr.com.', 'sitestaffr' ) ) );
+            return;
+        }
         if ( is_wp_error( $result ) ) {
             wp_send_json_error( array( 'message' => $result->get_error_message() ) );
             return;

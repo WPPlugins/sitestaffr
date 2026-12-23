@@ -33,23 +33,29 @@ class SiteStaffr_Knowledge_Coverage {
 
 	/** @return array{read:int,total:int} */
 	public static function get_page_coverage() {
-		$counts = wp_count_posts( 'page' );
-		$total  = isset( $counts->publish ) ? (int) $counts->publish : 0;
+		// Pages behind a password are never read, so counting them would leave pages unread for good.
+		$query = array(
+			'post_type'              => 'page',
+			'post_status'            => 'publish',
+			'has_password'           => false,
+			// Every language: translation plugins narrow a query to the one the admin is viewing.
+			'suppress_filters'       => true,
+			'lang'                   => '',
+			'fields'                 => 'ids',
+			'posts_per_page'         => 1,
+			'no_found_rows'          => false,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		);
+		$total = (int) ( new WP_Query( $query ) )->found_posts;
 		if ( 0 === $total ) {
 			return array( 'read' => 0, 'total' => 0 );
 		}
 
 		// `!= ''` joins the meta table, so a page with no row at all is excluded too — the
 		// same outcome as the Knowledge list's empty() check.
-		$read = new WP_Query( array(
-			'post_type'              => 'page',
-			'post_status'            => 'publish',
-			'fields'                 => 'ids',
-			'posts_per_page'         => 1,
-			'no_found_rows'          => false,
-			'update_post_meta_cache' => false,
-			'update_post_term_cache' => false,
-			'meta_query'             => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		$read = new WP_Query( $query + array(
+			'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 				array(
 					'key'     => self::SYNCED_META,
 					'value'   => '',

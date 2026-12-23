@@ -33,8 +33,8 @@ class SiteStaffr_Wizard_Look {
 	}
 
 	/**
-	 * The looks the owner can pick from, in the order they are shown. Quick Sheet is absent until
-	 * the half sheet has passed the real-iPhone check (SiteStaffr_Panel_Look::sheet_verified()).
+	 * The looks the owner can pick from, in the order they are shown. Quick Sheet is absent only
+	 * when a site hides it with the filter behind SiteStaffr_Panel_Look::sheet_verified() (#619).
 	 *
 	 * @return array<int,array{name:string,label:string,blurb:string}>
 	 */
@@ -45,6 +45,11 @@ class SiteStaffr_Wizard_Look {
 			'workshop'    => array( __( 'Workshop', 'sitestaffr' ), __( 'Dark, bold and easy to tap. Good for auto, roofing, HVAC, plumbing and towing.', 'sitestaffr' ) ),
 			'quick_sheet' => array( __( 'Quick Sheet', 'sitestaffr' ), __( 'Three big actions on a half sheet. Good for bakeries, restaurants, salons and shops.', 'sitestaffr' ) ),
 			'talk_now'    => array( __( 'Talk Now', 'sitestaffr' ), __( 'One big Talk button. Good for after hours help and emergencies.', 'sitestaffr' ) ),
+			'poster'      => array( __( 'Poster', 'sitestaffr' ), __( 'Bold black outlines and hard shadows. Good for gyms, food trucks, tattoo shops and event venues.', 'sitestaffr' ) ),
+			'blueprint'   => array( __( 'Blueprint', 'sitestaffr' ), __( 'Grid paper and a title block. Good for architects, home builders, remodelers and landscapers.', 'sitestaffr' ) ),
+			'sketch'      => array( __( 'Sketch', 'sitestaffr' ), __( 'Lines drawn by hand and a highlighter. Good for preschools, tutors, music and art lessons and pet sitters.', 'sitestaffr' ) ),
+			'lobby'       => array( __( 'Lobby', 'sitestaffr' ), __( 'A wide window with a side in your color for the name, hours and phone. Good for hotels, inns, law firms and boutique offices.', 'sitestaffr' ) ),
+			'atrium'      => array( __( 'Atrium', 'sitestaffr' ), __( 'Centered and calm: open now first, then Type, Talk or Phone. Good for clinics, dentists, vets and care providers.', 'sitestaffr' ) ),
 		);
 
 		$out = array();

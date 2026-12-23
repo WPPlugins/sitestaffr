@@ -56,14 +56,15 @@ if ( ! $header_minimal ) {
 	);
 	$header_status_url = $header_targets[ $header_status['target'] ];
 	$header_warn       = 'warn' === $header_status['tone'] ? ' is-warn' : '';
-	// A status whose target is the screen you are on is plain status, not a link that reloads it (#460).
+	// Only a state that needs the owner links, to where they fix it, and never from that very screen
+	// (#460). A healthy state is plain status on every page, so it never reloads the Dashboard (#605).
 	$header_target_pages = array(
 		'dashboard' => 'sitestaffr',
 		'usage'     => 'sitestaffr-usage',
 		'widget'    => 'sitestaffr-widget-settings',
 	);
 	$header_here         = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only, compared to a slug.
-	$header_status_link  = ! ( isset( $header_target_pages[ $header_status['target'] ] ) && $header_target_pages[ $header_status['target'] ] === $header_here && empty( $_GET['view'] ) && empty( $_GET['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only.
+	$header_status_link  = 'warn' === $header_status['tone'] && ! ( isset( $header_target_pages[ $header_status['target'] ] ) && $header_target_pages[ $header_status['target'] ] === $header_here && empty( $_GET['view'] ) && empty( $_GET['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only.
 	$header_status_tag   = $header_status_link ? 'a' : 'span';
 	$header_status_href  = $header_status_link ? ' href="' . esc_url( $header_status_url ) . '"' : '';
 	$header_help_url   = 'https://sitestaffr.com/help/';

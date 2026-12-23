@@ -4,7 +4,8 @@
  *
  * The report card (partials/dashboard-report-card.php): who is waiting, how the
  * agent did this week, month or since the start, and whether it is on the job.
- * A getting-started checklist replaces it until the first real conversation.
+ * A Getting started checklist replaces it until the owner's steps are done, they skip
+ * it, or the first real conversation arrives (#721).
  *
  * @link       https://github.com/sitestaffr/sitestaffr-plugin
  * @since      1.0.0
@@ -147,10 +148,18 @@ if ( 'trial' === $dashboard_plan_key && ! empty( $dashboard_billing_cache['trial
     $next_reset_raw = $dashboard_billing_cache['trial_expires_at'];
 }
 $next_reset_timestamp = ! empty( $next_reset_raw ) ? strtotime( $next_reset_raw ) : false;
+// A yearly plan's voice minutes come back every month, not at the end of the year (#593).
+require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php';
+if ( is_array( $dashboard_billing_cache ) ) {
+    $dashboard_monthly_reset = SiteStaffr_Usage_Cycle::monthly_reset_ts( $dashboard_billing_cache, time() );
+    if ( $dashboard_monthly_reset > 0 ) {
+        $next_reset_timestamp = $dashboard_monthly_reset;
+    }
+}
 // All dates display in Eastern Time (site-wide convention).
 $dashboard_display_tz = new DateTimeZone( 'America/New_York' );
 if ( false !== $next_reset_timestamp ) {
-    $next_month = wp_date( 'F j, Y', $next_reset_timestamp, $dashboard_display_tz );
+    $next_month = SiteStaffr_Usage_Cycle::reset_date( $next_reset_timestamp, 'F j, Y', $dashboard_display_tz );
 } else {
     // Fallback to legacy subscription option when billing cache unavailable
     $subscription = wp_parse_args(
@@ -319,7 +328,7 @@ require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-usage-cycle.php'
 $rc_voice_pace = SiteStaffr_Usage_Cycle::current_pace( (int) $total, ! empty( $rc_reset_ts ) ? (int) $rc_reset_ts : 0, time() );
 // No pace line once the minutes are already gone: the voice minutes warning says so.
 if ( 'trial' !== $dashboard_plan_key && $total > 0 && ! empty( $rc_reset_ts ) && $rc_reset_ts > time() ) {
-	$rc_reset_date  = wp_date( 'F j', $rc_reset_ts, $dashboard_display_tz );
+	$rc_reset_date  = SiteStaffr_Usage_Cycle::reset_date( $rc_reset_ts, 'F j', $dashboard_display_tz );
 	if ( empty( $rc_voice_pace['short'] ) ) {
 		/* translators: %s: renewal date, like "November 15". */
 		$rc_pace_line = sprintf( __( 'On pace to last until it renews %s', 'sitestaffr' ), $rc_reset_date );
@@ -379,10 +388,17 @@ if ( $health_knowledge_total > 0 && class_exists( 'SiteStaffr_Knowledge_Coverage
 // $health_service_connected was captured above from the live billing refresh.
 
 
-// First-run: until the site has a single real conversation, the metrics make
-// no sense — show the getting-started checklist instead.
+// First-run: until the site has a single real conversation, the report card opens
+// on the owner's Getting started steps instead.
 $real_conversation_count = SiteStaffr_Call_Manager::get_calls_count( array( 'is_test_call' => 0 ) );
 $has_real_conversations  = ( $real_conversation_count > 0 );
+// Getting started (#721): 'checklist', 'report', or 'report_steps_link' after a skip.
+$getting_started_view = SiteStaffr_Getting_Started::view(
+    $has_real_conversations,
+    $health_knowledge_total,
+    $last_test_call,
+    SiteStaffr_Getting_Started::is_skipped( get_current_user_id() )
+);
 
 // WordPress.org review ask (#352): '' or which success moment to celebrate.
 $review_ask = SiteStaffr_Review_Ask::for_dashboard( $dashboard_billing_cache, $real_conversation_count );
@@ -468,47 +484,34 @@ if ( $sitestaffr_print_mode ) {
     ?>
 
 
-    <?php if ( ! $has_real_conversations ) : ?>
+    <?php if ( 'checklist' === $getting_started_view ) : ?>
 
-    <!-- First-run: getting-started checklist replaces the metric strip + attention list -->
+    <!-- First-run: the owner's own steps replace the report card until they are done or skipped (#721) -->
     <div class="sitestaffr-widget sitestaffr-getting-started">
         <div class="sitestaffr-widget-header">
             <h2>
                 <span class="dashicons dashicons-flag"></span>
                 <?php esc_html_e( 'Getting started', 'sitestaffr' ); ?>
             </h2>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sitestaffr-gs-form">
+                <?php wp_nonce_field( SiteStaffr_Getting_Started::ACTION ); ?>
+                <input type="hidden" name="action" value="<?php echo esc_attr( SiteStaffr_Getting_Started::ACTION ); ?>" />
+                <button type="submit" name="choice" value="skip" class="sitestaffr-gs-skip"><?php esc_html_e( 'Skip these steps', 'sitestaffr' ); ?></button>
+            </form>
         </div>
         <ol class="sitestaffr-checklist">
             <?php
-            $knowledge_stats = $health_knowledge_stats;
-            $sitestaffr_checklist = array(
-                array(
-                    'done'  => (bool) $is_setup_complete,
-                    'label' => __( 'Complete your business setup', 'sitestaffr' ),
-                    'url'   => admin_url( 'admin.php?page=sitestaffr-setup' ),
-                ),
-                array(
-                    'done'  => ( (int) $knowledge_stats['total_posts'] > 0 ),
-                    'label' => __( 'Sync your website knowledge so your agent can answer from it', 'sitestaffr' ),
-                    'url'   => admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ),
-                ),
-                array(
-                    'done'    => (bool) $last_test_call,
-                    'label'   => __( 'Test your widget with a practice conversation', 'sitestaffr' ),
-                    'url'     => SiteStaffr_Test_Mode::launch_url(),
-                    'new_tab' => true,
-                ),
-                array(
-                    'done'    => false,
-                    'waiting' => true,
-                    'label'   => __( 'Your first visitor conversation will appear here', 'sitestaffr' ),
-                ),
+            $sitestaffr_checklist_urls = array(
+                'knowledge' => array( admin_url( 'admin.php?page=sitestaffr-my-agent#sitestaffr-knowledge' ), false ),
+                'practice'  => array( SiteStaffr_Test_Mode::launch_url(), true ),
             );
-            foreach ( $sitestaffr_checklist as $sitestaffr_checklist_item ) : ?>
-                <li class="sitestaffr-checklist-item <?php echo esc_attr( $sitestaffr_checklist_item['done'] ? 'is-done' : ( empty( $sitestaffr_checklist_item['waiting'] ) ? '' : 'is-waiting' ) ); ?>">
+            foreach ( SiteStaffr_Getting_Started::steps( $health_knowledge_total, $last_test_call ) as $sitestaffr_checklist_item ) :
+                list( $sitestaffr_checklist_url, $sitestaffr_checklist_new_tab ) = $sitestaffr_checklist_urls[ $sitestaffr_checklist_item['key'] ];
+                ?>
+                <li class="sitestaffr-checklist-item <?php echo esc_attr( $sitestaffr_checklist_item['done'] ? 'is-done' : '' ); ?>">
                     <span class="dashicons <?php echo esc_attr( $sitestaffr_checklist_item['done'] ? 'dashicons-yes-alt' : 'dashicons-marker' ); ?>" aria-hidden="true"></span>
-                    <?php if ( ! $sitestaffr_checklist_item['done'] && ! empty( $sitestaffr_checklist_item['url'] ) ) : ?>
-                        <a href="<?php echo esc_url( $sitestaffr_checklist_item['url'] ); ?>"<?php echo ! empty( $sitestaffr_checklist_item['new_tab'] ) ? ' target="_blank" rel="noopener"' : ''; ?>><?php echo esc_html( $sitestaffr_checklist_item['label'] ); ?></a>
+                    <?php if ( ! $sitestaffr_checklist_item['done'] ) : ?>
+                        <a href="<?php echo esc_url( $sitestaffr_checklist_url ); ?>"<?php echo $sitestaffr_checklist_new_tab ? ' target="_blank" rel="noopener"' : ''; ?>><?php echo esc_html( $sitestaffr_checklist_item['label'] ); ?></a>
                     <?php else : ?>
                         <span><?php echo esc_html( $sitestaffr_checklist_item['label'] ); ?></span>
                     <?php endif; ?>

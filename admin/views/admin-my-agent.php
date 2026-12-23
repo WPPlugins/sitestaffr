@@ -108,7 +108,6 @@ $admin = $this;
 
             <!-- AI Instructions Section -->
             <?php
-            $ai_collect_contact = isset( $settings['ai_collect_contact'] ) ? (bool) $settings['ai_collect_contact'] : true;
             $ai_disregard_personal_info = isset( $settings['ai_disregard_personal_info'] ) ? (bool) $settings['ai_disregard_personal_info'] : false;
             ?>
             <section class="sitestaffr-settings-card">
@@ -121,22 +120,7 @@ $admin = $this;
                 <div class="sitestaffr-settings-card-body">
                     <p><?php esc_html_e( 'Control how your AI agent interacts with visitors.', 'sitestaffr' ); ?></p>
 
-                    <div class="sitestaffr-toggle-row">
-                        <label class="sitestaffr-toggle-switch">
-                            <input type="checkbox"
-                                class="sitestaffr-ai-instruction-toggle"
-                                data-setting-key="ai_collect_contact"
-                                <?php checked( $ai_collect_contact ); ?> />
-                            <span class="sitestaffr-toggle-slider"></span>
-                        </label>
-                        <div class="sitestaffr-toggle-label">
-                            <span><?php esc_html_e( 'Collect visitor contact information', 'sitestaffr' ); ?></span>
-                            <span class="sitestaffr-tooltip-trigger" tabindex="0" role="button" aria-label="<?php esc_attr_e( 'Help', 'sitestaffr' ); ?>" data-tooltip="<?php esc_attr_e( 'When enabled, your AI agent will ask visitors for their name, phone, email, and reason for reaching out.', 'sitestaffr' ); ?>">
-                                <span class="dashicons dashicons-info" aria-hidden="true"></span>
-                            </span>
-                            <span class="sitestaffr-toggle-status"></span>
-                        </div>
-                    </div>
+                    <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/contact-details-control.php'; ?>
 
                     <div class="sitestaffr-toggle-row">
                         <label class="sitestaffr-toggle-switch">

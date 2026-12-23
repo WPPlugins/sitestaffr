@@ -97,7 +97,7 @@ class SiteStaffr_Button_Widget {
 	 */
 	public function render_button( $atts ) {
 		// The owner's browser is sampling this page for Match my site: leave our own buttons out of it.
-		if ( SiteStaffr_Site_Style::is_sampling_request() ) {
+		if ( SiteStaffr_Site_Style::is_sampling_request() || ! SiteStaffr_Widget_Render_Handler::chat_is_ready() ) {
 			return '';
 		}
 
@@ -263,8 +263,9 @@ class SiteStaffr_Button_Widget {
 		}
 
 		// Override to text-only when voice minutes are exhausted (never for an exempt site), or
-		// on the Free plan, where voice is a paid feature whatever the balance says.
-		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && ( SiteStaffr_Billing_State::voice_exhausted() || SiteStaffr_Billing_State::is_free_plan() ) ) {
+		// on the Free plan, where voice is a paid feature whatever the balance says, or on a past-due
+		// site answering by Free text once its grace is used (#714).
+		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && ( SiteStaffr_Billing_State::voice_exhausted() || SiteStaffr_Billing_State::is_free_plan() || SiteStaffr_Billing_State::past_due_on_free_text() ) ) {
 			$mode = 'text';
 		}
 
@@ -426,7 +427,7 @@ class SiteStaffr_Button_Widget {
 		     // which is why a button built to start a specific flow still opened with the site's
 		     // "How can I help you today?" (staging, 2026-08-30). Empty means inherit.
 		     ?>
-		     data-greeting="<?php echo esc_attr( SiteStaffr_Buttons::resolved_greeting( $preset ) ); ?>"
+		     data-greeting="<?php echo esc_attr( SiteStaffr_Buttons::resolved_greeting( $preset, SiteStaffr_Page_Language::current() ) ); ?>"
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
 		     data-ss-title="<?php echo esc_attr( $chat_title ); ?>"
 		     <?php foreach ( $chat_style_attrs as $attr_name => $attr_value ) : ?> <?php echo esc_attr( $attr_name ); ?>="<?php echo esc_attr( $attr_value ); ?>"<?php endforeach; ?>
@@ -537,7 +538,7 @@ class SiteStaffr_Button_Widget {
 		// still finds it: `container.parentElement.querySelector()` searches that subtree, which
 		// contains the container.
 		if ( ! empty( $preset_contact_fields ) ) :
-			$card_copy       = self::card_copy( $preset );
+			$card_copy       = self::card_copy( $preset, SiteStaffr_Page_Language::current() );
 			$card_heading    = $card_copy['heading'];
 			$success_title   = $card_copy['title'];
 			$success_message = $card_copy['message'];
@@ -668,18 +669,20 @@ class SiteStaffr_Button_Widget {
 	 * instruction — which is the difference between a control and a prompt.
 	 *
 	 * @since 1.54.2
-	 * @param array $preset Resolved button record.
+	 * @param array  $preset Resolved button record.
+	 * @param string $lang   The page's language (#701): '' keeps the main language's words.
 	 * @return array{heading:string,title:string,message:string}
 	 */
-	public static function card_copy( $preset ) {
+	public static function card_copy( $preset, $lang = '' ) {
+		$panel    = SiteStaffr_Page_Language::panel_words( $lang );
 		$defaults = array(
-			'heading' => __( 'Your details', 'sitestaffr' ),
-			'title'   => __( "You're all set", 'sitestaffr' ),
-			'message' => __( "Thanks, we've got your details and someone will be in touch soon.", 'sitestaffr' ),
+			'heading' => isset( $panel['Your details'] ) ? $panel['Your details'] : __( 'Your details', 'sitestaffr' ),
+			'title'   => SiteStaffr_Page_Language::text( 'thanks_title', $lang, __( "You're all set", 'sitestaffr' ) ),
+			'message' => SiteStaffr_Page_Language::text( 'thanks_message', $lang, __( "Thanks, we've got your details and someone will be in touch soon.", 'sitestaffr' ) ),
 		);
 
 		$form   = SiteStaffr_Buttons::resolve_form( $preset );
-		$stored = null !== $form ? SiteStaffr_Forms::card_copy( $form ) : array();
+		$stored = null !== $form ? SiteStaffr_Forms::card_copy( $form, $lang ) : array();
 
 		$out = array();
 
@@ -952,6 +955,7 @@ class SiteStaffr_Button_Widget {
 				'middleware_url' => esc_url_raw( SITESTAFFR_MIDDLEWARE_URL ),
 				'ajax_url'       => admin_url( 'admin-ajax.php' ),
 				'plugin_url'     => SITESTAFFR_PLUGIN_URL,
+				'health_note'    => class_exists( 'SiteStaffr_Health_Terms' ) ? SiteStaffr_Health_Terms::chat_note() : '',
 				'token_nonce'    => wp_create_nonce( 'sitestaffr_widget_token' ),
 				'save_nonce'     => wp_create_nonce( 'sitestaffr_save_conversation' ),
 				'finalize_nonce' => wp_create_nonce( 'sitestaffr_finalize_usage' ),
@@ -960,12 +964,14 @@ class SiteStaffr_Button_Widget {
 				'knowledge_search_nonce' => wp_create_nonce( 'sitestaffr_knowledge_search' ),
 				'chat_greeting'          => SiteStaffr_Widget::get_chat_greeting(),
 				'mode'           => $mode,
+				'page_lang'      => SiteStaffr_Page_Language::current(),
 				'sounds_enabled' => $sounds_enabled,
 				'panel'          => $panel_on ? SiteStaffr_Panel_Look::client_config( $widget_settings, $mode ) : null,
 				'entitlement'    => ( class_exists( 'SiteStaffr_Billing_State' ) && SiteStaffr_Billing_State::is_subscription_inactive() ) ? 'inactive' : 'active',
 				'strings'        => array(
-					'error'      => __( 'Error - Please try again', 'sitestaffr' ),
-					'permission' => __( 'Microphone permission required', 'sitestaffr' ),
+					'error'             => __( 'Error - Please try again', 'sitestaffr' ),
+					'permission'        => __( 'Microphone permission required', 'sitestaffr' ),
+					'voice_unavailable' => SiteStaffr_Public_Middleware_Client::msg_voice_unavailable(),
 				),
 			)
 		);
@@ -1233,7 +1239,7 @@ class SiteStaffr_Button_Widget {
 			'business_description' => isset( $saved_settings['business_context'] ) ? $saved_settings['business_context'] : '',
 			'business_hours'       => isset( $saved_settings['business_hours'] ) ? $saved_settings['business_hours'] : '',
 			'business_phone'       => isset( $saved_settings['business_phone'] ) ? $saved_settings['business_phone'] : '',
-			'custom_greeting'      => isset( $saved_settings['custom_greeting'] ) ? sanitize_text_field( $saved_settings['custom_greeting'] ) : '',
+			'custom_greeting'      => SiteStaffr_Page_Language::owner_greeting( $saved_settings, SiteStaffr_Page_Language::from_request() ),
 			'custom_greeting_tone' => isset( $saved_settings['custom_greeting_tone'] ) ? sanitize_key( $saved_settings['custom_greeting_tone'] ) : 'warm_neutral',
 			'custom_instructions'       => $this->get_realtime_custom_instructions( $saved_settings ),
 			'custom_instructions_user'  => SiteStaffr_Business_Enrichment::get_user_custom_instructions(),
@@ -1245,11 +1251,14 @@ class SiteStaffr_Button_Widget {
 		// one route that never read `persona` at all.
 		$business_info = array_merge(
 			$business_info,
-			SiteStaffr_Buttons::request_payload( SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' ) )
+			SiteStaffr_Buttons::request_payload( SiteStaffr_Public_Request_Guards::get_post_text_field( 'persona' ), SiteStaffr_Page_Language::from_request() )
 		);
 
 		$business_info = SiteStaffr_Business_Enrichment::enrich_business_info( $business_info );
 		$business_info = SiteStaffr_Business_Enrichment::attach_hot_chunks( $business_info, 'voice' );
+		// Open or closed right now (middleware #483), worked out per request: pages are cached, this call is not.
+		$business_info = SiteStaffr_Business_Hours::attach_open_status( $business_info );
+		$business_info = SiteStaffr_Health_Terms::attach_flag( $business_info );
 
 		// Get middleware URL
 		$middleware_url = $preflight_config['middleware_url'];
@@ -1270,7 +1279,11 @@ class SiteStaffr_Button_Widget {
 			$business_info,
 			$ip_address,
 			$account_id,
-			$installation_id
+			$installation_id,
+			true,
+			SiteStaffr_Public_Middleware_Client::previous_call_id_from_request(),
+			SiteStaffr_Public_Middleware_Client::previous_call_secret_from_request(),
+			SiteStaffr_Public_Middleware_Client::reconnect_binding_from_request()
 		);
 
 		if ( 'request_error' === $webrtc_operation['result'] ) {
@@ -1281,10 +1294,8 @@ class SiteStaffr_Button_Widget {
 
 		if ( 'middleware_error' === $webrtc_operation['result'] ) {
 			if ( '' !== $webrtc_operation['status_body_for_log'] ) {
-				SiteStaffr_Logger::legacy( sprintf(
-					SiteStaffr_Public_Middleware_Client::log_prefix_webrtc_sdp_ajax() . SiteStaffr_Public_Middleware_Client::log_fmt_middleware_returned_status_body(),
-					$webrtc_operation['status_body_for_log']
-				) );
+				// Not "Middleware returned N - ...": the logger blanks the reason after those words (#857).
+				SiteStaffr_Logger::warning( SiteStaffr_Public_Middleware_Client::log_prefix_webrtc_sdp_ajax() . 'Voice start refused: ' . $webrtc_operation['status_body_for_log'] );
 			}
 			wp_send_json_error( $webrtc_operation['error_payload'], $webrtc_operation['status_code'] );
 			return;

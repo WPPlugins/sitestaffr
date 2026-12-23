@@ -50,7 +50,7 @@ class SiteStaffr_Site_Style {
 	 *
 	 * @param array $settings theme.json `settings` as wp_get_global_settings() returns it.
 	 * @param array $styles   theme.json `styles` as wp_get_global_styles() returns it.
-	 * @return array{color:string,font:string,radius:int|null}
+	 * @return array{color:string,font:string,text_font:string,radius:int|null}
 	 */
 	public static function from_block_theme( array $settings, array $styles ) {
 		$palette = self::slug_map( self::path( $settings, array( 'color', 'palette' ) ), self::palette_origins( $settings ) );
@@ -58,8 +58,9 @@ class SiteStaffr_Site_Style {
 
 		return array(
 			'color'  => self::pick_color( $styles, $palette ),
-			'font'   => self::pick_font( $styles, $fonts ),
-			'radius' => self::pick_radius( $styles ),
+			'font'      => self::pick_font( $styles, $fonts ),
+			'text_font' => self::font_value( self::path( $styles, array( 'typography', 'fontFamily' ) ), $fonts ),
+			'radius'    => self::pick_radius( $styles ),
 		);
 	}
 
@@ -71,11 +72,12 @@ class SiteStaffr_Site_Style {
 	 */
 	public static function read() {
 		$out = array(
-			'color'   => '',
-			'logo_id' => self::logo_id(),
-			'font'    => '',
-			'radius'  => null,
-			'source'  => 'none',
+			'color'     => '',
+			'logo_id'   => self::logo_id(),
+			'font'      => '',
+			'text_font' => '',
+			'radius'    => null,
+			'source'    => 'none',
 		);
 
 		if ( function_exists( 'wp_is_block_theme' ) && wp_is_block_theme() ) {
@@ -150,7 +152,8 @@ class SiteStaffr_Site_Style {
 	}
 
 	/**
-	 * Does a style hold nothing usable (no color, no font, no radius)?
+	 * Does a style hold nothing usable (no color, no font, no radius)? A body text font alone does
+	 * not count: every page has one, and confirming it would replace the owner's confirmed style.
 	 *
 	 * @param array $style A sanitized style.
 	 * @return bool
@@ -202,7 +205,10 @@ class SiteStaffr_Site_Style {
 	 * their own radius and font). An unconfirmed sample is never used: it may have read a
 	 * maintenance page or a popup. Computed once per request.
 	 *
-	 * @return array{color:string,font:string,radius:int|null,source:string}
+	 * `font` is the heading font when the theme names one (the chat's "Like my site" font since #395);
+	 * `text_font` is the body text font (#820), offered beside it in the font list.
+	 *
+	 * @return array{color:string,font:string,text_font:string,radius:int|null,source:string}
 	 */
 	public static function effective() {
 		if ( null !== self::$effective ) {
@@ -213,10 +219,11 @@ class SiteStaffr_Site_Style {
 		$use    = ( 1 === $stored['confirmed'] && self::theme() === $stored['theme'] ) ? $stored : self::read();
 
 		self::$effective = array(
-			'color'  => $use['color'],
-			'font'   => $use['font'],
-			'radius' => $use['radius'],
-			'source' => $use['source'],
+			'color'     => $use['color'],
+			'font'      => $use['font'],
+			'text_font' => isset( $use['text_font'] ) ? $use['text_font'] : '',
+			'radius'    => $use['radius'],
+			'source'    => $use['source'],
 		);
 
 		return self::$effective;
@@ -237,7 +244,7 @@ class SiteStaffr_Site_Style {
 	 * known source and a 0/1 flag. Anything else is dropped to "unknown".
 	 *
 	 * @param array $raw Untrusted input.
-	 * @return array{color:string,font:string,radius:int|null,source:string,confirmed:int,theme:string}
+	 * @return array{color:string,font:string,text_font:string,radius:int|null,source:string,confirmed:int,theme:string}
 	 */
 	private static function sanitize( array $raw ) {
 		$color = isset( $raw['color'] ) && is_string( $raw['color'] ) && 1 === preg_match( '/^#([0-9a-f]{3}|[0-9a-f]{6})$/i', trim( $raw['color'] ) )
@@ -247,6 +254,7 @@ class SiteStaffr_Site_Style {
 		return array(
 			'color'     => '' !== $color && self::is_brand_like( $color ) ? $color : '',
 			'font'      => isset( $raw['font'] ) && is_string( $raw['font'] ) ? self::sanitize_font( $raw['font'] ) : '',
+			'text_font' => isset( $raw['text_font'] ) && is_string( $raw['text_font'] ) ? self::sanitize_font( $raw['text_font'] ) : '',
 			'radius'    => isset( $raw['radius'] ) ? self::parse_radius( $raw['radius'] ) : null,
 			'source'    => isset( $raw['source'] ) && in_array( $raw['source'], array( 'block', 'sampled' ), true ) ? $raw['source'] : '',
 			'confirmed' => isset( $raw['confirmed'] ) && ( 1 === $raw['confirmed'] || '1' === $raw['confirmed'] || true === $raw['confirmed'] ) ? 1 : 0,
@@ -347,7 +355,7 @@ class SiteStaffr_Site_Style {
 	 * name, not computed, so this is a best effort and the owner still confirms the result.
 	 *
 	 * @param string $html Page HTML.
-	 * @return array{color:string,font:string,radius:int|null}
+	 * @return array{color:string,font:string,text_font:string,radius:int|null}
 	 */
 	public static function from_html( $html ) {
 		$html = (string) $html;
@@ -360,6 +368,7 @@ class SiteStaffr_Site_Style {
 		$color  = '';
 		$radius = null;
 		$font   = '';
+		$text   = '';
 
 		if ( preg_match_all( '/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER ) ) {
 			foreach ( $rules as $rule ) {
@@ -379,6 +388,10 @@ class SiteStaffr_Site_Style {
 				if ( '' === $font && 1 === preg_match( '/(?:^|[\s,])h[12]\s*(?:,|$)/i', $selector ) && 1 === preg_match( '/(?:^|;)\s*font-family\s*:\s*([^;]+)/i', $body, $m ) ) {
 					$font = self::sanitize_font( trim( $m[1] ) );
 				}
+
+				if ( '' === $text && 1 === preg_match( '/(?:^|,)\s*(?:html|body)\s*(?:,|$)/i', $selector ) && 1 === preg_match( '/(?:^|;)\s*font-family\s*:\s*([^;]+)/i', $body, $m ) ) {
+					$text = self::sanitize_font( trim( $m[1] ) );
+				}
 			}
 		}
 
@@ -388,9 +401,10 @@ class SiteStaffr_Site_Style {
 		}
 
 		return array(
-			'color'  => $color,
-			'font'   => $font,
-			'radius' => $radius,
+			'color'     => $color,
+			'font'      => $font,
+			'text_font' => $text,
+			'radius'    => $radius,
 		);
 	}
 
@@ -515,6 +529,12 @@ class SiteStaffr_Site_Style {
 		if ( ! is_string( $value ) || '' === trim( $value ) ) {
 			$value = self::path( $styles, array( 'typography', 'fontFamily' ) );
 		}
+
+		return self::font_value( $value, $fonts );
+	}
+
+	/** A theme.json fontFamily value (a stack or a preset reference) as a safe stack, '' when there is none. */
+	private static function font_value( $value, array $fonts ) {
 		if ( ! is_string( $value ) ) {
 			return '';
 		}
@@ -549,7 +569,21 @@ class SiteStaffr_Site_Style {
 
 		$font = str_replace( '"', "'", $font );
 
-		return function_exists( 'mb_substr' ) ? mb_substr( $font, 0, self::MAX_FONT ) : substr( $font, 0, self::MAX_FONT );
+		// Cut between whole families: a cut inside a quoted name leaves a quote open in the style attribute.
+		if ( strlen( $font ) > self::MAX_FONT ) {
+			preg_match_all( "/(?:[^,']|'[^']*')+/", $font, $families );
+			$kept = '';
+			foreach ( $families[0] as $family ) {
+				$next = '' === $kept ? trim( $family ) : $kept . ', ' . trim( $family );
+				if ( strlen( $next ) > self::MAX_FONT ) {
+					break;
+				}
+				$kept = $next;
+			}
+			$font = $kept;
+		}
+
+		return $font;
 	}
 
 	/* ----------------------------------------------------------------- radius */

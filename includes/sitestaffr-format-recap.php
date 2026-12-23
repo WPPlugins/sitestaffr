@@ -26,10 +26,11 @@ if ( ! function_exists( 'sitestaffr_format_recap_html' ) ) {
 	 * @since  1.0.0
 	 * @param  string $text             Raw recap text from database.
 	 * @param  bool   $linkify_contacts Whether to wrap phone/email in tel:/mailto: links.
+	 * @param  string $service_type     The conversation's service_type (a form's recap is not slashed).
 	 * @return string                   Formatted HTML.
 	 */
-	function sitestaffr_format_recap_html( $text, $linkify_contacts = false ) {
-		$recap = trim( stripslashes( (string) $text ) );
+	function sitestaffr_format_recap_html( $text, $linkify_contacts = false, $service_type = '' ) {
+		$recap = trim( SiteStaffr_Call_Manager::unslash_recap( $text, $service_type ) );
 		if ( '' === $recap ) {
 			return '';
 		}
@@ -118,6 +119,10 @@ if ( ! function_exists( 'sitestaffr_format_recap_html' ) ) {
 						'/Email:\s*([^\s<]+@[^\s<]+)/',
 						function ( $m ) {
 							$email = trim( $m[1] );
+							// The line is already escaped; check the address as the visitor typed it.
+							if ( '' === SiteStaffr_Leads::mailto_email( html_entity_decode( $email, ENT_QUOTES, 'UTF-8' ) ) ) {
+								return $m[0];
+							}
 							return 'Email: <a href="mailto:' . esc_attr( $email ) . '">' . esc_html( $email ) . '</a>';
 						},
 						$detail_html
@@ -180,5 +185,29 @@ if ( ! function_exists( 'sitestaffr_wrap_recap_followup' ) ) {
 		$wrapped = '<p class="sitestaffr-recap-followup">' . trim( (string) $followup ) . '</p>';
 
 		return rtrim( $pre ) . $divider . $wrapped;
+	}
+}
+
+if ( ! function_exists( 'sitestaffr_transcript_divider' ) ) {
+	/**
+	 * A line across the transcript with a few words and an icon in the middle (#634), like the
+	 * dividers visitors see in the chat window. "Conversation ended" uses it today; the lines where a
+	 * chat switches between typing and talking will use it too.
+	 *
+	 * Not role="separator": a separator's contents are hidden from screen readers, and these words
+	 * are worth reading out. The lines are drawn in CSS.
+	 *
+	 * @param string $text Plain text; escaped here.
+	 * @param string $icon microphone, chat or exit; anything else draws no icon.
+	 * @return string HTML.
+	 */
+	function sitestaffr_transcript_divider( $text, $icon = '' ) {
+		$icons     = array(
+			'microphone' => 'dashicons-microphone',
+			'chat'       => 'dashicons-format-chat',
+			'exit'       => 'dashicons-exit',
+		);
+		$icon_html = isset( $icons[ $icon ] ) ? '<span class="dashicons ' . $icons[ $icon ] . '" aria-hidden="true"></span>' : '';
+		return '<p class="sitestaffr-divider"><span>' . $icon_html . esc_html( $text ) . '</span></p>';
 	}
 }

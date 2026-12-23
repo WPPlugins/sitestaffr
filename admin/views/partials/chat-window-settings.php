@@ -149,7 +149,43 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 		</div>
 	</div>
 
-	<div class="sitestaffr-ws-section-body sitestaffr-ws-two-col">
+	<?php
+	// The new controls exist only while the redesign is switched on (default off until
+	// Phase 8); with it off this tab is exactly the 1.59 tab.
+	$sitestaffr_panel_ui = SiteStaffr_Panel_Look::redesign_enabled();
+	?>
+	<?php if ( $sitestaffr_panel_ui ) : ?>
+		<?php
+		// Changes wait here until the owner publishes them (#584, mockup 2): the panel controls are a
+		// draft (panel-settings.php), and this bar is the only thing that writes them. Hidden while
+		// there is nothing to publish; admin/js/admin-panel-settings.js shows and fills it.
+		?>
+		<div class="sitestaffr-ws-publish" data-panel-publish role="status" hidden
+			data-panel-publish-pending="<?php echo esc_attr( /* translators: %s: name of the look visitors see now, e.g. Front Desk */ __( 'Visitors still see %s.', 'sitestaffr' ) ); ?>"
+			data-panel-publish-old="<?php esc_attr_e( 'Visitors still see the old chat window.', 'sitestaffr' ); ?>"
+			data-panel-publish-busy="<?php esc_attr_e( 'Publishing...', 'sitestaffr' ); ?>"
+			data-panel-publish-done="<?php echo esc_attr( /* translators: %s: name of the look visitors see now, e.g. Workshop */ __( 'Published. Visitors now see %s.', 'sitestaffr' ) ); ?>"
+			data-panel-publish-error="<?php esc_attr_e( 'Could not publish. Check your connection and try again.', 'sitestaffr' ); ?>">
+			<span class="sitestaffr-ws-publish-msg"><b data-panel-publish-lead><?php esc_html_e( 'Not live yet.', 'sitestaffr' ); ?></b> <span data-panel-publish-text></span></span>
+			<span class="sitestaffr-ws-publish-actions">
+				<button type="button" class="button" data-panel-discard><?php esc_html_e( 'Discard', 'sitestaffr' ); ?></button>
+				<button type="button" class="button button-primary" data-panel-publish-go><?php esc_html_e( 'Publish', 'sitestaffr' ); ?></button>
+			</span>
+		</div>
+	<?php endif; ?>
+	<div class="sitestaffr-ws-section-body <?php echo $sitestaffr_panel_ui ? 'sitestaffr-ws-cw' : 'sitestaffr-ws-two-col'; ?>">
+		<?php
+		if ( $sitestaffr_panel_ui ) :
+			// The looks, their live preview on the owner's home page (#578) and Fine-tune, in one grid.
+			require SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/panel-settings.php';
+			// The 1.56-1.59 presets and controls, kept until the owner moves to the new panel (#395):
+			// folded while that has not happened, and hidden (not removed, so a Chat Window save posts
+			// exactly what it did before) once it has: one screen, one set of controls. They are what
+			// visitors see until the first Publish, so they keep saving as they change.
+			?>
+		<details class="sitestaffr-ws-legacy-chat"<?php echo SiteStaffr_Panel_Look::is_enabled( $settings ) ? ' hidden' : ''; ?>>
+		<summary><?php esc_html_e( 'Old chat window (what visitors see until you publish)', 'sitestaffr' ); ?></summary>
+		<?php else : ?>
 		<div class="sitestaffr-ws-preview-col sitestaffr-ws-preview-col--sticky">
 			<div class="sitestaffr-ws-chat-preview" id="sitestaffr-chat-window-preview">
 				<div class="sitestaffr-landing-card is-open"<?php foreach ( $sitestaffr_chat_attrs as $sitestaffr_attr_name => $sitestaffr_attr_value ) : ?> <?php echo esc_attr( $sitestaffr_attr_name ); ?>="<?php echo esc_attr( $sitestaffr_attr_value ); ?>"<?php endforeach; ?> style="<?php echo esc_attr( $sitestaffr_chat_vars ); ?>">
@@ -199,19 +235,7 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 		</div>
 
 		<div class="sitestaffr-ws-fields-col">
-			<?php
-			// The new controls exist only while the redesign is switched on (default off until
-			// Phase 8); with it off this tab is exactly the 1.59 tab.
-			$sitestaffr_panel_ui = SiteStaffr_Panel_Look::redesign_enabled();
-			if ( $sitestaffr_panel_ui ) :
-				require SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/panel-settings.php';
-				// The 1.56-1.59 presets and controls, kept until the owner moves to the new panel (#395):
-				// open while that has not happened, and hidden (not removed, so a Chat Window save posts
-				// exactly what it did before) once it has: one screen, one set of controls.
-				?>
-			<details class="sitestaffr-ws-legacy-chat"<?php echo SiteStaffr_Panel_Look::is_enabled( $settings ) ? ' hidden' : ' open'; ?>>
-			<summary><?php esc_html_e( 'Old chat window', 'sitestaffr' ); ?></summary>
-			<?php endif; ?>
+		<?php endif; ?>
 			<div class="sitestaffr-ws-presets sitestaffr-ws-chat-presets">
 				<h4 class="sitestaffr-ws-presets-title"><?php esc_html_e( 'Style presets', 'sitestaffr' ); ?></h4>
 				<div class="sitestaffr-ws-chat-preset-cards" style="--ws-preset-brand: <?php echo esc_attr( $sitestaffr_chat_brand ); ?>;" role="group" aria-label="<?php esc_attr_e( 'Chat window presets', 'sitestaffr' ); ?>">
@@ -262,10 +286,11 @@ $sitestaffr_chat_vars  = '--widget-bg-color: ' . $sitestaffr_chat_brand . '; --w
 				</div>
 				<p class="description"><?php esc_html_e( 'The chat always shows your business name with "AI assistant" beside it, so visitors know they are talking to an AI. That line cannot be turned off.', 'sitestaffr' ); ?></p>
 			</div>
-			<?php if ( $sitestaffr_panel_ui ) : ?>
-			</details>
-			<?php endif; ?>
+		<?php if ( $sitestaffr_panel_ui ) : ?>
+		</details>
+		<?php else : ?>
 		</div>
+		<?php endif; ?>
 	</div>
 	<div class="sitestaffr-ws-section-footer">
 		<?php // Autosaves — no Save button. ?>

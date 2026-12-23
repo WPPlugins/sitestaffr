@@ -8,6 +8,18 @@
 class SiteStaffr_Widget_Render_Handler {
 
 	/**
+	 * #836: visitors get no chat until setup is finished and the site is registered, because
+	 * before then every chat call fails. The owner's own framed preview still draws it.
+	 */
+	public static function chat_is_ready() {
+		if ( SiteStaffr_Admin::is_setup_complete() && SiteStaffr_Site_Registration::is_registered() ) {
+			return true;
+		}
+
+		return class_exists( 'SiteStaffr_Panel_Look' ) && SiteStaffr_Panel_Look::preview_mode();
+	}
+
+	/**
 	 * Render the fixed position widget.
 	 *
 	 * Shortcode: [sitestaffr_widget]
@@ -27,6 +39,10 @@ class SiteStaffr_Widget_Render_Handler {
 	 * @return string Widget HTML.
 	 */
 	public static function render_widget( SiteStaffr_Widget $widget, $atts, callable $mark_rendered, callable $enqueue_assets, callable $get_fixed_icon_svg ) {
+		if ( ! self::chat_is_ready() ) {
+			return '';
+		}
+
 		// Mark as rendered to prevent double-rendering via wp_footer
 		$mark_rendered();
 
@@ -93,8 +109,9 @@ class SiteStaffr_Widget_Render_Handler {
 		}
 
 		// Override to text-only when voice minutes are exhausted (never for an exempt site), or
-		// on the Free plan, where voice is a paid feature whatever the balance says.
-		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && ( SiteStaffr_Billing_State::voice_exhausted() || SiteStaffr_Billing_State::is_free_plan() ) ) {
+		// on the Free plan, where voice is a paid feature whatever the balance says, or on a past-due
+		// site answering by Free text once its grace is used (#714).
+		if ( 'text' !== $mode && class_exists( 'SiteStaffr_Billing_State' ) && ( SiteStaffr_Billing_State::voice_exhausted() || SiteStaffr_Billing_State::is_free_plan() || SiteStaffr_Billing_State::past_due_on_free_text() ) ) {
 			$mode = 'text';
 		}
 
@@ -165,6 +182,7 @@ class SiteStaffr_Widget_Render_Handler {
 		$panel_on         = SiteStaffr_Panel_Look::is_enabled( $widget_settings );
 		$panel_look       = $panel_on ? SiteStaffr_Panel_Look::resolve( $widget_settings )['panel_look'] : '';
 		$launcher_pill    = $panel_on ? SiteStaffr_Panel_Look::launcher_pill( $panel_look, $mode ) : null;
+		$blend            = null;
 		if ( $panel_on && ! $neon_enabled ) {
 			// Main color reaches the launcher too, not only the panel: fill, hover fill and the ink on them.
 			// A button-level CSS override would beat the proposal builder, which sets --widget-bg-color on this element.
@@ -173,9 +191,38 @@ class SiteStaffr_Widget_Render_Handler {
 			$hover_background_color = $launcher['fill'];
 			$icon_color             = $launcher['ink'];
 			$hover_icon_color       = $launcher['ink'];
+			// The blend (#808): drawn over the solid fill, which stays for the tooltip and the voice states.
+			$blend = $launcher['blend'];
 			// The glow falls back to the button's fill, so it follows the new fill.
 			$neon_vars = SiteStaffr_Widget_Settings_Provider::get_neon_style_vars( $widget_settings, 'fixed', $background_color );
 		}
+		// Icon only (#707): no fill, border or shadow, the icon in a halo that contrasts with it. A
+		// labeled pill (Workshop, Talk Now) keeps its background: its words need something to sit on.
+		// An icon on its own must be filled, so an older stroke icon shows as its filled match, and
+		// under the chat window's Main color (#699) the icon takes that color instead of the ink on it.
+		$icon_only = isset( $widget_settings['fixed_icon_bg'] ) && ! $widget_settings['fixed_icon_bg'] && ! $launcher_pill;
+		$icon_name = $icon_only ? SiteStaffr_Launcher_Icon::filled_for( $fixed_icon ) : $fixed_icon;
+		if ( $icon_only && $panel_on && ! $neon_enabled ) {
+			$icon_color       = $background_color;
+			$hover_icon_color = $background_color;
+		}
+		$icon_svg = SiteStaffr_Launcher_Icon::draws( $icon_name )
+			? SiteStaffr_Launcher_Icon::svg( $icon_name, isset( $widget_settings['fixed_icon_svg'] ) ? (string) $widget_settings['fixed_icon_svg'] : '' )
+			: $get_fixed_icon_svg( $icon_name );
+		$icon_only_vars = $icon_only
+			? ' --widget-halo: ' . SiteStaffr_Launcher_Icon::halo( $icon_color ) . '; --widget-hover-halo: ' . SiteStaffr_Launcher_Icon::halo( $hover_icon_color ? $hover_icon_color : $icon_color ) . ';'
+			: '';
+		$blend_vars = '';
+		$blend_defs = '';
+		if ( $blend ) {
+			$blend_vars = ' --widget-blend-from: ' . $blend['from'] . '; --widget-blend-to: ' . $blend['to'] . '; --widget-blend-mid: ' . $blend['mid'] . ';';
+			if ( $icon_only ) {
+				// The icon takes the blend, so its halo is chosen for the whole blend, not one end of it.
+				$icon_only_vars = ' --widget-halo: ' . $blend['halo'] . '; --widget-hover-halo: ' . $blend['halo'] . ';';
+				$blend_defs     = SiteStaffr_Launcher_Icon::blend_defs( $icon_svg, $blend['from'], $blend['to'] );
+			}
+		}
+
 		$chat_style_attrs = SiteStaffr_Widget_Settings_Provider::chat_style_attr_map( $widget_settings ) + ( $panel_on ? SiteStaffr_Panel_Look::attr_map( $widget_settings ) : array() );
 		if ( $panel_on && empty( $widget_settings['fixed_tooltip_text'] ) ) {
 			// The look's own welcome line, only while the owner has not written one.
@@ -198,7 +245,7 @@ class SiteStaffr_Widget_Render_Handler {
 		ob_start();
 		?>
 		<div id="sitestaffr-widget"
-		     class="sitestaffr-widget <?php echo esc_attr( 'position-' . $position ); ?><?php echo esc_attr( $tooltip_behavior_class ); ?><?php echo 'bottom' === $tooltip_position ? ' sitestaffr-tooltip--bottom' : ''; ?><?php echo esc_attr( $neon_class ); ?>"
+		     class="sitestaffr-widget <?php echo esc_attr( 'position-' . $position ); ?><?php echo esc_attr( $tooltip_behavior_class ); ?><?php echo 'bottom' === $tooltip_position ? ' sitestaffr-tooltip--bottom' : ''; ?><?php echo esc_attr( $neon_class ); ?><?php echo $icon_only ? ' sitestaffr-widget--icon-only' : ''; ?><?php echo $blend ? ' sitestaffr-widget--blend' : ''; ?>"
 		     data-position="<?php echo esc_attr( $position ); ?>"
 		     data-background-color="<?php echo esc_attr( $background_color ); ?>"
 		     data-icon-color="<?php echo esc_attr( $icon_color ); ?>"
@@ -209,7 +256,7 @@ class SiteStaffr_Widget_Render_Handler {
 		     data-mode="<?php echo esc_attr( $mode ); ?>"
 		     data-ss-title="<?php echo esc_attr( $chat_title ); ?>"
 		     <?php foreach ( $chat_style_attrs as $attr_name => $attr_value ) : ?> <?php echo esc_attr( $attr_name ); ?>="<?php echo esc_attr( $attr_value ); ?>"<?php endforeach; ?>
-		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?><?php echo esc_attr( $chat_accent_vars . $chat_style_vars ); ?>">
+		     style="opacity: 0; --widget-bg-color: <?php echo esc_attr( $background_color ); ?>;<?php echo esc_attr( $neon_vars ); ?> --widget-hover-bg-color: <?php echo esc_attr( $hover_background_color ); ?>; --widget-icon-color: <?php echo esc_attr( $icon_color ); ?>;<?php if ( ! empty( $hover_icon_color ) ) : ?> --widget-hover-icon-color: <?php echo esc_attr( $hover_icon_color ); ?>;<?php endif; ?> --widget-size: <?php echo esc_attr( $size ); ?>; --widget-icon-size: <?php echo esc_attr( $fixed_icon_size ); ?>; --widget-border-radius: <?php echo esc_attr( $border_radius ); ?>;<?php if ( 'none' !== $border_style ) : ?> --widget-bdw: <?php echo esc_attr( $border_width ); ?>; --widget-bds: <?php echo esc_attr( $border_style ); ?>; --widget-bdc: <?php echo esc_attr( $border_color ); ?>;<?php endif; ?><?php echo esc_attr( $chat_accent_vars . $chat_style_vars . $icon_only_vars . $blend_vars ); ?>">
 
 			<!-- Widget Button -->
 			<?php // A pill ("Talk or text", "Talk to us") is the button's visible name; the accessible name has to say the same. ?>
@@ -218,15 +265,20 @@ class SiteStaffr_Widget_Render_Handler {
 				<div class="sitestaffr-pulse-ring"></div>
 
 				<!-- Idle State Icon (selected by widget settings) -->
-				<?php echo wp_kses( $get_fixed_icon_svg( $fixed_icon ), SiteStaffr_Button_Widget::get_svg_allowed_html() ); ?>
+				<?php echo wp_kses( $blend_defs, SiteStaffr_Launcher_Icon::blend_allowed_html() ); ?>
+				<?php echo wp_kses( $icon_svg, SiteStaffr_Launcher_Icon::allowed_html() ); ?>
 
-				<!-- Microphone Icon (listening state only) -->
+				<!-- Microphone Icon (listening state only); filled when the icon stands alone -->
+				<?php if ( $icon_only ) : ?>
+				<?php echo wp_kses( str_replace( 'sitestaffr-icon-phone', 'sitestaffr-icon-microphone', SiteStaffr_Launcher_Icon::svg( 'fill-voice' ) ), SiteStaffr_Launcher_Icon::allowed_html() ); ?>
+				<?php else : ?>
 				<svg class="sitestaffr-icon sitestaffr-icon-microphone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 					<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
 					<path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
 					<line x1="12" y1="19" x2="12" y2="23"></line>
 					<line x1="8" y1="23" x2="16" y2="23"></line>
 				</svg>
+				<?php endif; ?>
 
 				<!-- Loading Spinner (thinking state) -->
 				<svg class="sitestaffr-icon sitestaffr-icon-spinner" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -248,10 +300,12 @@ class SiteStaffr_Widget_Render_Handler {
 				</div>
 
 				<?php if ( $launcher_pill ) : ?>
-				<!-- Workshop and Talk Now launch from a pill: what to do, and a second line (Workshop's is filled in by the browser from the hours) -->
+				<!-- Workshop, Talk Now and Lobby launch from a pill: what to do, and a second line when there is one (Workshop's is filled in by the browser from the hours) -->
 				<span class="sitestaffr-widget-pill">
 					<b><?php echo esc_html( $launcher_pill['label'] ); ?></b>
+					<?php if ( '' !== $launcher_pill['note'] || 'workshop' === $panel_look ) : ?>
 					<small><?php echo esc_html( $launcher_pill['note'] ); ?></small>
+					<?php endif; ?>
 				</span>
 				<?php endif; ?>
 			</button>

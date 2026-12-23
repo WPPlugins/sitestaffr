@@ -611,6 +611,12 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         if ( $status >= 500 ) {
             $message = __( 'AI description service is temporarily unavailable. Please try again shortly.', 'sitestaffr' );
             $code = 'summary_http_server';
+        } elseif ( 429 === $status && is_array( $data ) && isset( $data['error'] ) && 'QUOTA_EXCEEDED' === $data['error'] ) {
+            // The middleware's per-site daily profile cap (#309), which resets at 00:00 UTC. The
+            // daily-limit code is the one the setup wizard already recognizes.
+            $message        = __( 'You\'ve reached the daily limit for description generations. Please try again tomorrow.', 'sitestaffr' );
+            $code           = 'scan_rate_limited';
+            $remote_message = '';
         } elseif ( 429 === $status ) {
             $message = __( 'AI description generation is temporarily rate-limited. Please try again in a minute.', 'sitestaffr' );
             $code = 'summary_http_rate_limited';
@@ -680,9 +686,24 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return trim( $text );
     }
 
-    /** Daily cycle key for description generation limits (UTC, Y-m-d H:i:s). */
+    /**
+     * Daily cycle key for description generation limits (UTC Y-m-d), so the plugin's day turns
+     * over when the middleware's daily profile cap does (00:00 UTC).
+     */
     private function get_description_generation_cycle_key() {
-        return current_time( 'Y-m-d' );
+        return gmdate( 'Y-m-d' );
+    }
+
+    /**
+     * The day a stored cycle start names (Y-m-d), or '' when it names none.
+     *
+     * Older saves stored it as "Y-m-d H:i:s", and the settings sanitizer wrote that form back on
+     * every save, so comparing the whole string with today's key reset the count on each read and
+     * the daily limit never applied (#564). The sanitizer and the reader both go through this.
+     */
+    private function normalize_description_gen_cycle_start( $value ) {
+        $value = sanitize_text_field( (string) $value );
+        return preg_match( '/^(\d{4}-\d{2}-\d{2})/', $value, $matches ) ? $matches[1] : '';
     }
 
     /**
@@ -698,7 +719,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         }
 
         $today       = $this->get_description_generation_cycle_key();
-        $cycle_start = isset( $settings['description_gen_cycle_start'] ) ? sanitize_text_field( (string) $settings['description_gen_cycle_start'] ) : '';
+        $cycle_start = isset( $settings['description_gen_cycle_start'] ) ? $this->normalize_description_gen_cycle_start( $settings['description_gen_cycle_start'] ) : '';
         $count       = isset( $settings['description_gen_count'] ) ? (int) $settings['description_gen_count'] : 0;
         $count       = max( 0, min( SITESTAFFR_DAILY_GEN_LIMIT, $count ) );
 
@@ -754,9 +775,25 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         return max( 0, SITESTAFFR_DAILY_GEN_LIMIT - $state['count'] );
     }
 
+    /**
+     * Short pages a shared theme template may be printing text for, set by the last 'knowledge'
+     * candidate scan. Only the learning job opens them (#825).
+     *
+     * @var WP_Post[]
+     */
+    private $theme_text_unknown = array();
+
+    /** The pages the learning job may open this run to see whether they have text. */
+    public function get_theme_text_pages_to_check() {
+        return $this->format_candidates( SiteStaffr_Theme_Text::pick( $this->theme_text_unknown ) );
+    }
+
     /** Public wrapper for auto-sync candidates, formatted for the REST API. */
     public function get_auto_sync_candidates_for_rest( $context = 'description' ) {
-        $posts = $this->get_auto_sync_candidates( $context );
+        return $this->format_candidates( $this->get_auto_sync_candidates( $context ) );
+    }
+
+    private function format_candidates( $posts ) {
         $result = array();
         foreach ( $posts as $post ) {
             $result[] = array(
@@ -793,6 +830,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         $posts = get_posts( array(
             'post_type'              => array_values( $all_types ),
             'post_status'            => 'publish',
+            'has_password'           => false,
             'posts_per_page'         => -1,
             'orderby'                => 'title',
             'order'                  => 'ASC',
@@ -806,6 +844,7 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
         }
 
         $min_chars = 500;
+        $open      = SiteStaffr_Knowledge_Manager::get_viewable_post_types();
 
         // ONE LIST, TWO JOBS, OPPOSITE NEEDS, so this is split by context.
         //
@@ -855,37 +894,35 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
 
         $homepage_id = (int) get_option( 'page_on_front' );
         $candidates  = array();
+        $unknown     = array();
 
         foreach ( $posts as $post ) {
             $raw_content = $post->post_content;
 
-            // If post_content is non-empty, check minimum text length.
-            // If post_content is empty AND the page has a PHP template
-            // (either explicitly assigned or via page-{slug}.php hierarchy),
-            // let it through — the sync pipeline's rendered-page fallback
-            // will extract real content from the template file.
-            // Empty pages with no template are true placeholders and skipped.
-            if ( ! empty( $raw_content ) ) {
-                $text_length = strlen( wp_strip_all_tags( $raw_content ) );
-                if ( $text_length < $min_chars ) {
+            // A page the theme draws from a template is real content whatever is stored behind it:
+            // sync reads it from the live page. So is an empty page with any assigned template,
+            // which prepare's rendered-page fallback reads. Other short pages are placeholders.
+            $text_length       = strlen( wp_strip_all_tags( $raw_content ) );
+            $assigned_template = get_page_template_slug( $post->ID );
+            $template_drawn    = ( '' === trim( (string) $raw_content ) && $assigned_template && 'default' !== $assigned_template )
+                || SiteStaffr_Content_Chunker::is_theme_drawn( $post );
+            $is_unknown = false;
+            if ( $text_length < $min_chars && ! $template_drawn ) {
+                $is_unknown = $is_knowledge && SiteStaffr_Theme_Text::could_draw( $post )
+                    && ! SiteStaffr_Theme_Text::may_have_been_removed( $post );
+                if ( ! $is_unknown ) {
                     continue;
                 }
-            } else {
-                $has_template = false;
-                $template_slug = get_page_template_slug( $post->ID );
-                if ( ! empty( $template_slug ) && 'default' !== $template_slug ) {
-                    $has_template = true;
-                }
-                if ( ! $has_template && 'page' === $post->post_type ) {
-                    $slug_template = get_stylesheet_directory() . '/page-' . $post->post_name . '.php';
-                    if ( file_exists( $slug_template ) ) {
-                        $has_template = true;
-                    }
-                }
-                if ( ! $has_template ) {
-                    continue; // No template and no content — skip.
-                }
-                $text_length = 0;
+            }
+
+            if ( SiteStaffr_Knowledge_Manager::was_removed_by_owner( $post->ID ) ) {
+                continue;
+            }
+
+            // Nothing a visitor cannot open is picked up here (#875).
+            if ( ! in_array( $post->post_type, $open, true )
+                && ( ! $is_knowledge || ! SiteStaffr_Knowledge_Manager::may_read_unasked( $post ) ) ) {
+                continue;
             }
 
             $title_lower = strtolower( $post->post_title );
@@ -929,19 +966,27 @@ trait SiteStaffr_Admin_Description_Generation_Ajax_Trait {
                 // Posts stay at 500.
             }
 
-            $candidates[] = array(
+            $candidate = array(
                 'post'         => $post,
                 'score'        => $score,
                 'text_length'  => $text_length,
             );
+            if ( $is_unknown ) {
+                $unknown[] = $candidate;
+            } else {
+                $candidates[] = $candidate;
+            }
         }
 
-        usort( $candidates, function ( $a, $b ) {
+        $by_rank = function ( $a, $b ) {
             if ( $a['score'] !== $b['score'] ) {
                 return $a['score'] - $b['score'];
             }
             return $b['text_length'] - $a['text_length'];
-        } );
+        };
+        usort( $candidates, $by_rank );
+        usort( $unknown, $by_rank );
+        $this->theme_text_unknown = array_column( $unknown, 'post' );
 
         $candidates = array_slice( $candidates, 0, $cap );
 

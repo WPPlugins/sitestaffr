@@ -79,6 +79,13 @@
     text-decoration: none;
 }
 
+/* Without this, wp-admin's a:hover blue wins over the brand color. */
+.sitestaffr-back-link:hover,
+.sitestaffr-back-link:focus {
+    color: var(--sitestaffr-teal-ink);
+    text-decoration: underline;
+}
+
 .sitestaffr-back-link .dashicons {
     width: 16px;
     height: 16px;
@@ -481,14 +488,46 @@
     margin: 22px 0 10px;
 }
 
+/* Newer and Older: two outlined buttons with arrows; the one at the end of the list is disabled. */
 .sitestaffr-detail-nav-arrows {
-    color: var(--sitestaffr-text-muted);
-    font-size: 14px;
+    display: inline-flex;
+    gap: 8px;
 }
 
-.sitestaffr-detail-nav-arrows a {
+.sitestaffr-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--sitestaffr-gray-line);
+    border-radius: var(--sitestaffr-radius);
+    background: var(--sitestaffr-surface);
     color: var(--sitestaffr-teal-dark);
+    font-size: 14px;
+    font-weight: 600;
     text-decoration: none;
+}
+
+/* Ink on the hover tint: teal-dark there is 4.1:1, under the 4.5 small text needs. */
+a.sitestaffr-nav-btn:hover,
+a.sitestaffr-nav-btn:focus {
+    border-color: var(--sitestaffr-teal);
+    background: var(--sitestaffr-teal-light);
+    color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-nav-btn.is-disabled {
+    border-color: var(--sitestaffr-border-soft);
+    background: var(--sitestaffr-bg-alt);
+    color: var(--sitestaffr-text-muted);
+    cursor: default;
+}
+
+.sitestaffr-nav-btn .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
 }
 
 .sitestaffr-detail-layout {
@@ -530,17 +569,59 @@
     color: var(--sitestaffr-teal-dark);
 }
 
-.sitestaffr-conv-meta {
+/* The facts above the transcript, one quiet chip each. White with a line, so a chip never looks like
+   the visitor's cream bubble below it (Mario's change to mockup 10). */
+.sitestaffr-conv-chips {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+    margin: -2px 0 6px;
+}
+
+.sitestaffr-conv-chip,
+.sitestaffr-conv-card a.sitestaffr-conv-chip {
+    display: inline-flex;
     align-items: center;
-    gap: 4px 10px;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 10px;
+    border: 1px solid var(--sitestaffr-gray-line);
+    border-radius: var(--sitestaffr-radius-pill);
+    background: var(--sitestaffr-surface);
     color: var(--sitestaffr-text-soft);
+    font-size: 13px;
+    text-decoration: none;
+}
+
+.sitestaffr-conv-card a.sitestaffr-conv-chip {
+    color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-conv-card a.sitestaffr-conv-chip:hover,
+.sitestaffr-conv-card a.sitestaffr-conv-chip:focus {
+    border-color: var(--sitestaffr-teal);
+    background: var(--sitestaffr-teal-light);
+    color: var(--sitestaffr-teal-ink);
+}
+
+.sitestaffr-conv-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sitestaffr-conv-chip .dashicons {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--sitestaffr-text-muted);
     font-size: 14px;
 }
 
-.sitestaffr-conv-meta strong {
-    color: var(--sitestaffr-text);
+.sitestaffr-conv-chip .dashicons-external,
+a.sitestaffr-conv-chip .dashicons {
+    color: inherit;
 }
 
 .sitestaffr-conv-cardhead {
@@ -589,22 +670,8 @@
     margin-left: 0.3em;
 }
 
-/* Text actions: quiet words, not buttons. */
-.sitestaffr-conv-tools {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 18px;
-    font-size: 14px;
-}
-
-.sitestaffr-conv-tools.is-stacked {
-    display: grid;
-    gap: 8px;
-}
-
-.sitestaffr-conv-tools button,
-.sitestaffr-jump-latest-btn,
-.sitestaffr-ban-ip-btn {
+/* "Latest": a quiet word in the transcript's heading, not a button. */
+.sitestaffr-jump-latest-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -617,33 +684,15 @@
     cursor: pointer;
 }
 
-.sitestaffr-conv-tools button:hover,
-.sitestaffr-conv-tools button:focus,
 .sitestaffr-jump-latest-btn:hover,
 .sitestaffr-jump-latest-btn:focus {
     color: var(--sitestaffr-teal-dark);
 }
 
-.sitestaffr-conv-tools .sitestaffr-action-delete {
-    color: var(--sitestaffr-red);
-}
-
-.sitestaffr-conv-tools .sitestaffr-action-delete:hover,
-.sitestaffr-conv-tools .sitestaffr-action-delete:focus {
-    color: var(--sitestaffr-red);
-    text-decoration: underline;
-}
-
-.sitestaffr-conv-tools .dashicons,
 .sitestaffr-jump-latest-btn .dashicons {
     width: 16px;
     height: 16px;
     font-size: 16px;
-}
-
-.sitestaffr-conv-tools button:disabled {
-    opacity: 0.5;
-    cursor: default;
 }
 
 /* Transcript: the visitor on the left, your agent on the right. */
@@ -699,12 +748,46 @@
     font-size: 11px;
 }
 
-.sitestaffr-transcript-ended-by {
-    align-self: center;
-    margin: 8px 0 0;
+/* A line across the transcript with the words and an icon in the middle, like the chat window's
+   dividers ("Conversation ended", and later where a chat switches between typing and talking). */
+.sitestaffr-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 22px 0;
     color: var(--sitestaffr-text-muted);
     font-size: 13px;
     text-align: center;
+}
+
+.sitestaffr-divider::before,
+.sitestaffr-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--sitestaffr-gray-line);
+}
+
+.sitestaffr-divider > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 75%;
+}
+
+.sitestaffr-divider .dashicons {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    font-size: 15px;
+}
+
+.sitestaffr-transcript > .sitestaffr-divider:first-child {
+    margin-top: 4px;
+}
+
+.sitestaffr-transcript > .sitestaffr-divider:last-child {
+    margin-bottom: 4px;
 }
 
 /* Chunk source attribution — per-AI-message "Sources" disclosure. */
@@ -749,9 +832,9 @@
 }
 
 .sitestaffr-person-card .sitestaffr-detail-followed-up .dashicons {
-    width: 16px;
-    height: 16px;
-    font-size: 16px;
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
 }
 
 .sitestaffr-person-card .sitestaffr-detail-followed-up.is-done {
@@ -811,12 +894,6 @@
     vertical-align: middle;
 }
 
-/* The banned badge JS swaps in after a ban. */
-.sitestaffr-status-badge.sitestaffr-status-banned {
-    background: var(--sitestaffr-warn-bg);
-    color: var(--sitestaffr-warn-fg);
-}
-
 @media (max-width: 960px) {
     .sitestaffr-detail-layout {
         grid-template-columns: minmax(0, 1fr);
@@ -833,8 +910,9 @@
    BANNED VISITORS: the Ban User button and its modal
    ========================================================================== */
 
+/* Dark teals: white on the light brand teal is 2.4:1 (#522). */
 .sitestaffr-ban-btn {
-    background: linear-gradient(135deg, var(--sitestaffr-teal), var(--sitestaffr-teal-hover)) !important;
+    background: linear-gradient(135deg, var(--sitestaffr-teal-dark), var(--sitestaffr-teal-ink)) !important;
     border: none !important;
     color: var(--sitestaffr-surface) !important;
     padding: 8px 16px !important;
@@ -846,7 +924,7 @@
 }
 
 .sitestaffr-ban-btn:hover {
-    background: linear-gradient(135deg, var(--sitestaffr-teal-hover), var(--sitestaffr-teal-dark)) !important;
+    background: var(--sitestaffr-teal-ink) !important;
     box-shadow: var(--sitestaffr-shadow-pop) !important;
     transform: translateY(-1px);
 }
@@ -920,7 +998,7 @@
 }
 
 .sitestaffr-ban-submit-btn {
-    background: linear-gradient(135deg, var(--sitestaffr-teal), var(--sitestaffr-teal-hover)) !important;
+    background: linear-gradient(135deg, var(--sitestaffr-teal-dark), var(--sitestaffr-teal-ink)) !important;
     border: none !important;
     color: var(--sitestaffr-surface) !important;
     font-weight: 600 !important;
@@ -928,7 +1006,7 @@
 }
 
 .sitestaffr-ban-submit-btn:hover {
-    background: linear-gradient(135deg, var(--sitestaffr-teal-hover), var(--sitestaffr-teal-dark)) !important;
+    background: var(--sitestaffr-teal-ink) !important;
     box-shadow: var(--sitestaffr-shadow-pop);
     transform: translateY(-1px);
 }
@@ -1189,37 +1267,200 @@
     margin-top: 0;
 }
 
+/* #617: why Salesforce refused this lead, a sentence too long for a chip. */
+.sitestaffr-sf-refusal {
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: var(--sitestaffr-radius-sm);
+    background: var(--sitestaffr-warn-bg);
+    color: var(--sitestaffr-warn-fg);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* #702 start */
+/* Call and email are full-width buttons (#702); a number or address that cannot be linked stays plain text. */
 .sitestaffr-pp-reach {
     display: grid;
-    gap: 6px;
+    gap: 8px;
     font-size: 15px;
 }
 
-.sitestaffr-pp-reach a,
-.sitestaffr-pp-reach > span {
-    display: inline-flex;
+.wp-core-ui .sitestaffr-pp-reach .sitestaffr-pp-reach-btn {
+    display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 8px;
-    overflow-wrap: anywhere;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 14px;
+    line-height: 1.3;
+    white-space: normal;
+    text-align: left;
     text-decoration: none;
 }
 
+.sitestaffr-pp-reach-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sitestaffr-pp-reach-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .sitestaffr-pp-reach .dashicons {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+}
+
+.sitestaffr-pp-reach-text .dashicons {
+    color: var(--sitestaffr-text-muted);
+}
+
+/* The company a form lead gave, under the name. */
+.sitestaffr-conv-card .sitestaffr-pp-org {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 0;
+    color: var(--sitestaffr-text-soft);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.sitestaffr-pp-org .dashicons {
     width: 16px;
     height: 16px;
     color: var(--sitestaffr-text-muted);
     font-size: 16px;
 }
 
-.sitestaffr-pp-int {
-    margin: 0;
-    color: var(--sitestaffr-text-soft);
+/* A form lead: which form, when, and from which page, under the contact. */
+.sitestaffr-conv-card .sitestaffr-pp-visit {
+    display: grid;
+    gap: 8px;
+    margin: 6px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--sitestaffr-border-soft);
     font-size: 14px;
 }
 
-.sitestaffr-person-card .sitestaffr-pp-btn.button {
+.sitestaffr-pp-visit > div {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 10px;
+    align-items: baseline;
+}
+
+.sitestaffr-pp-visit dt {
+    color: var(--sitestaffr-text-muted);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sitestaffr-pp-visit dd {
+    margin: 0;
+    color: var(--sitestaffr-text);
+    overflow-wrap: anywhere;
+}
+
+.sitestaffr-pp-visit a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    text-decoration: none;
+}
+
+.sitestaffr-pp-visit a .dashicons {
+    width: 14px;
+    height: 14px;
+    font-size: 14px;
+}
+
+.sitestaffr-pp .sitestaffr-st-unverified {
     justify-self: start;
-    margin-top: 4px;
+}
+
+/* A form lead's answers: each question a small label over its answer. */
+.sitestaffr-detail-split > .sitestaffr-sumcard {
+    align-self: start;
+}
+
+.sitestaffr-conv-card .sitestaffr-answers {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+}
+
+.sitestaffr-answers dt {
+    margin: 0 0 2px;
+    color: var(--sitestaffr-text-muted);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sitestaffr-answers dd {
+    margin: 0;
+    color: var(--sitestaffr-text);
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.sitestaffr-conv-card .sitestaffr-answers-tick {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--sitestaffr-border-soft);
+    color: var(--sitestaffr-text-soft);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.sitestaffr-answers-tick + .sitestaffr-answers-tick {
+    margin-top: 8px;
+    padding-top: 0;
+    border-top: 0;
+}
+
+.sitestaffr-answers-tick .dashicons {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    color: var(--sitestaffr-teal-dark);
+    font-size: 18px;
+}
+
+.sitestaffr-answers-tick.is-no .dashicons {
+    color: var(--sitestaffr-text-muted);
+}
+/* #702 end */
+
+/* Their other conversation(s): a short line of its own. */
+.sitestaffr-conv-card a.sitestaffr-pp-other {
+    justify-self: start;
+    font-size: 14px;
+    text-underline-offset: 2px;
+}
+
+.sitestaffr-pp-other .dashicons {
+    width: 16px;
+    height: 16px;
+    color: var(--sitestaffr-text-muted);
+    font-size: 16px;
+}
+
+.sitestaffr-person-card .sitestaffr-pp-btn.button {
+    justify-self: stretch;
 }
 
 .sitestaffr-conv-card h3.sitestaffr-rc-label {
@@ -1227,6 +1468,56 @@
     color: var(--sitestaffr-text-muted);
     font-size: 13px;
     font-weight: 700;
+}
+
+/* Copy recap sits on the Recap heading's row; Copy contact info in the person card's corner. */
+.sitestaffr-rc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.sitestaffr-pp.has-copy {
+    position: relative;
+}
+
+.sitestaffr-pp.has-copy .sitestaffr-pp-top {
+    padding-right: 36px;
+}
+
+.sitestaffr-pp .sitestaffr-copy-person-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+}
+
+.sitestaffr-icon-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin: -4px -6px -4px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--sitestaffr-text-soft);
+    cursor: pointer;
+}
+
+.sitestaffr-icon-copy:hover,
+.sitestaffr-icon-copy:focus-visible {
+    background: var(--sitestaffr-bg-alt);
+    color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-icon-copy .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
 }
 
 /* The recap: what happened, then the suggested next step set apart on its own line. */
@@ -1237,8 +1528,10 @@
 
 .sitestaffr-sumcard .sitestaffr-summary-body .sitestaffr-recap-followup {
     margin: 12px 0 0;
-    padding: 2px 0 2px 12px;
-    border-left: 3px solid var(--sitestaffr-teal);
+    padding: 10px 12px;
+    border: 1px solid var(--sitestaffr-teal-soft);
+    border-radius: var(--sitestaffr-radius-md);
+    background: var(--sitestaffr-teal-light);
 }
 
 .sitestaffr-sumcard .sitestaffr-summary-body .sitestaffr-recap-followup strong {
@@ -1252,17 +1545,202 @@
     gap: 8px;
 }
 
-.sitestaffr-detail-foot {
-    display: flex;
-    justify-content: flex-end;
+/* #642: the conversation's actions are a slim strip of icons beside the transcript. It stays in view
+   as the page scrolls, and each icon shows its name on hover and on keyboard focus. */
+.sitestaffr-detail-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 52px;
+    gap: 12px;
+    align-items: start;
 }
 
-.sitestaffr-detail-foot .sitestaffr-conv-tools {
-    gap: 8px 20px;
+.sitestaffr-rail {
+    position: sticky;
+    top: 48px;
+    display: grid;
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius-lg);
+    background: var(--sitestaffr-surface);
+}
+
+.sitestaffr-rail-grp {
+    display: grid;
+    gap: 4px;
+}
+
+.sitestaffr-rail-grp + .sitestaffr-rail-grp {
+    padding-top: 8px;
+    border-top: 1px solid var(--sitestaffr-border-soft);
+}
+
+.sitestaffr-rail-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--sitestaffr-radius);
+    background: none;
+    color: var(--sitestaffr-text-soft);
+    font: inherit;
+    cursor: pointer;
+}
+
+.sitestaffr-rail-btn:hover,
+.sitestaffr-rail-btn:focus-visible {
+    background: var(--sitestaffr-bg-alt);
+    color: var(--sitestaffr-teal-dark);
+}
+
+.sitestaffr-rail .sitestaffr-action-delete {
+    color: var(--sitestaffr-red);
+}
+
+.sitestaffr-rail .sitestaffr-action-delete:hover,
+.sitestaffr-rail .sitestaffr-action-delete:focus {
+    color: var(--sitestaffr-red);
+}
+
+.sitestaffr-rail-btn:disabled,
+.sitestaffr-rail-btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.sitestaffr-rail-btn .dashicons {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+}
+
+/* The name, shown to the left of the icon. */
+.sitestaffr-rail-label {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 10px);
+    z-index: 2;
+    padding: 5px 10px;
+    border-radius: var(--sitestaffr-radius-md);
+    background: var(--sitestaffr-text);
+    color: var(--sitestaffr-surface);
+    font-size: 13px;
+    line-height: 1.4;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-50%);
+    transition: opacity 0.12s;
+}
+
+.sitestaffr-rail-btn:hover .sitestaffr-rail-label,
+.sitestaffr-rail-btn:focus-visible .sitestaffr-rail-label {
+    opacity: 1;
+}
+
+.sitestaffr-rail-more {
+    display: none;
+}
+
+/* On a phone: a bar fixed to the bottom of the screen with the four everyday actions and More, which
+   opens the four rare ones above it. */
+@media screen and (max-width: 782px) {
+    .sitestaffr-detail-split { grid-template-columns: minmax(0, 1fr); }
+
+    /* Room to scroll the end of the transcript clear of the bar. */
+    .sitestaffr-detail { padding-bottom: 80px; }
+
+    .sitestaffr-rail {
+        position: fixed;
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 30;
+        display: block;
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+        border: 0;
+        border-top: 1px solid var(--sitestaffr-border);
+        border-radius: 0;
+    }
+
+    .sitestaffr-rail-grp {
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: 2px;
+    }
+
+    .sitestaffr-rail-btn {
+        align-content: center;
+        gap: 2px;
+        width: 100%;
+        height: 52px;
+    }
+
+    .sitestaffr-rail-label {
+        position: static;
+        padding: 0;
+        background: none;
+        color: inherit;
+        font-size: 11px;
+        opacity: 1;
+        transform: none;
+        transition: none;
+    }
+
+    .sitestaffr-rail-label[data-short] { font-size: 0; }
+
+    .sitestaffr-rail-label[data-short]::before {
+        content: attr(data-short);
+        font-size: 11px;
+    }
+
+    .sitestaffr-rail-more { display: grid; }
+
+    .sitestaffr-rail-more[aria-expanded="true"] {
+        background: var(--sitestaffr-bg-alt);
+        color: var(--sitestaffr-teal-dark);
+    }
+
+    .sitestaffr-rail-grp + .sitestaffr-rail-grp.sitestaffr-rail-quiet {
+        position: absolute;
+        right: 8px;
+        bottom: calc(100% + 8px);
+        display: none;
+        grid-auto-flow: row;
+        gap: 2px;
+        min-width: 200px;
+        padding: 6px;
+        border: 1px solid var(--sitestaffr-border);
+        border-radius: var(--sitestaffr-radius-lg);
+        background: var(--sitestaffr-surface);
+        box-shadow: var(--sitestaffr-shadow-pop);
+    }
+
+    .sitestaffr-rail.is-open .sitestaffr-rail-quiet { display: grid; }
+
+    .sitestaffr-rail-quiet .sitestaffr-rail-btn {
+        display: flex;
+        justify-content: flex-start;
+        gap: 10px;
+        height: 44px;
+        padding: 0 12px;
+    }
+
+    .sitestaffr-rail-quiet .sitestaffr-rail-label { font-size: 14px; }
+}
+
+@media print {
+    .sitestaffr-rail { display: none; }
 }
 
 @media screen and (min-width: 961px) {
     .sitestaffr-transcript-card .sitestaffr-transcript-bubble { max-width: 64%; }
+    .sitestaffr-conv-card.sitestaffr-sumcard { grid-template-columns: 330px minmax(0, 1fr); }
 }
 
 @media screen and (max-width: 960px) {
@@ -1276,11 +1754,6 @@
     .sitestaffr-sumcard > div { padding: 16px 18px; }
 }
 
-@media screen and (max-width: 782px) {
-    .sitestaffr-person-card .sitestaffr-pp-btn.button { justify-self: stretch; }
-    .sitestaffr-pp-reach a { min-height: 32px; }
-    .sitestaffr-detail-foot { justify-content: flex-start; }
-}
 
 /* Round 7: each conversation is its own card, the day is a plain label above its group. */
 .sitestaffr-ib {
@@ -1321,4 +1794,56 @@
     .sitestaffr-ib-day { padding: 12px 2px 0; }
     .sitestaffr-ib-day:first-child { padding-top: 0; }
     .sitestaffr-ib-row:hover { background: var(--sitestaffr-surface); border-color: var(--sitestaffr-gray-line); }
+}
+
+/* Round 8 (#634): a lead (a phone or email to reach them) is a light teal card with the name in dark
+   teal; every other conversation stays white. Unread still reads as bold on both. */
+.sitestaffr-ib-row.is-lead,
+.sitestaffr-ib-row.is-lead:last-child {
+    border-color: var(--sitestaffr-teal-soft);
+    background: color-mix(in srgb, var(--sitestaffr-teal-light) 60%, var(--sitestaffr-surface));
+}
+
+.sitestaffr-ib-row.is-lead:hover,
+.sitestaffr-ib-row.is-lead:focus {
+    border-color: var(--sitestaffr-teal);
+    background: var(--sitestaffr-teal-light);
+}
+
+.sitestaffr-ib-row.is-lead .nm {
+    color: var(--sitestaffr-teal-ink);
+}
+
+@media screen and (max-width: 782px) {
+    .sitestaffr-ib-row.is-lead:hover {
+        border-color: var(--sitestaffr-teal-soft);
+        background: color-mix(in srgb, var(--sitestaffr-teal-light) 60%, var(--sitestaffr-surface));
+    }
+}
+
+/* #466: a form lead whose extra spam check could not run. Neutral, not alarming. */
+.sitestaffr-st-unverified {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius-pill);
+    color: var(--sitestaffr-text-soft);
+    font-size: 11px;
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+/* #617: a lead Salesforce refused. The warn colors, because it needs the owner. */
+.sitestaffr-st-sf-refused {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border-radius: var(--sitestaffr-radius-pill);
+    background: var(--sitestaffr-warn-bg);
+    color: var(--sitestaffr-warn-fg);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
 }

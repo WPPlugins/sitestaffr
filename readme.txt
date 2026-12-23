@@ -1,18 +1,18 @@
-=== SiteStaffr: AI Receptionist with Free AI Chat for WordPress ===
+=== SiteStaffr: AI Chatbot and Voice Receptionist for WordPress ===
 Contributors: sitestaffr
-Tags: ai receptionist, virtual receptionist, voice agent, ai chatbot, lead capture
+Tags: ai receptionist, ai chatbot, voice assistant, lead capture, ai chat
 Requires at least: 6.2
-Tested up to: 7.1
-Stable tag: 1.63.0
+Tested up to: 7.2
+Stable tag: 1.87.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-An AI receptionist for your website. Answers visitors by chat or voice 24/7. Free plan: AI chat for up to 50 conversations a month.
+An AI chatbot and voice receptionist for your website. Answers 24/7 and captures the lead. Free plan: 50 conversations a month, no credit card.
 
 == Description ==
 
-SiteStaffr is an AI receptionist for your WordPress website. Visitors type or speak their question, and your agent answers 24/7 from your own website pages. When a visitor leaves their name and their email or phone, the lead lands in your inbox with a recap of the conversation.
+SiteStaffr is an AI receptionist for your WordPress website. Visitors type or speak, and your agent answers 24/7 in 57+ languages from your own website pages. When a visitor leaves an email or phone, the lead lands in your inbox with a recap of the conversation. Start free: AI text chat for up to 50 AI conversations a month, no credit card.
 
 https://www.youtube.com/watch?v=X6_9uRTu6GI
 
@@ -94,7 +94,7 @@ This plugin relies on SiteStaffr cloud services and third-party infrastructure p
 
 **SiteStaffr Cloud Service (Required)**
 * Purpose: Site registration, authenticated chat and voice session orchestration, post-conversation processing, automatic daily indexing of new and updated pages so the AI can answer from them, and AI blog content generation (manual and scheduled Autopilot posts, including topic suggestions)
-* Data sent: Site URL, installation identifier, business context/settings, transcript text, and usage metadata required to deliver service features. For blog generation: the post topic/keyword, your business name and description, titles/URLs/short excerpts of your published pages and the internal link targets of your recent generated posts, drafts included (for internal linking and link variety), and your site's category/tag names. Generated posts are delivered directly back to your site and are not stored on SiteStaffr servers. For knowledge indexing: the text of published pages selected for indexing, sent when you run an update from Settings, during setup, and automatically once a day for pages that are new or have changed since they were last read. The daily pass reads pages only; it does not rewrite your saved business text unless you turn that on in Settings. It can be disabled entirely with the `sitestaffr_auto_index_enabled` filter.
+* Data sent: Site URL, installation identifier, the account email, whether your lead emails are on and go to the account email, your optional setup answer to "How did you find SiteStaffr?" (including any text you type for Something else), business context/settings, transcript text, and usage metadata required to deliver service features. For blog generation: the post topic/keyword, your business name and description, titles/URLs/short excerpts of your published pages and the internal link targets of your recent generated posts, drafts included (for internal linking and link variety), and your site's category/tag names. Generated posts are delivered directly back to your site and are not stored on SiteStaffr servers. For knowledge indexing: the text of published pages selected for indexing, sent when you run an update from Settings, during setup, and automatically once a day for pages that are new or have changed since they were last read. The stored text of those pages, and of facts you added, is also sent in small batches in the background to finish making it searchable. The daily pass reads pages only; it does not rewrite your saved business text unless you turn that on in Settings. Both automatic steps can be disabled entirely with the `sitestaffr_auto_index_enabled` filter. For practices that accept the Health data terms: the name, title, email and IP address of the person who accepts, and the name and email of anyone the terms are sent to for acceptance.
 * Privacy Policy: https://sitestaffr.com/privacy
 * Terms of Service: https://sitestaffr.com/terms
 
@@ -129,6 +129,8 @@ Data may include:
 * Transcript text
 * Session timing and usage metrics
 * Business configuration you enter in settings
+
+The chat widget sets one cookie, `sitestaffr_vid` (also kept in the browser's local storage): a random ID, with no personal details, used only to enforce the site owner's bans.
 
 SiteStaffr does not use your data for advertising.
 
@@ -233,6 +235,598 @@ Visit [sitestaffr.com](https://sitestaffr.com/#pricing) for current pricing and 
 7. One conversation in full: the recap, the captured lead, and the transcript.
 
 == Changelog ==
+
+= 1.87.1 - 2026-12-23 =
+
+* Fix: the assistant's page list now holds only pages your visitors can open. Items only you see in WordPress, such as shop coupons, are no longer in it.
+* Fix: the assistant no longer answers from a page you deleted, unpublished or protected with a password, and the Blog Agent no longer uses protected pages.
+* Fix: on sites with more than one language (Polylang), visitors get links in their own language.
+* New: automatic setup also learns pages whose text comes from your theme. If your site was set up before this update, open Knowledge and sync those pages once.
+* Fix: a page you remove from Knowledge stays removed until you sync it again.
+* Improvement: pages learned automatically are now found by meaning, not only by exact words.
+* Fix: when a voice call cannot start, visitors see a plain message instead of a technical one.
+* Change: when visitors only typed during your trial, the trial emails offer the Starter plan instead of Business, and say why.
+* Fix: installs from the sitestaffr.com download no longer trigger "modified plugin file" warnings in security plugins such as Wordfence.
+* Fix: the Meet your agent button on the last setup screen no longer runs into the note below it.
+
+= 1.87.0 - 2026-12-09 =
+
+* Setup now asks, optionally, how you found SiteStaffr.
+* Fix: the chat no longer appears on your site until setup is finished and your site is connected.
+
+= 1.86.4 - 2026-12-09 =
+
+* Fix: the chat no longer appears on your site until setup is finished and your site is connected.
+
+= 1.86.3 - 2026-12-09 =
+
+* Setup now asks, optionally, how you found SiteStaffr.
+
+= 1.86.2 - 2026-12-08 =
+
+* Tested with WordPress 7.2.
+* Trial-ending emails you switch off now stay off everywhere.
+* Fix: a few admin boxes no longer show a colored stripe down one side.
+
+= 1.86.1 - 2026-11-30 =
+
+* Fix: the chat's common questions no longer come from pages about the industries or categories your business serves.
+
+= 1.86.0 - 2026-11-28 =
+
+* New: the chat window's headings can use your site's heading font, and the text can use your site's text font.
+* New: Atrium can show an optional welcome picture across the top of its first screen.
+* Change: the chat button's tooltip uses the chat window's font, and its default words now say "Ask by text or voice."
+
+= 1.85.0 - 2026-11-25 =
+
+* New: two chat window looks, Lobby and Atrium. Lobby gives your business a side in your color with your hours and phone, and a big greeting. Atrium is centered and calm: open now first, then Type, Talk or Phone.
+
+= 1.84.1 - 2026-11-24 =
+
+* Fix: a voice call's open and close sounds now play on Safari and iPhones.
+
+= 1.84.0 - 2026-11-21 =
+
+**Chat colors**
+
+* New: Color can be a blend of two colors on the chat button and the chat window's header, Talk, Send and big buttons. Seven ready-made blends, or your own two colors, with a warning and a one-click fix when text would be hard to read.
+* New: with no icon background, the chat button's icon takes the blend and keeps its outline.
+* Fix: the chat button's filled icons showed as outlines on your pages.
+
+= 1.83.0 - 2026-11-21 =
+
+**Tone**
+
+* New: one setting for how the AI agent sounds in the whole conversation, with a new Gentle and compassionate tone. The default hello follows it.
+* Fix: editing the Settings page no longer resets the tone or erases the custom greeting.
+
+= 1.82.0 - 2026-11-21 =
+
+**Contact details**
+
+* New: choose what your agent asks visitors for: name and phone, name, phone and email, name and email, or nothing. One sentence tells you what it will do.
+* New: the same choice in the SiteStaffr App.
+* New: when a visitor would rather not give a phone number or email, the lead says so.
+
+= 1.81.0 - 2026-11-21 =
+
+**Chat button**
+
+* New: switch the chat button's background off to show only its icon, big and clear, with a soft halo that keeps it visible on light and dark pages.
+* New: pick the icon from pictures. Only bold, filled icons are offered, so the button is easy to see.
+* New: upload your own SVG icon. It is cleaned and filled in your icon color.
+
+= 1.80.1 - 2026-11-21 =
+
+**Chat window and forms**
+
+* Fix: the 18 new languages were checked a second time, line by line, and about 120 phrases now read more naturally.
+* Fix: Japanese and Chinese lists and sentences use their own punctuation, Arabic and Persian lists their own comma, and French keeps its space before a question mark.
+* Fix: German keeps its capital letters, and Turkish its dotted and dotless i, where a field name or question sits inside a sentence.
+
+= 1.80.0 - 2026-11-21 =
+
+**Chat window and forms**
+
+* New: the chat window and forms speak 20 languages. Visitors on a page in German, Japanese, French, Russian, Portuguese, Italian, Dutch, Polish, Turkish, Chinese, Persian, Vietnamese, Indonesian, Korean, Czech, Arabic, Ukrainian or Hungarian see SiteStaffr's words in that language, as Spanish pages already did.
+* New: Arabic and Persian pages show the chat window and forms right to left.
+* New: on the Chat Window and Form tabs, type your own words for each language your site has pages in.
+
+= 1.79.6 - 2026-11-21 =
+
+**Dashboard**
+
+* New: skip the Getting started checklist with "Skip these steps". "Show setup steps" under Try your agent brings it back.
+* Change: the checklist lists only your own two steps and gives way to your weekly report as soon as both are done.
+
+= 1.79.5 - 2026-11-21 =
+
+**Chat window**
+
+* Fix: the plain look for AI replies shows a short line above each reply instead of a line down its left side.
+
+= 1.79.4 - 2026-11-20 =
+
+**Conversations and forms**
+
+* Fix: the Ban visitor question now says what a ban covers: their device for good, their internet address for 24 hours, and the phone and email they gave.
+* Fix: the Spam protection note no longer promises that every form still sends when the check cannot run.
+
+= 1.79.3 - 2026-11-20 =
+
+**Setup**
+
+* Fix: setup's error box and the "voice minutes are used up" notice have a full border instead of a colored stripe down the side.
+* Fix: the "voice minutes are used up" notice no longer shows on setup.
+
+= 1.79.2 - 2026-11-20 =
+
+**Updates**
+
+* Fix: after an update, the plugin keeps telling SiteStaffr its new version until SiteStaffr confirms it, retrying within minutes.
+
+= 1.79.1 - 2026-11-20 =
+
+**Setup**
+
+* Fix: when your host's bot protection blocks SiteStaffr, setup step 1 says so (instead of asking you to make a public site public), shows what to let through, and gives the support email for help.
+
+= 1.79.0 - 2026-11-20 =
+
+**AI Assistant**
+
+* New: on a Spanish page, the chat window, forms and the call screen speak Spanish. The Form and Chat Window tabs take Spanish wording for your questions, greeting and buttons. English and Spanish only; other page languages are unchanged.
+* Change: Ban visitor bans the visitor's device for good, their internet address for 24 hours (phone carriers and offices share addresses), and the phone number and email the conversation captured. The banned list shows when each ban ends.
+* Fix: a voice conversation is billed even when the visitor hangs up and closes the tab within a few seconds.
+* Fix: a voice conversation is no longer cut off when a visitor starts to leave the page and then stays.
+* Security: only the visitor's own browser can reconnect a voice conversation that dropped.
+* Fix: on sites whose theme draws a page from its own template, the AI learns what visitors actually read on that page. Re-sync affected pages for the change to reach the AI.
+* Fix: a page form keeps the lead, marked Not verified, when Google reCAPTCHA cannot run on keys that have never worked on the site, and the Spam protection card warns that the site key is likely wrong.
+* Fix: a site behind a single proxy no longer turns every form visitor away for good after its reCAPTCHA secret key is changed.
+
+**SiteStaffr App**
+
+* New: sign in with your phone's lock (a passkey) after an emailed code, and remove a phone or computer for real from Account.
+* New: medical practices can accept the health data terms in setup or the App. Their lead emails carry no visitor details and the AI never asks for medical details.
+* Change: a form lead shows each question over its answer, and the contact card has full-width call and email buttons.
+* Change: conversation buttons in lead emails open the conversation inside the App, behind its sign-in.
+* Change: the suggested follow-up in a recap sits in a light tinted box.
+
+**Accounts & Billing**
+
+* Fix: a free (complimentary) site that reaches a plan button hears that it already has a plan, instead of a connection error.
+* Fix: sites with a past-due payment follow the new grace rules: text chat stays on, and voice reconnects behave correctly.
+
+= 1.77.4 - 2026-11-19 =
+
+* Change: Setup's plan step now shows the plan a site already has, says when a trial is running, and explains a refused checkout on the page.
+
+= 1.77.3 - 2026-11-19 =
+
+**AI Assistant**
+
+* Fix: a backslash a visitor types in a form answer now shows in the recap email and on the Leads page instead of disappearing.
+* Fix: with the new chat window on, the Fixed Widget tab no longer shows button color fields that had no effect. A note says where the button's color is set, and the preview now matches the button on your site.
+* Fix: tooltip text on an Outline button's glow color is easier to read in older browsers.
+
+**SiteStaffr App**
+
+* Change: the conversation link in the leads spreadsheet export now opens the conversation in the SiteStaffr App, so only your team can open it.
+
+**Behind the scenes**
+
+* Admin screens are ready for the jQuery version coming in WordPress 7.3.
+
+= 1.77.1 - 2026-11-18 =
+
+**AI Assistant**
+
+* Fix: on a voice call, an email the caller spells out is now saved exactly as they confirmed it. When the call's transcript ran "dot" into the spelled letters, the saved address could differ from the one read back. The assistant now reads back the address that was actually saved, so the caller confirms what is stored.
+
+= 1.77.0 - 2026-11-17 =
+
+**AI Assistant**
+
+* Security: a saved conversation can now only be updated by the visitor's own browser, so someone who learned a chat's id can no longer change its transcript or the lead's contact details.
+* Fix: a button placed on a page now shows the colors chosen for it on themes that color every button themselves, such as Twenty Twenty-One. It showed the theme's dark color whatever style was picked.
+* Fix: on a phone, Settings → Custom Hours now puts each day's opening and closing times on their own line, so the closing time is no longer cut off.
+
+= 1.76.0 - 2026-11-16 =
+
+**Updates**
+
+* Security: the plugin now checks its own releases against new signing keys.
+
+= 1.75.0 - 2026-11-13 =
+
+**Forms on a page**
+
+* New: the Spam protection card counts visitors whose browser could not load the spam check, so you can see when a form is not reaching people.
+* New: the card warns you when your spam check has turned away 10 or more visitors and let none through since you saved your keys, which usually means a wrong key.
+* New: after changing your spam check, "My pages are refreshed" ends the 48 hour changeover early.
+* New: a lead that came in without passing the spam check is held back from Salesforce until you send it yourself from the conversation.
+* Fix: pressing Send twice, or a browser that retries, now makes one lead instead of two.
+* Fix: the limits on how many forms one visitor or one site can send hold when many arrive at the same moment.
+* Fix: a form is refused when it is sent from another website, or when the form was only ever set up for the chat.
+* Fix: a spam check answer is accepted only when it was made for your site and for this form.
+* Fix: saving the Spam protection card clears your page cache only when something visitors see has changed.
+
+= 1.74.2 - 2026-11-12 =
+
+**Salesforce**
+
+* Fix: a lead Salesforce could not take because of a passing problem is now sent again on its own, a few times over the next day. The conversation says "Salesforce: will retry" only while that is still going to happen, and "Salesforce: not sent yet" otherwise, with the Retry link.
+* New: when Salesforce refuses a lead, the conversation says why, for example "Salesforce refused this lead: a field your Salesforce requires on leads was empty." The Conversations list marks the lead "Not in Salesforce".
+
+= 1.74.1 - 2026-11-11 =
+
+**Conversations**
+
+* New: a chat where the visitor switches between typing and talking is now one conversation. You see one transcript with a line at each switch ("Switched to voice chat", "Switched to text chat"), one recap for the whole chat, one row in your list, and one lead and one email.
+* Note: chats saved before this update stay as they were.
+
+= 1.74.0 - 2026-11-11 =
+
+**SiteStaffr App**
+
+* New: the Agent tab. Change your agent's hours, see the questions it couldn't answer this week and answer one or mark it not needed, add or edit what it knows and how it should act, and have it read your website again after you change a page.
+* New: the Emails screen. See who gets your notification emails and change it from your phone: turn each email on or off, choose every conversation or qualified leads only, send a test, and add or remove people who are copied in. The "Email settings" link in SiteStaffr's emails now opens it.
+* New: reset your app link. If a link was forwarded or a phone was lost, tap Reset the App link (App, Account) or Reset link (SiteStaffr, Settings, Email Notifications). Every old app link and every conversation link in old lead emails stops working, and every other phone needs a code again. The new link is emailed only to you; your team gets it only if you tap "Send the new link to your team".
+* Security: a reset also ends the blog review link shown in the App, so a lost phone can no longer publish a waiting draft. The review link in the Blog Agent's email keeps working.
+* Fix: a fact whose title is over 255 characters now says so, instead of "Failed to save".
+
+= 1.73.3 - 2026-11-10 =
+
+**SiteStaffr App**
+
+* New: reset your app link. If a link was forwarded or a phone was lost, tap Reset the App link (App → Account) or Reset link (SiteStaffr → Settings → Email Notifications). Every old app link and every conversation link in old lead emails stops working, and every other phone needs a code again. Blog Agent review links keep working.
+* New: the new link is emailed only to you. Your team gets it only if you tap "Send the new link to your team".
+* New: opening an old link now says "This link was reset" and offers to email the newest one to your team.
+
+= 1.73.2 - 2026-11-10 =
+
+**SiteStaffr App**
+
+* New: the Emails screen. From the Agent tab, see who gets your notification emails and change it from your phone: turn each email on or off, pick whether lead emails come for every conversation or qualified leads only, send an email to its own address, and add or remove people who are copied in.
+* New: adding someone asks for a fresh code first, even on a phone that is already unlocked, unless you unlocked it in the last five minutes. Removing someone or switching an email off never does, and nobody gets an email about the change.
+* New: the "Email settings" link at the bottom of SiteStaffr's emails to you now opens this screen.
+
+= 1.73.1 - 2026-11-10 =
+
+* New: the SiteStaffr App's Agent tab. Change your agent's hours, see the questions it couldn't answer this week and answer one or mark it not needed, add or edit what it knows and how it should act, and have it read your website again after you change a page. Every change needs your sign-in on that phone; the link alone still shows only a locked page.
+* Fix: a fact whose title is over 255 characters now says so, instead of "Failed to save".
+
+= 1.73.0 - 2026-11-09 =
+
+**SiteStaffr App**
+
+* New: the SiteStaffr App now has four tabs, Home, Leads, Agent and Account, and opens on Home. Home shows whether your agent is answering, the next person to reach, the last seven days, and what needs you.
+* New: the Leads tab adds All conversations, every chat and voice conversation grouped by day, with Waiting and Followed up marks. Open any conversation right in the App, and search by name or by what people asked.
+* New: the Account tab shows your plan, your voice minutes and when they come back, in plain words. Its buttons open your account page on sitestaffr.com, and it lists the phones and computers that can open the App, so you can remove one.
+
+**AI Assistant**
+
+* Fix: on a site whose WordPress time zone was never set, the chat window no longer says "Closed" during business hours. Your hours still show, and SiteStaffr asks you to set your time zone, with a one-click button for your own.
+
+**Accounts & Billing**
+
+* Fix: the Leads page and its CSV now count each lead in the same billing cycle as Usage & Billing, so a lead written just after midnight on the 1st lands in the right month.
+
+= 1.72.7 - 2026-11-09 =
+
+* New: the SiteStaffr App's Account tab shows your plan, your voice minutes and when they come back, in plain words for every plan state. Its buttons open your account page on sitestaffr.com. It also lists the phones and computers that can open the App, so you can remove one or stop the App on the one in your hand, and it shows who can sign in.
+
+= 1.72.6 - 2026-11-09 =
+
+* New: the SiteStaffr App's Leads tab now reads Waiting, Everyone and All conversations. All conversations lists every chat and voice conversation, one card per day, with Waiting and Followed up marks, and lets you search names or what people asked. This week now opens from Home's "See the week", and older This week links still open it.
+
+= 1.72.5 - 2026-11-09 =
+
+* Fix: the Leads page and its CSV now count a lead written just after midnight on the 1st in the same billing cycle as Usage & Billing does, on sites whose time zone is not UTC.
+
+= 1.72.4 - 2026-11-09 =
+
+* New: the SiteStaffr App opens on Home, with four tabs: Home, Leads, Agent and Account. Home shows whether your agent is answering, the next person to reach, the last seven days, and what needs you. Leads keeps Waiting, Everyone and This week. Older links still open where they did.
+
+= 1.72.3 - 2026-11-05 =
+
+* Fix: on a voice call, a name the visitor gives in a questioning tone ("Mario?") is now saved, so the AI no longer asks for it again before saying goodbye.
+
+= 1.72.2 - 2026-11-05 =
+
+* Fix: when a visitor asks for a callback and gives a phone number or email but no name, that contact now shows on the conversation page and in your follow-up lists.
+* Fix: contact details picked up from the transcript after a call are now saved on the conversation too.
+* Fix: on a voice call, the AI asks for the visitor's name before saying goodbye when it only has a phone number or email.
+* Fix: on a voice call, when the visitor corrects only the end of their phone number or its area code, the AI fixes the number and reads it back instead of asking for the whole number again.
+* Fix: a business name that ends in a period no longer gets a second period in the chat greeting.
+* New: the AI can tell visitors whether you are open right now and when you next open, using your business hours and your site's time zone (Settings > General).
+
+= 1.72.1 - 2026-11-04 =
+
+* Fix: with the Concierge chat style, your logo beside the business name now fits inside its circle.
+* Fix: the Color, logo and font window keeps the chat preview in view beside it.
+* Fix: when your chat style shapes the chat button (Concierge, Front Desk, Workshop, Talk Now), the Fixed Widget preview now shows that button, and a note says the style sets it.
+
+= 1.72.0 - 2026-11-04 =
+
+**Forms on your pages**
+
+* New: put any of your forms on a page with a shortcode or the SiteStaffr Form block. Answers arrive as leads, like a chat. No AI runs on the page, and it never uses your minutes.
+* New: Spam protection in Settings. Every form already has a hidden trap field, a minimum fill time and send limits, and you can add Cloudflare Turnstile or Google reCAPTCHA v3.
+* New: a rush of form sends never loses a lead. Above 60 leads an hour a lead is still saved and shows in Leads, but its email and Salesforce push are skipped, and Spam protection tells you.
+* New: change how a form looks on a page. Pick a starting style (Simple, Refined, Soft or Compact), light or dark, your own colors, and fine-tune the fields, labels, button, corners and spacing, with a live preview. Send its leads to their own email address.
+* New: Long answer and Checkbox question types.
+* In Chrome and Edge, a form's dropdown opens a styled list that follows the form's spacing, corners and colors.
+* Spam protection: Check keys now tests Google reCAPTCHA for real, with a live check from your Settings page, and a mistyped secret key no longer turns visitors away. Their leads are kept and marked Not verified.
+
+= 1.71.2 - 2026-11-02 =
+
+**Trial, plans and billing**
+
+* Fixed: the "your voice minutes may run out" email no longer goes out by mistake right after your minutes renew, when one long call made the pace look too fast.
+* Fixed: on a yearly plan, the date your voice minutes refill shows your plan's own day, not the evening before.
+* Fixed: the "Move up a plan" button on Usage & Billing no longer appears when your billing details are not complete yet.
+
+= 1.71.1 - 2026-11-01 =
+
+**Your AI assistant**
+
+* Fixed: a visitor who reaches the daily message limit in the evening can chat again the next morning, instead of staying blocked for most of the next day.
+
+**Trial, plans and billing**
+
+* Fixed: during the free trial, the Usage & Billing note that your trial days come off your first bill no longer disappears in the evening.
+* Fixed: the trial countdown at the top of SiteStaffr screens always agrees with Usage & Billing, and says "Trial ends today" on the last day.
+
+= 1.71.0 - 2026-10-31 =
+
+**Your AI assistant**
+
+* New: three more chat window looks, Poster, Blueprint and Sketch, for eight in all, and on computers the chat can open as a full-height side panel with any look.
+* Improved: the chat window's often-asked questions are worded the way your visitors ask them, whatever your business does, and never read "Can you tell me about off-topic?".
+* Fixed: on voice conversations, more everyday Spanish sentences are recognized, so the assistant keeps replying in Spanish.
+
+**Leads, conversations and reports**
+
+* New: the leads app has a This week tab with the week's conversations, leads and what people asked about.
+* Changed: in Conversations, people who left their details stand out, each conversation's details sit in chips above the transcript, and its actions are a slim strip of icons beside it. Copy the recap or contact info in one click.
+* Changed: every PDF you print from SiteStaffr shares one design, with your logo at the top and your business name and page numbers at the foot.
+* Fixed: the main teal buttons are a darker teal so their white text is easy to read.
+
+**Trial, plans and billing**
+
+* New: during the free trial, Usage & Billing says that choosing a plan now takes the trial days left off your first bill, and the Monday summary email shows the trial days and voice minutes left.
+* Improved: the emails before your trial ends point you to the plan that fits how much your agent has talked with visitors.
+* Fixed: on Usage & Billing, conversations just after midnight on the 1st count in the right month, and on a yearly plan voice minutes used and left add up.
+
+= 1.70.18 - 2026-10-30 =
+
+* Improved: the chat window's often-asked questions are now worded the way your visitors actually ask them, whatever your business does.
+
+= 1.70.17 - 2026-10-30 =
+
+* Fixed: the chat window's often-asked questions no longer show "Can you tell me about off-topic?" when visitors asked about things the business does not do.
+
+= 1.70.16 - 2026-10-30 =
+
+* Improved: the emails before your free trial ends now point you to the plan that fits how much your agent has talked with visitors.
+
+= 1.70.15 - 2026-10-30 =
+
+* New: during the free trial, Usage & Billing says that choosing a plan now takes the trial days left off your first bill.
+
+= 1.70.14 - 2026-10-30 =
+
+* New: during the free trial, the Monday weekly summary email ends with how many trial days and trial voice minutes are left.
+
+= 1.70.13 - 2026-10-30 =
+
+* Fixed: on Usage & Billing, conversations just after midnight on the 1st now count in the right month, and days follow the same Eastern time the rest of the page uses. On a yearly plan, voice minutes used and left now cover the same month, so they add up.
+
+= 1.70.12 - 2026-10-30 =
+
+* New: the leads app has a This week tab with the week's conversations, leads and what people asked about.
+
+= 1.70.11 - 2026-10-29 =
+
+* Fixed: the main teal buttons are a darker teal so their white text is easy to read.
+
+= 1.70.10 - 2026-10-29 =
+
+* Fixed: on voice conversations, more everyday Spanish sentences (about family, accidents, insurance or a lawyer) are now recognized, so the assistant keeps replying in Spanish after a stray English word.
+
+= 1.70.9 - 2026-10-29 =
+
+* Fixed: in the printed Usage report, "Where conversations started" is now a table like Top pages, with the most leads first, so long button names no longer break mid-word. The "Voice minutes a day" chart no longer prints a cut-off number over its highest day.
+
+= 1.70.8 - 2026-10-29 =
+
+* Changed: every PDF you print from SiteStaffr (the Dashboard report, the Usage report, a conversation and the leads list) now shares one design: your logo at the top, a teal rule, boxed sections, and your business name with "Page 1 of 2" at the foot of every page. Your browser's date line and the private link no longer print. A printed conversation starts on page 1, and the printed leads list includes each person's phone and email. The two "Monthly report"s are now called "Dashboard report" and "Usage report".
+
+= 1.70.7 - 2026-10-28 =
+
+* Changed: on a conversation, the actions (copy, print, share, email, mark as unread, report, ban, trash) are now a slim strip of icons beside the transcript that stays in view; each icon shows its name on hover. On a phone they are a bar along the bottom of the screen, with More for the rarer ones.
+
+= 1.70.6 - 2026-10-28 =
+
+* Changed: on a conversation, the client info copy button now says "Copy contact info", the "Every conversation" link turns dark teal on hover, and the Mark followed up check is larger.
+
+= 1.70.5 - 2026-10-28 =
+
+* Changed: the Sketch chat window look no longer draws an arrow beside the greeting.
+
+= 1.70.4 - 2026-10-28 =
+
+* New: three more chat window looks, Poster, Blueprint and Sketch, for eight in all.
+* New: on computers the chat can open as a full-height side panel instead of a floating window, with any look.
+
+= 1.70.3 - 2026-10-28 =
+
+* Changed: in Conversations, people who left a phone or email stand out as light teal cards. A conversation's details sit in small chips above the transcript, with the page it started on one click away, and Newer and Older are buttons.
+
+= 1.70.2 - 2026-10-28 =
+
+* Changed: a conversation's transcript names your agent by your business name. Copy the recap, or the visitor's name, phone and email, with one click from the top of each card.
+* Fixed: "Their N other conversations" now opens a list of everything that person said, instead of reopening one conversation.
+
+= 1.70.1 - 2026-10-28 =
+
+* New: open spots in your chat window's common questions fill themselves with what visitors ask most. Your own questions always come first, and Keep turns one of theirs into yours.
+= 1.70.0 - 2026-10-28 =
+
+* Added: ban a visitor's device, not only their IP, so a ban holds when a mobile carrier changes the address. When the AI ends a chat for abusive messages, that device is locked out for 24 hours automatically.
+* Changed: the AI answers abusive messages with a calm redirect, then a warning, and ends the chat on the third.
+* Changed: the Quick Sheet look is offered again on every site.
+
+= 1.69.10 - 2026-10-28 =
+
+* Changed: question ideas in the Chat Window tab now come from what your visitors ask about most, never from blog posts.
+* Fixed: the opening hours in the chat window no longer break in the middle of a time, and the preview keeps all your common questions in view.
+
+= 1.69.9 - 2026-10-27 =
+
+* Fixed: when a visitor talking to the AI says a phone number or email it read back is wrong, the AI asks for it again and saves what they say, instead of treating the "no" as a yes. Takes effect with the new voice model in January.
+
+= 1.69.8 - 2026-10-27 =
+
+* Added: any color for each part of the chat window, with text that stays readable; a hard-to-read text color is refused.
+* Added: corners in any size, your theme's fonts, and your own greeting and Talk and Type words. Show or hide the hours and phone number.
+
+= 1.69.7 - 2026-10-27 =
+
+* Changed: on the Chat Window tab, click a part of the preview to change just that part. Fine-tune is sorted by where each setting shows.
+* Added: your logo or initial beside the assistant's replies.
+
+= 1.69.6 - 2026-10-27 =
+
+* Fixed: the usage report prints in full from Chrome's normal print settings, on Letter or A4. Before, page margins switched it to the phone layout and cut off Voice and text, After hours and Leads by week.
+* Changed: on the usage report, Top pages and Week by week each run the full width, one above the other.
+* Fixed: on the printed report's daily charts, "Today" no longer runs into the month's last day.
+
+= 1.69.5 - 2026-10-27 =
+
+* Changed: the Chat Window preview outlines what you just changed for two seconds, on the screen where it shows.
+
+= 1.69.4 - 2026-10-27 =
+
+* Fixed: the Chat Window preview changes once per click, and moves to where the change shows: the first screen for Opens on, common questions, opening hours and a look that opens differently (Talk Now opens on voice), and the phone for On phones.
+* Fixed: a site that never wrote its own common questions keeps the ones its chat window already shows, now as its own.
+
+= 1.69.3 - 2026-10-27 =
+
+* Fixed: "Answering visitors" at the top of every SiteStaffr page is plain status again and no longer reloads the Dashboard. Warnings still link to where you fix them.
+* Fixed: the printed and shared usage report matches the new Usage & Billing page: Top pages by short name, Week by week, and where conversations started.
+
+= 1.69.2 - 2026-10-27 =
+
+* Changed: the Chat Window tab's "Color, logo and font" opens a window for your logo, color and font. Publishing also updates Settings → Brand.
+* Changed: a look sets the chat window's style, with one way back to it; switching looks asks before replacing your changes.
+* Changed: common questions start empty on new sites. Add up to three, or pick ideas from your pages.
+* Added: leaving with unpublished chat window changes asks first, and the Chat Window tab shows a dot.
+* Removed: the Main action setting, which showed the same Call us button for every choice.
+
+= 1.69.1 - 2026-10-27 =
+
+* Changed: Usage & Billing highlights are four short stats you can read at a glance: contact details left, after hours, the page that brought the most leads, and the busiest day. Pages go by their own short name, like "Pricing" instead of the full title with your site name.
+
+= 1.69.0 - 2026-10-27 =
+
+* Changed: Usage & Billing on a yearly plan or a complimentary account shows one calendar month at a time instead of the whole year. Voice minutes still reset every month on the plan's own date.
+* New: Usage & Billing has a Move to the next plan up button on the plan card. It opens a window with both plans side by side, the voice minutes you gain and what you pay today.
+* New: hover, tap or tab to any chart, ring or donut on Usage & Billing to see that day's or week's numbers.
+* New: Usage & Billing shows where conversations started, by chat widget and by each button. Per-button counts start with this version.
+* Changed: Leads by week names each bar by its first day, and counts by month when the period is longer than five weeks. Week by week replaces the day-by-day table, and Top pages link to the page in a new tab. Print or share is now an icon.
+
+= 1.68.9 - 2026-10-27 =
+
+* Changed: the Chat Window tab's preview shows your chat window alone and whole, with no scrollbars.
+
+= 1.68.8 - 2026-10-27 =
+
+* Fixed: the Chat Window tab's preview now shows your chat on home pages that also have a SiteStaffr button. Before, it showed only the launcher.
+
+= 1.68.7 - 2026-10-26 =
+
+* Changed: the Chat Window tab shows each look as a small picture of your chat in your colors, with every other setting folded into Fine-tune. Changes show in the preview first and reach your site only when you press Publish; Discard puts back what visitors see.
+
+= 1.68.6 - 2026-10-26 =
+
+* Changed: while a visitor talks to the AI, the chat window says "Talking" instead of "On a call", and the launcher and placed buttons say "Click to end" instead of "hang up".
+
+= 1.68.5 - 2026-10-26 =
+
+* Fixed: on a phone, the half-height chat window no longer cuts off its Talk and Ask screens; whole pieces drop out when they do not fit.
+
+= 1.68.4 - 2026-10-26 =
+
+* Changed: the leads app wears your brand (logo and color, SiteStaffr's look when none is set) and has a new Everyone tab with search, filters, CSV and Print. Nothing in it asks for a WordPress sign-in.
+
+= 1.68.3 - 2026-10-26 =
+
+* Fixed: the chat window no longer shows a scrollbar on its first screen, and long common questions wrap to two lines instead of spilling out of their box.
+
+= 1.68.2 - 2026-10-26 =
+
+* Fixed: on the Chat Window tab, choosing a starting look now changes the preview right beside it, and the preview shows the text chat.
+
+= 1.68.0 - 2026-10-26 =
+
+* New: Usage & Billing is redesigned as an easy-to-read report, with key numbers compared with last month, charts for voice minutes and conversations, leads by week and your top pages.
+* New: the printable monthly report is now a two-page summary with charts you can share.
+* Fixed: if a card payment fails, your agent keeps answering visitors through the payment grace period instead of stopping right away.
+* Fixed: a new site's billing sign-up retries within seconds when asked to try again, instead of waiting hours.
+* Fixed: removing an agency that is also your billing email now says it keeps billing access until you change the billing email.
+
+= 1.67.0 - 2026-10-26 =
+
+* New: agency codes. If a web agency manages your site, paste its code in setup or in Settings, Account & Connection, and the agency can look after your plan, card and invoices. The code never charges anyone, and you can remove the agency's access at any time.
+* Fixed: Blog Agent settings changes no longer undo themselves a minute later.
+* Fixed: a new blog post now links early to the page it was planned to support.
+* Fixed: the Greeting Tone names now match how your agent sounds, and the "Saved" note is easier to read.
+* Fixed: the daily limit on writing your Agent Summary with AI now applies, and says to try again tomorrow when reached.
+
+= 1.66.4 - 2026-10-24 =
+
+* Fixed: setup now stops with a clear message when your site could not connect, instead of finishing as if it were live.
+* Fixed: at the daily limit for website scans, setup shows the box to write your summary by hand.
+* Fixed: the Knowledge tab now points to Settings for business hours, and the Qualified leads wording says a name is needed with a phone or email.
+
+= 1.66.3 - 2026-10-23 =
+
+* Fixed: on a phone, the chat bubble no longer covers the Edit first button on the page where you review a new blog post.
+
+= 1.66.2 - 2026-10-23 =
+
+* Fixed: an unusual email address typed by a visitor can no longer add a hidden copy to your reply when you tap their email on the leads page, in a conversation or in the new-lead email.
+
+= 1.66.1 - 2026-10-23 =
+
+* Fixed: an owner who canceled no longer gets a "your voice minutes run out before they reset" heads-up; the plan ends at the period end, so that warning was wrong.
+* Fixed: the trial heads-up only says the site moves to the Free plan when it really will.
+* Fixed: a crash while the weekly summary was being put together no longer loses that week's summary.
+
+= 1.66.0 - 2026-10-23 =
+
+* Improved: the Blog Agent review page is built for a phone. Publish stays at the bottom of the screen, the page says nothing goes live until you press it, and it shows how the post can look in Google.
+* Improved: the shared conversation page shows the person, their phone and email and what they asked first, then the conversation, and says when the link stops working.
+
+= 1.65.0 - 2026-10-23 =
+
+* New: a weekly summary email (Mondays, 8 AM) with conversations, leads, who is still waiting and what your agent couldn't answer. On by default, skipped in a quiet week, counts only on the Free plan.
+* New: a heads-up email before a trial ends (7 days and 1 day) and before voice minutes run out. Switch it off with "Warn me before it happens" in Settings.
+
+= 1.64.0 - 2026-10-23 =
+
+* New: when the assistant can't answer, visitors see plain words and a way forward (send again, leave their details, or talk instead where voice works), in the chat window's own style.
+* New: if the assistant can't answer at all, the chat opens on a screen that takes a message, with your phone and hours.
+* Fixed: "Keep my plan" now explains when your plan has already renewed, instead of showing a generic error.
+* Fixed: trial notes use your real trial dates, and trial and Free plan emails can no longer arrive twice.
+
+= 1.63.1 - 2026-10-23 =
+
+* Fixed: a chat saved twice at the same moment is stored once, so you get one lead email for it.
+* Fixed: the "voice minutes used up" email can no longer arrive twice.
 
 = 1.63.0 - 2026-10-22 =
 

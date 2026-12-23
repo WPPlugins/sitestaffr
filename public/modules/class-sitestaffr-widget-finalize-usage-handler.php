@@ -55,6 +55,7 @@ class SiteStaffr_Widget_Finalize_Usage_Handler {
 
 		$session_id = SiteStaffr_Public_Request_Guards::get_post_text_field( 'session_id' );
 		$call_id = SiteStaffr_Public_Request_Guards::get_post_text_field( 'call_id' );
+		$call_secret = SiteStaffr_Public_Request_Guards::get_post_text_field( 'call_secret' );
 		$duration = SiteStaffr_Public_Request_Guards::get_post_absint( 'duration' );
 		$contact_email = SiteStaffr_Public_Request_Guards::get_post_text_field( 'contact_email' );
 		$contact_phone = SiteStaffr_Public_Request_Guards::get_post_text_field( 'contact_phone' );
@@ -120,7 +121,8 @@ class SiteStaffr_Widget_Finalize_Usage_Handler {
 			$duration,
 			sitestaffr_canonical_site_url(),
 			'',
-			$call_id
+			$call_id,
+			$call_secret
 		);
 
 		$payload_json = wp_json_encode( $payload_array );
@@ -146,6 +148,11 @@ class SiteStaffr_Widget_Finalize_Usage_Handler {
 			);
 			wp_send_json_error( $finalize_operation['error_payload'], $finalize_operation['status_code'] );
 			return;
+		}
+
+		// The call may have spent the last of a past-due site's grace (#714).
+		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
+			SiteStaffr_Billing_State::refresh_after_grace_use();
 		}
 
 		$conversation_success = SiteStaffr_Public_Middleware_Client::build_conversation_success_payload(

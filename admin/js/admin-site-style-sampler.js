@@ -115,10 +115,12 @@
 	 *
 	 * @param {Document} doc  The sampled page.
 	 * @param {Window}   win  Its window (getComputedStyle).
-	 * @return {{color:string,font:string,radius:number|null,found:boolean}}
+	 * The body's font comes along as the text font (#820). Every page has one, so alone it finds nothing.
+	 *
+	 * @return {{color:string,font:string,text_font:string,radius:number|null,found:boolean}}
 	 */
 	function extract(doc, win) {
-		var out = { color: '', font: '', radius: null, found: false };
+		var out = { color: '', font: '', text_font: '', radius: null, found: false };
 		var buttons = rankButtons(doc, win);
 		var chosen = null;
 		var color = '';
@@ -139,6 +141,10 @@
 		if (heading) {
 			out.font = fontStack(win.getComputedStyle(heading).fontFamily);
 			out.found = out.found || out.font !== '';
+		}
+
+		if (doc.body) {
+			out.text_font = fontStack(win.getComputedStyle(doc.body).fontFamily);
 		}
 
 		return out;
@@ -199,7 +205,7 @@
 					var style = extract(loaded.doc, loaded.win);
 					if (!style.found || (style.color === '' && style.font === '' && style.radius === null)) { return fail('nothing_found'); }
 
-					return { ok: true, style: { color: style.color, font: style.font, radius: style.radius } };
+					return { ok: true, style: { color: style.color, font: style.font, text_font: style.text_font, radius: style.radius } };
 				});
 			})
 			.catch(function (error) {
@@ -255,6 +261,7 @@
 		body.set('nonce', config.nonce);
 		body.set('color', style.color || '');
 		body.set('font', style.font || '');
+		body.set('text_font', style.text_font || '');
 		body.set('radius', style.radius === null || style.radius === undefined ? '' : String(style.radius));
 		body.set('source', 'sampled');
 		body.set('confirmed', confirmed ? '1' : '0');
@@ -290,6 +297,7 @@
 		var parts = [];
 		if (style.color) { parts.push(messages.color + ' ' + style.color); }
 		if (style.font) { parts.push(messages.font + ' ' + style.font); }
+		if (style.text_font && style.text_font !== style.font && messages.text_font) { parts.push(messages.text_font + ' ' + style.text_font); }
 		if (style.radius !== null && style.radius !== undefined) { parts.push(messages.corners + ' ' + style.radius + 'px'); }
 		return parts.join(', ');
 	}

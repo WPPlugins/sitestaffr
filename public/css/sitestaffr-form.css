@@ -1,0 +1,207 @@
+/* Forms on a page (#466): [sitestaffr_form key="..."] and the SiteStaffr Form block.
+   Blends in by default: font, text color and headings come from the theme (inherit / currentColor). The only
+   colors it brings are the button color (--sitestaffr-form-accent, from the Form tab or Settings > Brand) with
+   its readable ink (--sitestaffr-form-accent-ink, the plugin's wcag_ink()), and the error red.
+   The owner's look settings (Background, Fields, Labels, Button, Corners, Spacing) are modifier classes on the
+   form (sitestaffr-form--*). The optional colors arrive as inline variables: --sitestaffr-form-bg (the form's own
+   panel, with the class --has-bg), -text, -label and -line; the button's ink is --sitestaffr-form-accent-ink.
+   Everything works through the --sf-* variables, the inherited text color and the site's font; no color here
+   belongs to a client.
+   Stable class names (sitestaffr-form__*) so a theme or the form's Custom CSS can restyle any part. */
+
+.sitestaffr-form {
+	--sf-accent: var(--sitestaffr-form-accent, currentColor);
+	--sf-ink: var(--sitestaffr-form-accent-ink, #FFFFFF);
+	--sf-error: #D63638;
+	--sf-radius: 6px;
+	--sf-line: var(--sitestaffr-form-line, color-mix(in srgb, currentColor 30%, transparent));
+	/* The dropdown arrow and a field's focus line. On a dark background they move toward white to stay readable. */
+	--sf-mark: var(--sf-accent);
+	--sf-gap-y: 20px;
+	--sf-gap-x: 24px;
+	--sf-before-button: 26px;
+	--sf-option-pad: 0.7em 1em;
+	--sf-pad-x: 0.8em;
+	--sf-pad-y: 0.65em;
+	container-type: inline-size;
+	position: relative;
+	font: inherit;
+	color: var(--sitestaffr-form-text, currentColor);
+}
+/* Background says what the form sits on; it paints nothing. Dark gives light text and lines, and tells the
+   browser, so the date picker, saved-entry fills and the dropdown list turn dark too. */
+.sitestaffr-form--on-dark {
+	--sf-line: var(--sitestaffr-form-line, color-mix(in srgb, currentColor 34%, transparent));
+	--sf-mark: color-mix(in srgb, var(--sf-accent) 60%, #FFFFFF);
+	color: var(--sitestaffr-form-text, #FFFFFF);
+	color-scheme: dark;
+}
+/* A background color makes the form paint its own panel. */
+.sitestaffr-form--has-bg { box-sizing: border-box; padding: clamp(20px, 4vw, 40px); border-radius: min(var(--sf-radius), 14px); background: var(--sitestaffr-form-bg); }
+
+/* Corners. Pill rounds boxes and the button fully; a long answer box keeps a softer round so its text fits. */
+.sitestaffr-form--square { --sf-radius: 0; }
+.sitestaffr-form--pill { --sf-radius: 999px; --sf-pad-x: 1.1em; }
+.sitestaffr-form--pill textarea.sitestaffr-form__control { border-radius: 20px; }
+
+/* Spacing: between fields, before the button, and inside the dropdown's list. Compact also slims the boxes. */
+.sitestaffr-form--compact { --sf-gap-y: 14px; --sf-gap-x: 16px; --sf-before-button: 18px; --sf-option-pad: 0.5em 0.8em; --sf-pad-y: 0.45em; }
+.sitestaffr-form--roomy { --sf-gap-y: 30px; --sf-gap-x: 32px; --sf-before-button: 30px; --sf-option-pad: 0.9em 1.1em; }
+
+/* Themes often style 'form' as a grid or a flex row; the form keeps its own layout. */
+form.sitestaffr-form { display: block; margin: 0; }
+.sitestaffr-form [hidden] { display: none !important; }
+
+.sitestaffr-form__alert { margin: 0 0 18px; padding: 0.7em 0.9em; border: 1px solid var(--sf-error); border-radius: var(--sf-radius); font-size: 0.9em; line-height: 1.4; }
+
+.sitestaffr-form__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sf-gap-y) var(--sf-gap-x); }
+/* Short answers (email, phone, date, number) pair up when the form is wide; the type decides, no setting. */
+@container (min-width: 480px) {
+	.sitestaffr-form__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.sitestaffr-form__field--full { grid-column: 1 / -1; }
+}
+
+.sitestaffr-form__field { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+/* The label is the text color, a touch quieter where the style asks (--sf-label-mix), or the owner's Label color at full strength. */
+.sitestaffr-form__label { --sf-label-mix: 100%; padding: 0; color: var(--sitestaffr-form-label, color-mix(in srgb, currentColor var(--sf-label-mix), transparent)); font-size: 0.875em; font-weight: 500; line-height: 1.4; }
+.sitestaffr-form__optional { margin-left: 0.4em; font-weight: 400; opacity: 0.7; }
+
+.sitestaffr-form__control {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0;
+	padding: var(--sf-pad-y) var(--sf-pad-x);
+	border: 1px solid var(--sf-line);
+	border-radius: var(--sf-radius);
+	background: color-mix(in srgb, currentColor 4%, transparent);
+	color: inherit;
+	font: inherit;
+	line-height: 1.4;
+}
+.sitestaffr-form__control::placeholder { color: inherit; opacity: 0.5; }
+.sitestaffr-form__control:focus { outline: 2px solid var(--sf-mark); outline-offset: 1px; }
+textarea.sitestaffr-form__control { min-height: 7.5em; resize: vertical; }
+
+/* More than five options: a dropdown, with a chevron drawn in the button color (lightened on a dark background). */
+.sitestaffr-form__select { position: relative; }
+.sitestaffr-form__select .sitestaffr-form__control { appearance: none; -webkit-appearance: none; padding-right: 2.4em; cursor: pointer; }
+.sitestaffr-form__select::after { content: ""; position: absolute; right: 1em; top: 50%; width: 0.5em; height: 0.5em; border: solid var(--sf-mark); border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.sitestaffr-form__select option { color: initial; background: initial; }
+
+/* Five options or fewer: tappable choices. */
+.sitestaffr-form__choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.sitestaffr-form__chip { position: relative; display: inline-flex; cursor: pointer; }
+.sitestaffr-form__chip input { position: absolute; opacity: 0; pointer-events: none; }
+.sitestaffr-form__chip span { padding: 0.5em 0.95em; border: 1px solid var(--sf-line); border-radius: var(--sf-radius); font-size: 0.95em; line-height: 1.3; }
+.sitestaffr-form__chip input:checked + span { background: var(--sf-accent); border-color: var(--sf-accent); color: var(--sf-ink); }
+.sitestaffr-form__chip input:focus-visible + span { outline: 2px solid var(--sf-accent); outline-offset: 2px; }
+
+/* Errors: the field is marked in the error color, the message stays in the theme's text color so it reads on
+   any background, and a red mark carries the color. Shown on submit and when a field is left, never while typing. */
+.sitestaffr-form__field.is-invalid .sitestaffr-form__control,
+.sitestaffr-form__field.is-invalid .sitestaffr-form__chip span { border-color: var(--sf-error); }
+.sitestaffr-form__error { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0 0; font-size: 0.875em; line-height: 1.4; }
+.sitestaffr-form__error::before { content: "!"; flex: none; display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; margin-top: 0.05em; border-radius: 50%; background: var(--sf-error); color: #FFFFFF; font-weight: 700; font-size: 0.85em; }
+
+.sitestaffr-form__check { margin-top: 20px; }
+.sitestaffr-form__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: var(--sf-before-button); }
+.sitestaffr-form__submit {
+	display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+	min-height: 48px; padding: 0.8em 1.6em;
+	border: 1px solid var(--sf-accent); border-radius: var(--sf-radius);
+	background: var(--sf-accent); color: var(--sf-ink);
+	font: inherit; font-weight: 600; line-height: 1.2; cursor: pointer;
+}
+.sitestaffr-form__submit:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 3px; }
+.sitestaffr-form__submit[disabled] { opacity: 0.7; cursor: progress; }
+.sitestaffr-form__note { margin: 0; font-size: 0.8em; opacity: 0.75; }
+.sitestaffr-form__note a { color: inherit; }
+@container (max-width: 479px) { .sitestaffr-form__submit { width: 100%; } }
+
+/* Labels inside the fields: the label sits in the box and moves up small once there is an answer.
+   Chips keep their legend above (there is no box to sit in), and a date box always shows its own
+   placeholder, so its label stays up. */
+.sitestaffr-form--labels-inside .sitestaffr-form__label { --sf-label-mix: 65%; position: absolute; left: calc(var(--sf-pad-x) + 1px); top: 0.95em; font-weight: 400; pointer-events: none; transition: all 0.15s; }
+.sitestaffr-form--labels-inside .sitestaffr-form__control { padding-top: 1.35em; padding-bottom: 0.45em; }
+.sitestaffr-form--labels-inside .is-filled .sitestaffr-form__label,
+.sitestaffr-form--labels-inside .sitestaffr-form__field[data-validate="date"] .sitestaffr-form__label { top: 0.35em; font-size: 0.7em; --sf-label-mix: 75%; }
+/* Autofilled boxes count as filled so the label never overlaps the browser's value. One selector per rule:
+   a browser that does not know one of them would drop a whole list. */
+.sitestaffr-form--labels-inside .sitestaffr-form__field:has(.sitestaffr-form__control:autofill) .sitestaffr-form__label { top: 0.35em; font-size: 0.7em; --sf-label-mix: 75%; }
+.sitestaffr-form--labels-inside .sitestaffr-form__field:has(.sitestaffr-form__control:-webkit-autofill) .sitestaffr-form__label { top: 0.35em; font-size: 0.7em; --sf-label-mix: 75%; }
+.sitestaffr-form--labels-inside fieldset .sitestaffr-form__label { --sf-label-mix: 100%; position: static; font-size: 0.875em; pointer-events: auto; }
+
+/* The finish state, in place of the fields. Heading and message are the form's thank-you text. */
+.sitestaffr-form__thanks { padding: 6px 0 2px; outline: none; }
+.sitestaffr-form__thanks-mark { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-bottom: 14px; border-radius: 50%; background: var(--sf-accent); color: var(--sf-ink); }
+.sitestaffr-form__thanks-mark svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.sitestaffr-form__thanks-title { margin: 0 0 8px; }
+.sitestaffr-form__thanks-message { margin: 0; opacity: 0.85; }
+
+/* Spam trap: present for bots, never seen or reached by people. */
+.sitestaffr-form__hp { position: absolute !important; left: -10000px !important; width: 1px; height: 1px; overflow: hidden; }
+
+/* The reCAPTCHA badge is replaced by the notice under the button (Google allows this when the notice is shown).
+   Only hidden on pages that carry a reCAPTCHA form, so another plugin's badge elsewhere is left alone. */
+body:has(.sitestaffr-form[data-provider="recaptcha"]) .grecaptcha-badge { visibility: hidden; }
+
+/* Checkbox: one box with its label beside it. The whole label is the tap target, and long consent wording wraps. */
+.sitestaffr-form__tick { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; line-height: 1.4; }
+.sitestaffr-form__tick span { min-width: 0; overflow-wrap: break-word; }
+.sitestaffr-form__checkbox { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--sf-accent); }
+.sitestaffr-form__field.is-invalid .sitestaffr-form__checkbox { outline: 2px solid var(--sf-error); outline-offset: 1px; }
+
+/* Fields: underline (a line under each answer, no box) and filled (a tinted box, no outline). */
+.sitestaffr-form--fields-underline .sitestaffr-form__control { --sf-pad-x: 0; border-width: 0 0 1px; border-radius: 0; background: none; }
+.sitestaffr-form--fields-underline .sitestaffr-form__select::after { right: 0.3em; }
+.sitestaffr-form--fields-underline.sitestaffr-form--labels-inside .sitestaffr-form__label { left: 0; }
+.sitestaffr-form--fields-filled .sitestaffr-form__control,
+.sitestaffr-form--fields-filled .sitestaffr-form__chip span { border-color: transparent; background: color-mix(in srgb, currentColor 8%, transparent); }
+
+/* Labels: small caps (small, spaced capitals, quieter than the answer). The "Optional" marker is not spaced or
+   capitalized there: "EMAIL optional". */
+.sitestaffr-form--labels-caps .sitestaffr-form__label { --sf-label-mix: 72%; font-size: max(11px, 0.62em); font-weight: 400; letter-spacing: 0.28em; text-transform: uppercase; }
+.sitestaffr-form--labels-caps .sitestaffr-form__optional { margin-left: 0.6em; letter-spacing: normal; text-transform: lowercase; opacity: 0.6; }
+
+/* Spacing on the smaller parts. */
+.sitestaffr-form--compact .sitestaffr-form__chip span { padding: 0.35em 0.8em; }
+.sitestaffr-form--compact .sitestaffr-form__submit { min-height: 40px; padding: 0.6em 1.3em; }
+
+/* Button. Outline keeps the form's text color for its words, so it reads on any background. */
+.sitestaffr-form--button-outline .sitestaffr-form__submit { background: transparent; color: inherit; border-width: 1.5px; }
+.sitestaffr-form--button-outline .sitestaffr-form__submit:hover { background: var(--sf-accent); color: var(--sf-ink); }
+.sitestaffr-form--button-caps .sitestaffr-form__submit { font-size: 0.72em; font-weight: 400; letter-spacing: 0.24em; text-transform: uppercase; }
+.sitestaffr-form--button-large .sitestaffr-form__submit { min-height: 56px; padding: 0 2.6em; }
+.sitestaffr-form--button-large:not(.sitestaffr-form--button-caps) .sitestaffr-form__submit { font-size: 1.05em; padding: 0 1.9em; }
+.sitestaffr-form--button-wide .sitestaffr-form__submit { width: 100%; }
+
+/* The dropdown's open list, where the browser lets a page style it (Chrome and Edge on computers and Android
+   today). Its rows take the Spacing, its corners the Corners, its colors the Background (or the form's own
+   background color), and the picked row carries the button color. Other browsers keep their own list: the
+   closed field still matches the form. */
+@supports (appearance: base-select) {
+	.sitestaffr-form__select select.sitestaffr-form__control,
+	.sitestaffr-form__select select.sitestaffr-form__control::picker(select) { appearance: base-select; }
+	.sitestaffr-form__select select.sitestaffr-form__control::picker-icon { display: none; }
+	/* Keeps its height when nothing is picked yet (labels inside the field show no placeholder). */
+	.sitestaffr-form__select select.sitestaffr-form__control { min-height: calc(1.4em + 2 * var(--sf-pad-y) + 2px); }
+	.sitestaffr-form--labels-inside .sitestaffr-form__select select.sitestaffr-form__control { min-height: calc(3.2em + 2px); }
+	.sitestaffr-form__select select.sitestaffr-form__control::picker(select) {
+		margin-top: 6px;
+		padding: 6px;
+		border: 1px solid var(--sf-line);
+		border-radius: min(var(--sf-radius), 14px);
+		background: var(--sitestaffr-form-bg, Canvas);
+		color: inherit;
+		box-shadow: 0 18px 40px rgb(0 0 0 / 0.22);
+	}
+	.sitestaffr-form--on-dark .sitestaffr-form__select select.sitestaffr-form__control::picker(select) { background: color-mix(in srgb, var(--sf-accent) 14%, var(--sitestaffr-form-bg, Canvas)); }
+	.sitestaffr-form__select option { gap: 0.7em; padding: var(--sf-option-pad); border-radius: min(calc(var(--sf-radius) / 2), 8px); background: transparent; color: inherit; font: inherit; line-height: 1.35; cursor: pointer; }
+	.sitestaffr-form__select option[value=""] { display: none; }
+	.sitestaffr-form__select option:hover,
+	.sitestaffr-form__select option:focus-visible,
+	.sitestaffr-form__select option.is-hover { background: color-mix(in srgb, currentColor 10%, transparent); outline: none; }
+	.sitestaffr-form__select option:checked { font-weight: 500; }
+	.sitestaffr-form__select option::checkmark { color: var(--sf-mark); }
+	.sitestaffr-form__select:has(select:open)::after { transform: translateY(-20%) rotate(225deg); }
+}

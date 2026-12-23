@@ -2,7 +2,8 @@
 /**
  * Dashboard printable report (plugin #446): one US Letter page in the business's name.
  *
- * Approved mockup 2 of the 2026-10-17 print round. Rendered by
+ * Approved mockup 2 of the 2026-10-17 print round, in the letterhead every owner PDF shares
+ * (plugin #643, SiteStaffr_Paper). Rendered by
  * SiteStaffr_Dashboard_Print::render() through admin-dashboard.php, which computes every
  * value read here, so paper always matches the Dashboard. The report card partial is
  * included for its prepared values only.
@@ -34,18 +35,23 @@ $pr_range   = null === $pr_formats['start']
 	/* translators: 1: the date the period started, 2: today's date. Like "Monday, October 12 to Friday, October 16, 2026". */
 	: sprintf( __( '%1$s to %2$s', 'sitestaffr' ), wp_date( $pr_formats['start'], $pr_start->getTimestamp() ), $pr_end );
 
+// One name for every period (#643): the dates under it say which week or month.
+$pr_label = __( 'Dashboard report', 'sitestaffr' );
+
 if ( 'month' === $report_period ) {
-	$pr_label = __( 'Monthly report', 'sitestaffr' );
+	$pr_when  = wp_date( 'F Y', $pr_now->getTimestamp() );
 	$pr_sub   = __( 'How the AI agent on your website did this month so far.', 'sitestaffr' );
 	/* translators: 1: business name, 2: month and year, like "October 2026". Also the saved PDF's file name. */
 	$pr_title = sprintf( __( '%1$s, %2$s', 'sitestaffr' ), $report_business, wp_date( 'F Y', $pr_now->getTimestamp() ) );
 } elseif ( 'all' === $report_period ) {
-	$pr_label = __( 'All-time report', 'sitestaffr' );
+	/* translators: %s: month and year of the first conversation, like "June 2026". */
+	$pr_when  = sprintf( __( 'since %s', 'sitestaffr' ), wp_date( 'F Y', $pr_start->getTimestamp() ) );
 	$pr_sub   = __( 'How the AI agent on your website did since its first conversation.', 'sitestaffr' );
 	/* translators: 1: business name, 2: month and year of the first conversation. Also the saved PDF's file name. */
 	$pr_title = sprintf( __( '%1$s, since %2$s', 'sitestaffr' ), $report_business, wp_date( 'F Y', $pr_start->getTimestamp() ) );
 } else {
-	$pr_label = __( 'Weekly report', 'sitestaffr' );
+	/* translators: %s: the date the week started, like "October 12, 2026". */
+	$pr_when  = sprintf( __( 'week of %s', 'sitestaffr' ), wp_date( 'F j, Y', $pr_start->getTimestamp() ) );
 	$pr_sub   = null === $pr_formats['start']
 		? __( 'How the AI agent on your website did today.', 'sitestaffr' )
 		: sprintf(
@@ -58,8 +64,7 @@ if ( 'month' === $report_period ) {
 	$pr_title = sprintf( __( '%1$s, week of %2$s', 'sitestaffr' ), $report_business, wp_date( 'F j, Y', $pr_start->getTimestamp() ) );
 }
 
-$pr_logo_id  = class_exists( 'SiteStaffr_Brand' ) ? SiteStaffr_Brand::logo_id() : 0;
-$pr_logo_url = $pr_logo_id ? wp_get_attachment_image_url( $pr_logo_id, 'medium_large' ) : '';
+$pr_logo_url = SiteStaffr_Paper::logo_url();
 $pr_address  = SiteStaffr_Dashboard_Print::site_address( home_url( '/' ) );
 $pr_dense    = SiteStaffr_Dashboard_Print::dense_chart( count( $report_bars ) );
 
@@ -90,6 +95,7 @@ $pr_styles = array(
 	'sitestaffr-print-fonts'  => 'admin/css/sitestaffr-fonts.css',
 	'sitestaffr-print-global' => 'admin/css/sitestaffr-global.css',
 	'sitestaffr-print-report' => 'admin/css/sitestaffr-dashboard-report.css',
+	SiteStaffr_Paper::HANDLE  => SiteStaffr_Paper::STYLE,
 	'sitestaffr-print-sheet'  => 'admin/css/sitestaffr-dashboard-print.css',
 );
 $pr_deps = array();
@@ -97,6 +103,8 @@ foreach ( $pr_styles as $pr_handle => $pr_path ) {
 	wp_register_style( $pr_handle, SITESTAFFR_PLUGIN_URL . $pr_path, $pr_deps, SITESTAFFR_VERSION );
 	$pr_deps = array( $pr_handle );
 }
+/* translators: %s: which period, like "October 2026" or "week of October 12, 2026". Printed at the foot of every page. */
+wp_add_inline_style( SiteStaffr_Paper::HANDLE, SiteStaffr_Paper::page_css( SiteStaffr_Paper::foot_line( $report_business, sprintf( __( 'Dashboard report, %s', 'sitestaffr' ), $pr_when ) ) ) );
 ?>
 <!doctype html>
 <html <?php language_attributes(); ?>>

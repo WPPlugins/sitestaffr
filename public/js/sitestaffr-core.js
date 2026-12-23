@@ -56,6 +56,58 @@
 		}
 	};
 
+	function randomHex(byteCount) {
+		var bytes = new Uint8Array(byteCount);
+		try {
+			window.crypto.getRandomValues(bytes);
+		} catch (e) {
+			for (var i = 0; i < bytes.length; i++) { bytes[i] = Math.floor(Math.random() * 256); }
+		}
+		var hex = '';
+		for (var j = 0; j < bytes.length; j++) { hex += (bytes[j] < 16 ? '0' : '') + bytes[j].toString(16); }
+		return hex;
+	}
+
+	// Device ID for the site owner's bans. A random 32-hex ID kept in a cookie and in localStorage
+	// (either one restores the other), so a banned device stays banned when its IP changes, as it
+	// does on mobile carriers. The cookie rides along on every admin-ajax request, which is how the
+	// server reads it (SiteStaffr_Public_Request_Guards::get_visitor_id()); no request carries it
+	// as a field. It is used for nothing else. Runs once, here, because this is the first script
+	// the floating widget and the placed buttons both load.
+	window._sitestaffrEnsureVisitorId = function () {
+		var NAME = 'sitestaffr_vid';
+		var VALID = /^[a-f0-9]{32}$/;
+		var fromCookie = '';
+		var fromStorage = '';
+		var id = '';
+		try {
+			var match = document.cookie.match(/(?:^|;\s*)sitestaffr_vid=([^;]*)/);
+			fromCookie = match ? match[1] : '';
+		} catch (e) { /* cookies unavailable */ }
+		try {
+			fromStorage = window.localStorage.getItem(NAME) || '';
+		} catch (e) { /* private browsing */ }
+
+		id = VALID.test(fromCookie) ? fromCookie : (VALID.test(fromStorage) ? fromStorage : '');
+		if (!id) {
+			id = randomHex(16);
+		}
+
+		if (fromCookie !== id) {
+			try {
+				var secure = window.location && window.location.protocol === 'https:' ? '; Secure' : '';
+				document.cookie = NAME + '=' + id + '; path=/; max-age=' + (2 * 365 * 24 * 60 * 60) + '; SameSite=Lax' + secure;
+			} catch (e) { /* cookies unavailable */ }
+		}
+		if (fromStorage !== id) {
+			try {
+				window.localStorage.setItem(NAME, id);
+			} catch (e) { /* private browsing */ }
+		}
+		return id;
+	};
+	window._sitestaffrEnsureVisitorId();
+
 	// Test-mode support ("Test your widget" admin action). When the admin-minted
 	// token rides the URL, sessions get flagged is_test_call server-side so they
 	// never appear in stats, leads, or notifications. Shared by voice + text chat.
@@ -114,9 +166,9 @@
 	 *
 	 * ⚠️ State it SYMMETRICALLY. The first version read "the system speaks English
 	 * — that is NOT the language of your reply", which holds only while the
-	 * visitor speaks something else. Loria Medical, prod, 2026-09-06: an English
-	 * caller got four replies in Spanish and French, each right after a
-	 * function_call_output. Never name a language this reminder forbids.
+	 * visitor speaks something else: with it, an English caller got four replies
+	 * in Spanish and French, each right after a function_call_output. Never name a
+	 * language this reminder forbids.
 	 */
 	var LANGUAGE_REMINDER = 'System instructions are always written in English — that tells you nothing about your reply language. Continue in the visitor\'s language, exactly as before this tool call; if the visitor has been speaking English, continue in English.';
 
@@ -138,7 +190,7 @@
 	 * from the visitor's earlier turns, and the previous note is deleted so only one ever
 	 * sits in context.
 	 *
-	 * ⚠️ 2026-09-06 (Loria Medical): a reminder asserting a language made an English
+	 * ⚠️ An earlier reminder that asserted a language made an English
 	 * caller get Spanish and French. This note names only a language the VISITOR spoke in
 	 * a full sentence, and says nothing when unsure: two languages only, a clear margin,
 	 * and no note at all if the turn looks Portuguese, French, Italian or German.
@@ -148,7 +200,13 @@
 		'necesito', 'puedo', 'cuánto', 'cuanto', 'cuesta', 'cómo', 'qué', 'cuál', 'dónde', 'cuándo', 'habla',
 		'hablas', 'español', 'tengo', 'tiene', 'hacer', 'cita', 'ayuda', 'bueno', 'buenas', 'días', 'tardes',
 		'noches', 'pero', 'porque', 'muy', 'más', 'también', 'eso', 'esto', 'este', 'esta', 'todo', 'nada',
-		'favor', 'usted', 'ustedes', 'cambiar', 'frenos', 'carro', 'coche'];
+		'favor', 'usted', 'ustedes', 'cambiar', 'frenos', 'carro', 'coche',
+		// plugin #427: law-firm and family callers ("Mi esposo y yo nos queremos divorciar, tenemos
+		// dos hijos" read as unsure). No "me": "call me back" is English, and it would cost English
+		// callers their margin.
+		'yo', 'nos', 'tenemos', 'queremos', 'fue', 'tuve', 'tuvo', 'mis', 'hijos', 'hijo', 'hija', 'hijas',
+		'esposo', 'esposa', 'abogado', 'abogada', 'accidente', 'seguro', 'casa', 'hay', 'hace', 'estamos',
+		'divorcio', 'divorciar', 'nuestro', 'nuestra', 'nuestros', 'ayer', 'pasó'];
 	var LANG_EN = ['the', 'and', 'you', 'your', 'to', 'is', 'are', 'am', 'for', 'with', 'of', 'in', 'on', 'at',
 		'it', 'this', 'that', 'what', 'how', 'much', 'does', 'do', 'can', 'could', 'would', 'i', "i'm", 'my',
 		'we', 'our', 'have', 'has', 'want', 'need', 'please', 'thanks', 'thank', 'hello', 'hi', 'yes', 'there',
@@ -157,7 +215,12 @@
 	var LANG_OTHER = ['você', 'não', 'obrigado', 'obrigada', 'olá', 'tudo', 'quero', 'preciso', 'quanto',
 		'custa', 'meu', 'minha', 'também', 'fala', 'je', 'vous', 'oui', 'merci', 'bonjour', 'combien', 'avec',
 		"c'est", 'très', 'ciao', 'grazie', 'sono', 'vorrei', 'buongiorno', 'gli', 'della', 'ich', 'und', 'nicht',
-		'danke', 'bitte', 'ist'];
+		'danke', 'bitte', 'ist',
+		// Portuguese for the family and legal words #427 added to LANG_ES, several of which
+		// ("nos", "queremos", "esposa", "seguro", "casa") Portuguese shares. Not "um": English
+		// callers say it constantly.
+		'eu', 'nós', 'temos', 'filhos', 'marido', 'foi', 'tive', 'estou', 'seu', 'sua', 'advogado',
+		'acidente', 'meus', 'minhas', 'nosso', 'nossa'];
 
 	/**
 	 * 'Spanish', 'English', or null when the utterance is short or the call is unclear.
@@ -226,6 +289,8 @@
 	 */
 	// How many earlier turns a mode switch carries (#510: 12 dropped the first call of a long conversation).
 	const HANDOFF_MAX_TURNS = 40;
+	// How many visitor turns a field the visitor called wrong stays open with no new save (#218; see isFieldDisputed).
+	const DISPUTE_HOLD_TURNS = 3;
 
 	class SiteStaffrCore {
 		constructor(config, callbacks) {
@@ -293,6 +358,14 @@
 			// The middleware's id for this call (#452). Finalize sends it back so only a call the
 			// middleware really started for this site can be billed.
 			this.callId = null;
+			// The newest call of this conversation: what a reconnect names as the call it replaces (#714).
+			this.lastCallId = null;
+			// That call's secret (#585): proves a reconnect comes from this browser.
+			this.lastCallSecret = null;
+			// Each call's secret by call id (#585), for the finished-call report of the call it bills.
+			// Never cleared with the session: that report is sent after cleanup, sometimes after the
+			// next conversation has started.
+			this.callSecretsById = Object.create(null);
 			this.conversationStartTime = null; // Track when conversation started (for duration calculation)
 
 			// WebRTC connection
@@ -303,7 +376,7 @@
 			this.sessionInstructions = null; // System prompt from middleware
 			this.sessionModes = null;        // { greeting, answering, collecting, farewell } lifecycle mode prompts
 			this.toolsByMode = null;         // { greeting: [], answering: [...], ... }
-			this.lifecycleResponses = null;  // { begin_contact_collection, begin_answering, begin_farewell }
+			this.lifecycleResponses = null;  // { begin_contact_collection, begin_answering, begin_farewell, abuse_strike_1, abuse_strike_2 }
 			this.conversationMode = 'greeting'; // Current lifecycle mode
 			this.sessionModel = '';
 			this.transcriptionModel = '';
@@ -315,9 +388,15 @@
 			// handleFunctionCall only writes a key contactMemory already holds, and a
 			// refusal is not a value. Rendered into VISITOR CONTEXT so it is restated
 			// on every capture and every mode transition — a decline that lived only in
-			// the conversation history did not survive either (Loria voice 2026-08-29,
-			// where the visitor was asked for an email four times).
+			// the conversation history did not survive either (one caller was asked for
+			// an email four times).
 			this.declinedFields = [];
+			// The nameless-goodbye hold has fired in this call (see _shouldHoldFarewellForName).
+			this._farewellNameAsked = false;
+			// Fields the visitor said are WRONG without giving the right value (#218), keyed by field:
+			// { value, atTurn, count }. Such a field is not settled until it is saved again; see
+			// isFieldDisputed().
+			this.disputedFields = {};
 			this.searchItemIds = []; // Track search_knowledge item IDs for chunk cleanup
 			this.conversationItemIds = []; // Track message item IDs for context trimming
 			this._languageNoteId = null;     // the one CONVERSATION LANGUAGE note in context (see placeLanguageNote)
@@ -415,6 +494,8 @@
 			this._farewellSpeechPending = false;
 			this._awaitingFarewellSpeech = false;
 			this._endedByHint = null; // 'timed_out' when a silence-timeout goodbye reuses the auto-hangup path
+			this._abuseEnd = false; // the 3rd abusive-message flag: the save posts ended_by=abuse
+			this._abuseStrikes = 0; // abusive messages the AI has flagged this conversation (the widget counts: the model cannot)
 			this.autoHangupFallbackTimer = null;
 			// Sound effects
 			this.sounds = {
@@ -459,6 +540,67 @@
 		}
 
 		/**
+		 * Called inside the Talk tap (#710). Safari plays a media element only when a tap started
+		 * it, so the close sound (the AI ends most calls) and every fallback were refused, and on an
+		 * iPhone the AI's own audio pauses the open sound. A Web Audio context resumed in the tap
+		 * plays both clips later with no tap, beside the call's audio. One context serves the page.
+		 */
+		unlockSounds() {
+			const AudioCtx = window.AudioContext || window.webkitAudioContext;
+			if (!AudioCtx) return;
+			try {
+				if (!this._soundCtx) this._soundCtx = new AudioCtx();
+				const ctx = this._soundCtx;
+				if (ctx.state !== 'running') ctx.resume().catch(() => {});
+				// Older iPhones unlock a context only when a source starts inside the tap.
+				const silent = ctx.createBufferSource();
+				silent.buffer = ctx.createBuffer(1, 1, 22050);
+				silent.connect(ctx.destination);
+				silent.start(0);
+			} catch (e) {
+				this._soundCtx = null;
+				return;
+			}
+			this._loadSoundClip('open');
+			this._loadSoundClip('close');
+		}
+
+		/** The decoded clip for a sound, fetched once per page; a failed load is tried again next call. */
+		_loadSoundClip(soundName) {
+			this._soundClips = this._soundClips || {};
+			if (this._soundClips[soundName]) return this._soundClips[soundName];
+			const ctx = this._soundCtx;
+			const clip = fetch(this.config.pluginUrl + 'assets/audio/' + soundName + '.mp3', { credentials: 'same-origin' })
+				.then((response) => {
+					if (!response.ok) throw new Error('HTTP ' + response.status);
+					return response.arrayBuffer();
+				})
+				// Older Safari only has the callback form of decodeAudioData.
+				.then((bytes) => new Promise((resolve, reject) => {
+					const decoded = ctx.decodeAudioData(bytes, resolve, reject);
+					if (decoded && typeof decoded.then === 'function') decoded.then(resolve, reject);
+				}));
+			this._soundClips[soundName] = clip;
+			clip.catch(() => {
+				if (this._soundClips[soundName] === clip) delete this._soundClips[soundName];
+			});
+			return clip;
+		}
+
+		/** Start a decoded clip; a phone that paused the context for the microphone gets it resumed first. */
+		_playClip(buffer) {
+			const ctx = this._soundCtx;
+			const start = () => {
+				const source = ctx.createBufferSource();
+				source.buffer = buffer;
+				source.connect(ctx.destination);
+				source.start(0);
+			};
+			if (ctx.state !== 'running') ctx.resume().then(start, start);
+			else start();
+		}
+
+		/**
 		 * Play a sound effect
 		 */
 		playSound(soundName) {
@@ -467,6 +609,20 @@
 				this._quietNext[soundName] = false;
 				return;
 			}
+			const clip = this._soundCtx && this._soundClips && this._soundClips[soundName];
+			if (clip) {
+				const asked = Date.now();
+				clip.then((buffer) => {
+					// The first call's clips load during the tap; a chime that arrives after the greeting started is dropped.
+					if (Date.now() - asked <= 1500) this._playClip(buffer);
+				}, () => this._playElementSound(soundName));
+				return;
+			}
+			this._playElementSound(soundName);
+		}
+
+		/** The media element players: the path for a browser without Web Audio, or a clip that would not load. */
+		_playElementSound(soundName) {
 			if (soundName === 'close') {
 				this.playCloseSoundWithFallback();
 				return;
@@ -821,7 +977,7 @@
 			this.utteranceViolationCount += 1;
 
 			if (this.utteranceViolationCount >= this.maxUtteranceViolations) {
-				this.triggerManagedHangup('I need to end this call now. Please reconnect and share your request in shorter steps.');
+				this.triggerManagedHangup('I need to end our conversation now. Please reconnect and share your request in shorter steps.');
 				return;
 			}
 
@@ -1070,7 +1226,9 @@
 		async startConversation() {
 			try {
 
-				// Play open sound and show spinner immediately for instant feedback
+				// Play open sound and show spinner immediately for instant feedback.
+				// Unlocking stays before the first await: only the tap itself may start audio (#710).
+				this.unlockSounds();
 				this.playSound('open');
 				this.setState('connecting');
 				this.callbacks.onConversationStart();
@@ -1081,14 +1239,13 @@
 				// A new conversation bills its own first call (#452). The tab-close beacon does not run
 				// cleanup(), so a page restored from the back/forward cache could still hold the last one.
 				this.callId = null;
+				this.lastCallId = null;
+				this.lastCallSecret = null;
+				// Each conversation counts its own abuse strikes.
+				this._abuseStrikes = 0;
+				this._abuseEnd = false;
 
-				// Register unload safety nets so transcript/billing is saved even if
-				// the visitor reloads, closes tab, or navigates away mid-call.
-				// pagehide is added for bfcache/mobile parity with the text-chat save triggers.
-				this._boundBeforeUnload = this._onBeforeUnload.bind(this);
-				this._boundPageHide = this._onBeforeUnload.bind(this);
-				window.addEventListener('beforeunload', this._boundBeforeUnload);
-				window.addEventListener('pagehide', this._boundPageHide);
+				this._registerUnloadSafetyNet();
 
 				this.silenceChecksSent = 0;
 				this.utteranceViolationCount = 0;
@@ -1106,7 +1263,12 @@
 				this.contactMemory = this.createEmptyContactMemory();
 				this._applyHandoff();
 				this.declinedFields = [];
+				this._farewellNameAsked = false;
+				this.disputedFields = {};
 				this._qualifiedLeadFired = false;
+				// What analytics tags see in place of the session id, which they would pass to third
+				// parties and which is all a save names (#729).
+				this._analyticsId = randomHex(16);
 				// ⚠️ Both capture counters are per CONVERSATION, not per page load. Left over
 				// from a previous conversation they start the next one already at the bound, so
 				// the first malformed or unstated value immediately hits "stop asking" and the
@@ -1117,6 +1279,7 @@
 				this._heldToolOutputs = 0;
 				this._replyOwed = false;
 				this._reconnectAttempts = 0;
+				this._resumeReplyOwed = false;
 				this._rateLimitRetries = 0;
 
 				// Step 1: Fetch fresh authentication token via AJAX
@@ -1138,7 +1301,7 @@
 				(window.dataLayer = window.dataLayer || []).push(Object.assign({
 					event: 'sitestaffr_conversation_start',
 					sitestaffr_mode: 'voice',
-					sitestaffr_session_id: this.sessionId,
+					sitestaffr_session_id: this._analyticsId,
 				}, window._sitestaffrGTM.pageContext()));
 
 			} catch (error) {
@@ -1203,7 +1366,7 @@
 						}
 					}, 10000);
 				} else if (error.message && error.message === 'IDENTIFIER_BANNED') {
-					this.callbacks.onError('Access blocked for this network. Please contact the site owner if you believe this is a mistake.');
+					this.callbacks.onError("Chat isn't available right now. Please contact the business directly if you believe this is a mistake.");
 
 					// Auto-clear after 10 seconds and return to idle
 					setTimeout(() => {
@@ -1211,15 +1374,6 @@
 							this.setState('idle');
 						}
 					}, 10000);
-				} else if (error.message && error.message.startsWith('FORBIDDEN:')) {
-					const forbiddenMessage = error.message.slice('FORBIDDEN:'.length) || 'Voice session is unavailable right now. Please try again.';
-					this.callbacks.onError(forbiddenMessage);
-
-					setTimeout(() => {
-						if (this.state === 'error' && !this.inConversation) {
-							this.setState('idle');
-						}
-					}, 8000);
 				} else if (error.message && error.message === 'MAINTENANCE') {
 					this.callbacks.onError('Our assistant is temporarily undergoing maintenance. Please try again shortly.');
 
@@ -1245,12 +1399,20 @@
 						}
 					}, 8000);
 				} else {
-					this.callbacks.onError(error.message || 'Connection failed');
+					// Never error.message: it can hold a status code or a server's own words (#857).
+					this.callbacks.onError(this._startFailureMessage());
 				}
 
 				this.inConversation = false;
 				this.setState('error');
 			}
+		}
+
+		/** The localized sentence for a call that could not start (#857). */
+		_startFailureMessage() {
+			const strings = (window.sitestaffr_widget_data || window.sitestaffr_button_data || {}).strings || {};
+			// A page cached before voice_unavailable existed only has the older string.
+			return strings.voice_unavailable || strings.error || 'Connection failed';
 		}
 
 		/**
@@ -1580,9 +1742,24 @@
 				if (this.config.persona) {
 					formData.append('persona', this.config.persona);
 				}
+				// #701: the button's form and opener are resolved in the page's language.
+				var pageData = window.sitestaffr_widget_data || window.sitestaffr_button_data || {};
+				if (pageData.page_lang) {
+					formData.append('page_lang', pageData.page_lang);
+				}
 				if (window.sitestaffr_widget_data && window.sitestaffr_widget_data.current_post_id) {
 					formData.append('current_post_id', window.sitestaffr_widget_data.current_post_id);
 				}
+				// A reconnect names the call it replaces, so a past-due site's grace carries over (#714).
+				if (this._isReconnectRequest && this.lastCallId) {
+					formData.append('previous_call_id', this.lastCallId);
+					// #585: only the browser holding the call may name it.
+					if (this.lastCallSecret) {
+						formData.append('previous_call_secret', this.lastCallSecret);
+					}
+				}
+				// #585: tells the middleware this widget keeps each call's secret and sends it back.
+				formData.append('reconnect_binding', '1');
 
 				const sdpResponse = await fetch(this.config.ajaxUrl, {
 					method: 'POST',
@@ -1654,6 +1831,13 @@
 				// new call while the conversation clock keeps running. Cleared in cleanup().
 				if (!this.callId) {
 					this.callId = (typeof sessionData.data.call_id === 'string' && sessionData.data.call_id) ? sessionData.data.call_id : null;
+				}
+				// ⚠️ The NEWEST call, not the first: the middleware moves the grace reservation to each new
+				// call and refuses a second reconnect that names an older one (#714).
+				this.lastCallId = (typeof sessionData.data.call_id === 'string' && sessionData.data.call_id) ? sessionData.data.call_id : null;
+				this.lastCallSecret = (this.lastCallId && typeof sessionData.data.call_secret === 'string' && sessionData.data.call_secret) ? sessionData.data.call_secret : null;
+				if (this.lastCallSecret) {
+					this.callSecretsById[this.lastCallId] = this.lastCallSecret;
 				}
 				// ⚠️ Adopt the mode the SERVER opened the session in. This was hardcoded to
 				// 'greeting', so a collection button — whose session starts in 'collecting' —
@@ -1743,7 +1927,8 @@
 				warm_neutral: 'Use a warm, neutral, welcoming delivery with natural energy.',
 				upbeat_friendly: 'Use an upbeat, friendly delivery with bright energy and lively pacing.',
 				calm_professional: 'Use a serious, professional delivery with formal tone, lower energy, measured pacing, and composed authority.',
-				serious_respectful: 'Use a serious, respectful delivery with measured pacing and empathetic restraint.'
+				serious_respectful: 'Use a serious, respectful delivery with measured pacing and empathetic restraint.',
+				gentle_compassionate: 'Use a slow, soft delivery at a calm adult pace, with a level pitch and no lift on the hello. Never hushed or breathy.'
 			};
 			return toneMap[tone] || toneMap.warm_neutral;
 		}
@@ -1789,7 +1974,7 @@
 		 * The empty state is STATED, never implied by an absent section: prompt
 		 * rules reason about this block ("Trust VISITOR CONTEXT"), and a small
 		 * realtime model reads a missing section far more loosely than an
-		 * explicit "nothing captured" (Loria voice incident 2026-08-06). Keep
+		 * explicit "nothing captured". Keep
 		 * the wording in sync with the text-channel builder, buildVisitorContext
 		 * in middleware routes/chat.js.
 		 */
@@ -1798,18 +1983,40 @@
 			var value = function (v) {
 				return (typeof v === 'string' && v.trim()) ? v.trim() : '';
 			};
+			var self = this;
 			var lines = [];
-			if (value(fields.name))     lines.push('Name: ' + value(fields.name));
-			if (value(fields.phone))    lines.push('Phone: ' + value(fields.phone));
-			if (value(fields.email))    lines.push('Email: ' + value(fields.email));
-			if (value(fields.reason))   lines.push('Reason: ' + value(fields.reason));
-			if (value(fields.location)) lines.push('Location: ' + value(fields.location));
+			var label = { name: 'Name', phone: 'Phone', email: 'Email', reason: 'Reason', location: 'Location' };
+			// A disputed field is listed apart (formatDisputedContext), never as settled: "never ask the
+			// visitor to repeat or confirm one" is the line that once closed a call on a wrong value (#218).
+			Object.keys(label).forEach(function (key) {
+				if (value(fields[key]) && !self.isFieldDisputed(key)) lines.push(label[key] + ': ' + value(fields[key]));
+			});
+			var disputed = this.formatDisputedContext();
 			var body = lines.length === 0
-				? 'Nothing captured yet — no name, phone, email, reason, or location on file.'
+				? (disputed ? 'Nothing else is on file yet.' : 'Nothing captured yet — no name, phone, email, reason, or location on file.')
 				: 'These are ON FILE and settled. NEVER ask for any of them again, in any wording, '
 					+ 'and never ask the visitor to repeat or confirm one.\n' + lines.join('\n');
-			return '## VISITOR CONTEXT\n' + body + '\n\n'
+			return '## VISITOR CONTEXT\n' + body + '\n\n' + disputed
 				+ this.formatDeclinedContext() + this.formatClosedContext() + this.formatHandoffContext();
+		}
+
+		/**
+		 * Render the fields the visitor said are wrong (#218): the value is still on their card, but it
+		 * is not confirmed, and the one thing to do is get it again and save what they say.
+		 */
+		formatDisputedContext() {
+			var fields = this.contactMemory || {};
+			var self = this;
+			var lines = Object.keys(this.disputedFields || {}).filter(function (key) {
+				return self.isFieldDisputed(key);
+			}).map(function (key) {
+				return key + ': ' + String(fields[key] || '').trim();
+			});
+			if (lines.length === 0) return '';
+			return '## NOT CONFIRMED — THE VISITOR SAID THIS IS WRONG\n' + lines.join('\n') + '\n'
+				+ 'Ask for it again. When they answer, save what they say with update_contact_field, even if it '
+				+ 'sounds the same as what you have. Until then it is not confirmed: never thank them for confirming '
+				+ 'it, and do not close.\n\n';
 		}
 
 		/**
@@ -1854,11 +2061,85 @@
 			return this.formatHandoffContext() + '---\n\n' + this.stripGreetingFromInstructions(originalInstructions || '');
 		}
 
+		/**
+		 * One conversation across mode switches (#635): the session id of its first part, sent with
+		 * this call's save so the server adds the call to that conversation instead of saving a new one.
+		 */
+		setThread(sessionId) {
+			this._continues = sessionId || null;
+		}
+
+		/** The call in progress is ending because the visitor chose to type: the conversation goes on. */
+		markSwitching() {
+			this._switching = true;
+		}
+
+		/** The session id of the call that just ended, or null when it never got one. */
+		lastSessionId() {
+			return this._lastSessionId || null;
+		}
+
 		/** This call's turns for the text chat that follows it (#504): visitor and assistant lines with words in them. */
 		handoffTurns() {
 			return (this.conversationTranscript || [])
 				.filter((t) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string' && t.text.trim())
 				.map((t) => ({ role: t.role, text: t.text.trim() }));
+		}
+
+		/**
+		 * Should the first begin_farewell be held so the model asks for a name (#482)?
+		 *
+		 * Only when a phone or email is on file, no name is, the visitor has not declined one, and the
+		 * hold has not been used in this call.
+		 */
+		_shouldHoldFarewellForName() {
+			if (this._farewellNameAsked) return false;
+			var memory = this.contactMemory || {};
+			var filled = function (key) { return typeof memory[key] === 'string' && memory[key].trim() !== ''; };
+			if (filled('name')) return false;
+			if ((this.declinedFields || []).indexOf('name') !== -1) return false;
+			return filled('phone') || filled('email');
+		}
+
+		/**
+		 * The visitor's name, taken from their own answer to the AI's "what is your name?" (#487).
+		 *
+		 * ⚠️ Mario's voice test, 2026-11-05: the AI asked for a name, the visitor said "Mario?" (the
+		 * transcriber adds a question mark to a rising tone), the AI answered "Thanks, Mario" and never
+		 * called update_contact_field. The goodbye guard then found no name and asked again. The realtime
+		 * mini model skips this save on its own (3 of 6 harness calls the same day); the middleware logs
+		 * cannot see a voice turn, and no rule in this widget refuses a name ending in "?". The answer is
+		 * already in the transcript, so the widget saves it instead of making the visitor say it twice.
+		 *
+		 * Deliberately narrow, because a wrong name on a lead is worse than a second question: only the
+		 * visitor turn that DIRECTLY follows an AI turn asking for a name, one to three words, letters
+		 * only, nothing that is a placeholder, agreement, or a question back. Anything else saves nothing
+		 * and the guard asks as before.
+		 *
+		 * @return {string} The name to save, or '' when the transcript holds no clear answer.
+		 */
+		nameFromVisitorAnswer() {
+			var turns = this.conversationTranscript || [];
+			var asksName = /\b(name|nombre|nom|nome)\b/i;
+			var notAName = ['what', 'whats', 'huh', 'why', 'who', 'how', 'when', 'where', 'sorry', 'pardon', 'repeat',
+				'excuse', 'again', 'later', 'maybe', 'rather', 'prefer', 'not', 'dont', 'cant', 'wont', 'need', 'want',
+				'qué', 'que', 'cómo', 'como', 'por', 'perdón', 'perdon', 'cuál', 'cual', 'prefiero', 'no'];
+			var leadIn = /^(?:(?:my name is|my name's|the name is|it is|it's|its|this is|i am|i'm|im|call me|me llamo|mi nombre es|soy|es)\s+)+/i;
+			for (var i = turns.length - 2; i >= 0; i--) {
+				var ask = turns[i];
+				var reply = turns[i + 1];
+				if (!ask || !reply || ask.role !== 'assistant' || reply.role !== 'user') continue;
+				if (!asksName.test(String(ask.text || '')) || String(ask.text).indexOf('?') === -1) continue;
+				var said = String(reply.text || '').replace(/[?!.,;:¿¡"“”]+/g, ' ').replace(/\s+/g, ' ').trim().replace(leadIn, '');
+				var words = said ? said.split(' ') : [];
+				if (words.length < 1 || words.length > 3) continue;
+				var ok = words.every(function (w) {
+					return w.length >= 2 && /^[\p{L}][\p{L}'’-]*$/u.test(w) && notAName.indexOf(w.toLowerCase().replace(/['’-]/g, '')) === -1;
+				});
+				if (!ok || this.isPlaceholderValue('name', said)) continue;
+				return this.properNameCase(said);
+			}
+			return '';
 		}
 
 		/**
@@ -1868,9 +2149,45 @@
 		 * tool result can never disagree about whether collecting is finished.
 		 */
 		isFieldSettled(field) {
+			if (this.isFieldDisputed(field)) return false;
 			var value = (this.contactMemory || {})[field];
 			if (typeof value === 'string' && value.trim()) return true;
 			return (this.declinedFields || []).indexOf(field) !== -1;
+		}
+
+		/** Visitor turns so far, the clock a dispute is held against. */
+		visitorTurnCount() {
+			return (this.conversationTranscript || []).filter((t) => t && t.role === 'user').length;
+		}
+
+		/**
+		 * Is this field held open because the visitor said its value is wrong (#218)?
+		 *
+		 * Without this, a visitor said a read-back was wrong, the agent asked again, heard the second
+		 * giving as the same value and closed with a thank-you, saving nothing. VISITOR CONTEXT was still listing the value as "ON FILE and settled… never ask
+		 * the visitor to repeat or confirm one", which is the opposite of what was true.
+		 *
+		 * A dispute never refuses a write and never changes a value. It only stops the field counting as
+		 * settled, so collection cannot close on it, until the field is saved again (handleFunctionCall
+		 * clears it on the next accepted save, a repeat the visitor's own words match, or a decline).
+		 *
+		 * ⚠️ Bounded by visitor turns, not only by a save. A model that never saves again would
+		 * otherwise hold collection open for the rest of the call, and an open collection asks again:
+		 * re-ask loops are the failure this product has fought hardest. Three turns cover the
+		 * incident: the reply to the rejection, the visitor's second giving, and the reply to that.
+		 * After that the field settles as it would have, and the summary's dispute flag (#199) is
+		 * still there to catch a wrong value after the call.
+		 */
+		isFieldDisputed(field) {
+			var dispute = (this.disputedFields || {})[field];
+			if (!dispute || dispute.settled) return false;
+			return this.visitorTurnCount() - dispute.atTurn <= DISPUTE_HOLD_TURNS;
+		}
+
+		/** The field was saved again, or let go: no longer disputed. The count stays, so a third dispute is still refused. */
+		settleDispute(field) {
+			var dispute = (this.disputedFields || {})[field];
+			if (dispute) dispute.settled = true;
 		}
 
 		/**
@@ -1918,10 +2235,9 @@
 		/**
 		 * State the end of collection, once it has actually ended.
 		 *
-		 * Loria Medical voice 2026-08-31: name, phone and email were all on file and
-		 * confirmed, and the agent asked for contact details three more times —
-		 * twice offering a "phone or email" choice that included the number it was
-		 * already holding. Nothing anywhere said collecting was OVER; the prompt
+		 * With name, phone and email all on file and confirmed, the agent once asked
+		 * for contact details three more times — twice offering a "phone or email"
+		 * choice that included the number it was already holding. Nothing anywhere said collecting was OVER; the prompt
 		 * only said each individual field was captured, and a mini model reads that
 		 * as a fact about a field rather than as a boundary on its own behavior.
 		 *
@@ -2004,8 +2320,8 @@
 		 *
 		 * A decline used to exist only as conversation history the model had to
 		 * re-read and re-honor every turn, and it survived neither a mode
-		 * transition nor a small model's attention — Loria Medical voice
-		 * 2026-08-29 declined email twice and was asked twice more. Rendering it
+		 * transition nor a small model's attention — a caller who declined email
+		 * twice was asked twice more. Rendering it
 		 * here makes it state: this block rides along with VISITOR CONTEXT, which
 		 * is re-injected on every capture and every mode transition, so the
 		 * refusal is restated in whatever mode the model happens to be in.
@@ -2396,8 +2712,10 @@
 						// Trigger AI greeting AFTER session config is confirmed
 						if (!this.greetingComplete) {
 							this.triggerAIGreeting();
-						} else if (this._reconnectAttempts > 0) {
-							// Reconnected session — trigger resume response (no greeting)
+						} else if (this._resumeReplyOwed) {
+							// Reconnected session — trigger resume response (no greeting). Once per reconnect:
+							// every later session.update (a contact save, a mode change) lands here too (#862).
+							this._resumeReplyOwed = false;
 							this.sendMessage({
 								type: 'response.create',
 								response: {
@@ -2788,7 +3106,8 @@
 							break;
 						}
 						console.error('SiteStaffr: API error:', JSON.stringify(event.error));
-						this.callbacks.onError(event.error.message || 'API error');
+						// Until the greeting is spoken the call has not started for the visitor (#857).
+						this.callbacks.onError(this.greetingComplete && !this.initialGreetingInProgress ? (event.error.message || 'API error') : this._startFailureMessage());
 						break;
 
 					case 'rate_limits.updated':
@@ -2868,7 +3187,7 @@
 				return text;
 			}
 			// Optional trailing call parens cover "end_session()" style emissions.
-			const toolTokens = /\b(?:end_session|update_contact_field|decline_contact_field|search_knowledge|begin_contact_collection|begin_answering|begin_farewell)\b\s*(?:\([^)]*\))?/gi;
+			const toolTokens = /\b(?:end_session|update_contact_field|decline_contact_field|dispute_contact_field|search_knowledge|begin_contact_collection|begin_answering|begin_farewell)\b\s*(?:\([^)]*\))?/gi;
 			return text
 				.replace(toolTokens, '')
 				.replace(/\s+([.,!?;:])/g, '$1')
@@ -2891,7 +3210,7 @@
 		 * middleware's own incidents came through this exact gap: a model that invented the
 		 * contact record "Visitor / 123-456-7890 / visitor@example.com" on collection entry
 		 * (2026-07-14), and one that saved the acceptance phrase "Ok pleas" as the visitor's
-		 * NAME and then closed with "Got it, Ok pleas!" (Loria, 2026-07-31).
+		 * NAME and then closed with "Got it, Ok pleas!".
 		 *
 		 * These cannot cost a real lead: nobody is called "n/a", and a number of ten identical
 		 * digits is not a phone number. That is why NAME is guarded here rather than by
@@ -3222,9 +3541,14 @@
 		 * @return {string}
 		 */
 		spokenSymbolsToChars(text) {
+			// ⚠️ ASR also fuses the words to the letters with punctuation: "L-E-N-N-A.dot.moss@…"
+			// (mw #526). Left as letters, the visitor's address became "lenna.dot.moss@…" and
+			// replaced the model's correct one. A fused "at" counts only when no "@" is written
+			// yet, or "meet.at.noon@…" would get a second one.
+			var atSeparators = text.indexOf('@') === -1 ? /[\s,.\-]+(at|arroba)[\s,.\-]+/g : /[\s,]+(at|arroba)[\s,]+/g;
 			return text
-				.replace(/[\s,]+(at|arroba)[\s,]+/g, '@')
-				.replace(/[\s,]+(dot|punto)[\s,]+/g, '.')
+				.replace(atSeparators, '@')
+				.replace(/[\s,.\-]+(dot|punto)[\s,.\-]+/g, '.')
 				.replace(/[\s,]+(plus|más)[\s,]+/g, '+')
 				.replace(/[\s,]+(underscore|guión bajo|guion bajo)[\s,]+/g, '_')
 				.replace(/[\s,]+(dash|hyphen|guión|guion)[\s,]+/g, '-');
@@ -3701,6 +4025,35 @@
 			}).join('');
 		}
 
+		/**
+		 * Does the assistant read the email back in this conversation? Mirrors the middleware's
+		 * readsBackEmail (services/prompts-v2/index.js): always without a form, and on a form only
+		 * when its email question is marked read back.
+		 */
+		emailReadsBack() {
+			var fields = this.config.contactFields;
+			if (!Array.isArray(fields) || fields.length === 0) return true;
+			return fields.some(function (f) {
+				return f && f.read_back && (f.key === 'email' || f.type === 'email' || f.format === 'email');
+			});
+		}
+
+		/**
+		 * What to tell the model when the email stored is not the one it sent.
+		 *
+		 * ⚠️ The spell-back rule says to read the value back off "the value you passed", so after any
+		 * swap the model spelled back ITS address, the visitor said yes, and a different one was
+		 * stored (mw #526). Wherever the email is read back, the reply makes the stored value the one
+		 * that is spelled.
+		 */
+		storedEmailNote() {
+			return this.emailReadsBack()
+				? 'When you spell the email back, spell this saved value, not the one you sent. If the visitor '
+					+ 'says it is wrong, ask them to spell it and save exactly those letters. '
+				: 'It is on the card, so the visitor can see it. Do not announce a correction; carry on, and if '
+					+ 'they say it is wrong, ask them to spell it and save exactly those letters. ';
+		}
+
 		isSpellableField(field) {
 			if (field === 'name' || field === 'business_name' || field === 'email') return true;
 			if (this.isUrlField(field)) return true;
@@ -3762,6 +4115,35 @@
 		 * @param {string} value The value the model wants to store.
 		 * @return {boolean} True when the value is traceable to the visitor, or not judgeable.
 		 */
+		/**
+		 * A fix to the END or the AREA CODE of the phone already held ("the last digit is an
+		 * eight"), where the new digits are in the visitor's latest turn. #482, owner voice test
+		 * 2026-11-04: without this, the agent's corrected number was refused because it was never
+		 * said in one piece, and the refusal told it to ask for the whole number again. The held
+		 * number passed this guard when it was saved, so only the changed digits need a source.
+		 *
+		 * @param {string} wanted Last ten digits of the value the model wants to store.
+		 * @param {string} latest The visitor's latest turn.
+		 * @return {boolean}
+		 */
+		isPartialPhoneCorrection(wanted, latest) {
+			var held = String((this.contactMemory && this.contactMemory.phone) || '').replace(/\D/g, '').slice(-10);
+			if (held.length !== 10 || held === wanted) return false;
+			var first = 0;
+			while (held[first] === wanted[first]) first++;
+			var last = 9;
+			while (held[last] === wanted[last]) last--;
+			var changed;
+			if (first >= 6) changed = wanted.slice(first); // the last one to four digits
+			else if (last <= 2) changed = wanted.slice(0, last + 1); // the area code
+			else return false;
+			var variants = this.phoneSpokenVariants(String(latest || ''));
+			for (var v = 0; v < variants.length; v++) {
+				if (variants[v].replace(/\D/g, '').indexOf(changed) !== -1) return true;
+			}
+			return false;
+		}
+
 		isValueVisitorStated(field, value) {
 			// Judged without the transcript, and applies to NAME too — the one field the
 			// transcript cannot police without refusing real people.
@@ -3798,7 +4180,7 @@
 						if (variants[v].replace(/\D/g, '').indexOf(wanted) !== -1) return true;
 					}
 				}
-				return false;
+				return this.isPartialPhoneCorrection(wanted, turns[turns.length - 1].text);
 			}
 
 			var parts = String(value).toLowerCase().split('@');
@@ -4243,9 +4625,8 @@
 									this.sendFunctionCallOutput(callId, sameAddress ? { success: true, message: 'Saved.' } : {
 										success: true,
 										message: 'Saved "' + heard + '" — what the transcript heard — NOT the value '
-											+ 'you sent, because nothing the visitor said supports yours. It is on the '
-											+ 'card, so the visitor can see it. Do not announce a correction; carry on, and '
-											+ 'if they say it is wrong, ask them to spell it and save exactly those letters.'
+											+ 'you sent, because nothing the visitor said supports yours. '
+											+ this.storedEmailNote().trim()
 									});
 									break;
 								}
@@ -4308,6 +4689,11 @@
 							logCapture('repeat-confirmed', stringValue);
 							this._noopWrites = this._noopWrites || {};
 							this._noopWrites[field] = 0;
+							// The visitor's own latest words hold this value: that settles a dispute (#218).
+							if (this.isFieldDisputed(field)) {
+								this.settleDispute(field);
+								this.refreshVisitorContext();
+							}
 							this.sendFunctionCallOutput(callId, {
 								success: true,
 								message: 'Already saved exactly as the visitor just said it, so the ' + field
@@ -4334,6 +4720,11 @@
 							// visitor is stuck in a conversation whose only move is one that
 							// has already failed.
 							if (this._noopWrites[field] >= 3) {
+								// Giving up on the field gives up on its dispute too, or collection never closes.
+								if (this.isFieldDisputed(field)) {
+									this.settleDispute(field);
+									this.refreshVisitorContext();
+								}
 								this.sendFunctionCallOutput(callId, {
 									success: false,
 									message: 'STOP. Do not call update_contact_field for ' + field + ' again in this '
@@ -4367,6 +4758,10 @@
 						}
 
 						this.contactMemory[field] = stringValue;
+						// A save that reached here was accepted: a disputed field is settled again (#218).
+						var wasDisputed = this.isFieldDisputed(field);
+						if (wasDisputed) this.settleDispute(field);
+						if (wasDisputed && !changed && this.sessionModes) this.refreshVisitorContext();
 						if (changed) {
 							this.callbacks.onFieldUpdate(field, stringValue);
 							// Refresh VISITOR CONTEXT in current mode's instructions
@@ -4403,7 +4798,7 @@
 							event: 'sitestaffr_lead_captured',
 							sitestaffr_field: field,
 							sitestaffr_mode: 'voice',
-							sitestaffr_session_id: this.sessionId,
+							sitestaffr_session_id: this._analyticsId,
 						}, window._sitestaffrGTM.pageContext()));
 
 						// GTM dataLayer: qualified lead (name + phone or name + email)
@@ -4414,7 +4809,7 @@
 								(window.dataLayer = window.dataLayer || []).push(Object.assign({
 									event: 'sitestaffr_qualified_lead',
 									sitestaffr_mode: 'voice',
-									sitestaffr_session_id: this.sessionId,
+									sitestaffr_session_id: this._analyticsId,
 									sitestaffr_fields_captured: qualifiedFields,
 									sitestaffr_service_interest: this.contactMemory.reason || '',
 								}, window._sitestaffrGTM.pageContext()));
@@ -4424,7 +4819,13 @@
 						var output = { success: true, field: field, value: finalValue };
 						var snapshot = this.formatContactSnapshot(field);
 						if (this.isCardCheckDue()) this.callbacks.onReadBack();
-						output.message = (respelled
+						var storedOtherEmail = field === 'email'
+							&& finalValue.trim().toLowerCase() !== String(value).trim().toLowerCase();
+						output.message = (storedOtherEmail
+							? 'Saved as "' + finalValue + '", which is not exactly what you sent'
+								+ (respelled ? ': it has the spelling the visitor gave you' : '') + '. '
+								+ this.storedEmailNote()
+							: respelled
 							? 'Saved as "' + finalValue + '", with the spelling the visitor gave you, not the one you sent. '
 								+ 'That is what is on their screen; do not mention the change. '
 							: 'Saved. ') + snapshot;
@@ -4561,9 +4962,10 @@
 					// The refusal has to become state. Storing it here is what puts it in
 					// VISITOR CONTEXT on the next refresh, which is the only thing that
 					// survives a mode transition — the model's own memory of the refusal
-					// does not (Loria voice 2026-08-29).
+					// does not.
 					var declinedField = (args && typeof args.field === 'string') ? args.field.trim() : '';
 					if (declinedField) {
+						this.settleDispute(declinedField);
 						if (!this.declinedFields) this.declinedFields = [];
 						if (this.declinedFields.indexOf(declinedField) === -1) {
 							this.declinedFields.push(declinedField);
@@ -4613,8 +5015,53 @@
 					break;
 				}
 
+				case 'dispute_contact_field': {
+					// #218: the visitor said a saved detail is wrong and gave no new value. Recorded as state,
+					// like a decline, so VISITOR CONTEXT stops calling it settled and collection cannot close
+					// on it. Nothing is removed or rewritten: the value stays on the card until a new save.
+					var disputedField = (args && typeof args.field === 'string') ? args.field.trim() : '';
+					var heldValue = disputedField && this.contactMemory
+						&& this.contactMemory.hasOwnProperty(disputedField)
+						? String(this.contactMemory[disputedField] || '').trim() : '';
+					if (!heldValue) {
+						this.sendFunctionCallOutput(callId, {
+							success: false,
+							message: disputedField
+								? 'Nothing is saved for ' + disputedField + ' yet, so there is nothing to call wrong. If you still need it, ask for it.'
+								: 'No field named — nothing recorded. Do not ask the visitor which detail they meant.'
+						});
+						break;
+					}
+					this.disputedFields = this.disputedFields || {};
+					var prior = this.disputedFields[disputedField];
+					var count = (prior ? prior.count : 0) + 1;
+					// ⚠️ Twice at most. A third "that's wrong" would hold the field open again with nothing
+					// new to try, which is the re-ask loop this must never become.
+					if (count > 2) {
+						this.sendFunctionCallOutput(callId, {
+							success: false,
+							message: 'Not recorded: this is the third time. Do not ask for the ' + disputedField + ' again. '
+								+ 'Apologize in one short sentence, say the team will confirm it with them, and carry on.'
+						});
+						break;
+					}
+					this.disputedFields[disputedField] = { value: heldValue, atTurn: this.visitorTurnCount(), count: count, settled: false };
+					this.refreshVisitorContext();
+					this.sendFunctionCallOutput(callId, {
+						success: true,
+						message: 'Recorded: the visitor says the ' + disputedField + ' you have is wrong, so it is not confirmed. '
+							+ (count === 1
+								? 'Ask them for it again in one short question. '
+								: 'Ask them to say it again slowly, one letter or digit at a time. ')
+							+ 'When they answer, save it with update_contact_field, even if it sounds the same as before. '
+							+ 'Do not thank them for confirming it.'
+					});
+					// response.create deferred to response.done handler
+					break;
+				}
+
 				case 'begin_contact_collection': {
-					var bccResponse = (this.lifecycleResponses && this.lifecycleResponses.begin_contact_collection)
+					var bccResponse =(this.lifecycleResponses && this.lifecycleResponses.begin_contact_collection)
 						|| 'Collection mode active.';
 					var mem = this.contactMemory || {};
 					// The reason rides on this call (middleware tool schema, 2026-09-25): a
@@ -4629,12 +5076,12 @@
 					// complete locked the widget out of collecting mode for the rest of
 					// the call, so an email given later was captured under ANSWERING-mode
 					// instructions, which carry update_contact_field but none of the
-					// spelling / spell-back / single-confirmation rules. That is how
-					// "S-I-N-G-H-S" was stored as "sings" (Loria Medical 2026-08-08).
+					// spelling / spell-back / single-confirmation rules. That is how a
+					// name spelled "W-H-Y-T-E-S" ends up stored as "whites".
 					// A declined field counts as settled, not missing. Without this a visitor
 					// who refuses email keeps the widget "incomplete" forever, so every
 					// begin_contact_collection drops back into collecting mode — the one mode
-					// whose whole job is to ask for the missing field (Loria voice 2026-08-29).
+					// whose whole job is to ask for the missing field.
 					var declined = this.declinedFields || [];
 					var nothingLeftToCollect = this.isCollectionClosed();
 					var declinedNote = declined.length
@@ -4650,9 +5097,8 @@
 						// in context before the model speaks, and "Confirm the follow-up
 						// inline" came straight back out as "Let's confirm: could you provide
 						// the best phone number or email for us to reach you?" — after which
-						// the visitor read out a number the widget had held for three minutes
-						// (Loria Medical voice, 2026-08-31). Say the behavior, not a word the
-						// model can re-aim at the visitor.
+						// the visitor read out a number the widget had held for three minutes.
+						// Say the behavior, not a word the model can re-aim at the visitor.
 						this.sendFunctionCallOutput(callId, {
 							success: true,
 							message: 'Nothing left to collect (' + (allFields.join(', ') || 'nothing captured') + ').' + declinedNote
@@ -4698,6 +5144,49 @@
 				}
 
 				case 'begin_farewell': {
+					// reason "abuse" flags ONE abusive message; this widget counts them (the model cannot:
+					// told to wait for the third, gpt-4o-mini ended on the first in 8 of 8 runs).
+					// Strikes 1 and 2 are a warning, so the conversation carries on: no farewell mode, and
+					// the save is not marked abuse. Like update_contact_field, the reply is requested by
+					// the response.done handler once this output is in. No reason is a normal farewell.
+					if (args && args.reason === 'abuse') {
+						this._abuseStrikes++;
+						if (this._abuseStrikes < 3) {
+							var strikeKey = 'abuse_strike_' + this._abuseStrikes;
+							var strikeFallbacks = {
+								abuse_strike_1: 'The chat is NOT ending. Reply with one short, calm sentence that steers back to how you can help with the business. Do not mention ending the chat.',
+								abuse_strike_2: 'The chat is NOT ending yet. Reply with one short sentence saying plainly that the chat will end if messages like that continue.'
+							};
+							this.sendFunctionCallOutput(callId, {
+								success: true,
+								message: (this.lifecycleResponses && this.lifecycleResponses[strikeKey]) || strikeFallbacks[strikeKey]
+							});
+							break;
+						}
+						// The 3rd (and any later) flag ends the chat for abuse; the goodbye and hang-up run as usual.
+						this._abuseEnd = true;
+					}
+					// A way to reach them but no name, and no refusal of one: hold the FIRST goodbye and have the
+					// model ask for the name. Voice has no per-turn server hook (this widget produces the tool
+					// results), so this is the voice half of the middleware's farewellNameGuard (#482). Once per
+					// call: the second begin_farewell always goes through, so nobody is trapped.
+					// The visitor may already have answered the name question and the model skipped the save (#487):
+					// take it from the transcript before deciding to ask again.
+					if (this._shouldHoldFarewellForName() && !this._farewellNameAsked) {
+						var heardName = this.nameFromVisitorAnswer();
+						if (heardName) this.storeContactField('name', heardName);
+					}
+					if (this._shouldHoldFarewellForName()) {
+						this._farewellNameAsked = true;
+						this.sendFunctionCallOutput(callId, {
+							success: true,
+							message: 'Do not say goodbye yet. The visitor gave a way to reach them but no name is on file, so the team would not know who to ask for. '
+								+ 'Your whole reply is one short question asking for their name, in the language the visitor is speaking. If they give it, save it with update_contact_field first. '
+								+ 'If they decline, accept that, record it with decline_contact_field, and say goodbye then. Never mention this note.'
+						});
+						// response.create deferred to the response.done handler, like any other tool output.
+						break;
+					}
 					var bfResponse = (this.lifecycleResponses && this.lifecycleResponses.begin_farewell)
 						|| 'Farewell mode active.';
 					this.transitionToMode('farewell');
@@ -4854,6 +5343,7 @@
 			}
 
 			this._isReconnecting = false;
+			this._resumeReplyOwed = true;
 
 			// Reset item tracking (new session = clean context)
 			this.conversationItemIds = [];
@@ -4886,7 +5376,12 @@
 				};
 
 				// Establish new WebRTC connection (fetches new SDP from middleware)
-				await this.connectRealtimeAPI();
+				this._isReconnectRequest = true;
+				try {
+					await this.connectRealtimeAPI();
+				} finally {
+					this._isReconnectRequest = false;
+				}
 
 			} catch (error) {
 				console.error('Session reconnect failed:', error);
@@ -5068,11 +5563,22 @@
 
 
 		/**
-		 * beforeunload handler — fires sendBeacon to save transcript + finalize
-		 * billing when the page unloads mid-call (reload, close tab, navigate away).
+		 * Save the transcript and finalize billing if the page goes away mid-call (reload, tab
+		 * close, navigation). Only pagehide: beforeunload also fires when the visitor then stays
+		 * (a "Leave site?" prompt, a same-window tel:/mailto: link, a download), and the server
+		 * hangs up a call the moment its finalize arrives (#773).
 		 */
-		_onBeforeUnload() {
-			this._beaconSave();
+		_registerUnloadSafetyNet() {
+			this._removeUnloadSafetyNet();
+			this._boundPageHide = () => this._beaconSave();
+			window.addEventListener('pagehide', this._boundPageHide);
+		}
+
+		_removeUnloadSafetyNet() {
+			if (this._boundPageHide) {
+				window.removeEventListener('pagehide', this._boundPageHide);
+				this._boundPageHide = null;
+			}
 		}
 
 		/**
@@ -5139,8 +5645,10 @@
 				saveParams.append('channel_source', channelSource);
 				saveParams.append('persona', this.config.persona || 'default');
 				saveParams.append('contact_fields', JSON.stringify(this.contactMemory));
+				saveParams.append('declined_fields', JSON.stringify(this.declinedFields || []));
 				// Tab-close during the farewell delay still counts as the AI wrapping up.
-				saveParams.append('ended_by', this.endSessionCalled ? 'ai_ended' : 'visitor_left');
+				saveParams.append('ended_by', this._abuseEnd ? 'abuse' : (this.endSessionCalled ? 'ai_ended' : 'visitor_left'));
+				if (this._continues && this._continues !== sessionId) saveParams.append('continues', this._continues);
 				navigator.sendBeacon(this.config.ajaxUrl, saveParams);
 			}
 
@@ -5154,6 +5662,9 @@
 				finalizeParams.append('channel_source', channelSource);
 				if (this.callId) {
 					finalizeParams.append('call_id', this.callId);
+					if (this.callSecretsById[this.callId]) {
+						finalizeParams.append('call_secret', this.callSecretsById[this.callId]);
+					}
 				}
 				if (capturedEmail) {
 					finalizeParams.append('contact_email', capturedEmail);
@@ -5171,12 +5682,18 @@
 
 		/**
 		 * Map an endConversation() reason onto the ended_by contract:
-		 * 'ai_ended' | 'visitor_left' | 'timed_out' | null.
+		 * 'ai_ended' | 'visitor_left' | 'timed_out' | 'abuse' | null.
 		 *
 		 * Ambiguous ends (connection_lost, session_error, unknown) stay null
 		 * deliberately — never guess.
 		 */
 		_resolveEndedBy(reason) {
+			const resolved = this._resolveEndedByReason(reason);
+			// The AI ending for abuse wins over how the line then closed (hang-up, silence).
+			return (this._abuseEnd && resolved) ? 'abuse' : resolved;
+		}
+
+		_resolveEndedByReason(reason) {
 			if (reason === 'conversation_complete') {
 				return this._endedByHint === 'timed_out' ? 'timed_out' : 'ai_ended';
 			}
@@ -5203,23 +5720,20 @@
 			this.isEndingConversation = true;
 			const endTime = Date.now();
 			const sessionIdSnapshot = this.sessionId;
+			const analyticsIdSnapshot = this._analyticsId;
 			const callIdSnapshot = this.callId;
 			const conversationStartTimeSnapshot = this.conversationStartTime;
 			const realtimeUsageSnapshot = Object.assign({}, this.realtimeUsageTotals);
 			const endedBySnapshot = this._resolveEndedBy(reason);
+			const threadSnapshot = { continues: this._continues || null, switching: !!this._switching };
+			this._switching = false;
+			this._lastSessionId = sessionIdSnapshot || null;
 
 			this.inConversation = false;
 
-			// Remove unload safety nets BEFORE the async save to prevent beacon
+			// Remove the unload safety net BEFORE the async save to prevent the beacon
 			// from racing with the normal save path.
-			if (this._boundBeforeUnload) {
-				window.removeEventListener('beforeunload', this._boundBeforeUnload);
-				this._boundBeforeUnload = null;
-			}
-			if (this._boundPageHide) {
-				window.removeEventListener('pagehide', this._boundPageHide);
-				this._boundPageHide = null;
-			}
+			this._removeUnloadSafetyNet();
 
 			// Step 1: Release screen wake lock (allow screen sleep again)
 			this.releaseWakeLock();
@@ -5236,6 +5750,15 @@
 			// Step 4: Reset state to idle
 			this.setState('idle');
 
+			// Finalize must not wait for the save: the pagehide net is already gone and a host
+			// that writes the summary before answering holds the save for up to ~30 s, so a
+			// visitor who closes the tab meanwhile would leave the call unbilled (#782). It also
+			// goes before the UI callback and analytics push, so neither can skip it by throwing.
+			const duration = conversationStartTimeSnapshot ? Math.floor((endTime - conversationStartTimeSnapshot) / 1000) : 0;
+			this.finalizeUsage(sessionIdSnapshot, duration, callIdSnapshot).catch(error => {
+				console.warn('SiteStaffr: Usage finalization failed:', error);
+			});
+
 			// Step 5: Notify UI that conversation has ended
 			this.callbacks.onConversationEnd(reason, { endSessionCalled: didEndSession });
 
@@ -5244,23 +5767,17 @@
 			(window.dataLayer = window.dataLayer || []).push(Object.assign({
 				event: 'sitestaffr_conversation_end',
 				sitestaffr_mode: 'voice',
-				sitestaffr_session_id: sessionIdSnapshot,
+				sitestaffr_session_id: analyticsIdSnapshot,
 				sitestaffr_duration: conversationStartTimeSnapshot ? Math.floor((endTime - conversationStartTimeSnapshot) / 1000) : 0,
 				sitestaffr_has_contact_info: contactFields.length > 0,
 				sitestaffr_fields_captured: contactFields,
 				sitestaffr_message_count: this.conversationTranscript.length,
 			}, window._sitestaffrGTM.pageContext()));
 
-			// Step 6: Save transcript/finalize usage (fire-and-forget, async)
-			// This happens AFTER disconnect/sound so the call feels "over" before persistence.
+			// Step 6: Save the transcript (fire-and-forget, async). Usage was finalized above.
 			if (this.conversationTranscript.length > 0) {
-				this.saveTranscript(sessionIdSnapshot, conversationStartTimeSnapshot, endTime, realtimeUsageSnapshot, endedBySnapshot, callIdSnapshot).catch(error => {
+				this.saveTranscript(sessionIdSnapshot, conversationStartTimeSnapshot, endTime, realtimeUsageSnapshot, endedBySnapshot, threadSnapshot).catch(error => {
 					console.error('SiteStaffr: Error during transcript save:', error);
-				});
-			} else {
-				const duration = conversationStartTimeSnapshot ? Math.floor((endTime - conversationStartTimeSnapshot) / 1000) : 0;
-				this.finalizeUsage(sessionIdSnapshot, duration, callIdSnapshot).catch(error => {
-					console.warn('SiteStaffr: Usage finalization failed after empty transcript:', error);
 				});
 			}
 		}
@@ -5271,7 +5788,7 @@
 		 * Sends conversation transcript directly to WordPress for database storage.
 		 * Uses AJAX (same-origin) with nonce authentication.
 		 */
-		async saveTranscript(sessionId = null, conversationStartTime = null, endTime = null, usageTotals = null, endedBy = null, callId = null) {
+		async saveTranscript(sessionId = null, conversationStartTime = null, endTime = null, usageTotals = null, endedBy = null, thread = null) {
 
 			// Calculate conversation duration in seconds
 			const effectiveEndTime = endTime || Date.now();
@@ -5302,10 +5819,17 @@
 				formData.append('channel_source', this.config.channelSource || 'widget');
 				formData.append('persona', this.config.persona || 'default');
 				formData.append('contact_fields', JSON.stringify(this.contactMemory));
+				formData.append('declined_fields', JSON.stringify(this.declinedFields || []));
 				formData.append('page_url', window.location.href);
 				formData.append('page_title', document.title || '');
 				if (endedBy) {
 					formData.append('ended_by', endedBy);
+				}
+				if (thread && thread.continues && thread.continues !== effectiveSessionId) {
+					formData.append('continues', thread.continues);
+				}
+				if (thread && thread.switching) {
+					formData.append('switching', '1');
 				}
 
 				// Send AJAX request to WordPress
@@ -5335,8 +5859,6 @@
 				}
 			} catch (error) {
 				console.error('SiteStaffr: Transcript save error:', error);
-			} finally {
-				await this.finalizeUsage(effectiveSessionId, duration, callId);
 			}
 		}
 
@@ -5381,6 +5903,9 @@
 				formData.append('channel_source', this.config.channelSource || 'widget');
 				if (safeCallId) {
 					formData.append('call_id', safeCallId);
+					if (this.callSecretsById[safeCallId]) {
+						formData.append('call_secret', this.callSecretsById[safeCallId]);
+					}
 				}
 				if (capturedEmail) {
 					formData.append('contact_email', capturedEmail);
@@ -5389,11 +5914,17 @@
 					formData.append('contact_phone', capturedPhone);
 				}
 
-				const response = await fetch(this.config.ajaxUrl, {
-					method: 'POST',
-					body: formData,
-					credentials: 'same-origin'
-				});
+				// keepalive: the visitor may close the tab the moment they hang up. The browser
+				// refuses a keepalive request outright once the page's in-flight keepalive bytes
+				// pass 64 KB, so a refusal is retried once as a plain request; the middleware
+				// dedupes a repeated finalize for the same session.
+				const request = { method: 'POST', body: formData, credentials: 'same-origin' };
+				let response;
+				try {
+					response = await fetch(this.config.ajaxUrl, Object.assign({ keepalive: true }, request));
+				} catch (keepaliveError) {
+					response = await fetch(this.config.ajaxUrl, request);
+				}
 
 				if (!response.ok) {
 					console.warn('SiteStaffr: Usage finalization HTTP error:', response.status);
@@ -5482,6 +6013,8 @@
 			this._farewellSpeechPending = false;
 			this._awaitingFarewellSpeech = false;
 			this._endedByHint = null;
+			this._abuseEnd = false;
+			this._abuseStrikes = 0;
 			this._endSessionMinDelay = 0;
 			this.clearAutoHangupFallback();
 			this.clearSessionDurationCap();
@@ -5497,6 +6030,7 @@
 			this.conversationStartTime = null;
 			this.isEndingConversation = false;
 			this._reconnectAttempts = 0;
+			this._resumeReplyOwed = false;
 			this._rateLimitRetries = 0;
 			this.realtimeUsageTotals = this.createEmptyRealtimeUsageTotals();
 		}
@@ -5508,6 +6042,44 @@
 
 	// Export to window
 	window.SiteStaffrCore = SiteStaffrCore;
+
+	/**
+	 * The "daily message cap reached" flag, shared by the text chat (writes it) and both widgets
+	 * (read it) so the three agree on what "today" is (#678).
+	 *
+	 * The middleware resets its daily cap at New York midnight, so the flag is the New York calendar
+	 * date. It used to be the UTC date, which is already tomorrow after 8 PM Eastern: a visitor capped
+	 * at 9 PM stayed blocked until 8 PM the next evening. The flag lives under a new key so a UTC date
+	 * stored by the old code is never read as a New York one; it is simply ignored, which can only
+	 * shorten a block (the middleware still enforces the real cap on the next message).
+	 */
+	window.SiteStaffrDailyCap = (function() {
+		var KEY = 'sitestaffr_daily_cap_ny';
+		var fmt = null;
+
+		/** The New York calendar date of `date` as YYYY-MM-DD (en-CA formats numeric dates that way). */
+		function nyDate(date) {
+			if (!fmt) {
+				fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+			}
+			return fmt.format(date);
+		}
+
+		return {
+			nyDate: nyDate,
+			/** Whether the cap was reached on today's New York date (sessionStorage, so it survives page loads). */
+			reachedToday: function() {
+				try {
+					return sessionStorage.getItem(KEY) === nyDate(new Date());
+				} catch (e) { return false; /* private browsing */ }
+			},
+			markReached: function() {
+				try {
+					sessionStorage.setItem(KEY, nyDate(new Date()));
+				} catch (e) { /* private browsing */ }
+			}
+		};
+	})();
 
 	/**
 	 * Chat window look — shared by the fixed widget and the in-page button.
@@ -5528,11 +6100,20 @@
 		'--ss-radius',
 		// Match my site: the theme's font stack, read by [data-ssp-font="site"] (#395).
 		'--ss-site-font',
+		// Its heading font, read by [data-ssp-heading="site"] (#820).
+		'--ss-site-heading-font',
 		// The owner's own colors (#314), the ink and text step for each, plus the logo avatar.
 		'--ss-bg-custom', '--ss-bg-ink', '--ss-bg-counter', '--ss-bg-text',
 		'--ss-header-custom', '--ss-header-ink', '--ss-header-counter', '--ss-header-text',
 		'--ss-visitor-custom', '--ss-visitor-ink', '--ss-visitor-counter', '--ss-visitor-text',
-		'--ss-ai-custom', '--ss-ai-ink', '--ss-ai-counter', '--ss-ai-text', '--ss-logo'
+		'--ss-ai-custom', '--ss-ai-ink', '--ss-ai-counter', '--ss-ai-text', '--ss-logo',
+		// The #395 panel's own colors and font, each with its ink (#609; SiteStaffrPanel.OWN_VARS).
+		'--ssp-own-bg', '--ssp-own-ink', '--ssp-own-card', '--ssp-own-muted', '--ssp-own-line',
+		'--ssp-own-header', '--ssp-own-header-ink', '--ssp-own-buttons', '--ssp-own-buttons-ink',
+		'--ssp-own-visitor', '--ssp-own-visitor-ink', '--ssp-own-assistant', '--ssp-own-assistant-ink',
+		'--ssp-own-text', '--ssp-own-font',
+		// The two-color blend (#808).
+		'--ssp-blend-from', '--ssp-blend-to', '--ssp-blend-ink'
 	];
 
 	/**

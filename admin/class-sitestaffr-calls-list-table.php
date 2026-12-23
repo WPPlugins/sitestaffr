@@ -24,14 +24,21 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     /** Followed up: the Waiting rule with handled = 1. */
     private $is_followed = false;
 
+    /** One person's conversations (#631): person_match() of the conversation they came from, or null. */
+    private $person_match = null;
+
     /**
-     * @param array $args Optional flags: 'trash', 'leads', 'waiting', 'followed'.
+     * @param array $args Optional flags: 'trash', 'leads', 'waiting', 'followed', and 'person' (a
+     *                    conversation row: show everyone with its email or phone).
      */
     public function __construct( $args = array() ) {
         $this->is_trash    = ! empty( $args['trash'] );
         $this->is_leads    = ! empty( $args['leads'] );
         $this->is_waiting  = ! empty( $args['waiting'] );
         $this->is_followed = ! empty( $args['followed'] );
+        if ( ! empty( $args['person'] ) ) {
+            $this->person_match = SiteStaffr_Call_Manager::person_match( $args['person'] );
+        }
 
         parent::__construct( array(
             'singular' => 'call',
@@ -103,6 +110,12 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             'is_test_call'   => $needs_contact ? 0 : '',
         );
 
+        // The same rule and the same test-chat exclusion as "Their N other conversations".
+        if ( $this->person_match ) {
+            $args['person']       = $this->person_match;
+            $args['is_test_call'] = 0;
+        }
+
         $current_dt = current_datetime();
         if ( '7days' === $filter_date ) {
             $args['date_from'] = $current_dt->modify( '-7 days' )->format( 'Y-m-d H:i:s' );
@@ -159,6 +172,11 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
 
     /** Recap as plain text without key-detail lines ("Phone: ...") and "Suggested follow-up:"; '' when none. */
     private function recap_text( $item ) {
+        // A form has no recap prose (#466): its line is the visitor's own longest answer.
+        if ( isset( $item->service_type ) && SiteStaffr_Call_Manager::is_form( $item->service_type ) ) {
+            return SiteStaffr_Form_Submissions::preview_line( $item );
+        }
+
         $raw = isset( $item->ai_summary ) ? trim( stripslashes( (string) $item->ai_summary ) ) : '';
         if ( '' === $raw ) {
             return '';
@@ -188,6 +206,41 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             $lines[] = $line;
         }
         return trim( preg_replace( '/\s+/', ' ', implode( ' ', $lines ) ) );
+    }
+
+    /** The grey line when there is no recap: a form was still sent, so it says so (#466). */
+    private function empty_line( $item ) {
+        return isset( $item->service_type ) && SiteStaffr_Call_Manager::is_form( $item->service_type )
+            ? __( 'Sent a form.', 'sitestaffr' )
+            : __( 'No message left.', 'sitestaffr' );
+    }
+
+    /**
+     * The quiet chips after a row's status: "Not verified" when the extra spam check could not
+     * run for this form lead (#466), "Not in Salesforce" when Salesforce refused the lead (#617).
+     */
+    private function status_chips( $item ) {
+        return SiteStaffr_Form_Submissions::unverified_chip( $item ) . SiteStaffr_Salesforce::refused_chip( $item );
+    }
+
+    /**
+     * The topic line and the quieter line under it: [ topic, more ]. A form with no answer text
+     * is named after its form, never "Brief chat" (#466).
+     */
+    private function topic_parts( $item, $interest, $recap ) {
+        if ( '' !== $interest ) {
+            return array( $interest, $recap );
+        }
+        if ( '' !== $recap ) {
+            if ( preg_match( '/^(.+?[.!?])(?:\s+(.*))?$/su', $recap, $parts ) ) {
+                return array( $parts[1], isset( $parts[2] ) ? $parts[2] : '' );
+            }
+            return array( $recap, '' );
+        }
+        if ( isset( $item->service_type ) && SiteStaffr_Call_Manager::is_form( $item->service_type ) ) {
+            return array( SiteStaffr_Form_Submissions::form_name( $item ), '' );
+        }
+        return array( __( 'Brief chat', 'sitestaffr' ), '' );
     }
 
     private function shorten( $text, $length ) {
@@ -247,21 +300,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         $interest = isset( $item->lead_interest ) ? trim( (string) $item->lead_interest ) : '';
         $recap    = $this->recap_text( $item );
 
-        if ( '' !== $interest ) {
-            $topic = $interest;
-            $more  = $recap;
-        } elseif ( '' !== $recap ) {
-            if ( preg_match( '/^(.+?[.!?])(?:\s+(.*))?$/su', $recap, $parts ) ) {
-                $topic = $parts[1];
-                $more  = isset( $parts[2] ) ? $parts[2] : '';
-            } else {
-                $topic = $recap;
-                $more  = '';
-            }
-        } else {
-            $topic = __( 'Brief chat', 'sitestaffr' );
-            $more  = '';
-        }
+        list( $topic, $more ) = $this->topic_parts( $item, $interest, $recap );
 
         $topic_html = esc_html( $this->shorten( $topic, 60 ) );
         if ( ! $this->is_trash ) {
@@ -270,7 +309,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         $html = '<strong class="sitestaffr-about-topic">' . $topic_html . '</strong>';
 
         if ( '' === $recap ) {
-            $html .= '<span class="sitestaffr-about-line">' . esc_html__( 'No message left.', 'sitestaffr' ) . '</span>';
+            $html .= '<span class="sitestaffr-about-line">' . esc_html( $this->empty_line( $item ) ) . '</span>';
         } elseif ( '' !== $more ) {
             $html .= '<span class="sitestaffr-about-line">' . esc_html( $this->shorten( $more, 90 ) ) . '</span>';
         }
@@ -315,23 +354,23 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
     }
 
     protected function column_how( $item ) {
-        $is_text = 'text' === SiteStaffr_Call_Manager::get_channel_mode( isset( $item->service_type ) ? (string) $item->service_type : '' );
+        $service_type = isset( $item->service_type ) ? (string) $item->service_type : '';
         return sprintf(
             '<span class="sitestaffr-how"><span class="dashicons %s" aria-hidden="true"></span>%s</span>',
-            $is_text ? 'dashicons-format-chat' : 'dashicons-microphone',
-            $is_text ? esc_html__( 'Text chat', 'sitestaffr' ) : esc_html__( 'Voice chat', 'sitestaffr' )
+            esc_attr( SiteStaffr_Call_Manager::how_dashicon( $service_type ) ),
+            esc_html( SiteStaffr_Call_Manager::how_label( $service_type ) )
         );
     }
 
     /** Waiting: contact left, nobody followed up; Followed up once handled; blank when no one to follow up. */
     protected function column_status( $item ) {
         if ( ! SiteStaffr_Call_Manager::row_has_contact( $item ) || ! empty( $item->is_test_call ) ) {
-            return '';
+            return $this->status_chips( $item );
         }
         if ( SiteStaffr_Leads::is_handled( $item ) ) {
-            return '<span class="sitestaffr-followed"><span class="dashicons dashicons-yes" aria-hidden="true"></span>' . esc_html__( 'Followed up', 'sitestaffr' ) . '</span>';
+            return '<span class="sitestaffr-followed"><span class="dashicons dashicons-yes" aria-hidden="true"></span>' . esc_html__( 'Followed up', 'sitestaffr' ) . '</span>' . $this->status_chips( $item );
         }
-        return '<span class="sitestaffr-chip is-warn">' . esc_html__( 'Waiting', 'sitestaffr' ) . '</span>';
+        return '<span class="sitestaffr-chip is-warn">' . esc_html__( 'Waiting', 'sitestaffr' ) . '</span>' . $this->status_chips( $item );
     }
 
     protected function column_default( $item, $column_name ) {
@@ -385,22 +424,8 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         $interest = isset( $item->lead_interest ) ? trim( (string) $item->lead_interest ) : '';
         $recap    = $this->recap_text( $item );
 
-        if ( '' !== $interest ) {
-            $topic = $interest;
-            $more  = $recap;
-        } elseif ( '' !== $recap ) {
-            if ( preg_match( '/^(.+?[.!?])(?:\s+(.*))?$/su', $recap, $parts ) ) {
-                $topic = $parts[1];
-                $more  = isset( $parts[2] ) ? $parts[2] : '';
-            } else {
-                $topic = $recap;
-                $more  = '';
-            }
-        } else {
-            $topic = __( 'Brief chat', 'sitestaffr' );
-            $more  = '';
-        }
-        $line = '' === $recap ? __( 'No message left.', 'sitestaffr' ) : $this->shorten( $more, 110 );
+        list( $topic, $more ) = $this->topic_parts( $item, $interest, $recap );
+        $line = '' === $recap ? $this->empty_line( $item ) : $this->shorten( $more, 110 );
 
         $classes = array( 'sitestaffr-ib-row' );
         if ( isset( $item->is_read ) && 0 === (int) $item->is_read ) {
@@ -409,12 +434,16 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
         if ( '' === $name ) {
             $classes[] = 'is-anon';
         }
-        if ( '' === $recap && (int) $item->call_duration < 30 ) {
+        if ( '' === $recap && (int) $item->call_duration < 30 && ! SiteStaffr_Call_Manager::is_form( isset( $item->service_type ) ? (string) $item->service_type : '' ) ) {
             $classes[] = 'is-muted';
         }
+        // A lead (a phone or email to reach them) is a teal card; the same rule as Waiting and Followed up.
+        if ( SiteStaffr_Call_Manager::row_has_contact( $item ) && empty( $item->is_test_call ) ) {
+            $classes[] = 'is-lead';
+        }
 
-        $is_text = 'text' === SiteStaffr_Call_Manager::get_channel_mode( isset( $item->service_type ) ? (string) $item->service_type : '' );
-        $how     = $is_text ? __( 'Text chat', 'sitestaffr' ) : __( 'Voice chat', 'sitestaffr' );
+        $service_type = isset( $item->service_type ) ? (string) $item->service_type : '';
+        $how          = SiteStaffr_Call_Manager::how_label( $service_type );
 
         $who = '' !== $name ? esc_html( $name ) : esc_html__( 'Visitor', 'sitestaffr' );
         if ( isset( $item->salesforce_sync ) && 'synced' === $item->salesforce_sync ) {
@@ -436,7 +465,7 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
             esc_html( $line ),
             $this->inbox_status( $item ),
             esc_attr( $how ),
-            $is_text ? 'dashicons-format-chat' : 'dashicons-microphone',
+            esc_attr( SiteStaffr_Call_Manager::how_dashicon( $service_type ) ),
             esc_html( ( new DateTime( '@' . (int) $timestamp ) )->setTimezone( new DateTimeZone( 'America/New_York' ) )->format( 'g:i A' ) )
         );
         // phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -444,12 +473,12 @@ class SiteStaffr_Calls_List_Table extends WP_List_Table {
 
     private function inbox_status( $item ) {
         if ( ! SiteStaffr_Call_Manager::row_has_contact( $item ) || ! empty( $item->is_test_call ) ) {
-            return '';
+            return $this->status_chips( $item );
         }
         if ( SiteStaffr_Leads::is_handled( $item ) ) {
-            return '<span class="sitestaffr-st-done"><span class="dashicons dashicons-yes" aria-hidden="true"></span>' . esc_html__( 'Followed up', 'sitestaffr' ) . '</span>';
+            return '<span class="sitestaffr-st-done"><span class="dashicons dashicons-yes" aria-hidden="true"></span>' . esc_html__( 'Followed up', 'sitestaffr' ) . '</span>' . $this->status_chips( $item );
         }
-        return '<span class="sitestaffr-st-wait">' . esc_html__( 'Waiting', 'sitestaffr' ) . '</span>';
+        return '<span class="sitestaffr-st-wait">' . esc_html__( 'Waiting', 'sitestaffr' ) . '</span>' . $this->status_chips( $item );
     }
 
     /** Only Trash keeps a toolbar, and none when empty (it would be a white strip). */
@@ -517,6 +546,7 @@ class SiteStaffr_Banned_List_Table extends WP_List_Table {
             'identifier' => __( 'IP / Identifier', 'sitestaffr' ),
             'type'       => __( 'Type', 'sitestaffr' ),
             'date'       => __( 'Banned Date', 'sitestaffr' ),
+            'ends'       => __( 'Ends', 'sitestaffr' ),
             'reason'     => __( 'Reason', 'sitestaffr' ),
         );
     }
@@ -561,6 +591,10 @@ class SiteStaffr_Banned_List_Table extends WP_List_Table {
                 return esc_html( ucfirst( (string) $item['type'] ) );
             case 'date':
                 return esc_html( (string) $item['date'] );
+            case 'ends':
+                return '' !== (string) ( isset( $item['ends'] ) ? $item['ends'] : '' )
+                    ? esc_html( $item['ends'] )
+                    : esc_html__( 'Never', 'sitestaffr' );
             case 'reason':
                 return '' !== trim( (string) $item['reason'] )
                     ? esc_html( $item['reason'] )

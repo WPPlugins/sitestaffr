@@ -61,25 +61,53 @@ class SiteStaffr_Buttons {
 	 *
 	 * @param string $opening  Opening words (the default opener or the owner's intro).
 	 * @param string $question The first field's question; '' when its type cannot phrase one.
+	 * @param string $lang     The page language (#701); '' keeps today's words.
 	 */
-	public static function lead_into_first_question( $opening, $question ) {
+	public static function lead_into_first_question( $opening, $question, $lang = '' ) {
 		$opening  = trim( (string) $opening );
 		$question = trim( (string) $question );
+		$say      = function ( $key, $fallback ) use ( $lang ) {
+			return class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::text( $key, (string) $lang, $fallback ) : $fallback;
+		};
 
-		if ( '?' === substr( $opening, -1 ) ) {
+		if ( preg_match( '/[?？؟]$/u', $opening ) ) {
 			return $opening;
 		}
+		$then = function ( $a, $b ) {
+			return class_exists( 'SiteStaffr_Text' ) ? SiteStaffr_Text::then( $a, $b ) : trim( $a . ' ' . $b );
+		};
 		if ( '' === $question ) {
-			return trim( $opening . ' ' . __( 'Let me take a few quick details. What should I put down first?', 'sitestaffr' ) );
-		}
-
-		// Lower-case the first letter, unless it is "I" or an acronym.
-		if ( ! preg_match( '/^(I|[A-Z]{2})/', $question ) ) {
-			$question = lcfirst( $question );
+			return $then( $opening, $say( 'first_detail', __( 'Let me take a few quick details. What should I put down first?', 'sitestaffr' ) ) );
 		}
 
 		/* translators: %s: the form's first question, e.g. "what's your name?" */
-		return trim( $opening . ' ' . sprintf( __( 'To start, %s', 'sitestaffr' ), $question ) );
+		$to_start = $say( 'to_start', __( 'To start, %s', 'sitestaffr' ) );
+		// "Zu Beginn: Welche Option ...: A, B oder C?" would carry two colons; the question stands alone (#806).
+		if ( preg_match( '/[:：]\s*%s/u', $to_start ) && preg_match( '/[:：]/u', $question ) ) {
+			return $then( $opening, $question );
+		}
+
+		// Lower-case the first letter, unless it is "I" or an acronym. A Spanish question keeps
+		// its opening "¿" and lower-cases the letter after it. German keeps it: nouns and the formal
+		// "Sie" are capitalized, and a sentence after a colon starts with a capital (#806).
+		if ( 'de' === $lang ) {
+			return $then( $opening, sprintf( $to_start, $question ) );
+		}
+		if ( 'tr' === $lang ) {
+			// mb_strtolower() turns İ into i plus a combining dot, and I into i where Turkish wants ı.
+			$question = preg_replace( array( '/^İ(?!\p{Lu})/u', '/^I(?!\p{Lu})/u' ), array( 'i', 'ı' ), $question );
+		}
+		if ( 0 === strpos( $question, '¿' ) ) {
+			$rest = substr( $question, strlen( '¿' ) );
+			if ( ! preg_match( '/^[A-Z]{2}/', $rest ) ) {
+				$question = '¿' . mb_strtolower( mb_substr( $rest, 0, 1, 'UTF-8' ), 'UTF-8' ) . mb_substr( $rest, 1, null, 'UTF-8' );
+			}
+		} elseif ( ! preg_match( '/^(I\b|\p{Lu}{2})/u', $question ) ) {
+			// Multibyte, so "Как вас зовут?" lower-cases too (#766).
+			$question = mb_strtolower( mb_substr( $question, 0, 1, 'UTF-8' ), 'UTF-8' ) . mb_substr( $question, 1, null, 'UTF-8' );
+		}
+
+		return $then( $opening, sprintf( $to_start, $question ) );
 	}
 
 	/**
@@ -529,12 +557,15 @@ class SiteStaffr_Buttons {
 	 * nothing of its own to say and is not a collection button, leaving the site-wide greeting
 	 * in charge.
 	 */
-	public static function resolved_greeting( $record ) {
-		$own = isset( $record['greeting'] ) ? trim( (string) $record['greeting'] ) : '';
+	public static function resolved_greeting( $record, $lang = '' ) {
+		// A second-language page uses only the form's words for that language (#701): the
+		// button's own greeting is in the owner's main language.
+		$second = class_exists( 'SiteStaffr_Page_Language' ) && '' !== SiteStaffr_Page_Language::owner_slot( (string) $lang );
+		$own    = ! $second && isset( $record['greeting'] ) ? trim( (string) $record['greeting'] ) : '';
 		if ( '' === $own ) {
 			$form = self::resolve_form( $record );
 			if ( null !== $form ) {
-				$own = trim( (string) $form['greeting'] );
+				$own = SiteStaffr_Forms::words_for( $form, $lang )['greeting'];
 			}
 		}
 
@@ -542,7 +573,7 @@ class SiteStaffr_Buttons {
 			return $own;
 		}
 
-		$fields = self::collected_fields( $record );
+		$fields = self::collected_fields( $record, $lang );
 		if ( empty( $fields ) ) {
 			return $own;
 		}
@@ -552,7 +583,9 @@ class SiteStaffr_Buttons {
 		// announces itself never starts the conversation.
 		$question = $fields[0]['question'];
 
-		return self::lead_into_first_question( '' !== $own ? $own : self::DEFAULT_GREETING_OPENER, $question );
+		$opener = class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::text( 'opener', (string) $lang, self::DEFAULT_GREETING_OPENER ) : self::DEFAULT_GREETING_OPENER;
+
+		return self::lead_into_first_question( '' !== $own ? $own : $opener, $question, $lang );
 	}
 
 	/**
@@ -608,11 +641,11 @@ class SiteStaffr_Buttons {
 	 *
 	 * @return array<int,array> Resolved descriptors, possibly empty.
 	 */
-	public static function collected_fields( $record ) {
+	public static function collected_fields( $record, $lang = '' ) {
 		$form = self::resolve_form( $record );
 
 		if ( null !== $form ) {
-			$fields = SiteStaffr_Forms::resolved_fields( $form );
+			$fields = SiteStaffr_Forms::resolved_fields( $form, $lang );
 			if ( ! empty( $fields ) ) {
 				return $fields;
 			}
@@ -630,7 +663,7 @@ class SiteStaffr_Buttons {
 	 * never read from the request; the browser sends a key and nothing else. It travels in the
 	 * HMAC-signed `business_info` request, so a visitor cannot reach or alter it.
 	 */
-	public static function request_payload( $raw ) {
+	public static function request_payload( $raw, $lang = '' ) {
 		$key    = self::resolve_key( $raw );
 		$record = self::resolve( $key );
 
@@ -641,7 +674,7 @@ class SiteStaffr_Buttons {
 		// ⚠️ RESOLVED descriptors, never the stored shape: the middleware is deliberately
 		// ignorant of field names and reads `{ key, type, label, ask, required, read_back,
 		// validate, options }`.
-		$fields = SiteStaffr_Form_Fields::wire( self::collected_fields( $record ) );
+		$fields = SiteStaffr_Form_Fields::wire( self::collected_fields( $record, $lang ) );
 
 		$payload = array(
 			'persona'               => $key,
@@ -678,7 +711,7 @@ class SiteStaffr_Buttons {
 		// Emitted only when set. TEXT reads it off a data attribute; VOICE speaks first from the
 		// prompt, so the override has to travel in the payload or voice opens with the site's
 		// generic greeting.
-		$resolved_greeting = self::resolved_greeting( $record );
+		$resolved_greeting = self::resolved_greeting( $record, $lang );
 		if ( '' !== $resolved_greeting ) {
 			$payload['custom_greeting'] = $resolved_greeting;
 		}

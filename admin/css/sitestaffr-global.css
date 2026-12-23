@@ -17,15 +17,20 @@
    ========================================================================== */
 :root {
     /* Brand teals */
-    --sitestaffr-teal: #1FB6CC;          /* primary actions */
+    --sitestaffr-teal: #1FB6CC;          /* accents and borders; never under white text (2.4:1) */
     --sitestaffr-teal-hover: #1AA5BA;
     --sitestaffr-teal-dark: #00838F;     /* headings */
     --sitestaffr-teal-ink: #004D40;      /* critical text */
     --sitestaffr-teal-light: #E0F7FA;    /* tinted backgrounds */
     --sitestaffr-teal-soft: #B2DFDB;     /* tinted borders */
     /* Status */
-    --sitestaffr-green: #10B981;         /* success */
+    --sitestaffr-green: #10B981;         /* success; never under white text (2.5:1) */
+    --sitestaffr-green-dark: #047857;    /* green fills under white text */
+    --sitestaffr-green-ink: #065F46;
     --sitestaffr-red: #D63638;           /* errors (WP red) */
+    --sitestaffr-red-dark: #B32D2E;
+    --sitestaffr-orange-dark: #B45309;   /* orange fills under white text */
+    --sitestaffr-orange-ink: #92400E;
     --sitestaffr-warn-bg: #FBF3DD;       /* needs-attention fill */
     --sitestaffr-warn-fg: #8A6116;       /* needs-attention text and icon */
     --sitestaffr-surface: #FFFFFF;       /* cards, and text on teal */
@@ -126,14 +131,15 @@ body.wp-core-ui:where([class*="page_sitestaffr"]) {
 }
 
 /* Hover/active fill — mirrors core's 0,3,0 state shapes. Focus keeps the
-   white background so core's (now teal) focus ring reads clearly. */
+   white background so core's (now teal) focus ring reads clearly. The fill
+   is teal-dark because white on the light teal fails contrast (#522). */
 .wp-core-ui:where([class*="page_sitestaffr"]) .button:hover,
 .wp-core-ui:where([class*="page_sitestaffr"]) .button:active,
 .wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary:hover,
 .wp-core-ui:where([class*="page_sitestaffr"]) .button-secondary:active {
-    background: var(--sitestaffr-teal);
+    background: var(--sitestaffr-teal-dark);
     color: #fff;
-    border-color: var(--sitestaffr-teal);
+    border-color: var(--sitestaffr-teal-dark);
 }
 
 /* Destructive buttons keep the red affordance, not the teal skin. */
@@ -149,22 +155,18 @@ body.wp-core-ui:where([class*="page_sitestaffr"]) {
     color: #fff;
 }
 
-/* Primary action buttons - solid SiteStaffr teal (the established brand
-   pattern: knowledge controls, conversations search, ban submit). Also
+/* Primary action buttons - solid dark SiteStaffr teal (knowledge controls,
+   conversations search, ban submit). White on the light brand teal is
+   2.4:1 and fails WCAG AA; white on teal-dark is 4.5:1 (#522). Also
    defends against admin color schemes that hard-code .button-primary
    colors at lower specificity. */
 .wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary {
-    background: var(--sitestaffr-teal);
-    color: #fff;
-    border-color: var(--sitestaffr-teal);
-}
-
-.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary:hover {
     background: var(--sitestaffr-teal-dark);
-    border-color: var(--sitestaffr-teal-dark);
     color: #fff;
+    border-color: var(--sitestaffr-teal-dark);
 }
 
+.wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary:hover,
 .wp-core-ui:where([class*="page_sitestaffr"]) .button.button-primary:active {
     background: var(--sitestaffr-teal-ink);
     border-color: var(--sitestaffr-teal-ink);
@@ -242,7 +244,7 @@ body.wp-core-ui:where([class*="page_sitestaffr"]) {
 }
 
 .sitestaffr-inline-status.is-saved {
-    color: var(--sitestaffr-green);
+    color: var(--sitestaffr-teal-ink);
 }
 
 .sitestaffr-inline-status.is-error {
@@ -816,14 +818,15 @@ body[class*="sitestaffr"] #wpbody-content {
     cursor: default;
 }
 
-.sitestaffr-gh-status:hover,
-.sitestaffr-gh-status:focus {
+/* Only a link answers the pointer; plain status (every healthy state, #605) stays still. */
+a.sitestaffr-gh-status:hover,
+a.sitestaffr-gh-status:focus {
     border-color: var(--sitestaffr-teal-soft);
     color: var(--sitestaffr-text);
 }
 
-.sitestaffr-gh-status.is-warn:hover,
-.sitestaffr-gh-status.is-warn:focus {
+a.sitestaffr-gh-status.is-warn:hover,
+a.sitestaffr-gh-status.is-warn:focus {
     border-color: var(--sitestaffr-warn-fg);
     color: var(--sitestaffr-warn-fg);
 }
@@ -1149,12 +1152,12 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 .sitestaffr-alert-warning .sitestaffr-alert-button {
     background: transparent;
     border: 2px solid var(--sitestaffr-teal);
-    color: var(--sitestaffr-teal);
+    color: var(--sitestaffr-teal-dark);
     box-shadow: none;
 }
 
 .sitestaffr-alert-warning .sitestaffr-alert-button:hover {
-    background: var(--sitestaffr-teal);
+    background: var(--sitestaffr-teal-dark);
     color: #fff;
 }
 
@@ -1169,15 +1172,15 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 }
 
 .sitestaffr-alert-low .sitestaffr-alert-button {
-    background: #ff9800;
+    background: var(--sitestaffr-orange-dark);
     border: none;
     color: #fff;
-    box-shadow: 0 2px 4px rgba(255, 152, 0, 0.3);
+    box-shadow: 0 2px 4px rgba(180, 83, 9, 0.3);
 }
 
 .sitestaffr-alert-low .sitestaffr-alert-button:hover {
-    background: #f57c00;
-    box-shadow: 0 4px 8px rgba(255, 152, 0, 0.4);
+    background: var(--sitestaffr-orange-ink);
+    box-shadow: 0 4px 8px rgba(180, 83, 9, 0.4);
 }
 
 /* Critical Level — Red */
@@ -1196,16 +1199,16 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 
 /* No all-caps: the button used to shout "PURCHASE AI MINUTES". */
 .sitestaffr-alert-critical .sitestaffr-alert-button {
-    background: #f44336;
+    background: var(--sitestaffr-red);
     border: none;
     color: #fff;
     font-weight: 700;
-    box-shadow: 0 2px 4px rgba(244, 67, 54, 0.3);
+    box-shadow: 0 2px 4px rgba(214, 54, 56, 0.3);
 }
 
 .sitestaffr-alert-critical .sitestaffr-alert-button:hover {
-    background: #d32f2f;
-    box-shadow: 0 4px 8px rgba(244, 67, 54, 0.4);
+    background: var(--sitestaffr-red-dark);
+    box-shadow: 0 4px 8px rgba(214, 54, 56, 0.4);
 }
 
 /* Used up: one calm amber line, title and message read as one sentence. Text chat is still
@@ -1213,7 +1216,7 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 .sitestaffr-alert-exhausted {
     padding: 12px 16px;
     background: var(--sitestaffr-warn-bg);
-    border-left: 4px solid var(--sitestaffr-warn-fg);
+    border: 1px solid var(--sitestaffr-warn-fg);
     border-radius: var(--sitestaffr-radius-sm);
 }
 
@@ -1593,14 +1596,63 @@ body[class*="sitestaffr"] .wrap .wp-list-table {
 }
 
 /* A link that leads with an icon: the underline sits under the words only, never the icon or the gap.
-   The anchor flows inline and the icon is an inline-block, which an underline does not reach. */
-.sitestaffr-wrap a:not(.button):has(> .dashicons:first-child) {
+   The anchor flows inline and the icon is an inline-block, which an underline does not reach.
+   Links drawn as boxes (Newer and Older, the transcript's chips, the wizard's Meet your agent) have no underline and lay out their own icon. */
+.sitestaffr-wrap a:not(.button, .sitestaffr-nav-btn, .sitestaffr-conv-chip, .sitestaffr-btn-dashboard):has(> .dashicons:first-child) {
     display: inline;
 }
 
-.sitestaffr-wrap a:not(.button) > .dashicons:first-child {
+.sitestaffr-wrap a:not(.button, .sitestaffr-nav-btn, .sitestaffr-conv-chip, .sitestaffr-btn-dashboard) > .dashicons:first-child {
     display: inline-block;
     margin-right: 6px;
     vertical-align: -3px;
     text-decoration: none;
+}
+
+/* "Set your time zone" under the business hours, wizard and Settings (#696). A whole border, never a side stripe. */
+.sitestaffr-tz-notice {
+    margin: var(--sitestaffr-space-lg) 0 0;
+    padding: var(--sitestaffr-space-md) var(--sitestaffr-space-lg);
+    background: var(--sitestaffr-warn-bg);
+    border: 1px solid var(--sitestaffr-border);
+    border-radius: var(--sitestaffr-radius);
+    color: var(--sitestaffr-text);
+    max-width: 640px;
+}
+
+.sitestaffr-tz-notice p {
+    margin: 0 0 var(--sitestaffr-space-sm);
+}
+
+.sitestaffr-tz-notice p:last-child {
+    margin-bottom: 0;
+}
+
+.sitestaffr-tz-notice strong {
+    color: var(--sitestaffr-warn-fg);
+}
+
+.sitestaffr-tz-notice.is-done {
+    background: var(--sitestaffr-teal-light);
+    border-color: var(--sitestaffr-teal-soft);
+}
+
+.sitestaffr-tz-notice.is-done p {
+    margin: 0;
+}
+
+.sitestaffr-tz-notice .sitestaffr-tz-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+.sitestaffr-tz-notice .sitestaffr-tz-status:empty {
+    display: none;
+}
+
+/* .button and the flex row both set display, which would beat the hidden attribute. */
+.sitestaffr-tz-notice [hidden] {
+    display: none !important;
 }

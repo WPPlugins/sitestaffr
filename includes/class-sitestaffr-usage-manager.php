@@ -642,11 +642,13 @@ class SiteStaffr_Usage_Manager {
          */
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
+        $not_form    = SiteStaffr_Call_Manager::not_form_where_sql();
         $total_calls = $wpdb->get_var(
             $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$calls_table}
                  WHERE created_at >= %s AND created_at <= %s
-                 AND minute_quota_exceeded = 0",
+                 AND minute_quota_exceeded = 0
+                 AND {$not_form}",
                 $start_dt,
                 $end_dt
             )

@@ -6,6 +6,9 @@
  */
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Trusted plugin table names are internally derived from $wpdb->prefix; dynamic WHERE clauses and IN placeholders are assembled with sanitized values and prepared placeholders.
 class SiteStaffr_Call_Manager {
+    /** service_type of a form sent from a page (#466). Never billable, never a chat. */
+    const FORM_SERVICE_TYPE = 'form';
+
     private static $calls_table_has_reviewed_at = null;
 
     /**
@@ -181,6 +184,7 @@ class SiteStaffr_Call_Manager {
             'channel'         => '',    // voice | text | widget | button
             'has_lead'        => false,
             'has_contact'     => false, // true = reachable and not quota-refused; see waiting_contact_where_fragment().
+            'person'          => null,  // person_match() of one conversation: everyone with its email or phone.
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -243,6 +247,12 @@ class SiteStaffr_Call_Manager {
 
         if ( ! empty( $args['qualified_lead'] ) ) {
             $where[] = "is_qualified_lead = 1";
+        }
+
+        // One person's conversations: a person_match() result.
+        if ( ! empty( $args['person']['sql'] ) ) {
+            $where[]      = $args['person']['sql'];
+            $where_values = array_merge( $where_values, $args['person']['values'] );
         }
 
         // Search what was said (recap), who said it (name, phone, email, interest) and the session id.
@@ -319,7 +329,28 @@ class SiteStaffr_Call_Manager {
      * still count. Every minutes surface must share this definition.
      */
     public static function voice_minutes_where_sql() {
-        return "(service_type NOT IN ('chat_widget', 'chat_button') OR service_type IS NULL)";
+        return "(service_type NOT IN ('chat_widget', 'chat_button', 'form') OR service_type IS NULL)";
+    }
+
+    /**
+     * Literal SQL leaving out forms sent from a page (#466). Every "conversations" count, chart
+     * and AI pass adds it; lead lists, Waiting and the person timeline do not, because a form
+     * submission is a lead but not a conversation.
+     */
+    public static function not_form_where_sql() {
+        return "(service_type IS NULL OR service_type <> 'form')";
+    }
+
+    public static function is_form( $service_type ) {
+        return self::FORM_SERVICE_TYPE === (string) $service_type;
+    }
+
+    /**
+     * A stored recap ready to show. Chat recaps are stored slashed; a form's is stored as the
+     * visitor typed it, so unslashing it would eat a real backslash ("C:\temp", plugin #734).
+     */
+    public static function unslash_recap( $text, $service_type = '' ) {
+        return self::is_form( $service_type ) ? (string) $text : stripslashes( (string) $text );
     }
 
     /**
@@ -373,8 +404,95 @@ class SiteStaffr_Call_Manager {
             'chat_widget'   => __( 'Text · Widget', 'sitestaffr' ),
             'chat_button'   => __( 'Text · Button', 'sitestaffr' ),
             'phone'         => __( 'Voice', 'sitestaffr' ),
+            'form'          => __( 'Form', 'sitestaffr' ),
         );
         return isset( $labels[ $service_type ] ) ? $labels[ $service_type ] : '';
+    }
+
+    /**
+     * The transcript's name for the AI (#631): the business name from Settings, else "Your agent".
+     * The conversation page, Copy transcript and the shared transcript page all read it.
+     */
+    public static function agent_speaker_label() {
+        $settings = get_option( 'sitestaffr_settings', array() );
+        $name     = is_array( $settings ) && isset( $settings['business_name'] ) ? trim( stripslashes( (string) $settings['business_name'] ) ) : '';
+        return '' !== $name ? $name : __( 'Your agent', 'sitestaffr' );
+    }
+
+    /**
+     * The short name of the page a conversation started on (#634), for the page chip above the
+     * transcript: "Home page" for the site's front page, else the page title with the site's name
+     * taken off ("Brake Service – Kestrel Auto Works" reads "Brake Service"), else the last part
+     * of the address. Empty when neither a title nor an address was saved.
+     *
+     * @param string   $url        The saved page address.
+     * @param string   $title      The saved page title.
+     * @param string[] $site_names Names to take off the title (the site title, the business name).
+     * @param string   $home_url   The site's home address, for a site that lives in a folder.
+     * @return string
+     */
+    public static function source_page_name( $url, $title, $site_names = array(), $home_url = '' ) {
+        $url   = trim( (string) $url );
+        $title = trim( html_entity_decode( (string) $title, ENT_QUOTES, 'UTF-8' ) );
+        $path  = '' !== $url ? trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' ) : null;
+
+        $home_path = trim( (string) wp_parse_url( (string) $home_url, PHP_URL_PATH ), '/' );
+        if ( '' === $path || ( null !== $path && $home_path === $path ) ) {
+            return __( 'Home page', 'sitestaffr' );
+        }
+
+        foreach ( $site_names as $site_name ) {
+            $site_name = trim( html_entity_decode( (string) $site_name, ENT_QUOTES, 'UTF-8' ) );
+            if ( '' === $site_name || '' === $title ) {
+                continue;
+            }
+            if ( 0 === strcasecmp( $title, $site_name ) ) {
+                $title = '';
+                break;
+            }
+            $quoted = preg_quote( $site_name, '/' );
+            $title  = trim( preg_replace( '/^' . $quoted . '\s*[-–—|·:•»]\s*|\s*[-–—|·:•»]\s*' . $quoted . '$/iu', '', $title ) );
+        }
+        if ( '' !== $title ) {
+            return $title;
+        }
+
+        if ( null !== $path ) {
+            $last = rawurldecode( (string) substr( strrchr( '/' . $path, '/' ), 1 ) );
+            $last = trim( preg_replace( '/[-_]+/', ' ', preg_replace( '/\.[a-z0-9]+$/i', '', $last ) ) );
+            return '' !== $last ? ucfirst( $last ) : $url;
+        }
+        return '';
+    }
+
+    /**
+     * Who counts as the same person (#631): the same email, or the same last ten phone digits
+     * (seven at least). The conversation page's "Their N other conversations" and the list's
+     * person filter both use it, so the count and the list always agree.
+     *
+     * @param object $call A conversation row with lead_phone and lead_email.
+     * @return array|null array( 'sql' => a WHERE fragment with placeholders, 'values' => its values ),
+     *                    or null when the conversation has neither.
+     */
+    public static function person_match( $call ) {
+        $digits = substr( preg_replace( '/\D+/', '', isset( $call->lead_phone ) ? (string) $call->lead_phone : '' ), -10 );
+        $email  = strtolower( trim( isset( $call->lead_email ) ? (string) $call->lead_email : '' ) );
+
+        $match  = array();
+        $values = array();
+        if ( strlen( $digits ) >= 7 ) {
+            $match[]  = "RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(lead_phone, ' ', ''), '-', ''), '(', ''), ')', ''), '+', ''), '.', ''), 10) = %s";
+            $values[] = $digits;
+        }
+        if ( is_email( $email ) ) {
+            $match[]  = 'LOWER(lead_email) = %s';
+            $values[] = $email;
+        }
+
+        return empty( $match ) ? null : array(
+            'sql'    => '(' . implode( ' OR ', $match ) . ')',
+            'values' => $values,
+        );
     }
 
     /**
@@ -396,10 +514,42 @@ class SiteStaffr_Call_Manager {
     }
 
     /**
-     * 'text' or 'voice' from the stored service_type; legacy rows were voice.
+     * 'text', 'voice' or 'form' from the stored service_type; legacy rows were voice.
      */
     public static function get_channel_mode( $service_type ) {
+        if ( self::is_form( $service_type ) ) {
+            return 'form';
+        }
         return in_array( $service_type, array( 'chat_widget', 'chat_button' ), true ) ? 'text' : 'voice';
+    }
+
+    /** "How they reached out", for the Conversations list, the detail page and the App (#466). */
+    public static function how_label( $service_type ) {
+        $labels = array(
+            'form'  => __( 'Form', 'sitestaffr' ),
+            'text'  => __( 'Text chat', 'sitestaffr' ),
+            'voice' => __( 'Voice chat', 'sitestaffr' ),
+        );
+        return $labels[ self::get_channel_mode( (string) $service_type ) ];
+    }
+
+    public static function how_dashicon( $service_type ) {
+        $icons = array(
+            'form'  => 'dashicons-feedback',
+            'text'  => 'dashicons-format-chat',
+            'voice' => 'dashicons-microphone',
+        );
+        return $icons[ self::get_channel_mode( (string) $service_type ) ];
+    }
+
+    /** Sprite symbol id (`i-{id}`) on the App and the shared transcript page. */
+    public static function how_icon( $service_type ) {
+        $icons = array(
+            'form'  => 'form',
+            'text'  => 'chat',
+            'voice' => 'mic',
+        );
+        return $icons[ self::get_channel_mode( (string) $service_type ) ];
     }
 
     /**
@@ -451,6 +601,7 @@ class SiteStaffr_Call_Manager {
             'channel'         => '',
             'has_lead'        => false,
             'has_contact'     => false, // true = reachable and not quota-refused; see waiting_contact_where_fragment().
+            'person'          => null,  // person_match() of one conversation: everyone with its email or phone.
         );
 
         $args = wp_parse_args( $args, $defaults );
@@ -513,6 +664,12 @@ class SiteStaffr_Call_Manager {
 
         if ( ! empty( $args['qualified_lead'] ) ) {
             $where[] = "is_qualified_lead = 1";
+        }
+
+        // One person's conversations: a person_match() result.
+        if ( ! empty( $args['person']['sql'] ) ) {
+            $where[]      = $args['person']['sql'];
+            $where_values = array_merge( $where_values, $args['person']['values'] );
         }
 
         // Search what was said (recap), who said it (name, phone, email, interest) and the session id.
@@ -747,12 +904,39 @@ class SiteStaffr_Call_Manager {
                  lead_phone = NULL,
                  lead_email = NULL,
                  lead_interest = NULL,
+                 visitor_id = NULL,
+                 source_page_url = NULL,
+                 source_page_title = NULL,
                  purged_at = %s
              WHERE id IN (" . $in_clause . ')',
             ...$purge_values
         );
 
         $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is prepared above with placeholder expansion.
+
+        // The form columns arrived in 1.72.0. They are cleared by their own UPDATE, and only for the
+        // columns that exist, so a site where adding them failed still purges every lead (chat too).
+        $form_sets = array();
+        foreach ( array( 'form_submission', 'source_form' ) as $form_column ) {
+            $has_column = $wpdb->get_var(
+                $wpdb->prepare(
+                    'SHOW COLUMNS FROM %i LIKE %s',
+                    $calls_table,
+                    $form_column
+                )
+            );
+            if ( ! empty( $has_column ) ) {
+                $form_sets[] = $form_column . ' = NULL';
+            }
+        }
+        if ( ! empty( $form_sets ) ) {
+            $wpdb->query( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- column names are the two literals above; ids are prepared.
+                $wpdb->prepare(
+                    'UPDATE ' . $calls_table . ' SET ' . implode( ', ', $form_sets ) . ' WHERE id IN (' . $in_clause . ')',
+                    ...$call_ids
+                )
+            );
+        }
 
         // Purging clears lead PII — invalidate cached completed-cycle results.
         if ( class_exists( 'SiteStaffr_Leads' ) ) {

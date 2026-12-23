@@ -106,6 +106,47 @@
         });
     }
 
+    function initContactDetails() {
+        $('.sitestaffr-cd-seg').on('click', '[role="radio"]', function() {
+            var $choice = $(this);
+            var $box = $choice.closest('.sitestaffr-cd');
+            var $all = $box.find('[role="radio"]');
+            var $previous = $all.filter('.is-on');
+            if ($choice.is($previous)) {
+                return;
+            }
+            var status = SiteStaffrSaveUX.status($box.find('.sitestaffr-cd-status'));
+            var $line = $box.find('.sitestaffr-cd-line');
+            var previousLine = $line.text();
+
+            function show($on, line) {
+                $all.removeClass('is-on').attr('aria-checked', 'false');
+                $on.addClass('is-on').attr('aria-checked', 'true');
+                $line.text(line);
+            }
+
+            show($choice, $choice.data('line'));
+            status.saving();
+
+            $.post(ajaxurl, {
+                action: 'sitestaffr_save_agent_instruction',
+                nonce: sitestaffrAgentData.nonces.agent,
+                setting_key: 'ai_contact_details',
+                value: $choice.data('choice')
+            }, function(response) {
+                if (response && response.success) {
+                    status.saved();
+                } else {
+                    status.error();
+                    show($previous, previousLine);
+                }
+            }).fail(function() {
+                status.error();
+                show($previous, previousLine);
+            });
+        });
+    }
+
     function initVoiceSave() {
         // Autosaves — no Save button. The greeting and tone used to persist only on a
         // click, which is why they carried the unsaved-changes guard; autosave() keeps
@@ -136,6 +177,18 @@
         });
     }
 
+    // No recorded sample for a tone (gentle has none yet): hide its Preview button (#354).
+    function initTonePreviewVisibility() {
+        var $select = $('#custom_greeting_tone');
+        var $button = $('#sitestaffr-greeting-tone-preview-btn');
+        if (!$select.length || !$button.length) return;
+        var sync = function() {
+            $button.toggle('0' !== String($select.find('option:selected').attr('data-sample')));
+        };
+        $select.on('change', sync);
+        sync();
+    }
+
     function initGreetingCounter() {
         var $input = $('#custom_greeting');
         if (!$input.length) return;
@@ -163,8 +216,10 @@
     $(document).ready(function() {
         initAgentSelector();
         initToggles();
+        initContactDetails();
         initVoiceSave();
         initGreetingCounter();
+        initTonePreviewVisibility();
         initCustomInstructions();
     });
 })(jQuery);

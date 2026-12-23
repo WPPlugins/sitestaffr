@@ -1,0 +1,83 @@
+/**
+ * The shared conversation page, outside-WordPress round 1 number 5 (plugin #535).
+ *
+ * Loaded after sitestaffr-leads-page.css, whose lp-* chrome (header, cards, buttons,
+ * name, recap, footer) this page joins. Only the column, the contact buttons, the
+ * messages and the print view live here. --sitestaffr-* tokens only; the one the leads
+ * page does not declare is repeated from admin/css/sitestaffr-global.css :root.
+ *
+ * @package SiteStaffr
+ */
+
+:root {
+	--sitestaffr-bg-alt: #FAF8F4;
+}
+
+.cv-col { max-width: 760px; margin: 0 auto; display: grid; gap: 16px; }
+
+/* Opened inside the SiteStaffr App (plugin #655): the way back to All conversations. */
+.cv-back { max-width: 760px; margin: 0 auto 10px; font-size: 14px; }
+.cv-back a { color: var(--sitestaffr-text-soft); font-weight: 600; text-decoration: none; }
+.cv-back a:hover, .cv-back a:focus-visible { color: var(--sitestaffr-text); text-decoration: underline; }
+
+.cv-person { padding: 22px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.cv-contact { display: flex; flex-wrap: wrap; gap: 10px; }
+.cv-contact .lp-btn { min-width: 0; max-width: 100%; }
+
+.cv-talk { padding: 20px 24px; }
+.cv-talk h2 { margin: 0 0 4px; font-size: 17px; color: var(--sitestaffr-text); }
+.cv-talk .lp-meta { margin: 0 0 16px; }
+.cv-talk h2 + .cv-msgs, .cv-talk h2 + .cv-empty { margin-top: 14px; }
+
+.cv-msgs { display: grid; gap: 12px; }
+.cv-msg { max-width: 78%; padding: 10px 14px; border-radius: var(--sitestaffr-radius-lg); border: 1px solid var(--sitestaffr-border); background: var(--sitestaffr-bg-alt); justify-self: start; }
+.cv-msg.is-agent { justify-self: end; background: var(--sitestaffr-teal-light); border-color: var(--sitestaffr-teal-soft); }
+.cv-msg small { display: block; font-size: 12px; color: var(--sitestaffr-text-muted); margin: 0 0 2px; }
+.cv-msg p { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+
+.cv-empty { margin: 0; color: var(--sitestaffr-text-muted); }
+.cv-ended { margin: 16px 0 0; text-align: center; font-size: 13px; color: var(--sitestaffr-text-muted); }
+.cv-msgs .cv-ended { margin: 4px 0; }
+
+.cv-tools { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--sitestaffr-border-soft); }
+.cv-tool { display: inline-flex; gap: 6px; align-items: center; background: none; border: 0; padding: 4px 0; margin: 0; font: 600 14px/1.4 var(--sitestaffr-font); color: var(--sitestaffr-teal-dark); cursor: pointer; }
+.cv-tool span { text-decoration: underline; }
+.cv-tool .lp-i { color: var(--sitestaffr-text-muted); }
+.cv-tool:focus-visible { outline: 2px solid var(--sitestaffr-teal-dark); outline-offset: 2px; }
+
+.cv-note { text-align: center; font-size: 13px; color: var(--sitestaffr-text-muted); margin: 6px 0 0; }
+
+@media (max-width: 782px) {
+	.cv-person, .cv-talk { padding: 18px 16px; }
+	.cv-msg { max-width: 90%; }
+	.cv-contact .lp-btn { flex: 1 1 100%; }
+}
+
+/*
+ * Paper (#643): the letterhead every owner PDF shares (assets/css/sitestaffr-paper.css) over
+ * the contact details and the recap, then the conversation as one boxed section. The section
+ * runs on across pages and only a single message never splits; the leads page's rule that a
+ * card never splits sent the whole conversation to page 2 and left page 1 half empty.
+ */
+@media print {
+	body.sitestaffr-lp { background: var(--sitestaffr-surface); font-size: 13px; line-height: 1.45; }
+	.sitestaffr-lp .lp-app { max-width: none; padding: 0; }
+	.cv-tools, .cv-note { display: none; }
+
+	.cv-paper-person { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); margin: 0 0 10px; }
+	.cv-paper-person.is-one { grid-template-columns: minmax(0, 1fr); }
+	.cv-col { max-width: none; display: block; }
+
+	.cv-talk { padding: 12px 14px; border-color: var(--sitestaffr-border); box-shadow: none; break-inside: auto; }
+	.cv-talk h2 { margin: 0 0 8px; font-size: 14px; break-after: avoid; }
+	.cv-talk h2 + .cv-msgs, .cv-talk h2 + .cv-empty { margin-top: 0; }
+	.cv-msgs { gap: 6px; }
+	.cv-msg { padding: 4px 10px 5px; border-radius: 10px; background: var(--sitestaffr-surface); break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+	.cv-msg.is-agent { background: var(--sitestaffr-teal-light); }
+	.cv-msg small { margin: 0; font-size: 10.5px; }
+	.cv-msg p { font-size: 13px; line-height: 1.45; }
+
+	/* "Conversation ended" as a thin divider with the words in the middle. */
+	.cv-ended { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 11px; break-before: avoid; }
+	.cv-ended::before, .cv-ended::after { content: ""; flex: 1; height: 1px; background: var(--sitestaffr-border); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

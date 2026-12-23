@@ -29,7 +29,7 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
             return;
         }
 
-        $allowed_keys = array( 'ai_collect_contact', 'ai_disregard_personal_info' );
+        $allowed_keys = array( 'ai_contact_details', 'ai_disregard_personal_info' );
         $setting_key = isset( $_POST['setting_key'] ) ? sanitize_key( wp_unslash( $_POST['setting_key'] ) ) : '';
         if ( ! in_array( $setting_key, $allowed_keys, true ) ) {
             wp_send_json_error( array( 'message' => __( 'Invalid setting.', 'sitestaffr' ) ) );
@@ -37,6 +37,16 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
         }
 
         $value = isset( $_POST['value'] ) ? sanitize_key( wp_unslash( $_POST['value'] ) ) : '0';
+
+        if ( SiteStaffr_Contact_Details::KEY === $setting_key ) {
+            if ( ! SiteStaffr_Contact_Details::save( $value ) ) {
+                wp_send_json_error( array( 'message' => __( 'Invalid value.', 'sitestaffr' ) ) );
+                return;
+            }
+            wp_send_json_success( array( 'line' => SiteStaffr_Contact_Details::line( $value ) ) );
+            return;
+        }
+
         $bool_value = ( '1' === $value );
 
         $settings = get_option( 'sitestaffr_settings', array() );
@@ -109,63 +119,17 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
             return;
         }
 
-        $text = isset( $_POST['text'] ) ? sanitize_text_field( wp_unslash( $_POST['text'] ) ) : '';
-        if ( '' === $text || mb_strlen( $text ) > self::CUSTOM_INSTRUCTION_MAX_LENGTH ) {
-            /* translators: %d: characters allowed per instruction */
-            wp_send_json_error( array( 'message' => sprintf( __( 'Instruction must be 1-%d characters.', 'sitestaffr' ), self::CUSTOM_INSTRUCTION_MAX_LENGTH ) ) );
+        // The save body lives in SiteStaffr_Custom_Instructions::save(), shared with the SiteStaffr App.
+        $result = SiteStaffr_Custom_Instructions::save(
+            isset( $_POST['text'] ) ? wp_unslash( $_POST['text'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by save().
+            isset( $_POST['id'] ) ? wp_unslash( $_POST['id'] ) : '' // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitize_key() in save().
+        );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
             return;
         }
 
-        $settings = get_option( 'sitestaffr_settings', array() );
-        $limit    = self::current_custom_instructions_limit();
-        $list     = $this->settled_custom_instructions( $settings, $limit );
-
-        $id      = isset( $_POST['id'] ) ? sanitize_key( wp_unslash( $_POST['id'] ) ) : '';
-        $enabled = true;
-
-        if ( '' === $id ) {
-            if ( count( $list ) >= $limit ) {
-                // Switched-off ones count toward the allowance, so only a delete frees a slot.
-                wp_send_json_error( array(
-                    'message' => sprintf(
-                        /* translators: %d: custom instructions the plan includes */
-                        _n( 'Your plan includes %d instruction. Delete one to add another.', 'Your plan includes %d instructions. Delete one to add another.', (int) $limit, 'sitestaffr' ),
-                        (int) $limit
-                    ),
-                ) );
-                return;
-            }
-            $id = 'ci_' . strtolower( wp_generate_password( 8, false ) );
-            $list[] = array(
-                'id'      => $id,
-                'text'    => $text,
-                'enabled' => true,
-            );
-        } else {
-            $found = false;
-            foreach ( $list as &$item ) {
-                if ( strtolower( $item['id'] ) === $id ) {
-                    $item['text'] = $text;
-                    $enabled      = ! empty( $item['enabled'] );
-                    $found = true;
-                    break;
-                }
-            }
-            unset( $item );
-            if ( ! $found ) {
-                wp_send_json_error( array( 'message' => __( 'Instruction not found.', 'sitestaffr' ) ) );
-                return;
-            }
-        }
-
-        $settings['custom_instructions_list'] = $list;
-        update_option( 'sitestaffr_settings', $settings );
-
-        wp_send_json_success( array(
-            'id'      => $id,
-            'text'    => $text,
-            'enabled' => $enabled,
-        ) );
+        wp_send_json_success( $result );
     }
 
     /**
@@ -185,18 +149,7 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
      * @return array
      */
     private function settled_custom_instructions( $settings, $limit ) {
-        $list = isset( $settings['custom_instructions_list'] ) && is_array( $settings['custom_instructions_list'] )
-            ? $settings['custom_instructions_list']
-            : array();
-        if ( (int) $limit <= 0 ) {
-            return $list;
-        }
-        $list = self::cap_custom_instructions( $list, $limit );
-        foreach ( $list as &$item ) {
-            unset( $item['over_limit'] );
-        }
-        unset( $item );
-        return $list;
+        return SiteStaffr_Custom_Instructions::settle( $settings, $limit );
     }
 
     /**
@@ -283,28 +236,12 @@ trait SiteStaffr_Admin_Agent_Ajax_Trait {
             return;
         }
 
-        $id = isset( $_POST['id'] ) ? sanitize_key( wp_unslash( $_POST['id'] ) ) : '';
-
-        $settings = get_option( 'sitestaffr_settings', array() );
-        $list     = $this->settled_custom_instructions( $settings, self::current_custom_instructions_limit() );
-
-        $new_list = array();
-        $found = false;
-        foreach ( $list as $item ) {
-            if ( strtolower( $item['id'] ) === $id ) {
-                $found = true;
-                continue;
-            }
-            $new_list[] = $item;
-        }
-
-        if ( ! $found ) {
-            wp_send_json_error( array( 'message' => __( 'Instruction not found.', 'sitestaffr' ) ) );
+        // The delete body lives in SiteStaffr_Custom_Instructions::delete(), shared with the SiteStaffr App.
+        $result = SiteStaffr_Custom_Instructions::delete( isset( $_POST['id'] ) ? wp_unslash( $_POST['id'] ) : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitize_key() in delete().
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( array( 'message' => $result->get_error_message() ) );
             return;
         }
-
-        $settings['custom_instructions_list'] = $new_list;
-        update_option( 'sitestaffr_settings', $settings );
 
         wp_send_json_success();
     }

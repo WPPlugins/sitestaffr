@@ -17,6 +17,13 @@ class SiteStaffr_Blog_Review {
 
 	const SCOPE     = 'blog-review';
 	const QUERY_KEY = 'sitestaffr_blog_review';
+
+	/**
+	 * The SiteStaffr App's own review link (Agent tab → Blog post to review, one day). It is signed
+	 * under the shared link epoch, so Reset the App link ends it with every other App link, while the
+	 * emailed 30-day link (SCOPE) keeps working (plugin #723).
+	 */
+	const APP_SCOPE = 'blog-review-app';
 	const RL_MAX    = 20;  // Failed attempts per window per IP.
 	const RL_WINDOW = 600; // 10 minutes.
 
@@ -63,6 +70,23 @@ class SiteStaffr_Blog_Review {
 			delete_transient( $key );
 		}
 		return $ok;
+	}
+
+	/**
+	 * Which scope a review link was signed under: the emailed link's or the App's.
+	 *
+	 * @param int    $post_id Post ID.
+	 * @param int    $exp     Expiry.
+	 * @param string $sig     Signature.
+	 * @return string SCOPE, APP_SCOPE, or '' for neither.
+	 */
+	public static function link_scope( $post_id, $exp, $sig ) {
+		foreach ( array( self::SCOPE, self::APP_SCOPE ) as $scope ) {
+			if ( SiteStaffr_Magic_Link::verify_scoped( $scope, $post_id, $exp, $sig ) ) {
+				return $scope;
+			}
+		}
+		return '';
 	}
 
 	private static function ip_hash() {
@@ -121,7 +145,8 @@ class SiteStaffr_Blog_Review {
 		$sig     = sanitize_text_field( wp_unslash( $_GET['sig'] ) );
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		if ( ! SiteStaffr_Magic_Link::verify_scoped( self::SCOPE, $post_id, $exp, $sig ) ) {
+		$scope = self::link_scope( $post_id, $exp, $sig );
+		if ( '' === $scope ) {
 			self::note_failure();
 			status_header( 403 );
 			wp_die(
@@ -148,7 +173,7 @@ class SiteStaffr_Blog_Review {
 			$post   = get_post( $post_id );
 		}
 
-		self::render_page( $post, $exp, $notice );
+		self::render_page( $post, $exp, $sig, $notice );
 		exit;
 	}
 
@@ -306,10 +331,16 @@ class SiteStaffr_Blog_Review {
 	}
 
 	/**
-	 * @param int $exp Expiry from the current link, re-used to re-sign the form action.
+	 * @param int    $exp Expiry from the current link.
+	 * @param string $sig Its signature, just verified: the form posts back to the same link.
 	 */
-	private static function render_page( $post, $exp, $notice ) {
+	private static function render_page( $post, $exp, $sig, $notice ) {
 		nocache_headers();
+		// The page prints wp_footer() for the editor; keep the visitor chat launcher out of it,
+		// or it sits on the phone bar's Edit first / Cancel button (#556).
+		if ( class_exists( 'SiteStaffr_Widget_Auto_Display_Handler' ) ) {
+			SiteStaffr_Widget_Auto_Display_Handler::suppress();
+		}
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 
 		$settings      = get_option( 'sitestaffr_settings', array() );
@@ -329,19 +360,47 @@ class SiteStaffr_Blog_Review {
 			? str_replace( $schema_block, '', $post->post_content )
 			: $post->post_content;
 
-		// Re-sign the form action so the POST round-trips the verified scope and expiry.
-		$form_action = SiteStaffr_Magic_Link::generate_scoped_url( self::SCOPE, $post->ID, self::QUERY_KEY, max( 60, $exp - time() ) );
+		// The form posts back to the link it came from, unchanged: never re-signed, so a save never
+		// moves its expiry (a re-sign's 60-second floor kept any link alive forever) and an App link
+		// stays an App link that Reset the App link ends (plugin #723, third review finding 2).
+		$form_action = add_query_arg(
+			array(
+				self::QUERY_KEY => $post->ID,
+				'exp'           => $exp,
+				'sig'           => $sig,
+			),
+			home_url( '/' )
+		);
+
+		// The words around the decision: the site it goes live on, how it can look in
+		// Google, when it was written and how long this link keeps working.
+		$site_host      = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
+		$site_host      = preg_replace( '/^www\./i', '', $site_host );
+		$google         = self::google_preview( get_the_title( $post ), $meta_title, $meta_desc, $body_html, $business_name );
+		$link_until     = $exp > 0 ? wp_date( 'F j', $exp ) : '';
+		$written        = self::day_words( get_post_timestamp( $post, 'date' ) );
+		$published_when = '';
+		if ( 'publish' === $post_status ) {
+			$published_ts   = get_post_timestamp( $post, 'date' );
+			$published_when = $published_ts ? self::day_words( $published_ts, true ) : '';
+		}
 
 		wp_enqueue_style(
-			'sitestaffr-transcript-viewer',
-			SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-transcript-viewer.css',
+			'sitestaffr-fonts',
+			SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-fonts.css',
 			array(),
+			SITESTAFFR_VERSION
+		);
+		wp_enqueue_style(
+			'sitestaffr-leads-page',
+			SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-leads-page.css',
+			array( 'sitestaffr-fonts' ),
 			SITESTAFFR_VERSION
 		);
 		wp_enqueue_style(
 			'sitestaffr-blog-review',
 			SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-blog-review.css',
-			array( 'sitestaffr-transcript-viewer' ),
+			array( 'sitestaffr-leads-page' ),
 			SITESTAFFR_VERSION
 		);
 
@@ -353,5 +412,80 @@ class SiteStaffr_Blog_Review {
 		}
 
 		include SITESTAFFR_PLUGIN_DIR . 'templates/public/blog-review.php';
+	}
+
+	/**
+	 * The two lines a search result shows: the SEO title and description when set, else
+	 * the post title and the opening of the post. Yoast-style %%variables%% are filled in
+	 * or dropped so the owner never reads template code.
+	 *
+	 * @param string $title         Post title.
+	 * @param string $meta_title    SEO title, may be ''.
+	 * @param string $meta_desc     Meta description, may be ''.
+	 * @param string $body_html     Post body without the schema block.
+	 * @param string $business_name Business name, for %%sitename%%.
+	 * @return array{title: string, desc: string}
+	 */
+	public static function google_preview( $title, $meta_title, $meta_desc, $body_html, $business_name = '' ) {
+		$title      = trim( (string) $title );
+		$meta_title = trim( (string) $meta_title );
+		if ( '' !== $meta_title ) {
+			$meta_title = str_ireplace(
+				array( '%%title%%', '%%sitename%%', '%%sep%%', '%%page%%' ),
+				array( $title, (string) $business_name, '|', '' ),
+				$meta_title
+			);
+			$meta_title = trim( preg_replace( '/\s+/u', ' ', preg_replace( '/%%[a-z0-9_]+%%/i', '', $meta_title ) ) );
+			$meta_title = trim( $meta_title, " |-\t" );
+		}
+
+		$desc = trim( (string) $meta_desc );
+		if ( '' === $desc ) {
+			$text  = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags( (string) $body_html ) ) );
+			$words = preg_split( '/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY );
+			$desc  = implode( ' ', array_slice( $words, 0, 26 ) );
+			if ( count( $words ) > 26 ) {
+				$desc .= '…';
+			}
+		}
+
+		return array(
+			'title' => '' !== $meta_title ? $meta_title : $title,
+			'desc'  => $desc,
+		);
+	}
+
+	/**
+	 * "today", "yesterday" or "on October 20" in the site's time zone; with $with_time,
+	 * "today at 10:42 AM" and "on October 20 at 10:42 AM".
+	 *
+	 * @param int|false $ts        Unix timestamp.
+	 * @param bool      $with_time Add the time of day.
+	 * @param int       $now       Now, for tests.
+	 * @return string
+	 */
+	public static function day_words( $ts, $with_time = false, $now = 0 ) {
+		if ( ! $ts ) {
+			return '';
+		}
+		$now  = $now ? (int) $now : time();
+		$day  = wp_date( 'Y-m-d', (int) $ts );
+		$time = wp_date( 'g:i A', (int) $ts );
+
+		if ( wp_date( 'Y-m-d', $now ) === $day ) {
+			/* translators: %s: time of day. */
+			return $with_time ? sprintf( __( 'today at %s', 'sitestaffr' ), $time ) : __( 'today', 'sitestaffr' );
+		}
+		if ( wp_date( 'Y-m-d', $now - DAY_IN_SECONDS ) === $day ) {
+			/* translators: %s: time of day. */
+			return $with_time ? sprintf( __( 'yesterday at %s', 'sitestaffr' ), $time ) : __( 'yesterday', 'sitestaffr' );
+		}
+		$date = wp_date( 'F j', (int) $ts );
+		if ( $with_time ) {
+			/* translators: 1: a date, e.g. "October 20", 2: time of day. */
+			return sprintf( __( 'on %1$s at %2$s', 'sitestaffr' ), $date, $time );
+		}
+		/* translators: %s: a date, e.g. "October 20". */
+		return sprintf( __( 'on %s', 'sitestaffr' ), $date );
 	}
 }

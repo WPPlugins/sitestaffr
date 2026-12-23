@@ -92,6 +92,18 @@ if ( $can_ban_ip && class_exists( 'SiteStaffr_Ban_Manager' ) ) {
 	$is_ip_banned = SiteStaffr_Ban_Manager::is_banned( 'ip', $visitor_ip );
 }
 
+// The device this conversation came from. When it has one, banning bans the device for good and
+// the IP for 24 hours (#647), so the device alone says whether the visitor is banned; older
+// conversations have none and keep the IP-only ban.
+$visitor_id = isset( $call->visitor_id ) ? (string) $call->visitor_id : '';
+if ( class_exists( 'SiteStaffr_Ban_Manager' ) && ! SiteStaffr_Ban_Manager::is_valid_visitor_id( $visitor_id ) ) {
+	$visitor_id = '';
+}
+$can_ban_device = '' !== $visitor_id;
+// The phone and email a ban also covers, so the question names them before the owner says yes.
+$ban_contacts = implode( ', ', array_filter( array( isset( $call->lead_phone ) ? trim( (string) $call->lead_phone ) : '', isset( $call->lead_email ) ? trim( (string) $call->lead_email ) : '' ) ) );
+$is_device_banned = $can_ban_device && SiteStaffr_Ban_Manager::is_banned( 'visitor', $visitor_id );
+
 // When it happened, in Eastern Time (America/New_York).
 $eastern_tz = new DateTimeZone( 'America/New_York' );
 $detail_ts  = 0;
@@ -115,7 +127,7 @@ if ( '' === $channel_label ) {
 $is_text_chat = 'text' === SiteStaffr_Call_Manager::get_channel_mode( $service_type );
 
 // How long it lasted ("2 min 20 s"); a chat still going has no duration yet.
-$duration_secs = (int) $call->call_duration;
+$duration_secs = SiteStaffr_Conversation_Thread::seconds( $call );
 $duration_text = '';
 if ( $duration_secs >= 60 ) {
 	$duration_text = ( $duration_secs % 60 )
@@ -129,8 +141,15 @@ if ( $duration_secs >= 60 ) {
 } elseif ( 'in-progress' === ( isset( $call->call_status ) ? $call->call_status : '' ) ) {
 	$duration_text = __( 'In progress', 'sitestaffr' );
 }
+// A form lead shows its answers in place of the recap and an empty transcript (#702). A form row
+// saved before the answers were stored keeps the recap page.
+$is_form      = SiteStaffr_Call_Manager::is_form( $service_type );
+$form_answers = $is_form ? SiteStaffr_Form_Submissions::display_answers( $call ) : array();
+$form_view    = $is_form && ! empty( $form_answers );
+$form_company = $is_form ? SiteStaffr_Form_Submissions::company( $call ) : '';
+
 $placement_text = '';
-if ( 'phone' !== $service_type ) {
+if ( 'phone' !== $service_type && ! $is_form ) {
 	$placement_text = false !== strpos( $service_type, 'button' ) ? __( 'Button', 'sitestaffr' ) : __( 'Widget', 'sitestaffr' );
 }
 
@@ -140,8 +159,8 @@ $lead_fields = array(
 	'phone' => isset( $call->lead_phone ) ? trim( (string) $call->lead_phone ) : '',
 	'email' => isset( $call->lead_email ) ? trim( (string) $call->lead_email ) : '',
 );
-$lead_interest = isset( $call->lead_interest ) ? trim( (string) $call->lead_interest ) : '';
-$lead_tel      = preg_replace( '/[^0-9+]/', '', $lead_fields['phone'] );
+$lead_tel = preg_replace( '/[^0-9+]/', '', $lead_fields['phone'] );
+$declined_notes = SiteStaffr_Contact_Details::declined_lines( isset( $call->declined_fields ) ? $call->declined_fields : '', $lead_fields['phone'], $lead_fields['email'] );
 
 // Waiting: a way to reach them, and nobody has followed up (the same rule as the Waiting filter).
 // The chip is always there for such a conversation and hidden once it is followed up, so Undo can bring it back.
@@ -152,10 +171,19 @@ $can_wait              = $has_contact && empty( $call->is_test_call );
 // Conversation source page (blank for rows saved before the field existed).
 $source_page_url   = isset( $call->source_page_url ) ? trim( (string) $call->source_page_url ) : '';
 $source_page_title = isset( $call->source_page_title ) ? trim( (string) $call->source_page_title ) : '';
+$source_page_name  = SiteStaffr_Call_Manager::source_page_name(
+	$source_page_url,
+	$source_page_title,
+	array( get_bloginfo( 'name' ), SiteStaffr_Call_Manager::agent_speaker_label() ),
+	home_url( '/' )
+);
 
 // Salesforce: the mark once the lead is synced, and the retry for one that is not (or needs a refresh).
 $sf_sync      = isset( $call->salesforce_sync ) ? sanitize_key( $call->salesforce_sync ) : '';
 $sf_can_retry = class_exists( 'SiteStaffr_Salesforce' ) && SiteStaffr_Salesforce::can_repush( $call );
+$sf_problem   = class_exists( 'SiteStaffr_Salesforce' ) ? SiteStaffr_Salesforce::sync_problem_text( $call ) : '';
+// A refusal carries a sentence, too long for a chip: it gets its own line under the name.
+$sf_refusal   = ( 'failed' === $sf_sync && ! empty( $call->salesforce_error ) ) ? $sf_problem : '';
 $sf_retry_url = wp_nonce_url(
 	add_query_arg(
 		array(
@@ -224,24 +252,29 @@ $transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Mag
 		</a>
 		<span class="sitestaffr-detail-nav-arrows">
 			<?php if ( $next_call_id ) : ?>
-				<a href="<?php echo esc_url( sitestaffr_call_detail_url( $next_call_id, $detail_ctx ) ); ?>"><?php esc_html_e( 'Newer', 'sitestaffr' ); ?></a>
+				<a class="sitestaffr-nav-btn" href="<?php echo esc_url( sitestaffr_call_detail_url( $next_call_id, $detail_ctx ) ); ?>"><span class="dashicons dashicons-arrow-left-alt2" aria-hidden="true"></span><?php esc_html_e( 'Newer', 'sitestaffr' ); ?></a>
 			<?php else : ?>
-				<span><?php esc_html_e( 'Newer', 'sitestaffr' ); ?></span>
+				<span class="sitestaffr-nav-btn is-disabled" aria-disabled="true"><span class="dashicons dashicons-arrow-left-alt2" aria-hidden="true"></span><?php esc_html_e( 'Newer', 'sitestaffr' ); ?></span>
 			<?php endif; ?>
-			·
 			<?php if ( $prev_call_id ) : ?>
-				<a href="<?php echo esc_url( sitestaffr_call_detail_url( $prev_call_id, $detail_ctx ) ); ?>"><?php esc_html_e( 'Older', 'sitestaffr' ); ?></a>
+				<a class="sitestaffr-nav-btn" href="<?php echo esc_url( sitestaffr_call_detail_url( $prev_call_id, $detail_ctx ) ); ?>"><?php esc_html_e( 'Older', 'sitestaffr' ); ?><span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span></a>
 			<?php else : ?>
-				<span><?php esc_html_e( 'Older', 'sitestaffr' ); ?></span>
+				<span class="sitestaffr-nav-btn is-disabled" aria-disabled="true"><?php esc_html_e( 'Older', 'sitestaffr' ); ?><span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span></span>
 			<?php endif; ?>
 		</span>
 	</div>
 
 	<div class="sitestaffr-detail">
-		<!-- The person and the recap, side by side: who to follow up with, and what to say -->
+		<!-- The person and the recap, side by side: who to follow up with, and what to say. A form lead
+		     has no transcript, so this card takes its place beside the actions. -->
+		<?php ob_start(); ?>
 		<section class="sitestaffr-conv-card sitestaffr-sumcard">
 			<div class="sitestaffr-person-card">
-				<div class="sitestaffr-pp">
+				<?php $can_copy_person = '' !== $lead_fields['name'] || '' !== $lead_fields['phone'] || '' !== $lead_fields['email']; ?>
+				<div class="sitestaffr-pp<?php echo $can_copy_person ? ' has-copy' : ''; ?>">
+					<?php if ( $can_copy_person ) : ?>
+						<button type="button" class="sitestaffr-icon-copy sitestaffr-copy-person-btn" title="<?php esc_attr_e( 'Copy contact info', 'sitestaffr' ); ?>" aria-label="<?php esc_attr_e( 'Copy contact info', 'sitestaffr' ); ?>"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span></button>
+					<?php endif; ?>
 					<div class="sitestaffr-pp-top">
 						<h2 class="sitestaffr-pp-name<?php echo '' === $lead_fields['name'] ? ' is-unnamed' : ''; ?>"><?php echo '' !== $lead_fields['name'] ? esc_html( $lead_fields['name'] ) : esc_html__( 'Visitor', 'sitestaffr' ); ?></h2>
 						<?php if ( $can_wait ) : ?>
@@ -257,62 +290,72 @@ $transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Mag
 						<?php endif; ?>
 						<?php if ( 'synced' === $sf_sync ) : ?>
 							<span class="sitestaffr-sf-pill"><img src="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'assets/images/salesforce-logo.svg?v=' . SITESTAFFR_VERSION ); ?>" alt="" width="16" height="11" /><?php esc_html_e( 'In Salesforce', 'sitestaffr' ); ?></span>
-						<?php elseif ( 'queued' === $sf_sync ) : ?>
-							<span class="sitestaffr-chip is-warn"><?php esc_html_e( 'Salesforce: will retry', 'sitestaffr' ); ?></span>
-						<?php elseif ( 'failed' === $sf_sync ) : ?>
-							<span class="sitestaffr-chip is-warn"><?php esc_html_e( 'Salesforce: could not sync', 'sitestaffr' ); ?></span>
+						<?php elseif ( 'queued' === $sf_sync || 'held' === $sf_sync || ( 'failed' === $sf_sync && '' === $sf_refusal ) ) : ?>
+							<span class="sitestaffr-chip is-warn"><?php echo esc_html( $sf_problem ); ?></span>
 						<?php endif; ?>
 					</div>
+
+					<?php if ( '' !== $form_company ) : ?>
+						<p class="sitestaffr-pp-org"><span class="dashicons dashicons-building" aria-hidden="true"></span><?php echo esc_html( $form_company ); ?></p>
+					<?php endif; ?>
+
+					<?php if ( '' !== $sf_refusal ) : ?>
+						<p class="sitestaffr-sf-refusal"><?php echo esc_html( $sf_problem ); ?></p>
+					<?php endif; ?>
 
 					<?php if ( '' !== $lead_fields['phone'] || '' !== $lead_fields['email'] ) : ?>
 						<div class="sitestaffr-pp-reach">
 							<?php if ( '' !== $lead_fields['phone'] ) : ?>
 								<?php if ( '' !== $lead_tel ) : ?>
-									<a href="<?php echo esc_url( 'tel:' . $lead_tel, array( 'tel' ) ); ?>"><span class="dashicons dashicons-phone" aria-hidden="true"></span><?php echo esc_html( $lead_fields['phone'] ); ?></a>
+									<a class="button sitestaffr-pp-reach-btn" href="<?php echo esc_url( 'tel:' . $lead_tel, array( 'tel' ) ); ?>"><span class="dashicons dashicons-phone" aria-hidden="true"></span><span class="sitestaffr-pp-reach-label"><?php echo esc_html( $lead_fields['phone'] ); ?></span></a>
 								<?php else : ?>
-									<span><span class="dashicons dashicons-phone" aria-hidden="true"></span><?php echo esc_html( $lead_fields['phone'] ); ?></span>
+									<span class="sitestaffr-pp-reach-text"><span class="dashicons dashicons-phone" aria-hidden="true"></span><span class="sitestaffr-pp-reach-label"><?php echo esc_html( $lead_fields['phone'] ); ?></span></span>
 								<?php endif; ?>
 							<?php endif; ?>
 							<?php if ( '' !== $lead_fields['email'] ) : ?>
-								<?php if ( is_email( $lead_fields['email'] ) ) : ?>
-									<a href="<?php echo esc_url( 'mailto:' . $lead_fields['email'], array( 'mailto' ) ); ?>"><span class="dashicons dashicons-email" aria-hidden="true"></span><?php echo esc_html( $lead_fields['email'] ); ?></a>
+								<?php if ( '' !== SiteStaffr_Leads::mailto_email( $lead_fields['email'] ) ) : ?>
+									<a class="button sitestaffr-pp-reach-btn" href="<?php echo esc_url( 'mailto:' . $lead_fields['email'], array( 'mailto' ) ); ?>"><span class="dashicons dashicons-email" aria-hidden="true"></span><span class="sitestaffr-pp-reach-label"><?php echo esc_html( $lead_fields['email'] ); ?></span></a>
 								<?php else : ?>
-									<span><span class="dashicons dashicons-email" aria-hidden="true"></span><?php echo esc_html( $lead_fields['email'] ); ?></span>
+									<span class="sitestaffr-pp-reach-text"><span class="dashicons dashicons-email" aria-hidden="true"></span><span class="sitestaffr-pp-reach-label"><?php echo esc_html( $lead_fields['email'] ); ?></span></span>
 								<?php endif; ?>
 							<?php endif; ?>
 						</div>
 					<?php else : ?>
 						<p class="sitestaffr-empty-value"><?php esc_html_e( 'No contact captured in this conversation.', 'sitestaffr' ); ?></p>
 					<?php endif; ?>
+					<?php foreach ( $declined_notes as $declined_note ) : ?>
+						<p class="sitestaffr-empty-value"><?php echo esc_html( $declined_note ); ?></p>
+					<?php endforeach; ?>
 
 					<?php
-					$other_link_html = '';
+					// What they were interested in is not repeated here (#634): the recap says it. It still
+					// feeds the list topic, the leads app, the CSV, search and Salesforce.
 					if ( $other_conversations['count'] > 0 ) {
 						$other_latest = $other_conversations['latest'];
 						if ( 1 === $other_conversations['count'] ) {
 							$other_when  = SiteStaffr_Call_Manager::format_when_et( ( new DateTime( $other_latest->created_at, new DateTimeZone( 'UTC' ) ) )->getTimestamp(), true, false );
-							$other_mode  = 'text' === SiteStaffr_Call_Manager::get_channel_mode( (string) $other_latest->service_type ) ? __( 'text', 'sitestaffr' ) : __( 'voice', 'sitestaffr' );
-							/* translators: 1: the day, e.g. "yesterday". 2: "voice" or "text". */
+							$other_modes = array(
+								'form'  => __( 'form', 'sitestaffr' ),
+								'text'  => __( 'text', 'sitestaffr' ),
+								'voice' => __( 'voice', 'sitestaffr' ),
+							);
+							$other_mode  = $other_modes[ SiteStaffr_Call_Manager::get_channel_mode( (string) $other_latest->service_type ) ];
+							/* translators: 1: the day, e.g. "yesterday". 2: "voice", "text" or "form". */
 							$other_label = sprintf( __( 'Their other conversation (%1$s, %2$s)', 'sitestaffr' ), $other_when, $other_mode );
 						} else {
 							/* translators: %d: how many other conversations. */
 							$other_label = sprintf( __( 'Their %d other conversations', 'sitestaffr' ), $other_conversations['count'] );
 						}
-						$other_link_html = '<a href="' . esc_url( sitestaffr_call_detail_url( (int) $other_latest->id, 'all' ) ) . '">' . esc_html( $other_label ) . '</a>';
+						// One other: open it. Several: the list of everything with this person, because the
+						// newest one alone looked like this page reloading (#631).
+						$other_url       = 1 === $other_conversations['count']
+							? sitestaffr_call_detail_url( (int) $other_latest->id, 'all' )
+							: wp_nonce_url( add_query_arg( array( 'view' => 'all', 'person' => $call_id ), admin_url( 'admin.php?page=sitestaffr' ) ), 'sitestaffr_view' );
+						?>
+						<a class="sitestaffr-pp-other" href="<?php echo esc_url( $other_url ); ?>"><span class="dashicons dashicons-backup" aria-hidden="true"></span><?php echo esc_html( $other_label ); ?></a>
+						<?php
 					}
 					?>
-					<?php if ( '' !== $lead_interest || '' !== $other_link_html ) : ?>
-						<p class="sitestaffr-pp-int">
-							<?php
-							if ( '' !== $lead_interest ) {
-								/* translators: %s: what the visitor said they are interested in. */
-								echo esc_html( sprintf( __( 'Interested in %s', 'sitestaffr' ), $lead_interest ) );
-								echo '' !== $other_link_html ? ' · ' : '';
-							}
-							echo wp_kses( $other_link_html, array( 'a' => array( 'href' => array() ) ) );
-							?>
-						</p>
-					<?php endif; ?>
 
 					<?php if ( $sf_can_retry ) : ?>
 						<a class="sitestaffr-conv-sublink" href="<?php echo esc_url( $sf_retry_url ); ?>"><?php echo 'synced' === $sf_sync ? esc_html__( 'Re-sync to Salesforce', 'sitestaffr' ) : esc_html__( 'Retry Salesforce', 'sitestaffr' ); ?></a>
@@ -325,26 +368,85 @@ $transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Mag
 							<span class="sitestaffr-detail-followed-up-label"><?php echo $sitestaffr_is_handled ? esc_html__( 'Followed up · Undo', 'sitestaffr' ) : esc_html__( 'Mark followed up', 'sitestaffr' ); ?></span>
 						</button>
 					<?php endif; ?>
+
+					<?php if ( $form_view ) : ?>
+						<dl class="sitestaffr-pp-visit">
+							<div><dt><?php esc_html_e( 'Form', 'sitestaffr' ); ?></dt><dd><?php echo esc_html( SiteStaffr_Form_Submissions::form_name( $call ) ); ?></dd></div>
+							<?php if ( '' !== $when_text ) : ?>
+								<div><dt><?php esc_html_e( 'Sent', 'sitestaffr' ); ?></dt><dd><?php echo esc_html( $when_text ); ?></dd></div>
+							<?php endif; ?>
+							<?php if ( '' !== $source_page_name ) : ?>
+								<div><dt><?php esc_html_e( 'Page', 'sitestaffr' ); ?></dt><dd>
+									<?php if ( '' !== $source_page_url ) : ?>
+										<a href="<?php echo esc_url( $source_page_url ); ?>" target="_blank" rel="noopener" title="<?php echo esc_attr( '' !== $source_page_title ? $source_page_title : $source_page_url ); ?>"><?php echo esc_html( $source_page_name ); ?><span class="dashicons dashicons-external" aria-hidden="true"></span><span class="screen-reader-text"> <?php esc_html_e( '(opens in a new tab)', 'sitestaffr' ); ?></span></a>
+									<?php else : ?>
+										<?php echo esc_html( $source_page_name ); ?>
+									<?php endif; ?>
+								</dd></div>
+							<?php endif; ?>
+						</dl>
+						<?php echo SiteStaffr_Form_Submissions::unverified_chip( $call ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the chip escapes every string it writes. ?>
+					<?php endif; ?>
 				</div>
 			</div>
 
 			<div class="sitestaffr-rcside">
-				<h3 class="sitestaffr-rc-label"><?php esc_html_e( 'Recap', 'sitestaffr' ); ?></h3>
+				<?php if ( $form_view ) : ?>
+				<div class="sitestaffr-rc-head">
+					<h3 class="sitestaffr-rc-label"><?php esc_html_e( 'Answers', 'sitestaffr' ); ?></h3>
+					<button type="button" class="sitestaffr-icon-copy sitestaffr-copy-recap-btn" title="<?php esc_attr_e( 'Copy the answers as text', 'sitestaffr' ); ?>" aria-label="<?php esc_attr_e( 'Copy the answers as text', 'sitestaffr' ); ?>"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span></button>
+				</div>
+				<div class="sitestaffr-summary-body">
+					<?php
+					$form_ticks = array_filter( $form_answers, static function ( $a ) { return 'checkbox' === $a['type']; } );
+					$form_lines = array_filter( $form_answers, static function ( $a ) { return 'checkbox' !== $a['type']; } );
+					?>
+					<?php if ( $form_lines ) : ?>
+						<dl class="sitestaffr-answers">
+							<?php foreach ( $form_lines as $form_answer ) : ?>
+								<div><dt><?php echo esc_html( $form_answer['label'] ); ?></dt><dd><?php echo nl2br( esc_html( $form_answer['display'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped, then only <br> added. ?></dd></div>
+							<?php endforeach; ?>
+						</dl>
+					<?php endif; ?>
+					<?php foreach ( $form_ticks as $form_answer ) : ?>
+						<?php if ( 'yes' === $form_answer['display'] ) : ?>
+							<p class="sitestaffr-answers-tick"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><span><?php echo esc_html( $form_answer['label'] ); ?></span></p>
+						<?php else : ?>
+							<p class="sitestaffr-answers-tick is-no"><span class="dashicons dashicons-minus" aria-hidden="true"></span><span><?php echo esc_html( $form_answer['label'] ); ?> <?php esc_html_e( '(not ticked)', 'sitestaffr' ); ?></span></p>
+						<?php endif; ?>
+					<?php endforeach; ?>
+				</div>
+				<?php else : ?>
+				<div class="sitestaffr-rc-head">
+					<h3 class="sitestaffr-rc-label"><?php esc_html_e( 'Recap', 'sitestaffr' ); ?></h3>
+					<?php if ( ! empty( $call->ai_summary ) ) : ?>
+						<button type="button" class="sitestaffr-icon-copy sitestaffr-copy-recap-btn" title="<?php esc_attr_e( 'Copy the recap as text', 'sitestaffr' ); ?>" aria-label="<?php esc_attr_e( 'Copy the recap as text', 'sitestaffr' ); ?>"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span></button>
+					<?php endif; ?>
+				</div>
 				<?php if ( ! empty( $call->ai_summary ) ) : ?>
 					<div class="sitestaffr-summary-body">
-						<?php echo wp_kses_post( sitestaffr_format_recap_html( $call->ai_summary ) ); ?>
-					</div>
-					<div class="sitestaffr-conv-tools">
-						<button type="button" class="sitestaffr-copy-recap-btn" title="<?php esc_attr_e( 'Copy the recap as text', 'sitestaffr' ); ?>"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span><?php esc_html_e( 'Copy recap', 'sitestaffr' ); ?></button>
+						<?php echo SiteStaffr_Leads::unlink_unsafe_mailto( wp_kses_post( sitestaffr_format_recap_html( $call->ai_summary, false, isset( $call->service_type ) ? $call->service_type : '' ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- kses'd, then only <a> attributes are removed. ?>
 					</div>
 				<?php else : ?>
 					<p class="sitestaffr-empty-copy">
 						<?php echo esc_html__( 'Conversation recap not yet generated.', 'sitestaffr' ); ?>
 					</p>
 				<?php endif; ?>
+				<?php endif; ?>
 			</div>
 		</section>
+		<?php
+		$sumcard_html = ob_get_clean();
+		if ( ! $form_view ) {
+			echo $sumcard_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup built above, every value escaped there.
+		}
+		?>
 
+		<!-- The transcript, with the conversation's actions in a slim strip beside it -->
+		<div class="sitestaffr-detail-split">
+		<?php if ( $form_view ) : ?>
+			<?php echo $sumcard_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup built above, every value escaped there. ?>
+		<?php else : ?>
 		<section class="sitestaffr-conv-card sitestaffr-transcript-card">
 			<div class="sitestaffr-conv-cardhead">
 				<h3><?php esc_html_e( 'Transcript', 'sitestaffr' ); ?></h3>
@@ -355,39 +457,42 @@ $transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Mag
 				<?php endif; ?>
 			</div>
 
-			<div class="sitestaffr-conv-meta">
-				<span class="sitestaffr-how"><span class="dashicons <?php echo $is_text_chat ? 'dashicons-format-chat' : 'dashicons-microphone'; ?>" aria-hidden="true"></span><?php echo $is_text_chat ? esc_html__( 'Text chat', 'sitestaffr' ) : esc_html__( 'Voice chat', 'sitestaffr' ); ?></span>
+			<!-- One small chip per fact; the page it started on is the link. -->
+			<div class="sitestaffr-conv-chips">
+				<?php $how_text = SiteStaffr_Call_Manager::how_label( $service_type ); ?>
+				<span class="sitestaffr-conv-chip"><span class="dashicons <?php echo esc_attr( SiteStaffr_Call_Manager::how_dashicon( $service_type ) ); ?>" aria-hidden="true"></span><?php echo esc_html( implode( ' · ', array_filter( array( $how_text, $placement_text ) ) ) ); ?></span>
+				<?php echo SiteStaffr_Form_Submissions::unverified_chip( $call ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the chip escapes every string it writes. ?>
 				<?php if ( '' !== $when_text ) : ?>
-					<strong><?php echo esc_html( $when_text ); ?></strong>
+					<span class="sitestaffr-conv-chip"><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php echo esc_html( $when_text ); ?></span>
 				<?php endif; ?>
-				<span>
-					<?php
-					$meta_bits = array_filter( array( $duration_text, $placement_text ) );
-					echo esc_html( implode( ' · ', $meta_bits ) );
-					if ( '' !== $source_page_title || '' !== $source_page_url ) {
-						echo empty( $meta_bits ) ? '' : ' · ';
-						$source_link_text = '' !== $source_page_title
-							/* translators: %s: title of the page the visitor started on. */
-							? sprintf( __( 'started on the %s page', 'sitestaffr' ), $source_page_title )
-							: __( 'started on this page', 'sitestaffr' );
-						if ( '' !== $source_page_url ) {
-							echo '<a href="' . esc_url( $source_page_url ) . '" target="_blank" rel="noopener">' . esc_html( $source_link_text ) . '</a>';
-						} else {
-							echo esc_html( $source_link_text );
-						}
-					}
-					?>
-				</span>
+				<?php if ( '' !== $duration_text ) : ?>
+					<span class="sitestaffr-conv-chip"><span class="dashicons dashicons-backup" aria-hidden="true"></span><?php echo esc_html( $duration_text ); ?></span>
+				<?php endif; ?>
+				<?php if ( '' !== $source_page_name && '' !== $source_page_url ) : ?>
+					<a class="sitestaffr-conv-chip" href="<?php echo esc_url( $source_page_url ); ?>" target="_blank" rel="noopener" title="<?php echo esc_attr( '' !== $source_page_title ? $source_page_title : $source_page_url ); ?>">
+						<span class="dashicons dashicons-location" aria-hidden="true"></span><span class="screen-reader-text"><?php esc_html_e( 'Started on', 'sitestaffr' ); ?> </span><span class="sitestaffr-conv-chip-text"><?php echo esc_html( $source_page_name ); ?></span><span class="dashicons dashicons-external" aria-hidden="true"></span><span class="screen-reader-text"> <?php esc_html_e( '(opens in a new tab)', 'sitestaffr' ); ?></span>
+					</a>
+				<?php elseif ( '' !== $source_page_name ) : ?>
+					<span class="sitestaffr-conv-chip" title="<?php echo esc_attr( $source_page_title ); ?>"><span class="dashicons dashicons-location" aria-hidden="true"></span><span class="screen-reader-text"><?php esc_html_e( 'Started on', 'sitestaffr' ); ?> </span><span class="sitestaffr-conv-chip-text"><?php echo esc_html( $source_page_name ); ?></span></span>
+				<?php endif; ?>
 			</div>
 
 			<?php if ( empty( $transcripts ) ) : ?>
-				<p class="sitestaffr-empty-copy"><?php echo esc_html__( 'No transcript available for this conversation.', 'sitestaffr' ); ?></p>
+				<p class="sitestaffr-empty-copy"><?php echo SiteStaffr_Call_Manager::is_form( $service_type ) ? esc_html__( 'This came from a form on your site, so there is no conversation. The answers are in the recap.', 'sitestaffr' ) : esc_html__( 'No transcript available for this conversation.', 'sitestaffr' ); ?></p>
 			<?php else : ?>
 				<div class="sitestaffr-transcript">
-					<?php foreach ( $transcripts as $transcript ) : ?>
+					<?php $agent_label = SiteStaffr_Call_Manager::agent_speaker_label(); ?>
+					<?php $switches = SiteStaffr_Conversation_Thread::switches( $call ); ?>
+					<?php foreach ( array_values( $transcripts ) as $turn_index => $transcript ) : ?>
 						<?php
+						if ( isset( $switches[ $turn_index ] ) ) {
+							echo sitestaffr_transcript_divider( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the helper escapes the text; the icon is allowlisted.
+								SiteStaffr_Conversation_Thread::switch_label( $switches[ $turn_index ] ),
+								'voice' === $switches[ $turn_index ] ? 'microphone' : 'chat'
+							);
+						}
 						$is_visitor = ( $transcript->speaker === 'caller' );
-						$speaker_label = $is_visitor ? __( 'Visitor', 'sitestaffr' ) : __( 'Your agent', 'sitestaffr' );
+						$speaker_label = $is_visitor ? __( 'Visitor', 'sitestaffr' ) : $agent_label;
 						$msg_dt = new DateTime( $transcript->timestamp, new DateTimeZone( 'UTC' ) );
 						$msg_dt->setTimezone( $eastern_tz );
 						$timestamp = $msg_dt->format( 'g:i A' );
@@ -422,20 +527,20 @@ $transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Mag
 						'visitor_left' => __( 'the visitor left', 'sitestaffr' ),
 						'timed_out'    => __( 'it timed out from inactivity', 'sitestaffr' ),
 						'link_clicked' => __( 'the visitor clicked a link', 'sitestaffr' ),
+						'abuse'        => __( 'the AI ended it (abusive messages)', 'sitestaffr' ),
 					);
 					$call_ended_by = isset( $call->ended_by ) ? $call->ended_by : '';
-					if ( isset( $ended_by_labels[ $call_ended_by ] ) ) :
-						?>
-						<p class="sitestaffr-transcript-ended-by">
-							<?php
-							echo esc_html( sprintf(
+					if ( isset( $ended_by_labels[ $call_ended_by ] ) ) {
+						echo sitestaffr_transcript_divider( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the helper escapes the text; the icon is allowlisted.
+							sprintf(
 								/* translators: %s: how the conversation ended (e.g. "the visitor left"). */
 								__( 'Conversation ended: %s', 'sitestaffr' ),
 								$ended_by_labels[ $call_ended_by ]
-							) );
-							?>
-						</p>
-					<?php endif; ?>
+							),
+							'exit'
+						);
+					}
+					?>
 				</div>
 			<?php endif; ?>
 
@@ -471,41 +576,39 @@ $transcript_share_url = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Mag
 				</div>
 			<?php endif; ?>
 
-			<div class="sitestaffr-conv-tools">
+		</section>
+		<?php endif; ?>
+
+		<!-- Every action for this conversation, as icons that stay in view and are named on hover and
+		     focus. On a phone this is a bar along the bottom, and More holds the four rare actions. -->
+		<aside class="sitestaffr-rail" aria-label="<?php esc_attr_e( 'Actions for this conversation', 'sitestaffr' ); ?>">
+			<div class="sitestaffr-rail-grp">
 				<?php if ( ! empty( $transcripts ) ) : ?>
-					<button type="button" class="sitestaffr-copy-transcript-btn"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span><?php esc_html_e( 'Copy transcript', 'sitestaffr' ); ?></button>
+					<button type="button" class="sitestaffr-rail-btn sitestaffr-copy-transcript-btn" aria-label="<?php esc_attr_e( 'Copy transcript', 'sitestaffr' ); ?>"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span><span class="sitestaffr-rail-label" data-short="<?php esc_attr_e( 'Copy', 'sitestaffr' ); ?>"><?php esc_html_e( 'Copy transcript', 'sitestaffr' ); ?></span></button>
 				<?php endif; ?>
 				<?php if ( '' !== $transcript_share_url ) : ?>
-					<button type="button" class="sitestaffr-print-page" data-print-url="<?php echo esc_attr( $transcript_share_url ); ?>">
-						<span class="dashicons dashicons-printer" aria-hidden="true"></span><?php esc_html_e( 'Print or save as PDF', 'sitestaffr' ); ?>
-					</button>
-					<button type="button" class="sitestaffr-action-share" data-share-url="<?php echo esc_attr( $transcript_share_url ); ?>">
-						<span class="dashicons dashicons-admin-links" aria-hidden="true"></span><?php esc_html_e( 'Copy share link', 'sitestaffr' ); ?>
-					</button>
+					<button type="button" class="sitestaffr-rail-btn sitestaffr-print-page" data-print-url="<?php echo esc_attr( $transcript_share_url ); ?>" aria-label="<?php esc_attr_e( 'Print or save as PDF', 'sitestaffr' ); ?>"><span class="dashicons dashicons-printer" aria-hidden="true"></span><span class="sitestaffr-rail-label" data-short="<?php esc_attr_e( 'Print or PDF', 'sitestaffr' ); ?>"><?php esc_html_e( 'Print or save as PDF', 'sitestaffr' ); ?></span></button>
+					<button type="button" class="sitestaffr-rail-btn sitestaffr-action-share" data-share-url="<?php echo esc_attr( $transcript_share_url ); ?>" aria-label="<?php esc_attr_e( 'Copy share link', 'sitestaffr' ); ?>"><span class="dashicons dashicons-admin-links" aria-hidden="true"></span><span class="sitestaffr-rail-label" data-short="<?php esc_attr_e( 'Share link', 'sitestaffr' ); ?>"><?php esc_html_e( 'Copy share link', 'sitestaffr' ); ?></span></button>
 				<?php endif; ?>
-				<button type="button" class="sitestaffr-action-email-conversation" data-sitestaffr-email="conversation" data-id="<?php echo esc_attr( $call_id ); ?>"><span class="dashicons dashicons-email" aria-hidden="true"></span><?php esc_html_e( 'Email this conversation', 'sitestaffr' ); ?></button>
+				<button type="button" class="sitestaffr-rail-btn sitestaffr-action-email-conversation" data-sitestaffr-email="conversation" data-id="<?php echo esc_attr( $call_id ); ?>" aria-label="<?php esc_attr_e( 'Email this conversation', 'sitestaffr' ); ?>"><span class="dashicons dashicons-email" aria-hidden="true"></span><span class="sitestaffr-rail-label" data-short="<?php esc_attr_e( 'Email', 'sitestaffr' ); ?>"><?php esc_html_e( 'Email this conversation', 'sitestaffr' ); ?></span></button>
+				<button type="button" class="sitestaffr-rail-btn sitestaffr-rail-more" aria-label="<?php esc_attr_e( 'More actions', 'sitestaffr' ); ?>" aria-expanded="false" aria-controls="sitestaffr-rail-quiet"><span class="dashicons dashicons-ellipsis" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'More', 'sitestaffr' ); ?></span></button>
 			</div>
-		</section>
-
-		<!-- Quiet actions, last -->
-		<div class="sitestaffr-detail-foot">
-			<div class="sitestaffr-conv-tools">
-				<button type="button" class="sitestaffr-action-unread" data-call-id="<?php echo esc_attr( $call_id ); ?>"><span class="dashicons dashicons-visibility" aria-hidden="true"></span><?php esc_html_e( 'Mark as unread', 'sitestaffr' ); ?></button>
-				<button type="button" class="sitestaffr-action-report" data-call-id="<?php echo esc_attr( $call_id ); ?>">
-					<span class="dashicons dashicons-flag" aria-hidden="true"></span><?php esc_html_e( 'Report a problem', 'sitestaffr' ); ?>
-				</button>
-				<?php if ( $can_ban_ip ) : ?>
-					<?php if ( $is_ip_banned ) : ?>
-						<span class="sitestaffr-status-badge sitestaffr-status-banned"><?php echo esc_html__( 'Visitor banned', 'sitestaffr' ); ?></span>
+			<div class="sitestaffr-rail-grp sitestaffr-rail-quiet" id="sitestaffr-rail-quiet">
+				<button type="button" class="sitestaffr-rail-btn sitestaffr-action-unread" data-call-id="<?php echo esc_attr( $call_id ); ?>" aria-label="<?php esc_attr_e( 'Mark as unread', 'sitestaffr' ); ?>"><span class="dashicons dashicons-visibility" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'Mark as unread', 'sitestaffr' ); ?></span></button>
+				<button type="button" class="sitestaffr-rail-btn sitestaffr-action-report" data-call-id="<?php echo esc_attr( $call_id ); ?>" aria-label="<?php esc_attr_e( 'Report a problem', 'sitestaffr' ); ?>"><span class="dashicons dashicons-flag" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'Report a problem', 'sitestaffr' ); ?></span></button>
+				<?php if ( $can_ban_device || $can_ban_ip ) : ?>
+					<?php if ( $can_ban_device ? $is_device_banned : $is_ip_banned ) : ?>
+						<button type="button" class="sitestaffr-rail-btn sitestaffr-rail-banned" aria-disabled="true" aria-label="<?php esc_attr_e( 'Visitor banned', 'sitestaffr' ); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'Visitor banned', 'sitestaffr' ); ?></span></button>
+					<?php elseif ( $can_ban_device ) : ?>
+						<button type="button" class="sitestaffr-rail-btn sitestaffr-ban-ip-btn" data-identifier="<?php echo esc_attr( $can_ban_ip ? $visitor_ip : '' ); ?>" data-visitor-id="<?php echo esc_attr( $visitor_id ); ?>" data-call-id="<?php echo esc_attr( $call_id ); ?>" data-ban-contacts="<?php echo esc_attr( $ban_contacts ); ?>" aria-label="<?php esc_attr_e( 'Ban visitor', 'sitestaffr' ); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'Ban visitor', 'sitestaffr' ); ?></span></button>
 					<?php else : ?>
-						<button type="button" class="sitestaffr-ban-ip-btn" data-identifier="<?php echo esc_attr( $visitor_ip ); ?>" data-call-id="<?php echo esc_attr( $call_id ); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span><?php esc_html_e( 'Ban this visitor', 'sitestaffr' ); ?></button>
+						<button type="button" class="sitestaffr-rail-btn sitestaffr-ban-ip-btn" data-identifier="<?php echo esc_attr( $visitor_ip ); ?>" data-call-id="<?php echo esc_attr( $call_id ); ?>" data-ban-contacts="<?php echo esc_attr( $ban_contacts ); ?>" aria-label="<?php esc_attr_e( 'Ban this visitor', 'sitestaffr' ); ?>"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'Ban this visitor', 'sitestaffr' ); ?></span></button>
 					<?php endif; ?>
 				<?php endif; ?>
-				<button type="button" class="sitestaffr-action-delete" data-call-id="<?php echo esc_attr( $call_id ); ?>">
-					<span class="dashicons dashicons-trash" aria-hidden="true"></span><?php esc_html_e( 'Move to Trash', 'sitestaffr' ); ?>
-				</button>
+				<button type="button" class="sitestaffr-rail-btn sitestaffr-action-delete" data-call-id="<?php echo esc_attr( $call_id ); ?>" aria-label="<?php esc_attr_e( 'Move to Trash', 'sitestaffr' ); ?>"><span class="dashicons dashicons-trash" aria-hidden="true"></span><span class="sitestaffr-rail-label"><?php esc_html_e( 'Move to Trash', 'sitestaffr' ); ?></span></button>
 			</div>
-		</div>
+		</aside>
+		</div><!-- .sitestaffr-detail-split -->
 	</div><!-- .sitestaffr-detail -->
 
 </div><!-- .wrap -->

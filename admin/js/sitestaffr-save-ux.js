@@ -109,6 +109,16 @@
 	}
 
 	/**
+	 * Did this event come from inside `[data-autosave-skip]`? Such controls sit in a section
+	 * but are saved by their own button (the Chat Window's Publish, #584), so the section's
+	 * autosave neither marks itself dirty nor saves for them.
+	 */
+	function skipped( e ) {
+		var t = e && e.target;
+		return !! ( t && t.closest && t.closest( '[data-autosave-skip]' ) );
+	}
+
+	/**
 	 * Track unsaved changes inside a container. Any input/change marks the
 	 * section dirty; call markClean() after a successful save.
 	 */
@@ -130,7 +140,10 @@
 			};
 		}
 
-		function markDirty() {
+		function markDirty( e ) {
+			if ( skipped( e ) ) {
+				return;
+			}
 			section.dirty = true;
 		}
 		// Bind through jQuery when present so programmatic .trigger()'d
@@ -277,8 +290,16 @@
 
 		// Sliders queue like typing: a drag fires input on every step, and the debounce makes
 		// it one save. They were missing, so a glow strength slid on its own never saved (#317).
-		$( el ).on( 'input', 'input[type="text"], input[type="tel"], input[type="email"], input[type="number"], input[type="time"], input[type="range"], textarea', queue );
-		$( el ).on( 'change', 'select, input[type="checkbox"], input[type="radio"], input[type="time"], input[type="color"]', flush );
+		$( el ).on( 'input', 'input[type="text"], input[type="tel"], input[type="email"], input[type="number"], input[type="time"], input[type="range"], textarea', function ( e ) {
+			if ( ! skipped( e ) ) {
+				queue();
+			}
+		} );
+		$( el ).on( 'change', 'select, input[type="checkbox"], input[type="radio"], input[type="time"], input[type="color"]', function ( e ) {
+			if ( ! skipped( e ) ) {
+				flush();
+			}
+		} );
 
 		$( window ).on( 'pagehide', function () {
 			if ( timer && dirty.isDirty() ) {

@@ -33,6 +33,8 @@ require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-agent-
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-blog-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-visibility-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-salesforce-ajax.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-spam-ajax.php';
+require_once SITESTAFFR_PLUGIN_DIR . 'admin/traits/trait-sitestaffr-admin-agency-ajax.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-admin-view-query-service.php';
 require_once SITESTAFFR_PLUGIN_DIR . 'admin/class-sitestaffr-wizard-look.php';
 
@@ -65,6 +67,8 @@ class SiteStaffr_Admin {
     use SiteStaffr_Admin_Blog_Ajax_Trait;
     use SiteStaffr_Admin_Visibility_Ajax_Trait;
     use SiteStaffr_Admin_Salesforce_Ajax_Trait;
+    use SiteStaffr_Admin_Spam_Ajax_Trait;
+    use SiteStaffr_Admin_Agency_Ajax_Trait;
 
     /**
      * Maximum allowed length for business description.
@@ -163,6 +167,7 @@ class SiteStaffr_Admin {
         add_action( 'admin_post_sitestaffr_billing_portal', array( $this, 'handle_billing_portal_action' ) );
         add_action( 'admin_post_sitestaffr_cancel_downgrade', array( $this, 'handle_cancel_downgrade_action' ) );
         add_action( 'admin_post_sitestaffr_refresh_billing_cache', array( $this, 'handle_refresh_billing_cache_action' ) );
+        add_action( 'admin_post_' . SiteStaffr_Getting_Started::ACTION, array( 'SiteStaffr_Getting_Started', 'handle_post' ) );
 
         // Fix admin menu highlighting for Conversations and Conversation Details pages.
         add_filter( 'parent_file', array( $this, 'fix_admin_menu_highlight' ) );
@@ -170,7 +175,11 @@ class SiteStaffr_Admin {
         // Keep frontend output in sync on cached sites after setup/widget changes.
         add_action( 'update_option_sitestaffr_settings', array( $this, 'maybe_purge_frontend_cache_after_settings_update' ), 10, 3 );
         add_action( 'update_option_sitestaffr_widget_settings', array( $this, 'maybe_purge_frontend_cache_after_widget_settings_update' ), 10, 3 );
-        add_action( 'update_option_sitestaffr_setup_completed', array( $this, 'maybe_purge_frontend_cache_after_setup_flag_update' ), 10, 3 );
+        // The chat shows only once both flags are on (#836). A flag's first save fires add_option_, not update_option_.
+        foreach ( array( 'sitestaffr_setup_completed', 'sitestaffr_site_registered' ) as $flag ) {
+            add_action( 'add_option_' . $flag, array( $this, 'purge_frontend_cache_after_setup_flag_added' ), 10, 2 );
+            add_action( 'update_option_' . $flag, array( $this, 'maybe_purge_frontend_cache_after_setup_flag_update' ), 10, 3 );
+        }
     }
 
     /**
@@ -404,7 +413,7 @@ class SiteStaffr_Admin {
     }
 
     /**
-     * Purge caches when standalone setup completion flag flips true.
+     * Purge caches when the setup-completed or site-registered flag flips true.
      *
      * @since 0.14.267
      * @param mixed  $old_value Previous option value.
@@ -413,12 +422,21 @@ class SiteStaffr_Admin {
      * @return void
      */
     public function maybe_purge_frontend_cache_after_setup_flag_update( $old_value, $new_value, $option ) {
-        if ( 'sitestaffr_setup_completed' !== $option ) {
-            return;
-        }
-
         if ( ! $old_value && ! empty( $new_value ) ) {
-            $this->purge_frontend_caches( 'setup_completed_option' );
+            $this->purge_frontend_caches( $option );
+        }
+    }
+
+    /**
+     * The same purge when the flag is saved for the first time.
+     *
+     * @param string $option Option name.
+     * @param mixed  $value  Saved value.
+     * @return void
+     */
+    public function purge_frontend_cache_after_setup_flag_added( $option, $value ) {
+        if ( ! empty( $value ) ) {
+            $this->purge_frontend_caches( $option );
         }
     }
 
@@ -720,10 +738,8 @@ class SiteStaffr_Admin {
     }
 
     /**
-     * Validate business hours format.
-     *
-     * Checks if business hours string is valid and not corrupt.
-     * Prevents corrupt data like "Minutes seconds" from being saved to database.
+     * Validate business hours format. The rule lives in SiteStaffr_Business_Hours::validate(), so
+     * the SiteStaffr App's Hours screen refuses exactly what these screens refuse.
      *
      * @since 0.8.4
      * @access private
@@ -733,39 +749,7 @@ class SiteStaffr_Admin {
      * @return array Validation result: array('valid' => bool, 'error' => string|null, 'sanitized' => string)
      */
     private function validate_business_hours( $hours ) {
-        // Empty is allowed (not required field)
-        if ( empty( $hours ) ) {
-            return array( 'valid' => true, 'error' => null, 'sanitized' => '' );
-        }
-
-        $hours_trimmed = trim( $hours );
-        $hours_lower = strtolower( $hours_trimmed );
-
-        // Check for corruption patterns that should NEVER be saved
-        $corrupt_patterns = array( 'minutes seconds', 'minutes', 'seconds' );
-        foreach ( $corrupt_patterns as $pattern ) {
-            if ( $hours_lower === $pattern ) {
-                SiteStaffr_Logger::legacy( 'SiteStaffr: REJECTED corrupt business hours: "' . $hours . '"' );
-                return array(
-                    'valid' => false,
-                    'error' => __( 'Invalid business hours format detected. Please select valid hours or use a preset option.', 'sitestaffr' ),
-                    'sanitized' => '',
-                );
-            }
-        }
-
-        // Check minimum length (too short = likely corrupt)
-        if ( strlen( $hours_trimmed ) < 3 ) {
-            SiteStaffr_Logger::legacy( 'SiteStaffr: REJECTED suspiciously short business hours: "' . $hours . '"' );
-            return array(
-                'valid' => false,
-                'error' => __( 'Business hours are too short. Please provide valid hours or leave blank.', 'sitestaffr' ),
-                'sanitized' => '',
-            );
-        }
-
-        // Passed all validation checks
-        return array( 'valid' => true, 'error' => null, 'sanitized' => $hours_trimmed );
+        return SiteStaffr_Business_Hours::validate( $hours );
     }
 
     /**
@@ -887,10 +871,11 @@ class SiteStaffr_Admin {
      */
     private function get_custom_greeting_tone_options() {
         return array(
-            'warm_neutral'      => __( 'Warm & Neutral', 'sitestaffr' ),
-            'upbeat_friendly'   => __( 'Upbeat & Friendly', 'sitestaffr' ),
-            'calm_professional' => __( 'Serious & Professional', 'sitestaffr' ),
-            'serious_respectful'=> __( 'Compassionate & Empathetic', 'sitestaffr' ),
+            'warm_neutral'         => __( 'Warm and neutral', 'sitestaffr' ),
+            'upbeat_friendly'      => __( 'Upbeat and friendly', 'sitestaffr' ),
+            'calm_professional'    => __( 'Calm and professional', 'sitestaffr' ),
+            'serious_respectful'   => __( 'Serious and respectful', 'sitestaffr' ),
+            'gentle_compassionate' => __( 'Gentle and compassionate', 'sitestaffr' ),
         );
     }
 
@@ -941,6 +926,11 @@ class SiteStaffr_Admin {
 
         // Blog agent's own notification recipients (separate from conversation).
         add_action( 'wp_ajax_sitestaffr_save_email_notifications', array( $this, 'ajax_save_email_notifications' ) );
+
+        // Reset the SiteStaffr App link, and the one tap that sends it to the team (plugin #588).
+        add_action( 'wp_ajax_sitestaffr_reset_app_link', array( $this, 'ajax_reset_app_link' ) );
+        add_action( 'wp_ajax_sitestaffr_send_app_link_team', array( $this, 'ajax_send_app_link_team' ) );
+        add_action( 'wp_ajax_sitestaffr_remove_app_devices', array( $this, 'ajax_remove_app_devices' ) );
 
         // Register AI voice autosave handler (Settings page)
         add_action( 'wp_ajax_sitestaffr_update_ai_voice', array( $this, 'ajax_update_ai_voice' ) );
@@ -1002,6 +992,7 @@ class SiteStaffr_Admin {
 
         // Widget Settings per-section AJAX save.
         add_action( 'wp_ajax_sitestaffr_save_widget_section', array( $this, 'ajax_save_widget_section' ) );
+        add_action( 'wp_ajax_sitestaffr_launcher_icon', array( $this, 'ajax_launcher_icon' ) );
         add_action( 'wp_ajax_sitestaffr_save_site_style', array( $this, 'ajax_save_site_style' ) );
         add_action( 'wp_ajax_sitestaffr_panel_preview', array( $this, 'ajax_panel_preview' ) );
         add_action( 'wp_ajax_sitestaffr_sample_site_style', array( $this, 'ajax_sample_site_style' ) );
@@ -1009,6 +1000,11 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_wizard_look', array( 'SiteStaffr_Wizard_Look', 'ajax_data' ) );
         add_action( 'wp_ajax_sitestaffr_manage_button', array( $this, 'ajax_manage_button' ) );
         add_action( 'wp_ajax_sitestaffr_manage_form', array( $this, 'ajax_manage_form' ) );
+        add_action( 'wp_ajax_sitestaffr_form_preview', array( $this, 'ajax_form_preview' ) );
+        // Settings > Spam protection (#466).
+        add_action( 'wp_ajax_sitestaffr_save_spam_protection', array( $this, 'ajax_save_spam_protection' ) );
+        add_action( 'wp_ajax_sitestaffr_check_spam_keys', array( $this, 'ajax_check_spam_keys' ) );
+        add_action( 'wp_ajax_sitestaffr_end_spam_grace', array( $this, 'ajax_end_spam_grace' ) );
 
         // Stripe hosted Checkout session creation (Setup Wizard).
         add_action( 'wp_ajax_sitestaffr_create_wizard_checkout', array( $this, 'ajax_create_wizard_checkout' ) );
@@ -1018,6 +1014,8 @@ class SiteStaffr_Admin {
         // Detailed Business Profile has its own save — it lives on Blog Agent → Profile, and the
         // handler above would blank every business field that screen does not render.
         add_action( 'wp_ajax_sitestaffr_save_business_profile', array( $this, 'ajax_save_business_profile' ) );
+        // "Set your time zone" under the business hours (wizard and Settings, #696).
+        add_action( 'wp_ajax_sitestaffr_set_site_timezone', array( $this, 'ajax_set_site_timezone' ) );
 
         // My AI Agent page AJAX handlers.
         add_action( 'wp_ajax_sitestaffr_save_agent_instruction', array( $this, 'ajax_save_agent_instruction' ) );
@@ -1047,6 +1045,12 @@ class SiteStaffr_Admin {
         add_action( 'wp_ajax_sitestaffr_sf_connect', array( $this, 'ajax_sf_connect' ) );
         add_action( 'wp_ajax_sitestaffr_sf_disconnect', array( $this, 'ajax_sf_disconnect' ) );
         add_action( 'wp_ajax_sitestaffr_sf_status', array( $this, 'ajax_sf_status' ) );
+
+        // Agency code (setup step 2 and Settings → Account & Connection → Agency, #520).
+        add_action( 'wp_ajax_sitestaffr_agency_connect', array( $this, 'ajax_agency_connect' ) );
+        add_action( 'wp_ajax_sitestaffr_agency_remove', array( $this, 'ajax_agency_remove' ) );
+        add_action( 'wp_ajax_sitestaffr_agency_status', array( $this, 'ajax_agency_status' ) );
+        add_action( 'wp_ajax_sitestaffr_agency_dismiss_removed', array( $this, 'ajax_agency_dismiss_removed' ) );
 
         // Knowledge sync AJAX handlers (AI Knowledge page).
         add_action( 'wp_ajax_sitestaffr_knowledge_get_content_list', array( $this, 'ajax_knowledge_get_content_list' ) );
@@ -1280,11 +1284,19 @@ class SiteStaffr_Admin {
                 self::asset_version( 'admin/css/sitestaffr-dashboard-report.css' ),
                 'all'
             );
+            // The page's charts are the shared report's (plugin #284).
+            wp_enqueue_style(
+                $this->plugin_name . '-usage-charts',
+                SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-usage-charts.css',
+                array( $this->plugin_name . '-global' ),
+                self::asset_version( 'admin/css/sitestaffr-usage-charts.css' ),
+                'all'
+            );
             $usage_css_url = SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-usage-dashboard.css';
             wp_enqueue_style(
                 $this->plugin_name . '-usage-dashboard',
                 $usage_css_url,
-                array( $this->plugin_name . '-global', $this->plugin_name . '-dashboard-report' ),
+                array( $this->plugin_name . '-global', $this->plugin_name . '-dashboard-report', $this->plugin_name . '-usage-charts' ),
                 self::asset_version( 'admin/css/sitestaffr-usage-dashboard.css' ),
                 'all'
             );
@@ -1448,6 +1460,7 @@ class SiteStaffr_Admin {
                 self::asset_version( 'admin/js/setup-wizard.js' ),
                 true
             );
+            $this->enqueue_timezone_notice();
             wp_localize_script( $this->plugin_name . '-setup-wizard', 'sitestaffrWizardData', array_merge( SiteStaffr_Wizard_Look::enqueue( $this->plugin_name ), array(
                 'totalSteps'               => SiteStaffr_Wizard_Look::total_steps(),
                 'ajaxUrl'                  => admin_url( 'admin-ajax.php' ),
@@ -1461,16 +1474,23 @@ class SiteStaffr_Admin {
                 'restUrl'                  => esc_url_raw( rest_url( 'sitestaffr/v1/' ) ),
                 'restNonce'                => wp_create_nonce( 'wp_rest' ),
                 'checkoutComplete'         => $checkout_complete,
+                'healthTerms'              => SiteStaffr_Health_Terms_Wizard::client_data() + array(
+                    'answerRequired' => __( 'Please answer whether patients may share health details.', 'sitestaffr' ),
+                    'nameRequired'   => __( 'Please enter your full name.', 'sitestaffr' ),
+                    'titleRequired'  => __( 'Please enter your title.', 'sitestaffr' ),
+                    'authority'      => __( 'Please confirm you are authorized to accept for the practice.', 'sitestaffr' ),
+                    'inviteRequired' => __( 'Please enter their name and email.', 'sitestaffr' ),
+                    /* translators: %s: a name. */
+                    'sent'           => __( 'Sent to %s. They accept from the link in their email; you can carry on with setup.', 'sitestaffr' ),
+                    'continue'       => __( 'Continue', 'sitestaffr' ),
+                    'stepLabel'      => __( 'Health data terms', 'sitestaffr' ),
+                ),
                 'i18n'                     => array(
                     'next'                    => __( 'Next', 'sitestaffr' ),
                     'businessNameRequired'    => __( 'Business name is required.', 'sitestaffr' ),
                     'invalidPhone'            => __( 'That phone number looks too short — double-check it or leave it blank.', 'sitestaffr' ),
                     'saveError'               => __( 'Error saving settings. Please try again.', 'sitestaffr' ),
                     'connectionError'         => __( 'Connection error. Please try again.', 'sitestaffr' ),
-                    'checkoutFailed'          => __( 'Unable to start checkout. Please try again.', 'sitestaffr' ),
-                    'checkoutUnexpected'      => __( 'Unexpected checkout response. Please refresh and try again.', 'sitestaffr' ),
-                    'checkoutSessionFailed'   => __( 'Failed to create checkout session.', 'sitestaffr' ),
-                    'checkoutConnectionError' => __( 'Connection error while starting checkout. Please try again.', 'sitestaffr' ),
                     'allSet'                  => __( "You're All Set!", 'sitestaffr' ),
                     'allSetDesc'              => __( 'Your AI agent is live on your site and ready to help visitors.', 'sitestaffr' ),
                     'meetYourAgent'           => __( 'Meet your agent', 'sitestaffr' ),
@@ -1502,7 +1522,15 @@ class SiteStaffr_Admin {
                     'scanConnectionError'     => __( 'Connection error. You can write your description manually below.', 'sitestaffr' ),
                     'lookReadFailed'          => __( 'We could not read your site just now. You can skip this step and choose a look later under Widget Settings.', 'sitestaffr' ),
                     'lookSaveFailed'          => __( 'We could not save your chat window. Please try again, or skip this step and choose a look later.', 'sitestaffr' ),
+                    'agencyWrongNote'         => __( 'Or skip this and choose a plan. Your setup is not affected.', 'sitestaffr' ),
+                    'agencyWrongNoteHasPlan'  => __( 'Your setup is not affected. Press Continue above to keep going.', 'sitestaffr' ),
+                    'agencyWaitNote'          => __( 'Your setup is not affected. Choose a plan above to keep going.', 'sitestaffr' ),
+                    'agencyWaitNoteHasPlan'   => __( 'Your setup is not affected. Press Continue above to keep going.', 'sitestaffr' ),
+                    'checkoutDidNotOpen'      => __( 'Checkout did not open.', 'sitestaffr' ),
+                    'checkoutNothingCharged'  => __( 'Nothing was charged. Check your connection and press the plan again.', 'sitestaffr' ),
                 ),
+                // The agency code box on step 2 (#520) opens in its connected state on a return visit.
+                'agency'                   => self::agency_view(),
             ) ) );
 
             return;
@@ -1574,12 +1602,17 @@ class SiteStaffr_Admin {
                 'dashboardUrl' => admin_url( 'admin.php?page=sitestaffr' ),
                 'i18n'         => array(
                     'copied'           => __( 'Copied!', 'sitestaffr' ),
-                    'confirmBan'       => __( 'Ban this IP address?', 'sitestaffr' ),
+                    // translators: %s: the IP address.
+                    'confirmBan'       => __( 'Ban the IP address %s for 24 hours? Any phone number or email this visitor gave is banned for good.', 'sitestaffr' ),
+                    'confirmBanVisitor' => __( 'This blocks their device for good, their internet address for 24 hours, and the phone and email they gave.', 'sitestaffr' ),
+                    // translators: %s: the phone number and email the visitor gave, comma separated.
+                    'banContacts'      => __( 'Banned for good: %s', 'sitestaffr' ),
+                    'banVisitorSuccess' => __( 'Visitor banned successfully.', 'sitestaffr' ),
                     'banning'          => __( 'Banning...', 'sitestaffr' ),
-                    'banSuccess'       => __( 'IP address banned successfully.', 'sitestaffr' ),
+                    'banSuccess'       => __( 'IP address banned for 24 hours.', 'sitestaffr' ),
                     'banFailed'        => __( 'Failed to ban IP address.', 'sitestaffr' ),
                     'banFailedRetry'   => __( 'Failed to ban IP address. Please try again.', 'sitestaffr' ),
-                    'banned'           => __( 'Banned', 'sitestaffr' ),
+                    'visitorBanned'    => __( 'Visitor banned', 'sitestaffr' ),
                     'confirmDelete'    => __( 'Move this conversation to the trash? You can restore it from Trash.', 'sitestaffr' ),
                     'deleteFailed'     => __( 'Failed to delete conversation.', 'sitestaffr' ),
                     'deleteFailedRetry' => __( 'Failed to delete conversation. Please try again.', 'sitestaffr' ),
@@ -1617,12 +1650,40 @@ class SiteStaffr_Admin {
             $button_radius_bottom_default = isset( $ws_settings['button_border_radius_bottom'] ) ? intval( $ws_settings['button_border_radius_bottom'] ) : $ws_legacy_radius;
             $button_radius_left_default   = isset( $ws_settings['button_border_radius_left'] ) ? intval( $ws_settings['button_border_radius_left'] ) : $ws_legacy_radius;
 
+            // The Form tab's Spanish rows (#701): pure helpers, loaded first so the screen can call them.
+            wp_enqueue_script(
+                $this->plugin_name . '-form-language',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/form-language.js',
+                array(),
+                self::asset_version( 'admin/js/form-language.js' ),
+                true
+            );
+
             // Enqueue widget settings live preview script
             wp_enqueue_script(
                 $this->plugin_name . '-widget-settings',
                 SITESTAFFR_PLUGIN_URL . 'admin/js/admin-widget-settings.js',
-                array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'sitestaffr-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions' ),
+                array( 'jquery', 'jquery-ui-sortable', 'wp-color-picker', 'sitestaffr-modal', 'sitestaffr-save-ux', 'sitestaffr-tabs', 'sitestaffr-custom-instructions', $this->plugin_name . '-form-language' ),
                 self::asset_version( 'admin/js/admin-widget-settings.js' ),
+                true
+            );
+
+            // Forms on a page (#466): the page stylesheet and script for the Look preview, and
+            // the Form tab's "On a page" strip and Look dialog.
+            wp_enqueue_style( 'sitestaffr-form', SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-form.css', array(), SITESTAFFR_VERSION );
+            wp_enqueue_script( 'sitestaffr-form', SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-form.js', array(), SITESTAFFR_VERSION, true );
+            wp_enqueue_script(
+                $this->plugin_name . '-form-look-model',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-form-look-model.js',
+                array(),
+                self::asset_version( 'admin/js/sitestaffr-form-look-model.js' ),
+                true
+            );
+            wp_enqueue_script(
+                $this->plugin_name . '-form-page',
+                SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-form-page.js',
+                array( 'jquery', 'sitestaffr-modal', $this->plugin_name . '-widget-settings', 'sitestaffr-form', $this->plugin_name . '-form-look-model' ),
+                self::asset_version( 'admin/js/sitestaffr-form-page.js' ),
                 true
             );
 
@@ -1643,6 +1704,8 @@ class SiteStaffr_Admin {
                     self::asset_version( 'admin/js/admin-panel-settings.js' ),
                     true
                 );
+                // The Chat Window's "Color, logo and font" window replaces the logo from the Media Library (#598).
+                wp_enqueue_media();
 
                 // Match my site on a classic or page-builder theme: the owner's browser reads the
                 // home page when the owner asks. A block theme is read on the server instead.
@@ -1671,6 +1734,7 @@ class SiteStaffr_Admin {
                                 'using'    => __( 'Using your site:', 'sitestaffr' ),
                                 'color'    => __( 'color', 'sitestaffr' ),
                                 'font'     => __( 'font', 'sitestaffr' ),
+                                'text_font' => __( 'text font', 'sitestaffr' ),
                                 'corners'  => __( 'corners', 'sitestaffr' ),
                                 'cancelled' => __( 'Kept your current look.', 'sitestaffr' ),
                             ),
@@ -1726,7 +1790,26 @@ class SiteStaffr_Admin {
                     // the Form tab can show "Used by 2 buttons" without the screen recomputing
                     // it from a button list it may have refreshed at a different moment.
                     'forms_used_by'       => $sitestaffr_forms_used_by,
+                    // The chat style shapes the Fixed Widget launcher on the site (#697); the Fixed Widget tab says so.
+                    'launcher_look'       => SiteStaffr_Panel_Look::launcher_shape( (array) get_option( 'sitestaffr_widget_settings', array() ) ),
+                    // Forms on a page (#466): which posts show each form, and whether this user may
+                    // change a form's custom CSS (it is printed as-is, so unfiltered_html only).
+                    'forms_on_pages'      => class_exists( 'SiteStaffr_Form_Renderer' ) ? SiteStaffr_Form_Renderer::pages_by_form() : array(),
+                    'can_custom_css'      => current_user_can( 'unfiltered_html' ),
+                    // The Look dialog's styles (#466): the one table PHP owns, so the script keeps no copy
+                    // of it. The frame loads only the form stylesheet and script, in the site's font.
+                    'form_look'           => class_exists( 'SiteStaffr_Forms' ) ? array(
+                        'styles'    => SiteStaffr_Forms::look_styles(),
+                        'styleKeys' => SiteStaffr_Forms::LOOK_STYLE_KEYS,
+                        'keptKeys'  => SiteStaffr_Forms::LOOK_KEPT_KEYS,
+                        'cssUrl'    => SITESTAFFR_PLUGIN_URL . 'public/css/sitestaffr-form.css?ver=' . SITESTAFFR_VERSION,
+                        'jsUrl'     => SITESTAFFR_PLUGIN_URL . 'public/js/sitestaffr-form.js?ver=' . SITESTAFFR_VERSION,
+                        'font'      => class_exists( 'SiteStaffr_Panel_Look' ) ? SiteStaffr_Panel_Look::site_font_name() : '',
+                    ) : array(),
                     'form_field_types'    => class_exists( 'SiteStaffr_Form_Fields' ) ? SiteStaffr_Form_Fields::types() : array(),
+                    // One form in two languages (#701): the two languages and SiteStaffr's own words in the
+                    // second, for the Form tab's switch. Empty when the main language is not one it carries.
+                    'form_language'       => class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::form_editor_data() : array(),
                     'form_off_topic'      => array(
                         'brief' => __( 'Answer briefly, then carry on with the form', 'sitestaffr' ),
                         'free'  => __( 'Answer properly, then carry on with the form', 'sitestaffr' ),
@@ -1783,9 +1866,40 @@ class SiteStaffr_Admin {
                         /* translators: %s: comma-separated list of button names. */
                         'form_delete_used'   => __( 'Delete this form? These buttons use it and will stop collecting: %s', 'sitestaffr' ),
                         'form_delete_plain'  => __( 'Delete this form?', 'sitestaffr' ),
+                        /* translators: %s: comma-separated page titles. */
+                        'form_delete_pages'  => __( 'These pages show it and will show nothing in its place: %s', 'sitestaffr' ),
+                        'form_pages_one'     => __( 'On 1 page', 'sitestaffr' ),
+                        /* translators: %d: number of pages. */
+                        'form_pages_many'    => __( 'On %d pages', 'sitestaffr' ),
+                        'form_pages_none'    => __( 'Not on any page yet. Paste the shortcode, or add the SiteStaffr Form block.', 'sitestaffr' ),
+                        'form_pages_label'   => __( 'Shown on:', 'sitestaffr' ),
+                        'form_copied'        => __( 'Copied', 'sitestaffr' ),
+                        'form_look_failed'   => __( 'The preview did not load. Your changes are kept.', 'sitestaffr' ),
+                        'form_look_preview_title' => __( 'Preview of the form', 'sitestaffr' ),
+                        'form_look_site_default'  => __( 'Site default', 'sitestaffr' ),
+                        /* translators: 1: name of the style the owner is moving to, 2: name of the style they are leaving, e.g. Soft, Refined. */
+                        'form_look_switch_one'    => __( 'Switch to %1$s? Your change to %2$s will be replaced.', 'sitestaffr' ),
+                        /* translators: 1: name of the style the owner is moving to, 2: name of the style they are leaving, 3: how many changes (2 or more). */
+                        'form_look_switch_many'   => __( 'Switch to %1$s? Your %3$s changes to %2$s will be replaced.', 'sitestaffr' ),
+                        'form_look_switch_stay'   => __( 'Your colors, button text and custom CSS stay.', 'sitestaffr' ),
+                        /* translators: %s: name of the style, e.g. Refined. */
+                        'form_look_keep'          => __( 'Keep %s', 'sitestaffr' ),
+                        /* translators: %s: name of the style, e.g. Soft. */
+                        'form_look_switch_go'     => __( 'Switch to %s', 'sitestaffr' ),
+                        /* translators: %s: email addresses that were not saved. */
+                        'form_notify_dropped' => __( "We couldn't use: %s.", 'sitestaffr' ),
+                        'form_notify_fallback' => __( 'Leads go to your Settings address instead.', 'sitestaffr' ),
                         'form_empty_title'   => __( 'No forms yet', 'sitestaffr' ),
                         'form_empty_body'    => __( 'A form is a set of questions your agent asks. Pick the questions and it handles how to ask them.', 'sitestaffr' ),
                         'form_will_ask'    => __( 'The agent opens with:', 'sitestaffr' ),
+                        'form_will_ask_en' => __( 'On English pages the agent opens with:', 'sitestaffr' ),
+                        'form_will_ask_es' => __( 'On Spanish pages the agent opens with:', 'sitestaffr' ),
+                        /* translators: %s: a language's name, e.g. Portuguese */
+                        'form_will_ask_in' => __( 'On %s pages the agent opens with:', 'sitestaffr' ),
+                        /* translators: %s: a language name, e.g. "Español". */
+                        'form_call_it_in'  => __( 'Call it in %s', 'sitestaffr' ),
+                        /* translators: %s: a language name, e.g. "Español". */
+                        'form_options_in'  => __( 'Options in %s, one per line', 'sitestaffr' ),
                         'form_busy'        => __( 'Still working on the previous action. Try again in a moment.', 'sitestaffr' ),
                         'form_reorder'     => __( 'Drag to reorder, or use the arrow keys', 'sitestaffr' ),
                     ),
@@ -1794,6 +1908,21 @@ class SiteStaffr_Admin {
                     'agent_nonce'         => wp_create_nonce( 'sitestaffr_agent_nonce' ),
                     'ci_limit'            => self::current_custom_instructions_limit(),
                     'ci_max_length'       => self::CUSTOM_INSTRUCTION_MAX_LENGTH,
+                    'launcher_icons'      => SiteStaffr_Launcher_Icon::admin_data( (array) get_option( 'sitestaffr_widget_settings', array() ) ),
+                    'launcher_icon_text'  => array(
+                        'uploading' => __( 'Cleaning your icon...', 'sitestaffr' ),
+                        'failed'    => __( 'That upload did not work. Try again.', 'sitestaffr' ),
+                        'not_svg'   => __( 'Pick an SVG file.', 'sitestaffr' ),
+                        'too_big'   => __( 'That SVG is over 50 KB. Try a simpler icon.', 'sitestaffr' ),
+                        'removed'   => __( 'Your icon is removed. The button shows Chat.', 'sitestaffr' ),
+                        /* translators: %s: the kind of page, "white" or "dark". */
+                        'warn'      => __( 'Your icon color is close to a %s page. The halo keeps it visible, but a color that stands out from your page reads better.', 'sitestaffr' ),
+                        /* translators: %s: a contrast ratio like 3.0 */
+                        'blendWarn' => __( 'Parts of this icon are hard to see on some pages, even with its outline (%s to 1 where it is weakest). Two colors that are both light, or both dark, read better.', 'sitestaffr' ),
+                        'white'     => __( 'white', 'sitestaffr' ),
+                        'dark'      => __( 'dark', 'sitestaffr' ),
+                        'this'      => __( 'this', 'sitestaffr' ),
+                    ),
                     'sitestaffr_icon_svg' => file_get_contents( SITESTAFFR_PLUGIN_DIR . 'assets/images/sitestaffr-icon.svg' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local plugin asset
                     'plan_name'           => class_exists( 'SiteStaffr_Billing_State' ) ? sanitize_key( isset( SiteStaffr_Billing_State::get_cache()['plan_name'] ) ? SiteStaffr_Billing_State::get_cache()['plan_name'] : 'starter' ) : 'starter',
                 )
@@ -1817,6 +1946,7 @@ class SiteStaffr_Admin {
                 self::asset_version( 'admin/js/sitestaffr-settings-page.js' ),
                 true
             );
+            $this->enqueue_timezone_notice();
             wp_localize_script( $this->plugin_name . '-settings-page', 'sitestaffrSettingsPageData', array(
                 'pluginUrl'      => SITESTAFFR_PLUGIN_URL,
                 'pluginVersion'  => SITESTAFFR_VERSION,
@@ -1850,6 +1980,20 @@ class SiteStaffr_Admin {
                     'testEmailError'         => __( 'Error sending test email.', 'sitestaffr' ),
                     'connectionError'        => __( 'Connection error. Please try again.', 'sitestaffr' ),
                     'testingConnection'      => __( 'Testing…', 'sitestaffr' ),
+                    'agencyRemoveTitle'      => __( 'Remove agency access?', 'sitestaffr' ),
+                    'agencyRemoveConfirm'    => __( 'Remove access', 'sitestaffr' ),
+                    'agencyCancel'           => __( 'Cancel', 'sitestaffr' ),
+                    'appResetTitle'          => __( 'Reset the app link?', 'sitestaffr' ),
+                    'appResetMessage'        => __( 'Every app link already sent stops working, including the conversation links in old lead emails, and every phone has to confirm a code again. Blog Agent review links keep working. The new link is emailed to you.', 'sitestaffr' ),
+                    'appResetConfirm'        => __( 'Reset link', 'sitestaffr' ),
+                    /* translators: %s: the email address the new App link went to. */
+                    'appResetEmailed'        => __( 'We emailed the new link to %s. Every phone needs a code again.', 'sitestaffr' ),
+                    /* translators: %s: the email address WordPress could not send the new App link to. */
+                    'appResetNotEmailed'     => __( 'We couldn\'t email it to %s. Open the app from here and bookmark it. Every phone needs a code again.', 'sitestaffr' ),
+                    'appAnd'                 => __( ' and ', 'sitestaffr' ),
+                    'appDevicesTitle'        => __( 'Remove every phone and computer?', 'sitestaffr' ),
+                    'appDevicesMessage'      => __( 'Every phone and computer that opens the app is locked until someone on Who can sign in unlocks it with a code. The app link stays the same.', 'sitestaffr' ),
+                    'appDevicesConfirm'      => __( 'Remove all', 'sitestaffr' ),
                     'invalidEmail'           => __( 'Please enter a valid email address.', 'sitestaffr' ),
                     'invalidCcEmails'        => __( 'Please enter valid CC email addresses, separated by commas.', 'sitestaffr' ),
                     'tooManyCcEmails'        => __( 'You can add up to 5 CC email addresses.', 'sitestaffr' ),
@@ -2399,6 +2543,23 @@ class SiteStaffr_Admin {
     }
 
     /**
+     * The "Set your time zone" notice's script (#696), only while the site has no time zone: the
+     * notice itself (admin/views/partials/timezone-notice.php) renders nothing otherwise.
+     */
+    private function enqueue_timezone_notice() {
+        if ( ! class_exists( 'SiteStaffr_Business_Hours' ) || ! SiteStaffr_Business_Hours::timezone_unset() ) {
+            return;
+        }
+        wp_enqueue_script(
+            $this->plugin_name . '-timezone-notice',
+            SITESTAFFR_PLUGIN_URL . 'admin/js/sitestaffr-timezone-notice.js',
+            array(),
+            self::asset_version( 'admin/js/sitestaffr-timezone-notice.js' ),
+            true
+        );
+    }
+
+    /**
      * Enqueue the shared modal component (admin/js/sitestaffr-modal.js) and its
      * localized default labels. Static so any context (e.g. the deactivator on
      * plugins.php) can single-register it; safe to call repeatedly — every
@@ -2923,6 +3084,11 @@ class SiteStaffr_Admin {
             return;
         }
 
+        // No setup step may sell (#762).
+        if ( 'sitestaffr-setup' === $request_page ) {
+            return;
+        }
+
         $user_id = get_current_user_id();
 
         // voice_exhausted(), not the raw balance: a site exempt from usage limits keeps
@@ -3051,8 +3217,13 @@ class SiteStaffr_Admin {
 
                 case 'sf_retry_single':
                     if ( class_exists( 'SiteStaffr_Salesforce' ) ) {
-                        $sf_result = SiteStaffr_Salesforce::push_lead( $call_id );
-                        $sf_message = ( 'synced' === $sf_result ) ? 'sf_retried' : 'sf_retry_failed';
+                        $sf_result   = SiteStaffr_Salesforce::push_lead( $call_id );
+                        $sf_messages = array(
+                            'synced' => 'sf_retried',
+                            'failed' => 'sf_retry_refused',
+                            'queued' => SiteStaffr_Salesforce::retry_pending( $call_id ) ? 'sf_retry_queued' : 'sf_retry_pending',
+                        );
+                        $sf_message  = isset( $sf_messages[ $sf_result ] ) ? $sf_messages[ $sf_result ] : 'sf_retry_failed';
                     } else {
                         $sf_message = 'sf_retry_failed';
                     }
@@ -3780,8 +3951,7 @@ class SiteStaffr_Admin {
             $validation = $this->validate_business_hours( $business_hours );
 
             if ( $validation['valid'] ) {
-                update_option( 'sitestaffr_business_hours', $validation['sanitized'] );
-                $sanitized['business_hours'] = $validation['sanitized'];
+                SiteStaffr_Business_Hours::apply_to( $validation['sanitized'], $sanitized );
             } else {
                 // Add settings error to show user the validation failure
                 add_settings_error(
@@ -3980,6 +4150,12 @@ class SiteStaffr_Admin {
         } elseif ( isset( $existing['ai_collect_contact'] ) ) {
             $sanitized['ai_collect_contact'] = (bool) $existing['ai_collect_contact'];
         }
+        if ( isset( $input['ai_contact_details'] ) && is_string( $input['ai_contact_details'] ) && in_array( $input['ai_contact_details'], SiteStaffr_Contact_Details::CHOICES, true ) ) {
+            $sanitized['ai_contact_details'] = $input['ai_contact_details'];
+            $sanitized['ai_collect_contact'] = ( 'off' !== $input['ai_contact_details'] );
+        } elseif ( isset( $existing['ai_contact_details'] ) ) {
+            $sanitized['ai_contact_details'] = $existing['ai_contact_details'];
+        }
         if ( isset( $input['ai_disregard_personal_info'] ) ) {
             $sanitized['ai_disregard_personal_info'] = (bool) $input['ai_disregard_personal_info'];
         } elseif ( isset( $existing['ai_disregard_personal_info'] ) ) {
@@ -4029,14 +4205,16 @@ class SiteStaffr_Admin {
         }
 
         if ( '' !== $description_cycle_source ) {
-            $description_cycle_ts = strtotime( $description_cycle_source );
-            if ( false !== $description_cycle_ts ) {
-                $sanitized['description_gen_cycle_start'] = gmdate( 'Y-m-d H:i:s', $description_cycle_ts );
+            // Stored as the day key the reader compares with (#564): rewriting it as
+            // "Y-m-d H:i:s" reset the daily count on every read.
+            $description_cycle_day = $this->normalize_description_gen_cycle_start( $description_cycle_source );
+            if ( '' !== $description_cycle_day ) {
+                $sanitized['description_gen_cycle_start'] = $description_cycle_day;
             } elseif ( preg_match( '/^\d{4}-\d{2}$/', $description_cycle_source ) ) {
                 // Legacy month key support (auto-migrated on next generation check).
                 $sanitized['description_gen_cycle_start'] = $description_cycle_source;
             } else {
-                $sanitized['description_gen_cycle_start'] = gmdate( 'Y-m-d H:i:s' );
+                $sanitized['description_gen_cycle_start'] = gmdate( 'Y-m-d' );
             }
         }
 
@@ -4535,11 +4713,11 @@ class SiteStaffr_Admin {
         </p>
         <div class="sitestaffr-custom-greeting-tone-row">
             <label for="custom_greeting_tone" class="sitestaffr-custom-greeting-tone-label">
-                <?php esc_html_e( 'Greeting Tone', 'sitestaffr' ); ?>
+                <?php esc_html_e( 'Tone', 'sitestaffr' ); ?>
             </label>
             <select id="custom_greeting_tone" name="sitestaffr_settings[custom_greeting_tone]" class="sitestaffr-custom-greeting-tone-select">
                 <?php foreach ( $tone_options as $tone_key => $tone_label ) : ?>
-                    <option value="<?php echo esc_attr( $tone_key ); ?>" <?php selected( $tone_value, $tone_key ); ?>>
+                    <option value="<?php echo esc_attr( $tone_key ); ?>" data-sample="<?php echo file_exists( SITESTAFFR_PLUGIN_DIR . 'assets/audio/greeting-tone-samples/' . $tone_key . '.mp3' ) ? '1' : '0'; ?>" <?php selected( $tone_value, $tone_key ); ?>>
                     <?php echo esc_html( $tone_label ); ?>
                 </option>
             <?php endforeach; ?>
@@ -4549,12 +4727,13 @@ class SiteStaffr_Admin {
                 id="sitestaffr-greeting-tone-preview-btn"
                 class="button button-secondary sitestaffr-greeting-tone-preview-btn"
                 data-tone="<?php echo esc_attr( $tone_value ); ?>"
-                aria-label="<?php esc_attr_e( 'Preview greeting tone', 'sitestaffr' ); ?>"
-                title="<?php esc_attr_e( 'Preview greeting tone', 'sitestaffr' ); ?>">
+                aria-label="<?php esc_attr_e( 'Preview tone', 'sitestaffr' ); ?>"
+                title="<?php esc_attr_e( 'Preview tone', 'sitestaffr' ); ?>">
                 <span class="dashicons dashicons-controls-play" aria-hidden="true"></span>
                 <span class="sitestaffr-greeting-tone-preview-text"><?php esc_html_e( 'Preview', 'sitestaffr' ); ?></span>
             </button>
         </div>
+        <p class="description"><?php esc_html_e( 'Shapes how your AI agent sounds in every reply, in chat and by voice. Your own greeting above is kept as written.', 'sitestaffr' ); ?></p>
         <?php
     }
 
@@ -5008,8 +5187,26 @@ class SiteStaffr_Admin {
         // valid here. Dropping a name from this list does not just hide it — it silently
         // resets every site still using it the next time anything else on the screen is
         // saved. Retiring an option and deleting it are different decisions.
-        $valid_fixed_icons = array( 'typing', 'bubble', 'sparkle', 'waveform', 'microphone', 'sitestaffr', 'chat', 'headset', 'phone' );
-        $sanitized['fixed_icon'] = isset( $input['fixed_icon'] ) && in_array( $input['fixed_icon'], $valid_fixed_icons, true ) ? $input['fixed_icon'] : 'typing';
+        // The filled set is what the picker offers (#707); the older names stay valid for the sites
+        // still showing them. An unknown or missing name keeps the stored icon rather than resetting it.
+        // The owner's own file arrives through ajax_launcher_icon(), but update_option() runs the whole
+        // option back through here, so it is cleaned here too, on every save. `custom` needs a file.
+        $stored_widget     = get_option( 'sitestaffr_widget_settings', array() );
+        $stored_widget     = is_array( $stored_widget ) ? $stored_widget : array();
+        $valid_fixed_icons = array_merge( array_keys( SiteStaffr_Launcher_Icon::FILLED ), array( 'sitestaffr' ), SiteStaffr_Launcher_Icon::LEGACY );
+        if ( isset( $input['fixed_icon_svg'] ) ) {
+            $sanitized['fixed_icon_svg'] = is_string( $input['fixed_icon_svg'] ) ? SiteStaffr_Launcher_Icon::sanitize_svg( $input['fixed_icon_svg'] ) : '';
+        }
+        $has_custom_svg = isset( $sanitized['fixed_icon_svg'] ) ? '' !== $sanitized['fixed_icon_svg'] : ! empty( $stored_widget['fixed_icon_svg'] );
+        if ( $has_custom_svg ) {
+            $valid_fixed_icons[] = 'custom';
+        }
+        $stored_icon             = isset( $stored_widget['fixed_icon'] ) && in_array( $stored_widget['fixed_icon'], $valid_fixed_icons, true ) ? $stored_widget['fixed_icon'] : SiteStaffr_Launcher_Icon::DEFAULT_ICON;
+        $sanitized['fixed_icon'] = isset( $input['fixed_icon'] ) && in_array( $input['fixed_icon'], $valid_fixed_icons, true ) ? $input['fixed_icon'] : $stored_icon;
+
+        if ( isset( $input['fixed_icon_bg'] ) ) {
+            $sanitized['fixed_icon_bg'] = rest_sanitize_boolean( $input['fixed_icon_bg'] );
+        }
 
         if ( isset( $input['fixed_icon_size'] ) ) {
             $icon_size_int = intval( $input['fixed_icon_size'] );
@@ -5490,6 +5687,8 @@ class SiteStaffr_Admin {
             return;
         }
 
+        SiteStaffr_Found_Via::save_from_post( $_POST );
+
         // Optional fields - PRESERVE existing values if not posted (they may have been saved earlier by ajax_save_enhancement)
         // Business description - check standalone option first, then settings array
         $business_description_raw = isset( $_POST['business_description'] ) ? wp_unslash( $_POST['business_description'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- validated/sanitized below.
@@ -5527,8 +5726,7 @@ class SiteStaffr_Admin {
             $validation = $this->validate_business_hours( $business_hours );
 
             if ( $validation['valid'] ) {
-                update_option( 'sitestaffr_business_hours', $validation['sanitized'] );
-                $settings['business_hours'] = $validation['sanitized'];
+                SiteStaffr_Business_Hours::apply_to( $validation['sanitized'], $settings );
             } else {
                 SiteStaffr_Logger::legacy( 'SiteStaffr: Validation failed for business hours from wizard: ' . $validation['error'] );
                 // Don't save invalid hours - will preserve existing value below
@@ -5686,6 +5884,9 @@ class SiteStaffr_Admin {
             if ( SiteStaffr_Site_Registration::FAILURE_ALREADY_CONNECTED === $failure ) {
                 // Plain text fallback. The wizard shows the full notice, with the support link and site address (#302).
                 $message = __( 'This site was connected to SiteStaffr before, so we need to reconnect it on our side. Contact support@sitestaffr.com and we will fix it within one business day.', 'sitestaffr' );
+            } elseif ( SiteStaffr_Site_Registration::FAILURE_BOT_CHALLENGE === $failure ) {
+                // Plain text fallback. The wizard shows the full notice, with what to allow and the support link (#479).
+                $message = __( "Your host's bot protection is blocking SiteStaffr. Your site is public, but your host showed SiteStaffr a security check instead of your site. Contact support@sitestaffr.com and we will sort it out with your host.", 'sitestaffr' );
             } elseif ( SiteStaffr_Site_Registration::FAILURE_SITE_UNREACHABLE === $failure ) {
                 $message = __( 'SiteStaffr could not reach your site to confirm it is yours. To connect, your site must be open to the public. Local sites, staging sites behind a password, sites in maintenance mode, and sites behind a firewall that blocks bots cannot connect. Make your site public, then reload this page and try again.', 'sitestaffr' );
             } elseif ( SiteStaffr_Site_Registration::FAILURE_CONNECTION === $failure ) {
@@ -5693,7 +5894,11 @@ class SiteStaffr_Admin {
             } else {
                 $message = __( 'We could not connect your site. Please reload this page and try again.', 'sitestaffr' );
             }
-            wp_send_json_error( array( 'message' => $message, 'reason' => $failure ) );
+            $response = array( 'message' => $message, 'reason' => $failure );
+            if ( SiteStaffr_Site_Registration::FAILURE_BOT_CHALLENGE === $failure ) {
+                $response['allow'] = SiteStaffr_Site_Registration::get_bot_wall_allow();
+            }
+            wp_send_json_error( $response );
         }
 
         wp_send_json_success( array( 'registered' => true ) );

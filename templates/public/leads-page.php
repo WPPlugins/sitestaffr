@@ -4,7 +4,10 @@
  *
  * Expects (from SiteStaffr_Leads_Page::render_people):
  *   $people, $focus, $focus_index, $others, $recap, $banner, $followed,
- *   $business_name, $page_url, $table_url, $wp_url, $app, $now
+ *   $chrome, $page_url, $now
+ *
+ * The head, header, tabs and footer are the shared leads-app-top.php and
+ * leads-app-bottom.php (plugin #580).
  *
  * @package SiteStaffr
  */
@@ -14,11 +17,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $sitestaffr_total = count( $people );
-$sitestaffr_title = ( '' !== (string) $business_name ? $business_name . ' — ' : '' ) . __( 'Leads', 'sitestaffr' );
-$sitestaffr_ver   = rawurlencode( SITESTAFFR_VERSION );
 
 /**
- * One inline icon from the sprite below.
+ * One inline icon from the sprite in leads-app-top.php.
  *
  * @param string $name  Symbol id without the `i-` prefix.
  * @param string $class Extra class.
@@ -39,45 +40,9 @@ $sitestaffr_subline = static function ( $interest, $when ) {
 	$interest = trim( (string) $interest );
 	return esc_html( '' !== $interest ? $interest . ' · ' . $when : $when );
 };
+
+include SITESTAFFR_PLUGIN_DIR . 'templates/public/leads-app-top.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-	<meta name="robots" content="noindex, nofollow">
-	<meta name="referrer" content="no-referrer">
-	<meta name="theme-color" content="#00838F">
-	<meta name="mobile-web-app-capable" content="yes">
-	<meta name="apple-mobile-web-app-capable" content="yes">
-	<meta name="apple-mobile-web-app-title" content="<?php echo esc_attr( wp_strip_all_tags( (string) $business_name ) ); ?>">
-	<title><?php echo esc_html( $sitestaffr_title ); ?></title>
-	<link rel="manifest" href="<?php echo esc_url( $app['manifest'] ); ?>">
-	<link rel="apple-touch-icon" href="<?php echo esc_url( $app['icon'] ); ?>">
-	<link rel="stylesheet" href="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'admin/css/sitestaffr-fonts.css?ver=' . $sitestaffr_ver ); ?>">
-	<link rel="stylesheet" href="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'assets/css/sitestaffr-leads-page.css?ver=' . $sitestaffr_ver ); ?>">
-</head>
-<body class="sitestaffr-lp">
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-	<symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
-	<symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></symbol>
-	<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/></symbol>
-	<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
-	<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-	<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
-	<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19a4.5 4.5 0 1 0-1.3-8.8A6 6 0 0 0 4.6 12.4 3.5 3.5 0 0 0 6.5 19z"/></symbol>
-</svg>
-
-<main class="lp-app">
-	<header class="lp-head">
-		<span class="lp-mark" aria-hidden="true"><?php echo esc_html( function_exists( 'mb_substr' ) ? mb_substr( SiteStaffr_Leads_Page::initials( (string) $business_name ), 0, 1 ) : substr( SiteStaffr_Leads_Page::initials( (string) $business_name ), 0, 1 ) ); ?></span>
-		<div>
-			<b><?php echo esc_html( $business_name ); ?></b>
-			<small><?php esc_html_e( "Your leads, from your website's AI agent", 'sitestaffr' ); ?></small>
-		</div>
-	</header>
-
-	<div class="lp-col">
 		<?php if ( $banner ) : ?>
 			<div class="lp-banner" role="status">
 				<?php echo $sitestaffr_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?>
@@ -99,6 +64,7 @@ $sitestaffr_subline = static function ( $interest, $when ) {
 				</p>
 				<form method="post" action="<?php echo esc_url( $page_url ); ?>">
 					<input type="hidden" name="sitestaffr_action" value="undo_followed_up">
+					<?php echo SiteStaffr_App::csrf_field( 'undo_followed_up' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside. ?>
 					<input type="hidden" name="ids" value="<?php echo esc_attr( implode( ',', array_map( 'intval', $banner['ids'] ) ) ); ?>">
 					<button type="submit" class="lp-undo"><?php esc_html_e( 'Undo', 'sitestaffr' ); ?></button>
 				</form>
@@ -122,17 +88,18 @@ $sitestaffr_subline = static function ( $interest, $when ) {
 		<?php if ( $focus ) : ?>
 			<?php
 			$sitestaffr_row    = $focus['latest'];
-			$sitestaffr_voice  = $sitestaffr_row && ! in_array( (string) $sitestaffr_row->service_type, array( 'chat_widget', 'chat_button' ), true );
+			$sitestaffr_type   = $sitestaffr_row ? (string) $sitestaffr_row->service_type : '';
 			$sitestaffr_name   = '' !== $focus['name'] ? $focus['name'] : __( 'Visitor', 'sitestaffr' );
 			$sitestaffr_tel    = preg_replace( '/[^0-9+]/', '', (string) $focus['phone'] );
-			$sitestaffr_email  = is_email( $focus['email'] ) ? $focus['email'] : '';
-			$sitestaffr_conv   = class_exists( 'SiteStaffr_Magic_Link' ) ? SiteStaffr_Magic_Link::generate_transcript_url( (int) $focus['latest_id'] ) : '';
+			$sitestaffr_email  = SiteStaffr_Leads::mailto_email( $focus['email'] );
+			$sitestaffr_conv   = SiteStaffr_App::conversation_url( (int) $focus['latest_id'] );
 			?>
 			<article class="lp-card lp-focus">
 				<div class="lp-meta">
 					<span class="lp-chan">
-						<?php echo $sitestaffr_icon( $sitestaffr_voice ? 'mic' : 'chat', 'lp-i-sm' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?>
-						<?php echo esc_html( $sitestaffr_voice ? __( 'Voice chat', 'sitestaffr' ) : __( 'Text chat', 'sitestaffr' ) ); ?>
+						<?php echo $sitestaffr_icon( SiteStaffr_Call_Manager::how_icon( $sitestaffr_type ), 'lp-i-sm' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?>
+						<?php echo esc_html( SiteStaffr_Call_Manager::how_label( $sitestaffr_type ) ); ?>
+						<?php echo SiteStaffr_Form_Submissions::unverified_chip( $sitestaffr_row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the chip escapes every string it writes. ?>
 					</span>
 					<span><?php echo esc_html( SiteStaffr_Leads_Page::format_when( (int) $focus['latest_ts'], $now ) ); ?></span>
 					<span>
@@ -158,10 +125,17 @@ $sitestaffr_subline = static function ( $interest, $when ) {
 						<?php endif; ?>
 					</div>
 				<?php endif; ?>
+				<?php foreach ( SiteStaffr_Contact_Details::declined_lines( $sitestaffr_row ? $sitestaffr_row->declined_fields : '', $focus['phone'], $focus['email'] ) as $sitestaffr_declined ) : ?>
+					<p class="lp-declined"><?php echo esc_html( $sitestaffr_declined ); ?></p>
+				<?php endforeach; ?>
 
 				<div class="lp-recap">
 					<p class="lp-label"><?php esc_html_e( 'What they asked', 'sitestaffr' ); ?></p>
 					<p><?php echo esc_html( '' !== $recap['narrative'] ? $recap['narrative'] : __( 'No summary for this conversation.', 'sitestaffr' ) ); ?></p>
+					<?php
+					$sitestaffr_answers = SiteStaffr_Leads_Page::form_answers( $sitestaffr_row );
+					include SITESTAFFR_PLUGIN_DIR . 'templates/public/form-answers.php';
+					?>
 					<?php if ( '' !== $recap['followup'] ) : ?>
 						<p class="lp-sugg"><b><?php esc_html_e( 'Suggested follow-up:', 'sitestaffr' ); ?></b> <?php echo esc_html( $recap['followup'] ); ?></p>
 					<?php endif; ?>
@@ -172,6 +146,7 @@ $sitestaffr_subline = static function ( $interest, $when ) {
 
 				<form class="lp-done" method="post" action="<?php echo esc_url( $page_url ); ?>">
 					<input type="hidden" name="sitestaffr_action" value="followed_up">
+					<?php echo SiteStaffr_App::csrf_field( 'followed_up' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside. ?>
 					<input type="hidden" name="lead" value="<?php echo esc_attr( (string) (int) $focus['latest_id'] ); ?>">
 					<button type="submit" class="lp-btn lp-wide"><?php echo $sitestaffr_icon( 'check' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts. ?><?php esc_html_e( 'Mark followed up', 'sitestaffr' ); ?></button>
 				</form>
@@ -235,26 +210,5 @@ $sitestaffr_subline = static function ( $interest, $when ) {
 			<?php endif; ?>
 		<?php endif; ?>
 
-		<nav class="lp-more">
-			<a href="<?php echo esc_url( $table_url ); ?>"><?php esc_html_e( 'Qualified leads', 'sitestaffr' ); ?></a>
-			<span><a href="<?php echo esc_url( $wp_url ); ?>"><?php esc_html_e( 'All conversations', 'sitestaffr' ); ?></a><small><?php esc_html_e( 'in WordPress', 'sitestaffr' ); ?></small></span>
-		</nav>
-
-		<div class="lp-install" hidden>
-			<p><?php esc_html_e( 'Open this faster next time.', 'sitestaffr' ); ?></p>
-			<button type="button" class="lp-btn lp-ghost lp-small" data-install-phone><?php esc_html_e( 'Add to home screen', 'sitestaffr' ); ?></button>
-			<button type="button" class="lp-btn lp-ghost lp-small" data-install-computer><?php esc_html_e( 'Install on this computer', 'sitestaffr' ); ?></button>
-			<div class="lp-tip" hidden>
-				<b><?php esc_html_e( 'Add to your home screen', 'sitestaffr' ); ?></b>
-				<p><?php esc_html_e( 'Tap Share, then "Add to Home Screen".', 'sitestaffr' ); ?></p>
-				<small><?php esc_html_e( 'Optional. Your new leads still arrive by email.', 'sitestaffr' ); ?></small>
-			</div>
-		</div>
-	</div>
-
-	<p class="lp-foot"><?php esc_html_e( 'Private to your team', 'sitestaffr' ); ?> · <img src="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'assets/images/logo.png' ); ?>" alt="SiteStaffr"></p>
-</main>
-<script>window.sitestaffrLeadsApp = <?php echo wp_json_encode( array( 'sw' => $app['sw'], 'scope' => $app['scope'] ), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;</script>
-<script src="<?php echo esc_url( SITESTAFFR_PLUGIN_URL . 'assets/js/sitestaffr-leads-page.js?ver=' . $sitestaffr_ver ); ?>" defer></script>
-</body>
-</html>
+		<?php // The install row lives at the end of Account only (plugin #657); none on Leads. ?>
+<?php include SITESTAFFR_PLUGIN_DIR . 'templates/public/leads-app-bottom.php'; ?>

@@ -35,6 +35,9 @@ class SiteStaffr_Email_Recipients {
 	/** The agent has stopped answering, or can again. */
 	const EVENT_HEALTH = 'health';
 
+	/** The Monday "This week at your business" summary (#533). Goes to the lead list unless it has its own address. */
+	const EVENT_WEEKLY = 'weekly';
+
 	/** Most CC addresses any one event may carry. */
 	const MAX_CC = 5;
 
@@ -56,6 +59,11 @@ class SiteStaffr_Email_Recipients {
 			self::EVENT_HEALTH         => array(
 				'label'       => __( 'Agent stopped answering', 'sitestaffr' ),
 				'description' => __( 'A failed payment, an expired trial, no voice minutes left, or the Free plan\'s monthly limit.', 'sitestaffr' ),
+				'group'       => 'agent',
+			),
+			self::EVENT_WEEKLY         => array(
+				'label'       => __( 'Weekly summary', 'sitestaffr' ),
+				'description' => __( 'Mondays at 8 AM: conversations, leads, who is still waiting and what your agent could not answer. Skipped in a week with no conversations.', 'sitestaffr' ),
 				'group'       => 'agent',
 			),
 			self::EVENT_BLOG_READY     => array(
@@ -125,6 +133,10 @@ class SiteStaffr_Email_Recipients {
 				'email'   => isset( $event['email'] ) ? (string) $event['email'] : '',
 				'cc'      => isset( $event['cc'] ) ? (string) $event['cc'] : '',
 			);
+			if ( self::EVENT_HEALTH === $key ) {
+				// "Warn me before it happens" (#533): on unless the owner turned it off.
+				$config['events'][ $key ]['warn'] = ! isset( $event['warn'] ) || (bool) $event['warn'];
+			}
 		}
 
 		return $config;
@@ -171,7 +183,8 @@ class SiteStaffr_Email_Recipients {
 			),
 			'events'  => array(
 				self::EVENT_CONVERSATION   => array( 'enabled' => true, 'email' => '', 'cc' => '' ),
-				self::EVENT_HEALTH         => array( 'enabled' => true, 'email' => '', 'cc' => '' ),
+				self::EVENT_HEALTH         => array( 'enabled' => true, 'email' => '', 'cc' => '', 'warn' => true ),
+				self::EVENT_WEEKLY         => array( 'enabled' => true, 'email' => '', 'cc' => '' ),
 				self::EVENT_BLOG_READY     => $blog_content,
 				self::EVENT_BLOG_PUBLISHED => $blog_content,
 				self::EVENT_VISIBILITY     => $blog_content,
@@ -205,11 +218,84 @@ class SiteStaffr_Email_Recipients {
 				'email'   => $email,
 				'cc'      => self::clean_cc( isset( $event['cc'] ) ? $event['cc'] : '', $email ),
 			);
+			if ( self::EVENT_HEALTH === $key ) {
+				// Only an explicit "off" turns the heads-up off: a save from an older screen has no field.
+				$config['events'][ $key ]['warn'] = ! isset( $event['warn'] ) || ! empty( $event['warn'] );
+			}
 		}
 
 		update_option( self::OPTION, $config, false );
 
 		return $config;
+	}
+
+	/**
+	 * Saves the whole table from a submitted form: wp-admin's Email Notifications screen (its ajax
+	 * handler checks the nonce and capability first) and the SiteStaffr App's Emails screen (plugin
+	 * #658, after SiteStaffr_App::dispatch() decided `ok`). Moved here verbatim from
+	 * ajax_save_email_notifications().
+	 *
+	 * Takes the full table, not a delta: an event missing from $post is switched OFF, so a caller
+	 * that changes one event must post every event (SiteStaffr_App_Emails::table() does).
+	 *
+	 * @param array $post Slashed, as in $_POST: default_email, default_cc, events[<key>][enabled,
+	 *                    email, cc, warn], and optionally notification_scope.
+	 * @return array|WP_Error What was stored (save()); WP_Error( 'invalid_email', wp-admin's message )
+	 *                        with nothing written when an address is invalid.
+	 */
+	public static function save_from_input( array $post ) {
+		$default_email_raw = isset( $post['default_email'] ) ? sanitize_text_field( wp_unslash( $post['default_email'] ) ) : '';
+		if ( '' !== trim( $default_email_raw ) && ! is_email( sanitize_email( $default_email_raw ) ) ) {
+			return new WP_Error( 'invalid_email', __( 'Please enter a valid email address.', 'sitestaffr' ) );
+		}
+
+		$input = array(
+			'default' => array(
+				'email' => $default_email_raw,
+				'cc'    => isset( $post['default_cc'] ) ? sanitize_textarea_field( wp_unslash( $post['default_cc'] ) ) : '',
+			),
+			'events'  => array(),
+		);
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each field is sanitized below.
+		$posted = isset( $post['events'] ) && is_array( $post['events'] ) ? wp_unslash( $post['events'] ) : array();
+
+		foreach ( array_keys( self::events() ) as $event_key ) {
+			$row       = isset( $posted[ $event_key ] ) && is_array( $posted[ $event_key ] ) ? $posted[ $event_key ] : array();
+			$row_email = isset( $row['email'] ) ? sanitize_text_field( $row['email'] ) : '';
+
+			// A present but invalid address is a typo, not a request for the default.
+			// Reject it rather than silently redirecting the event.
+			if ( '' !== trim( $row_email ) && ! is_email( sanitize_email( $row_email ) ) ) {
+				/* translators: %s: the notification event name. */
+				return new WP_Error( 'invalid_email', sprintf( __( 'Please enter a valid email address for "%s".', 'sitestaffr' ), $event_key ) );
+			}
+
+			$input['events'][ $event_key ] = array(
+				'enabled' => ! empty( $row['enabled'] ) && 'false' !== $row['enabled'] && '0' !== (string) $row['enabled'],
+				'email'   => $row_email,
+				'cc'      => isset( $row['cc'] ) ? sanitize_textarea_field( $row['cc'] ) : '',
+			);
+			// "Warn me before it happens" (#533) belongs to the health row alone.
+			if ( self::EVENT_HEALTH === $event_key ) {
+				$input['events'][ $event_key ]['warn'] = ! isset( $row['warn'] ) || ( 'false' !== $row['warn'] && '0' !== (string) $row['warn'] && ! empty( $row['warn'] ) );
+			}
+		}
+
+		$saved = self::save( $input );
+
+		// The scope stays in sitestaffr_settings, where the sender reads it. Merged
+		// directly: sanitize_settings() is on admin_init and does not fire for admin-ajax.php.
+		if ( isset( $post['notification_scope'] ) ) {
+			$scope    = SiteStaffr_Notification_Scope::sanitize( sanitize_text_field( wp_unslash( $post['notification_scope'] ) ) );
+			$settings = get_option( 'sitestaffr_settings', array() );
+			$settings = is_array( $settings ) ? $settings : array();
+
+			$settings[ SiteStaffr_Notification_Scope::SETTING_KEY ] = $scope;
+			update_option( 'sitestaffr_settings', $settings );
+		}
+
+		return $saved;
 	}
 
 	/** Normalize a comma-separated CC list: valid, deduped, never the primary, capped. */
@@ -264,6 +350,11 @@ class SiteStaffr_Email_Recipients {
 		}
 
 		$own = $config['events'][ $event ];
+		// The weekly summary goes where the leads go, unless it was given an address of its own.
+		if ( self::EVENT_WEEKLY === $event && '' === trim( (string) $own['email'] ) ) {
+			// Lead emails switched off means no lead details leave by the side door either.
+			return empty( $config['events'][ self::EVENT_CONVERSATION ]['enabled'] ) ? array( '', array() ) : self::resolve( self::EVENT_CONVERSATION );
+		}
 		$to  = '' !== trim( (string) $own['email'] ) ? $own['email'] : $config['default']['email'];
 		$cc  = '' !== trim( (string) $own['email'] ) ? $own['cc'] : $config['default']['cc'];
 
@@ -293,6 +384,59 @@ class SiteStaffr_Email_Recipients {
 			return array();
 		}
 		return array_merge( array( $to ), $cc );
+	}
+
+	/**
+	 * Whether the heads-ups before the agent stops (trial ending, voice minutes running out) are
+	 * on: the "Warn me before it happens" box under "Agent stopped answering" (#533). They go
+	 * where the alerts go and need that switch on as well.
+	 */
+	public static function warns_before_stop() {
+		$config = self::config();
+		return ! empty( $config['events'][ self::EVENT_HEALTH ]['warn'] ) && self::is_enabled( self::EVENT_HEALTH );
+	}
+
+	/**
+	 * Which trial emails the owner left on, for the server's backstop (#833): `warn` for the two
+	 * heads-ups before the trial ends, `ended` for the trial-ended note. The owner's switches, not
+	 * whether an address resolves: switched on with nowhere to send, the server's copy to the
+	 * billing email is still wanted.
+	 *
+	 * @return array{warn:bool,ended:bool}
+	 */
+	public static function trial_emails_report() {
+		$health = self::config()['events'][ self::EVENT_HEALTH ];
+		return array(
+			'warn'  => ! empty( $health['enabled'] ) && ! empty( $health['warn'] ),
+			'ended' => ! empty( $health['enabled'] ),
+		);
+	}
+
+	/**
+	 * Whether lead emails are on and reach the account email, as one word for the server (#837).
+	 * No address, part of one or hash of one may ever be returned here: the word leaves the site.
+	 * It covers the Email Notifications settings only: a form with its own lead address (#466)
+	 * sends there whatever this says.
+	 *
+	 * @return string 'off'; 'none' (on, with no address to send to); 'owner' (the account email is
+	 *                among the recipients, copies included); 'other' (it is not); or 'unknown' (no
+	 *                account email is saved here. The WordPress admin address may be the web
+	 *                designer's, so it never stands in for it).
+	 */
+	public static function lead_emails_report() {
+		if ( empty( self::config()['events'][ self::EVENT_CONVERSATION ]['enabled'] ) ) {
+			return 'off';
+		}
+		$recipients = self::all_for( self::EVENT_CONVERSATION );
+		if ( empty( $recipients ) ) {
+			return 'none';
+		}
+		$account = get_option( 'sitestaffr_account_email', '' );
+		$account = is_string( $account ) ? sanitize_email( $account ) : '';
+		if ( '' === $account || ! is_email( $account ) ) {
+			return 'unknown';
+		}
+		return in_array( strtolower( $account ), array_map( 'strtolower', $recipients ), true ) ? 'owner' : 'other';
 	}
 
 	/** The WordPress admin address, used only as the health alert's last resort. */

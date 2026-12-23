@@ -21,6 +21,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 $site_name   = get_bloginfo( 'name' );
 $settings    = get_option( 'sitestaffr_settings', array() );
 
+// A site that already has a plan must not be offered one again, so read the plan fresh (#739).
+$wizard_billing_cache = SiteStaffr_Billing_State::get_cache();
+$wizard_cache_age     = ! empty( $wizard_billing_cache['last_synced_at'] ) ? time() - (int) strtotime( $wizard_billing_cache['last_synced_at'] ) : PHP_INT_MAX;
+if ( get_option( 'sitestaffr_account_id' ) && get_option( 'sitestaffr_installation_id' ) && ( empty( $wizard_billing_cache ) || $wizard_cache_age > SiteStaffr_Billing_State::DEFAULT_TTL ) ) {
+    SiteStaffr_Billing_State::maybe_refresh_cache( true );
+    $wizard_billing_cache = SiteStaffr_Billing_State::get_cache();
+}
+$wizard_plan_state = SiteStaffr_Wizard_Plan_State::from_cache( $wizard_billing_cache, time() );
+
 $business_name        = ! empty( $settings['business_name'] ) ? stripslashes( $settings['business_name'] ) : $site_name;
 $business_description = isset( $settings['business_context'] ) ? stripslashes( $settings['business_context'] ) : '';
 $business_phone       = isset( $settings['business_phone'] ) ? stripslashes( $settings['business_phone'] ) : '';
@@ -43,6 +52,7 @@ if ( empty( $account_email ) ) {
 // Support link for a site that was connected before and cannot be re-registered on its own (#302).
 $setup_site_url    = sitestaffr_canonical_site_url();
 $setup_support_url = 'mailto:support@sitestaffr.com?subject=' . rawurlencode( 'Reconnect my site' ) . '&body=' . rawurlencode( 'Please reconnect this site: ' . $setup_site_url );
+$setup_bot_wall_support_url = 'mailto:support@sitestaffr.com?subject=' . rawurlencode( 'My host is blocking SiteStaffr' ) . '&body=' . rawurlencode( 'My site: ' . $setup_site_url );
 
 // Setup video on the SiteStaffr channel (#339). Opened in a new tab from steps 1 and 3 and from
 // the connect failure message.
@@ -96,6 +106,34 @@ $wizard_total_steps = SiteStaffr_Wizard_Look::total_steps();
                 '<strong>' . esc_html( $setup_site_url ) . '</strong>'
             );
             ?>
+        </div>
+
+        <!-- Shown by setup-wizard.js when the host's bot protection answered SiteStaffr instead of this site (#479). The wizard stops here. -->
+        <div class="sitestaffr-wizard-bot-wall" id="wizard-bot-wall" role="alert" hidden>
+            <span class="dashicons dashicons-shield" aria-hidden="true"></span>
+            <div>
+                <p><strong><?php esc_html_e( "Your host's bot protection is blocking SiteStaffr.", 'sitestaffr' ); ?></strong></p>
+                <p class="sitestaffr-wizard-bot-wall-sub"><?php esc_html_e( 'Your site is public, but your host showed SiteStaffr a security check instead of your site, so we could not confirm the site is yours.', 'sitestaffr' ); ?></p>
+                <div class="sitestaffr-wizard-bot-wall-allow" id="wizard-bot-wall-allow" hidden>
+                    <p><strong><?php esc_html_e( 'If you manage your hosting,', 'sitestaffr' ); ?></strong> <?php esc_html_e( "let SiteStaffr through your host's bot protection, then press Next again.", 'sitestaffr' ); ?></p>
+                    <dl>
+                        <dt id="wizard-bot-wall-ip-label"><?php esc_html_e( 'IP address', 'sitestaffr' ); ?></dt>
+                        <dd id="wizard-bot-wall-ip"></dd>
+                        <dt id="wizard-bot-wall-ua-label"><?php esc_html_e( 'User agent', 'sitestaffr' ); ?></dt>
+                        <dd id="wizard-bot-wall-ua"></dd>
+                    </dl>
+                </div>
+                <p class="sitestaffr-wizard-bot-wall-sub">
+                    <?php
+                    printf(
+                        /* translators: 1: support email link, 2: this site's address */
+                        esc_html__( 'Or contact %1$s and we will sort it out with your host. Your site address: %2$s', 'sitestaffr' ),
+                        '<a href="' . esc_url( $setup_bot_wall_support_url ) . '">support@sitestaffr.com</a>',
+                        '<strong class="sitestaffr-wizard-bot-wall-addr">' . esc_html( $setup_site_url ) . '</strong>'
+                    );
+                    ?>
+                </p>
+            </div>
         </div>
 
         <!-- Wizard Form -->
@@ -164,6 +202,46 @@ $wizard_total_steps = SiteStaffr_Wizard_Look::total_steps();
                         <p class="description"><?php esc_html_e( 'Used for notifications, billing, and account management.', 'sitestaffr' ); ?></p>
                     </div>
 
+                    <?php $wizard_health = SiteStaffr_Health_Terms_Wizard::client_data(); ?>
+                    <fieldset class="sitestaffr-field-group sitestaffr-health-ask" id="health-ask">
+                        <legend class="sitestaffr-field-label">
+                            <?php esc_html_e( 'Might patients share health details in your chat?', 'sitestaffr' ); ?> <span class="sitestaffr-required-star">*</span>
+                        </legend>
+                        <p class="description"><?php esc_html_e( 'For example a medical, dental, therapy or wellness practice.', 'sitestaffr' ); ?></p>
+                        <div class="sitestaffr-health-choices">
+                            <label><input type="radio" name="handles_patient_info" value="1"<?php checked( '1', $wizard_health['answer'] ); ?>> <?php esc_html_e( 'Yes', 'sitestaffr' ); ?></label>
+                            <label><input type="radio" name="handles_patient_info" value="0"<?php checked( '0', $wizard_health['answer'] ); ?>> <?php esc_html_e( 'No', 'sitestaffr' ); ?></label>
+                        </div>
+                    </fieldset>
+
+                    <?php
+                    $found_via_saved       = (string) get_option( SiteStaffr_Found_Via::OPTION, '' );
+                    $found_via_other_saved = (string) get_option( SiteStaffr_Found_Via::OTHER_OPTION, '' );
+                    ?>
+                    <div class="sitestaffr-field-group sitestaffr-found-via">
+                        <label class="sitestaffr-field-label" for="found-via">
+                            <?php esc_html_e( 'How did you find SiteStaffr?', 'sitestaffr' ); ?>
+                            <span class="sitestaffr-optional-label">(<?php esc_html_e( 'optional', 'sitestaffr' ); ?>)</span>
+                        </label>
+                        <select id="found-via" name="found_via" class="sitestaffr-found-via-select<?php echo '' !== $found_via_saved ? ' is-filled' : ''; ?>">
+                            <option value=""><?php esc_html_e( 'Choose one', 'sitestaffr' ); ?></option>
+                            <?php foreach ( SiteStaffr_Found_Via::choices() as $found_via_key => $found_via_label ) : ?>
+                                <option value="<?php echo esc_attr( $found_via_key ); ?>"<?php selected( $found_via_saved, $found_via_key ); ?>><?php echo esc_html( $found_via_label ); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <input
+                            type="text"
+                            id="found-via-other"
+                            name="found_via_other"
+                            class="sitestaffr-input sitestaffr-found-via-other"
+                            maxlength="80"
+                            placeholder="<?php esc_attr_e( 'Where? For example, a podcast', 'sitestaffr' ); ?>"
+                            aria-label="<?php esc_attr_e( 'Where did you find SiteStaffr?', 'sitestaffr' ); ?>"
+                            value="<?php echo esc_attr( $found_via_other_saved ); ?>"<?php echo 'other' === $found_via_saved ? '' : ' hidden'; ?>
+                        >
+                        <p class="description"><?php esc_html_e( 'Only used to learn how people find us.', 'sitestaffr' ); ?></p>
+                    </div>
+
                     <p class="sitestaffr-wizard-legal">
                         <?php
                         printf(
@@ -179,80 +257,44 @@ $wizard_total_steps = SiteStaffr_Wizard_Look::total_steps();
                 </div>
             </div>
 
+            <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/wizard-health-step.php'; ?>
+
             <!-- Step 2: Choose Your Plan — free trial first, all four side by side -->
-            <div class="sitestaffr-wizard-step sitestaffr-wizard-step--wide" data-step="2" id="wizard-step-2">
+            <div class="sitestaffr-wizard-step sitestaffr-wizard-step--wide" data-step="2" id="wizard-step-2" data-plan-state="<?php echo esc_attr( $wizard_plan_state['kind'] ); ?>">
                 <div class="sitestaffr-step-content">
-                    <h2><?php esc_html_e( 'Choose how you want to start', 'sitestaffr' ); ?></h2>
-                    <p class="sitestaffr-step-description">
-                        <?php esc_html_e( 'The free trial needs no credit card. You can switch plans any time from Usage & Billing.', 'sitestaffr' ); ?>
-                    </p>
+                    <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/wizard-plan-step.php'; ?>
 
-                    <div class="sitestaffr-plan-cards sitestaffr-plan-cards--four">
-                        <div class="sitestaffr-plan-card sitestaffr-plan-trial" data-plan="free">
-                            <div class="sitestaffr-plan-badge"><?php esc_html_e( 'Start here', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-name"><?php esc_html_e( 'Free Trial', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$0<span>/<?php esc_html_e( '30 days', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '30 minutes included', 'sitestaffr' ); ?></div>
-                            <ul class="sitestaffr-plan-features">
-                                <li><?php esc_html_e( 'No credit card required', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Try voice and text on your own site', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Upgrade whenever you are ready', 'sitestaffr' ); ?></li>
-                            </ul>
-                            <button type="button" class="sitestaffr-plan-select-btn" id="start-free-trial" data-plan="free">
-                                <?php esc_html_e( 'Start free trial', 'sitestaffr' ); ?>
-                            </button>
+                    <?php // Agency code (#520): optional, never charges anyone; the plan is still chosen above. ?>
+                    <div class="sitestaffr-agency-box" id="sitestaffr-agency-box">
+                        <div id="sitestaffr-agency-form">
+                            <p class="sitestaffr-agency-head">
+                                <span class="dashicons dashicons-admin-network" aria-hidden="true"></span>
+                                <?php esc_html_e( 'Have an agency code?', 'sitestaffr' ); ?>
+                                <span class="sitestaffr-agency-optional"><?php esc_html_e( 'Optional', 'sitestaffr' ); ?></span>
+                            </p>
+                            <div class="sitestaffr-agency-row">
+                                <label class="screen-reader-text" for="sitestaffr-agency-code"><?php esc_html_e( 'Agency code', 'sitestaffr' ); ?></label>
+                                <input type="text" id="sitestaffr-agency-code" class="sitestaffr-input sitestaffr-agency-input" placeholder="<?php esc_attr_e( 'Example: STUDIO-7K2Q-H8WN', 'sitestaffr' ); ?>" autocomplete="off" spellcheck="false" maxlength="40">
+                                <button type="button" class="sitestaffr-agency-connect" id="sitestaffr-agency-connect"><?php esc_html_e( 'Connect', 'sitestaffr' ); ?></button>
+                            </div>
+                            <p class="sitestaffr-agency-msg" id="sitestaffr-agency-msg" role="status" hidden><span class="dashicons" aria-hidden="true"></span><span class="sitestaffr-agency-msg-text"></span></p>
+                            <p class="sitestaffr-agency-note" id="sitestaffr-agency-note" hidden></p>
+                            <p class="sitestaffr-agency-help"><a href="https://sitestaffr.com/help/agency-codes/" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'How agency codes work', 'sitestaffr' ); ?></a></p>
                         </div>
-
-                        <div class="sitestaffr-plan-card" data-plan="starter">
-                            <div class="sitestaffr-plan-name"><?php esc_html_e( 'Starter', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$29<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '100 voice minutes included', 'sitestaffr' ); ?></div>
-                            <ul class="sitestaffr-plan-features">
-                                <li><?php esc_html_e( 'Unlimited AI text chat', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( '2 AI voice options', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Email summaries after every conversation', 'sitestaffr' ); ?></li>
-                            </ul>
-                            <button type="button" class="sitestaffr-plan-select-btn" data-plan="starter">
-                                <?php esc_html_e( 'Select Starter', 'sitestaffr' ); ?>
-                            </button>
-                        </div>
-
-                        <div class="sitestaffr-plan-card sitestaffr-plan-popular" data-plan="business">
-                            <div class="sitestaffr-plan-badge"><?php esc_html_e( 'Most Popular', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-name"><?php esc_html_e( 'Business', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$69<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '300 voice minutes included', 'sitestaffr' ); ?></div>
-                            <ul class="sitestaffr-plan-features">
-                                <li><?php esc_html_e( 'Unlimited AI text chat', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( '5 AI voice options', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Custom greeting message', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>
-                            </ul>
-                            <button type="button" class="sitestaffr-plan-select-btn" data-plan="business">
-                                <?php esc_html_e( 'Select Business', 'sitestaffr' ); ?>
-                            </button>
-                        </div>
-
-                        <div class="sitestaffr-plan-card" data-plan="pro">
-                            <div class="sitestaffr-plan-name"><?php esc_html_e( 'Pro', 'sitestaffr' ); ?></div>
-                            <div class="sitestaffr-plan-price">$129<span>/<?php esc_html_e( 'mo', 'sitestaffr' ); ?></span></div>
-                            <div class="sitestaffr-plan-minutes"><?php esc_html_e( '600 voice minutes included', 'sitestaffr' ); ?></div>
-                            <ul class="sitestaffr-plan-features">
-                                <li><?php esc_html_e( 'Unlimited AI text chat', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'All 10 AI voices', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( 'Custom greeting message', 'sitestaffr' ); ?></li>
-                                <li><?php esc_html_e( '57+ languages', 'sitestaffr' ); ?></li>
-                            </ul>
-                            <button type="button" class="sitestaffr-plan-select-btn" data-plan="pro">
-                                <?php esc_html_e( 'Select Pro', 'sitestaffr' ); ?>
-                            </button>
+                        <div id="sitestaffr-agency-done" hidden>
+                            <p class="sitestaffr-agency-head">
+                                <span class="dashicons dashicons-yes" aria-hidden="true"></span>
+                                <span id="sitestaffr-agency-done-title"></span>
+                            </p>
+                            <p id="sitestaffr-agency-done-body"></p>
+                            <p class="sitestaffr-agency-note">
+                                <?php esc_html_e( 'Not your agency?', 'sitestaffr' ); ?>
+                                <button type="button" class="sitestaffr-agency-linkbtn" id="sitestaffr-agency-undo"><?php esc_html_e( 'Remove it', 'sitestaffr' ); ?></button>.
+                                <?php esc_html_e( 'You can also remove it later in Settings.', 'sitestaffr' ); ?>
+                            </p>
+                            <p class="sitestaffr-agency-msg is-error" id="sitestaffr-agency-undo-msg" role="alert" hidden></p>
                         </div>
                     </div>
-
-                    <p class="sitestaffr-license-key-note">
-                        <?php esc_html_e( 'Managing multiple sites with an agency license key? Key activation is coming soon — start a trial for now.', 'sitestaffr' ); ?>
-                    </p>
 
                     <div class="sitestaffr-step-back-row">
                         <button type="button" class="sitestaffr-step-back-link" id="back-to-step-1">
@@ -426,6 +468,8 @@ $wizard_total_steps = SiteStaffr_Wizard_Look::total_steps();
                                 </div>
                             </div><!-- /#schedule-builder -->
                         </div>
+
+                        <?php include SITESTAFFR_PLUGIN_DIR . 'admin/views/partials/timezone-notice.php'; ?>
                     </div>
 
                     <!-- Business Identity Section Header -->

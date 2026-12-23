@@ -199,15 +199,15 @@
 /* Row action buttons: Generate = filled teal, Publish = dark blue, Delete = red,
    Skip = green outline. */
 .sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic {
-    background: #1FB6CC;
-    border-color: #1FB6CC;
+    background: var(--sitestaffr-teal-dark);
+    border-color: var(--sitestaffr-teal-dark);
     color: #fff;
 }
 
 .sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic:hover,
 .sitestaffr-blog-agent .button.sitestaffr-blog-generate-topic:focus {
-    background: #00838F;
-    border-color: #00838F;
+    background: var(--sitestaffr-teal-ink);
+    border-color: var(--sitestaffr-teal-ink);
     color: #fff;
 }
 
@@ -358,7 +358,8 @@
 .sitestaffr-blog-zero-copy {
     margin: 16px 0 0;
     padding: 10px 12px;
-    border-left: 4px solid #dba617;
+    border: 1px solid #dba617;
+    border-radius: 6px;
     background: #fcf9e8;
     color: #5f4b00;
 }

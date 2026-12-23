@@ -122,7 +122,7 @@ trait SiteStaffr_Admin_Blog_Ajax_Trait {
         }
 
         // Same builder as autopilot, so both get identical context.
-        $payload = SiteStaffr_Blog_Manager::build_generation_payload( $topic, $keyword, $preferences );
+        $payload = SiteStaffr_Blog_Manager::build_generation_payload( $topic, $keyword, $preferences, ( $from_queue && isset( $from_queue['hub'] ) ) ? $from_queue['hub'] : '' );
 
         $ai_client = new SiteStaffr_AI_Client();
         $result    = $ai_client->generate_blog_post( $payload );

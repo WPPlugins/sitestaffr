@@ -16,13 +16,22 @@ class SiteStaffr_Content_Chunker {
     const OVERLAP_TOKENS      = 60;
     const CHARS_PER_TOKEN     = 4;
 
-    public static function extract_content( $post_id ) {
+    /**
+     * Plain text of a published post, as sync would index it.
+     *
+     * @param int  $post_id   Post ID.
+     * @param bool $may_fetch False for checks that must never wait on the network (the stale-page
+     *                        hash runs inline on Settings and in the App): a theme-drawn page with no
+     *                        cached live copy then reads as '' and is skipped, not hashed from its
+     *                        stored copy, which sync did not index.
+     */
+    public static function extract_content( $post_id, $may_fetch = true ) {
         $post = get_post( $post_id );
         if ( ! $post || 'publish' !== $post->post_status ) {
             return '';
         }
 
-        $raw = self::get_rendered_post_content( $post );
+        $raw = self::get_rendered_post_content( $post, $may_fetch );
         if ( empty( $raw ) ) {
             return '';
         }
@@ -38,8 +47,18 @@ class SiteStaffr_Content_Chunker {
      *
      * @since 1.14.17
      */
-    private static function get_rendered_post_content( $target_post ) {
+    private static function get_rendered_post_content( $target_post, $may_fetch = true ) {
         global $post;
+
+        if ( self::is_theme_drawn( $target_post ) ) {
+            $live = self::read_live_page( $target_post, $may_fetch, ! self::is_theme_text( $target_post ) );
+            if ( null === $live && ! $may_fetch ) {
+                return '';
+            }
+            if ( null !== $live && '' !== $live ) {
+                return $live;
+            }
+        }
 
         $previous_post = $post;
         $post          = $target_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
@@ -60,12 +79,177 @@ class SiteStaffr_Content_Chunker {
     }
 
     /**
+     * True when the theme draws this page from a template file of its own.
+     *
+     * Such a template may never print post_content, which then holds whatever copy was there
+     * before the redesign (#700: practice areas the owner had dropped). Only templates that are
+     * files in the theme count: a plugin's canvas template such as Elementor's still renders
+     * the_content.
+     *
+     * @since 1.78.4
+     */
+    public static function is_theme_drawn( $target_post ) {
+        $candidates = array();
+
+        $assigned = get_page_template_slug( $target_post );
+        if ( $assigned && 'default' !== $assigned ) {
+            $candidates[] = $assigned;
+        }
+
+        if ( 'page' === $target_post->post_type ) {
+            if ( 'page' === get_option( 'show_on_front' ) && (int) get_option( 'page_on_front' ) === (int) $target_post->ID ) {
+                $candidates[] = 'front-page.php';
+            }
+            if ( '' !== (string) $target_post->post_name ) {
+                $candidates[] = 'page-' . urldecode( $target_post->post_name ) . '.php';
+            }
+            $candidates[] = 'page-' . (int) $target_post->ID . '.php';
+        }
+
+        $drawn = ( ! empty( $candidates ) && '' !== locate_template( $candidates ) ) || self::is_theme_text( $target_post );
+
+        /**
+         * Whether knowledge sync reads this page from the live site instead of its stored content.
+         *
+         * For themes that pick templates some other way (a template_include filter, say).
+         *
+         * @since 1.78.4
+         * @param bool    $drawn       True when a theme template file draws the page.
+         * @param WP_Post $target_post The page being read.
+         */
+        return (bool) apply_filters( 'sitestaffr_page_drawn_by_theme', $drawn, $target_post );
+    }
+
+    /** True when a shared template was seen to print this page's text (#825). */
+    private static function is_theme_text( $target_post ) {
+        return class_exists( 'SiteStaffr_Theme_Text' ) && SiteStaffr_Theme_Text::is_confirmed( $target_post );
+    }
+
+    /**
+     * Text of the live page's main region: '' when it could not be read, null when this request may
+     * not fetch.
+     */
+    public static function live_text( $target_post ) {
+        $live = self::read_live_page( $target_post, true, false );
+
+        // Spaced first: "<h1>Title</h1><p>Text" would otherwise join into one word.
+        return null === $live ? null : self::strip_to_text( str_replace( '<', ' <', $live ) );
+    }
+
+    /**
+     * The page's main region as an anonymous visitor receives it: HTML, '' when the fetch failed,
+     * or null when there is no cached copy and this request may not fetch.
+     *
+     * Cached, so the hash written right after a sync matches what that sync indexed; a failed
+     * fetch is remembered briefly so a host that blocks requests to itself does not pay the
+     * timeout on every sync. Never fetches during a visitor's page view (the App included):
+     * the fetched page could read itself again.
+     *
+     * $follow is false for a page chosen without knowing that it has text: a redirect there can end
+     * at a sign-in page, whose words would be learned as this page's.
+     *
+     * @since 1.78.4
+     */
+    private static function read_live_page( $target_post, $may_fetch, $follow = true ) {
+        $key    = 'sitestaffr_live_page_' . md5( $target_post->ID . '|' . $target_post->post_modified . '|' . get_stylesheet() . '|' . wp_get_theme()->get( 'Version' ) );
+        $cached = get_transient( $key );
+        if ( is_array( $cached ) && isset( $cached['html'] ) ) {
+            return (string) $cached['html'];
+        }
+
+        $background = is_admin() || wp_doing_ajax() || wp_doing_cron()
+            || ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+            || ( defined( 'WP_CLI' ) && WP_CLI );
+        if ( ! $may_fetch || ! $background ) {
+            return null;
+        }
+
+        $html = '';
+        $url  = (string) get_permalink( $target_post );
+        // A plugin can point a page at another site; its words are not this business's.
+        if ( ! $follow && wp_parse_url( $url, PHP_URL_HOST ) !== wp_parse_url( home_url(), PHP_URL_HOST ) ) {
+            return '';
+        }
+
+        $response = wp_safe_remote_get(
+            $url,
+            array(
+                'timeout'             => 10,
+                'redirection'         => $follow ? 5 : 0,
+                'limit_response_size' => 2 * MB_IN_BYTES,
+                'sslverify'           => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core loopback filter
+                'user-agent'          => 'SiteStaffr Knowledge Sync',
+            )
+        );
+        if ( ! is_wp_error( $response ) && 200 === (int) wp_remote_retrieve_response_code( $response ) ) {
+            $html = self::main_region( (string) wp_remote_retrieve_body( $response ) );
+        }
+
+        set_transient( $key, array( 'html' => $html ), '' === $html ? 15 * MINUTE_IN_SECONDS : 6 * HOUR_IN_SECONDS );
+
+        return $html;
+    }
+
+    /**
+     * Inner HTML of the page's main region with scripts, forms, navigation, comments, sidebars and
+     * our widget removed. Comments go because visitors write them: the AI must not repeat them as
+     * the business's own facts.
+     *
+     * No fallback to the whole body: without a main region the result would be menus and footer,
+     * which is worse than the stored copy.
+     */
+    private static function main_region( $html ) {
+        if ( '' === trim( $html ) ) {
+            return '';
+        }
+
+        $doc = new DOMDocument();
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- DOMDocument warns on real-world HTML.
+        @$doc->loadHTML( '<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING );
+        $xpath = new DOMXPath( $doc );
+
+        // Noise goes before regions are picked: core's comment markup wraps each comment in an
+        // <article>, which would otherwise be read as page content when there is no <main>.
+        // Class matches never take out <body> or a wrapper of <main>: a theme whose slug holds
+        // "sitestaffr" puts it in the body class (sitestaffr.com does).
+        $noise = $xpath->query(
+            '//*[self::script or self::style or self::noscript or self::template or self::svg or self::iframe or self::form or self::nav or self::aside'
+            . " or @id='comments' or @id='comment-wrap' or @id='respond' or contains(@class, 'comments-area') or contains(@class, 'comment-list') or contains(@class, 'commentlist') or contains(@class, 'comment-respond') or contains(@class, 'comment-body')"
+            . " or contains(@class, 'breadcrumb') or contains(@class, 'sitestaffr')]"
+            . '[not(self::html or self::body or self::main or .//main)]'
+        );
+        foreach ( iterator_to_array( $noise ) as $node ) {
+            if ( $node->parentNode ) {
+                $node->parentNode->removeChild( $node );
+            }
+        }
+
+        $regions = array();
+        foreach ( array( '(//main)[1]', "(//*[@role='main'])[1]", '//article[not(ancestor::article)]' ) as $selector ) {
+            $nodes = $xpath->query( $selector );
+            if ( $nodes && $nodes->length > 0 ) {
+                $regions = iterator_to_array( $nodes );
+                break;
+            }
+        }
+
+        $inner = '';
+        foreach ( $regions as $region ) {
+            foreach ( $region->childNodes as $child ) {
+                $inner .= $doc->saveHTML( $child );
+            }
+        }
+
+        return strlen( self::strip_to_text( $inner ) ) >= 50 ? $inner : '';
+    }
+
+    /**
      * Run content through the_content, discarding anything printed while it renders.
      *
      * Elementor echoes the page's inline CSS (`<style id="elementor-post-N">`) during
      * the_content instead of returning it. Every caller renders inside a REST or AJAX
      * request, so that output landed in the response body ahead of the JSON and the
-     * Knowledge screen could not read the reply (#468, Loria Medical). Visitors see the
+     * Knowledge screen could not read the reply (#468). Visitors see the
      * echoed CSS, not text, so dropping it loses nothing the agent should learn.
      *
      * Buffers a filter opens and never closes are closed too, even if it throws.

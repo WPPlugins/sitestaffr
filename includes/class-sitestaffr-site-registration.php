@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/class-sitestaffr-found-via.php';
+
 /**
  * Registers this WordPress site with the SiteStaffr middleware.
  *
@@ -27,6 +29,9 @@ class SiteStaffr_Site_Registration {
 	/** register_site() was refused because this site is already registered and this install holds no proof. Support must reconnect it. */
 	const FAILURE_ALREADY_CONNECTED = 'already_connected';
 
+	/** register_site() failed because the host's bot protection answered SiteStaffr instead of this site (#479). */
+	const FAILURE_BOT_CHALLENGE = 'bot_challenge';
+
 	/** register_site() failed for any other reason. */
 	const FAILURE_OTHER = 'other';
 
@@ -39,8 +44,41 @@ class SiteStaffr_Site_Registration {
 	 */
 	private static $last_failure = '';
 
+	/**
+	 * Seconds to wait before each retry of a billing registration answered 503 (#389). The service
+	 * answers 503 while another registration for this site is inside its Stripe call, which takes
+	 * seconds. A test sets these to zero.
+	 *
+	 * @var int[]
+	 */
+	private static $billing_retry_delays = array( 1, 2 );
+
+	/**
+	 * Whether the last billing registration still ended on a 503 after its retries, so the caller
+	 * should try again in minutes rather than hours (#389).
+	 *
+	 * @var bool
+	 */
+	private static $billing_retry_soon = false;
+
+	/**
+	 * What the middleware said a host's bot protection should let through, after a bot_challenge
+	 * failure (#479). Both values are validated before they are kept, and '' when absent.
+	 *
+	 * @var array{ip: string, user_agent: string}
+	 */
+	private static $bot_wall_allow = array( 'ip' => '', 'user_agent' => '' );
+
 	public static function get_last_failure() {
 		return self::$last_failure;
+	}
+
+	public static function get_bot_wall_allow() {
+		return self::$bot_wall_allow;
+	}
+
+	public static function billing_retry_soon() {
+		return self::$billing_retry_soon;
 	}
 
 	/**
@@ -50,7 +88,9 @@ class SiteStaffr_Site_Registration {
 	 * @return bool True on success, false on failure.
 	 */
 	public static function register_site() {
-		self::$last_failure = '';
+		self::$last_failure       = '';
+		self::$bot_wall_allow     = array( 'ip' => '', 'user_agent' => '' );
+		self::$billing_retry_soon = false;
 
 		$site_url    = sitestaffr_canonical_site_url();
 		$site_secret = self::get_or_create_secret();
@@ -149,6 +189,9 @@ class SiteStaffr_Site_Registration {
 				SiteStaffr_Logger::legacy( "SiteStaffr: Domain verification refused (HTTP {$vcode})" );
 				// 403: the middleware could not fetch the token back (local, password protected or firewalled site).
 				self::$last_failure = ( 403 === $vcode ) ? self::FAILURE_SITE_UNREACHABLE : self::FAILURE_OTHER;
+				if ( 403 === $vcode ) {
+					self::read_bot_wall_refusal( wp_remote_retrieve_body( $verify ) );
+				}
 				return false;
 			}
 
@@ -192,6 +235,63 @@ class SiteStaffr_Site_Registration {
 			self::$last_failure = self::FAILURE_OTHER;
 		}
 		return false;
+	}
+
+	/** Held while a version re-registration runs, and after one fails, so it is retried in minutes rather than on every request. */
+	const VERSION_SYNC_LOCK = 'sitestaffr_version_sync_lock';
+
+	/** Consecutive failed version re-registrations, so a failure that never clears backs off to an hour. */
+	const VERSION_SYNC_FAILURES = 'sitestaffr_version_sync_failures';
+
+	/**
+	 * After an update, tell the middleware the running version by re-registering, and save it only
+	 * once that succeeds (#791). Saving first meant one failed call left the middleware on the old
+	 * version for hours, which its minimum-version check (middleware #525) would refuse.
+	 *
+	 * Runs on every plugin load; does nothing once the stored version matches.
+	 */
+	public static function sync_plugin_version() {
+		$current_version = SITESTAFFR_VERSION;
+
+		// Not a strict upgrade check: this also repairs a stored version newer than current.
+		if ( get_option( 'sitestaffr_version', '0.0.0' ) === $current_version ) {
+			return;
+		}
+
+		if ( ! self::is_registered() ) {
+			update_option( 'sitestaffr_version', $current_version );
+			delete_option( self::VERSION_SYNC_FAILURES );
+			return;
+		}
+
+		if ( get_transient( self::VERSION_SYNC_LOCK ) ) {
+			return;
+		}
+
+		// Taken before the call (8 s timeout), and left to expire on failure: overlapping requests
+		// must not each start one, and public page loads must not each wait on a failing network.
+		set_transient( self::VERSION_SYNC_LOCK, 1, 5 * MINUTE_IN_SECONDS );
+
+		try {
+			$registered = self::register_site();
+		} catch ( Throwable $e ) {
+			$registered = false;
+			SiteStaffr_Logger::legacy( 'SiteStaffr: Version re-registration exception - ' . $e->getMessage() );
+		}
+
+		if ( ! $registered ) {
+			// 5, 15, 45, then 60 minutes: a hanging connection otherwise makes one visitor wait 8 s every 5 minutes forever.
+			$failures = (int) get_option( self::VERSION_SYNC_FAILURES, 0 ) + 1;
+			update_option( self::VERSION_SYNC_FAILURES, $failures, false );
+			$wait = (int) min( 60, 5 * pow( 3, min( $failures, 4 ) - 1 ) );
+			set_transient( self::VERSION_SYNC_LOCK, 1, $wait * MINUTE_IN_SECONDS );
+			SiteStaffr_Logger::legacy( "SiteStaffr: Version re-registration for {$current_version} failed; retrying in {$wait} minutes" );
+			return;
+		}
+
+		update_option( 'sitestaffr_version', $current_version );
+		delete_option( self::VERSION_SYNC_FAILURES );
+		delete_transient( self::VERSION_SYNC_LOCK );
 	}
 
 	public static function is_registered() {
@@ -271,14 +371,19 @@ class SiteStaffr_Site_Registration {
 	 * stays testable: tests/dev/account-contact-self-test.php asserts it.
 	 */
 	private static function build_billing_registration_payload( $site_url ) {
-		return array(
-			'installation_id' => self::get_or_create_installation_id(),
-			'site_url'        => $site_url,
-			'admin_email'     => get_option( 'sitestaffr_account_email', get_option( 'admin_email' ) ),
+		return array_merge(
+			array(
+				'installation_id' => self::get_or_create_installation_id(),
+				'site_url'        => $site_url,
+				'admin_email'     => get_option( 'sitestaffr_account_email', get_option( 'admin_email' ) ),
+			),
+			SiteStaffr_Found_Via::registration_fields()
 		);
 	}
 
 	private static function register_billing_site( $site_url ) {
+		self::$billing_retry_soon = false;
+
 		$middleware_url   = SITESTAFFR_MIDDLEWARE_URL;
 		$installation_id  = self::get_or_create_installation_id();
 		$api_secret       = self::get_api_secret();
@@ -289,33 +394,47 @@ class SiteStaffr_Site_Registration {
 			return false;
 		}
 
-		$payload = self::build_billing_registration_payload( $site_url );
+		$payload      = self::build_billing_registration_payload( $site_url );
+		$payload_json = wp_json_encode( $payload );
 
-		$payload_json   = wp_json_encode( $payload );
-		$timestamp      = (string) time();
-		$payload_to_sign = $timestamp . '.' . $payload_json;
-		$signature_raw  = hash_hmac( 'sha256', $payload_to_sign, $api_secret, true );
-		$signature_base = base64_encode( $signature_raw );
+		// A 503 means another registration for this site is mid-flight; the service binds this one
+		// to it once that lands (#389). Retry within seconds, signing each attempt afresh.
+		$delays = self::$billing_retry_delays;
+		do {
+			$timestamp       = (string) time();
+			$payload_to_sign = $timestamp . '.' . $payload_json;
+			$signature_raw   = hash_hmac( 'sha256', $payload_to_sign, $api_secret, true );
+			$signature_base  = base64_encode( $signature_raw );
 
-		$response = wp_remote_post(
-			$billing_endpoint,
-			array(
-				'timeout' => 8,
-				'headers' => array(
-					'Content-Type'         => 'application/json',
-					'X-SiteStaffr-Signature' => $signature_base,
-					'X-SiteStaffr-Timestamp' => $timestamp,
-				),
-				'body'    => $payload_json,
-			)
-		);
+			$response = wp_remote_post(
+				$billing_endpoint,
+				array(
+					'timeout' => 8,
+					'headers' => array(
+						'Content-Type'         => 'application/json',
+						'X-SiteStaffr-Signature' => $signature_base,
+						'X-SiteStaffr-Timestamp' => $timestamp,
+					),
+					'body'    => $payload_json,
+				)
+			);
 
-		if ( is_wp_error( $response ) ) {
-			SiteStaffr_Logger::legacy( 'SiteStaffr: Billing registration failed - ' . $response->get_error_message() );
-			return false;
-		}
+			if ( is_wp_error( $response ) ) {
+				SiteStaffr_Logger::legacy( 'SiteStaffr: Billing registration failed - ' . $response->get_error_message() );
+				return false;
+			}
 
-		$code = wp_remote_retrieve_response_code( $response );
+			$code  = wp_remote_retrieve_response_code( $response );
+			$retry = ( 503 === $code && ! empty( $delays ) );
+			if ( $retry ) {
+				// Stays set if a retry then fails to connect: the service still has to be asked again soon.
+				self::$billing_retry_soon = true;
+				SiteStaffr_Logger::legacy( 'SiteStaffr: Billing registration deferred (HTTP 503), retrying' );
+				sleep( (int) array_shift( $delays ) );
+			}
+		} while ( $retry );
+
+		self::$billing_retry_soon = ( 503 === $code );
 		$body = wp_remote_retrieve_body( $response );
 
 		if ( $code !== 200 && $code !== 201 ) {
@@ -364,6 +483,11 @@ class SiteStaffr_Site_Registration {
 			'included_minutes_remaining'       => isset( $registration_data['included_minutes_remaining'] ) ? (int) $registration_data['included_minutes_remaining'] : (int) ceil( $included_seconds / 60 ),
 			'addon_minutes_remaining'          => isset( $registration_data['addon_minutes_remaining'] ) ? (int) $registration_data['addon_minutes_remaining'] : (int) ceil( $addon_seconds / 60 ),
 			'subscription_current_period_end'  => isset( $registration_data['subscription_current_period_end'] ) ? sanitize_text_field( $registration_data['subscription_current_period_end'] ) : null,
+			'cancel_at_period_end'             => isset( $registration_data['cancel_at_period_end'] ) && true === $registration_data['cancel_at_period_end'],
+			'in_grace'                         => isset( $registration_data['in_grace'] ) && true === $registration_data['in_grace'],
+			'past_due_text_free'               => isset( $registration_data['past_due_text_free'] ) && true === $registration_data['past_due_text_free'],
+			'trial_ends_to_free'               => isset( $registration_data['trial_ends_to_free'] ) && is_bool( $registration_data['trial_ends_to_free'] ) ? $registration_data['trial_ends_to_free'] : null,
+			'trial_started_at'                 => isset( $registration_data['trial_started_at'] ) ? sanitize_text_field( $registration_data['trial_started_at'] ) : null,
 			'trial_expires_at'                 => isset( $registration_data['trial_expires_at'] ) ? sanitize_text_field( $registration_data['trial_expires_at'] ) : null,
 			'last_synced_at'                   => gmdate( 'c' ),
 			'cache_ttl'                        => 300,
@@ -394,11 +518,15 @@ class SiteStaffr_Site_Registration {
 			$same_plan     = is_array( $existing_cache ) && isset( $existing_cache['plan_name'] ) && $existing_cache['plan_name'] === $billing_cache['plan_name'];
 			$amount_source = array_key_exists( 'plan_amount_cents', $registration_data ) ? $registration_data : ( ( $same_account && $same_plan ) ? $existing_cache : array() );
 			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::subscription_amount_fields( $amount_source ) );
+			// The refill month too (#601), on the same terms: it was for that account and plan.
+			$refill_source = array_key_exists( 'entitlement_period_end', $registration_data ) ? $registration_data : ( ( $same_account && $same_plan ) ? $existing_cache : array() );
+			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::entitlement_fields( $refill_source ) );
 		}
 
-		// The reply also carries the Free counts.
+		// The reply also carries the Free counts, what a Free site was before, and the trial's
+		// first-bill credit (#665; dated, so it is never carried over from the old cache).
 		if ( class_exists( 'SiteStaffr_Billing_State' ) ) {
-			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::free_fields_from_payload( $registration_data ) );
+			$billing_cache = array_merge( $billing_cache, SiteStaffr_Billing_State::free_fields_from_payload( $registration_data ), SiteStaffr_Billing_State::trial_first_bill_fields( $registration_data ) );
 		}
 
 		update_option( 'sitestaffr_billing_cache', $billing_cache, false );
@@ -406,6 +534,34 @@ class SiteStaffr_Site_Registration {
 
 	private static function is_valid_uuid_v4( $uuid ) {
 		return is_string( $uuid ) && preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $uuid );
+	}
+
+	/**
+	 * A verify 403 whose body names bot_challenge means the host's bot protection answered the
+	 * middleware (#479). Keeps only an address that is an IP and a user agent of plain characters,
+	 * so the wizard never shows anything else, and nothing at all without a valid address.
+	 *
+	 * @param string $body The verify response body.
+	 */
+	private static function read_bot_wall_refusal( $body ) {
+		$data = json_decode( (string) $body, true );
+		if ( ! is_array( $data ) || ! isset( $data['reason'] ) || 'bot_challenge' !== $data['reason'] ) {
+			return;
+		}
+		self::$last_failure = self::FAILURE_BOT_CHALLENGE;
+
+		$allow = ( isset( $data['allow'] ) && is_array( $data['allow'] ) ) ? $data['allow'] : array();
+		$ip    = isset( $allow['ip'] ) && is_string( $allow['ip'] ) ? $allow['ip'] : '';
+		$ua    = isset( $allow['user_agent'] ) && is_string( $allow['user_agent'] ) ? $allow['user_agent'] : '';
+
+		// The user agent alone is public and forgeable: never offer it without the address.
+		if ( false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return;
+		}
+		self::$bot_wall_allow = array(
+			'ip'         => $ip,
+			'user_agent' => preg_match( '#\A[A-Za-z0-9][A-Za-z0-9./_-]{0,63}\z#', $ua ) ? $ua : '',
+		);
 	}
 
 	/** Whether a domain-verification `token` or `claim_id` is 64 lowercase hex characters. */

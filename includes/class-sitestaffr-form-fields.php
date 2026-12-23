@@ -167,10 +167,40 @@ class SiteStaffr_Form_Fields {
 				'recap_label' => __( 'Detail', 'sitestaffr' ),
 				'settings'    => array(),
 			),
+			// #466: a few sentences, mainly for page forms. The `text` validator is deliberate: the
+			// middleware already accepts any `text` field, so the same form keeps working in a chat
+			// with no middleware release. `hint` is shown under the picker only.
+			'long_answer'   => array(
+				'label'       => __( 'Long answer', 'sitestaffr' ),
+				'key'         => 'details',
+				'phrase'      => __( 'the details', 'sitestaffr' ),
+				'question'    => __( "Could you tell me what's going on, in your own words?", 'sitestaffr' ),
+				'validate'    => 'text',
+				'card_render' => 'text',
+				'recap_label' => __( 'Details', 'sitestaffr' ),
+				'settings'    => array(),
+				'hint'        => __( 'A few sentences. In a chat the agent lets the visitor explain, then moves on.', 'sitestaffr' ),
+			),
+			// #466: one box to tick on a page; a yes or no question in a chat. Its answers are
+			// fixed (CHECKBOX_OPTIONS) and it travels to the chat as a Choice (wire()).
+			'checkbox'      => array(
+				'label'       => __( 'Checkbox', 'sitestaffr' ),
+				'key'         => 'agreed',
+				'phrase'      => __( 'a yes or no', 'sitestaffr' ),
+				'question'    => __( 'Is that okay?', 'sitestaffr' ),
+				'validate'    => 'choice',
+				'card_render' => 'text',
+				'recap_label' => __( 'Checkbox', 'sitestaffr' ),
+				'settings'    => array( 'options' => array( 'Yes', 'No' ) ),
+				'hint'        => __( 'One box to tick, such as agreeing to be contacted. In a chat the agent asks it as a yes or no question.', 'sitestaffr' ),
+			),
 		);
 	}
 
 	const DEFAULT_TYPE = 'text';
+
+	/** A Checkbox's only answers, stored exactly like this in every language (#466). */
+	const CHECKBOX_OPTIONS = array( 'Yes', 'No' );
 
 	public static function is_type( $type ) {
 		$types = self::types();
@@ -196,8 +226,24 @@ class SiteStaffr_Form_Fields {
 	 *
 	 * @param array $field Stored field: { type, key, label, required, settings }.
 	 */
-	public static function resolve( $field ) {
+	public static function resolve( $field, $lang = '' ) {
 		$field = is_array( $field ) ? $field : array();
+		$lang  = (string) $lang;
+
+		// #701: a page in a supported language other than the owner's own words. Today's English
+		// resolve below stays untouched for every other page, so those render as they always did.
+		if ( '' !== $lang && class_exists( 'SiteStaffr_Page_Language' ) && SiteStaffr_Page_Language::is_supported( $lang ) ) {
+			$own = self::own_words( $field, $lang );
+			if ( 'es' === $lang ) {
+				return self::resolve_spanish( $field, $own );
+			}
+			if ( 'en' !== $lang ) {
+				return self::resolve_in( $field, $own, $lang );
+			}
+			if ( '' !== $own['label'] || ! empty( $own['options'] ) ) {
+				return self::with_own_words( self::resolve( array_merge( $field, array( 'label' => '' !== $own['label'] ? $own['label'] : ( isset( $field['label'] ) ? $field['label'] : '' ) ) ) ), $field, $own, 'or' );
+			}
+		}
 
 		$type_id = isset( $field['type'] ) ? (string) $field['type'] : self::DEFAULT_TYPE;
 		if ( ! self::is_type( $type_id ) ) {
@@ -233,12 +279,20 @@ class SiteStaffr_Form_Fields {
 			$question = self::with_options( $question, isset( $settings['options'] ) ? $settings['options'] : array() );
 		}
 
+		// A Checkbox's label is the statement the visitor agrees to, so the chat asks it as is.
+		if ( 'checkbox' === $type_id ) {
+			$settings['options'] = self::CHECKBOX_OPTIONS;
+			$question            = self::with_options( $renamed ? $raw_label : $type['question'], self::CHECKBOX_OPTIONS );
+		}
+
 		return array(
 			'key'         => $key,
 			'type'        => $type_id,
 			'label'       => $label,
 			'required'    => ! isset( $field['required'] ) || ! empty( $field['required'] ),
-			'phrase'      => $renamed ? self::derive_phrase( $raw_label ) : $type['phrase'],
+			// A Checkbox's label is a whole sentence of consent; its phrase stays the type's, so the wire
+			// does not carry that sentence a second time.
+			'phrase'      => $renamed && 'checkbox' !== $type_id ? self::derive_phrase( $raw_label ) : $type['phrase'],
 			'question'    => $question,
 			'validate'    => $type['validate'],
 			// ⚠️ ALWAYS false: a field reaching this library is one the visitor can SEE. Every path
@@ -257,7 +311,7 @@ class SiteStaffr_Form_Fields {
 		);
 	}
 
-	public static function resolve_all( $fields ) {
+	public static function resolve_all( $fields, $lang = '' ) {
 		if ( ! is_array( $fields ) ) {
 			return array();
 		}
@@ -266,7 +320,7 @@ class SiteStaffr_Form_Fields {
 		$seen = array();
 
 		foreach ( $fields as $field ) {
-			$resolved = self::resolve( $field );
+			$resolved = self::resolve( $field, $lang );
 
 			if ( '' === $resolved['key'] || isset( $seen[ $resolved['key'] ] ) ) {
 				// A shared key would collide in the tool enum and in contact memory.
@@ -306,7 +360,9 @@ class SiteStaffr_Form_Fields {
 			$wire[] = array(
 				'key'       => $field['key'],
 				'label'     => $field['label'],
-				'type'      => $field['type'],
+				// The middleware's type rules know Choice (ask, then save one option exactly);
+				// a Checkbox is a two-option Choice there, so it needs no middleware release.
+				'type'      => 'checkbox' === $field['type'] ? 'choice' : $field['type'],
 				'ask'       => $field['question'],
 				'phrase'    => $field['phrase'],
 				'required'  => ! empty( $field['required'] ),
@@ -469,16 +525,228 @@ class SiteStaffr_Form_Fields {
 	 * Name a Choice's options in its question: "Which service would you like: Repair, Install or
 	 * Maintenance?".
 	 */
-	public static function with_options( $question, $options ) {
+	public static function with_options( $question, $options, $or = 'or', $lang = '' ) {
 		$options = array_values( array_filter( array_map( 'trim', array_map( 'strval', (array) $options ) ) ) );
 		if ( empty( $options ) || count( $options ) > self::LIST_ALOUD_MAX || '' === trim( (string) $question ) ) {
 			return (string) $question;
 		}
-		$list = 1 === count( $options )
+		// Japanese and Chinese list with full-width marks and no spaces; Arabic script has its own comma (#806).
+		$wide  = in_array( $lang, array( 'ja', 'zh' ), true );
+		$comma = $wide ? '、' : ( in_array( $lang, array( 'ar', 'fa' ), true ) ? '، ' : ', ' );
+		$gap   = $wide ? '' : ' ';
+		$list  = 1 === count( $options )
 			? $options[0]
-			: implode( ', ', array_slice( $options, 0, -1 ) ) . ' or ' . end( $options );
+			: implode( $comma, array_slice( $options, 0, -1 ) ) . $gap . $or . $gap . end( $options );
 
-		return rtrim( trim( (string) $question ), '?' ) . ': ' . $list . '?';
+		// The question keeps its own mark: "?", or the full-width and Arabic ones (#766), and French its space before it (#806).
+		$question = trim( (string) $question );
+		preg_match( '/(\s*)([?？؟])$/u', $question, $m );
+		$space = isset( $m[1] ) ? $m[1] : '';
+		$mark  = isset( $m[2] ) ? $m[2] : '?';
+		$stem  = preg_replace( '/\s*[?？؟]+$/u', '', $question );
+		return $stem . ( $wide ? '：' : $space . ': ' ) . $list . $space . $mark;
+	}
+
+	/**
+	 * The owner's own words for a field in one language (#701): its label, and its Choice options
+	 * matched by position to the main list. Empty when the owner wrote none.
+	 */
+	public static function own_words( $field, $lang ) {
+		$lang = class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::owner_slot( (string) $lang ) : '';
+		$slot = '' !== $lang && isset( $field['i18n'][ $lang ] ) && is_array( $field['i18n'][ $lang ] ) ? $field['i18n'][ $lang ] : array();
+		return array(
+			'label'   => isset( $slot['label'] ) && is_string( $slot['label'] ) ? trim( $slot['label'] ) : '',
+			'options' => isset( $slot['options'] ) && is_array( $slot['options'] ) ? array_values( $slot['options'] ) : array(),
+		);
+	}
+
+	/**
+	 * A field's shown options in a page language: the owner's word at each position, else the main
+	 * option. The main options stay the VALUES (`option_values`), so a page form posts the same
+	 * answer whatever the page's language and every answer lands in one lead list.
+	 */
+	private static function with_own_words( $resolved, $field, $own, $or, $lang = '' ) {
+		if ( 'choice' !== $resolved['type'] || empty( $resolved['settings']['options'] ) ) {
+			return $resolved;
+		}
+		$values = $resolved['settings']['options'];
+		$shown  = array();
+		foreach ( $values as $i => $value ) {
+			$word    = isset( $own['options'][ $i ] ) ? trim( (string) $own['options'][ $i ] ) : '';
+			$shown[] = '' !== $word ? $word : $value;
+		}
+		$resolved['option_values']       = $values;
+		$resolved['settings']['options'] = $shown;
+		if ( $shown !== $values ) {
+			$base                 = preg_replace( '/:[^:]*\?$/u', '?', $resolved['question'] );
+			$resolved['question'] = self::with_options( $base, $shown, $or, $lang );
+		}
+		return $resolved;
+	}
+
+	/**
+	 * A field on a Spanish page (#701, mockup 1 and 4). The label is the owner's Spanish one, else
+	 * their main one. A label that is still the type's own word (in English or Spanish) gets the
+	 * type's Spanish wording; a renamed one gets its question built in Spanish. The recap label
+	 * stays the main-language one: the owner reads the lead.
+	 */
+	private static function resolve_spanish( $field, $own ) {
+		$main    = self::resolve( $field );
+		$type_id = $main['type'];
+		$type    = self::type( $type_id );
+		$es      = SiteStaffr_Page_Language::field_types( 'es' );
+		$es      = isset( $es[ $type_id ] ) ? $es[ $type_id ] : array( 'label' => $type['label'], 'phrase' => '', 'question' => '' );
+
+		$raw = '' !== $own['label'] ? $own['label'] : ( isset( $field['label'] ) ? trim( (string) $field['label'] ) : '' );
+		if ( '' === $raw ) {
+			$raw = $es['label'];
+		}
+		$renamed = ! self::same_words( $raw, $type['label'] ) && ! self::same_words( $raw, $es['label'] );
+
+		$out             = $main;
+		$out['label']    = $renamed ? self::display_label( $raw ) : $es['label'];
+		$out['phrase']   = $renamed ? ( 'checkbox' === $type_id ? $es['phrase'] : self::derive_phrase_es( $raw ) ) : $es['phrase'];
+		$out['question'] = $renamed ? self::derive_question_es( $raw, $type_id ) : $es['question'];
+
+		if ( 'checkbox' === $type_id ) {
+			// Asked as is; the stored answer stays Yes or No.
+			$out['question'] = $renamed ? self::as_spanish_question( $raw ) : $es['question'];
+			return $out;
+		}
+
+		if ( 'choice' === $type_id ) {
+			$asked           = $out['question'];
+			$out             = self::with_own_words( $out, $field, $own, 'o' );
+			$out['question'] = self::with_options( $asked, isset( $out['settings']['options'] ) ? $out['settings']['options'] : array(), 'o' );
+		}
+
+		return $out;
+	}
+
+	/**
+	 * A field on a page in any other language SiteStaffr carries (#766): the Spanish rule without
+	 * the Spanish grammar. A label that is still the type's own word (in English or that language)
+	 * gets the type's wording there; a label the owner wrote is shown as written and asked as a
+	 * question, with no phrase, so its error asks for an answer. The recap label stays the main one.
+	 */
+	private static function resolve_in( $field, $own, $lang ) {
+		$main    = self::resolve( $field );
+		$type_id = $main['type'];
+		$type    = self::type( $type_id );
+		$all     = SiteStaffr_Page_Language::field_types( $lang );
+		$words   = isset( $all[ $type_id ] ) ? $all[ $type_id ] : array( 'label' => $type['label'], 'phrase' => '', 'question' => '' );
+		$or      = SiteStaffr_Page_Language::text( 'or', $lang, 'or' );
+
+		$raw = '' !== $own['label'] ? $own['label'] : ( isset( $field['label'] ) ? trim( (string) $field['label'] ) : '' );
+		if ( '' === $raw ) {
+			$raw = $words['label'];
+		}
+		$renamed = ! self::same_words( $raw, $type['label'] ) && ! self::same_words( $raw, $words['label'] );
+		$mark    = preg_match( '/([?？؟])$/u', $words['question'], $m ) ? $m[1] : '?';
+
+		$out             = $main;
+		$out['label']    = $renamed ? self::display_label( $raw ) : $words['label'];
+		$out['phrase']   = $renamed && 'checkbox' !== $type_id ? '' : $words['phrase'];
+		$out['question'] = $renamed ? self::as_question( $raw, $mark ) : $words['question'];
+
+		if ( 'choice' === $type_id ) {
+			$asked           = $out['question'];
+			$out             = self::with_own_words( $out, $field, $own, $or, $lang );
+			$out['question'] = self::with_options( $asked, isset( $out['settings']['options'] ) ? $out['settings']['options'] : array(), $or, $lang );
+		}
+
+		return $out;
+	}
+
+	/** A label the owner wrote, as the assistant asks it: as written when it is a sentence, else with the language's question mark. */
+	private static function as_question( $raw, $mark ) {
+		$flat = trim( preg_replace( '/\s+/u', ' ', (string) $raw ) );
+		if ( '' === $flat || preg_match( '/[?？؟.!。！]$/u', $flat ) ) {
+			return $flat;
+		}
+		return count( explode( ' ', $flat ) ) >= 4 ? $flat . '.' : $flat . $mark;
+	}
+
+	private static function same_words( $a, $b ) {
+		$lower = function ( $s ) {
+			$s = trim( preg_replace( '/\s+/u', ' ', (string) $s ) );
+			return function_exists( 'mb_strtolower' ) ? mb_strtolower( $s, 'UTF-8' ) : strtolower( $s );
+		};
+		return '' !== $lower( $a ) && $lower( $a ) === $lower( $b );
+	}
+
+	private static function lc_first( $text ) {
+		if ( ! function_exists( 'mb_substr' ) ) {
+			return lcfirst( $text );
+		}
+		$rest = mb_substr( $text, 1, null, 'UTF-8' );
+		// "Nombre" becomes "nombre"; "WhatsApp" and "DNI" keep their shape.
+		if ( $rest !== mb_strtolower( $rest, 'UTF-8' ) ) {
+			return $text;
+		}
+		return mb_strtolower( mb_substr( $text, 0, 1, 'UTF-8' ), 'UTF-8' ) . $rest;
+	}
+
+	private static function uc_first( $text ) {
+		if ( ! function_exists( 'mb_substr' ) ) {
+			return ucfirst( $text );
+		}
+		return mb_strtoupper( mb_substr( $text, 0, 1, 'UTF-8' ), 'UTF-8' ) . mb_substr( $text, 1, null, 'UTF-8' );
+	}
+
+	/** Spanish question words that open a question written without its marks: "Qué servicio necesitas". */
+	const ES_QUESTION_START = '/^(qu[eé]|cu[aá]l(es)?|cu[aá]ndo|d[oó]nde|c[oó]mo|cu[aá]nt[oa]s?|qui[eé]n(es)?|por qu[eé]|tienes|tiene|hay|puedes|necesitas|quieres|prefieres)(?=[\s,.!?]|$)/iu';
+
+	/** A label as a Spanish question: "¿...?" marks added where the owner left them off. */
+	private static function as_spanish_question( $flat ) {
+		$flat = trim( (string) $flat );
+		if ( preg_match( '/\?$/u', $flat ) ) {
+			return 0 === strpos( $flat, '¿' ) ? $flat : '¿' . self::uc_first( $flat );
+		}
+		if ( 0 === strpos( $flat, '¿' ) ) {
+			return $flat . '?';
+		}
+		return $flat;
+	}
+
+	/** Is this label a whole sentence (a question, or an instruction like "Cuéntanos qué pasa con tu auto")? */
+	private static function is_sentence_es( $flat ) {
+		return (bool) preg_match( '/[?.!]$/u', $flat )
+			|| 0 === strpos( $flat, '¿' )
+			|| (bool) preg_match( self::ES_QUESTION_START, $flat )
+			|| count( preg_split( '/\s+/u', $flat ) ) >= 4;
+	}
+
+	/** Spanish twin of derive_question(): "Teléfono de casa" asks "¿Cuál es tu teléfono de casa?". */
+	public static function derive_question_es( $label, $type_id = '' ) {
+		$flat = trim( preg_replace( '/\s+/u', ' ', (string) $label ) );
+		if ( '' === $flat ) {
+			return '';
+		}
+		if ( preg_match( '/\?$/u', $flat ) || 0 === strpos( $flat, '¿' ) ) {
+			return self::as_spanish_question( $flat );
+		}
+		if ( preg_match( self::ES_QUESTION_START, $flat ) ) {
+			return '¿' . self::uc_first( rtrim( $flat, '.!' ) ) . '?';
+		}
+		if ( self::is_sentence_es( $flat ) ) {
+			return self::uc_first( preg_match( '/[.!]$/u', $flat ) ? $flat : $flat . '.' );
+		}
+		$noun = self::lc_first( $flat );
+		if ( 'choice' === $type_id ) {
+			return '¿Qué ' . $noun . ' prefieres?';
+		}
+		return preg_match( '/^(tu|su|el|la|los|las)\s/iu', $noun ) ? '¿Cuál es ' . $noun . '?' : '¿Cuál es tu ' . $noun . '?';
+	}
+
+	/** What "Escribe %s." completes: "tu nombre". '' for a sentence label, which gets its own message. */
+	public static function derive_phrase_es( $label ) {
+		$flat = trim( preg_replace( '/\s+/u', ' ', (string) $label ) );
+		if ( '' === $flat || self::is_sentence_es( $flat ) ) {
+			return '';
+		}
+		$noun = self::lc_first( $flat );
+		return preg_match( '/^(tu|su|el|la|los|las|un|una)\s/iu', $noun ) ? $noun : 'tu ' . $noun;
 	}
 
 	public static function derive_question( $label, $type_id = '' ) {

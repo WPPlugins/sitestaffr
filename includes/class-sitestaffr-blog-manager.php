@@ -612,8 +612,11 @@ class SiteStaffr_Blog_Manager {
      *
      * Single source for BOTH manual generation and the autopilot tick, so scheduled posts get the
      * same business context, link candidates and taxonomy as manual ones.
+     *
+     * `$hub` is the page on the site the topic was planned to support. The writer links it early
+     * and again near the close; leave it empty for a topic with no planned page.
      */
-    public static function build_generation_payload( $topic, $keyword, $preferences ) {
+    public static function build_generation_payload( $topic, $keyword, $preferences, $hub = '' ) {
         $settings = get_option( 'sitestaffr_settings', array() );
 
         // Brand accent: reuse the widget's color so generated images echo the site palette.
@@ -664,6 +667,7 @@ class SiteStaffr_Blog_Manager {
         return array(
             'topic'            => $topic,
             'keyword'          => $keyword,
+            'hub'              => self::open_hub( $hub ),
             'business_context' => $business_context,
             'existing_content' => $existing_content,
             'recently_linked'  => self::get_recently_linked_urls(),
@@ -746,6 +750,7 @@ class SiteStaffr_Blog_Manager {
         $recent = get_posts( array(
             'post_status'    => array( 'publish', 'draft' ),
             'post_type'      => 'post',
+            'has_password'   => false,
             'posts_per_page' => 10,
             'orderby'        => 'date',
             'order'          => 'DESC',
@@ -770,40 +775,63 @@ class SiteStaffr_Blog_Manager {
             }
         }
 
-        return array_slice( array_keys( $urls ), 0, 30 );
+        $locked = self::get_locked_urls();
+        $open   = array_filter( array_keys( $urls ), function ( $url ) use ( $locked ) {
+            return ! isset( $locked[ self::url_key( $url ) ] );
+        } );
+        return array_slice( array_values( $open ), 0, 30 );
     }
 
-    const CONTENT_INDEX_OPTION = 'sitestaffr_blog_content_index';
+    /**
+     * Addresses of published pages behind a password, as url_key() => true. For addresses saved or
+     * written elsewhere (a planned topic, Google's search rows, a link in a post), which can outlive
+     * the page being open.
+     */
+    public static function get_locked_urls() {
+        $locked = get_posts(
+            array(
+                // Every type, not the blog list: this only takes links away, and any type can be linked.
+                'post_type'      => array_values( get_post_types() ),
+                'post_status'    => 'publish',
+                'has_password'   => true,
+                // Every language: translation plugins narrow a query to the one being viewed.
+                'lang'           => '',
+                'posts_per_page' => -1,
+                'fields'         => 'ids',
+            )
+        );
+
+        $urls = array();
+        foreach ( $locked as $post_id ) {
+            $urls[ self::url_key( get_permalink( $post_id ) ) ] = true;
+        }
+        return $urls;
+    }
+
+    /** One spelling for an own-site address, relative or absolute. */
+    public static function url_key( $url ) {
+        return untrailingslashit( strtolower( rawurldecode( wp_make_link_relative( (string) $url ) ) ) );
+    }
+
+    /** The page a topic was planned around, or '' once that page is behind a password. */
+    public static function open_hub( $hub ) {
+        $hub = esc_url_raw( (string) $hub );
+        return '' !== $hub && isset( self::get_locked_urls()[ self::url_key( $hub ) ] ) ? '' : $hub;
+    }
+
+    /** Rename it when the rules for the index change, so an updated site does not send the old one. */
+    const CONTENT_INDEX_OPTION = 'sitestaffr_blog_content_index_v2';
 
     const CONTENT_INDEX_CRON = 'sitestaffr_blog_index_rebuild';
 
     /**
      * Post types that make up the site-content index.
      *
-     * Every PUBLIC type, so the planner can de-dup against and link to custom post types, minus
-     * WordPress internals (attachments, menu items, block/template types).
+     * Every public type with pages a visitor can open, so the planner can de-dup against and link to
+     * custom post types. Public alone is not enough: such a type can still have no pages (#875).
      */
     public static function get_indexable_post_types() {
-        $public_types = get_post_types( array( 'public' => true ), 'names' );
-
-        $excluded = array(
-            'attachment',
-            'revision',
-            'nav_menu_item',
-            'custom_css',
-            'customize_changeset',
-            'oembed_cache',
-            'user_request',
-            'wp_block',
-            'wp_template',
-            'wp_template_part',
-            'wp_global_styles',
-            'wp_navigation',
-            'wp_font_family',
-            'wp_font_face',
-        );
-
-        $types = array_values( array_diff( array_values( $public_types ), $excluded ) );
+        $types = array_values( array_intersect( SiteStaffr_Knowledge_Manager::get_listed_post_types(), get_post_types( array( 'public' => true ), 'names' ) ) );
 
         /** Filter the post types included in the Blog Agent content index. */
         return apply_filters( 'sitestaffr_blog_indexable_post_types', $types );
@@ -832,6 +860,9 @@ class SiteStaffr_Blog_Manager {
             array(
                 'post_type'      => self::get_indexable_post_types(),
                 'post_status'    => 'publish',
+                'has_password'   => false,
+                // Every language: translation plugins narrow a query to the one being viewed.
+                'lang'           => '',
                 'posts_per_page' => $limit,
                 'orderby'        => 'date',
                 'order'          => 'DESC',
@@ -852,6 +883,7 @@ class SiteStaffr_Blog_Manager {
         }
 
         update_option( self::CONTENT_INDEX_OPTION, $index, false );
+        delete_option( 'sitestaffr_blog_content_index' );
         return $index;
     }
 
@@ -889,6 +921,7 @@ class SiteStaffr_Blog_Manager {
                 array(
                     'post_type'      => array_values( (array) $types ),
                     'post_status'    => 'publish',
+                    'has_password'   => false,
                     'posts_per_page' => $limit,
                     'orderby'        => 'date',
                     'order'          => 'DESC',
@@ -1072,11 +1105,40 @@ class SiteStaffr_Blog_Manager {
      * SiteStaffr infrastructure holds no per-site content.
      */
     public static function get_topic_queue() {
-        $blog_settings = self::get_settings();
-        $queue         = isset( $blog_settings['topic_queue'] ) && is_array( $blog_settings['topic_queue'] )
-            ? $blog_settings['topic_queue']
-            : array();
-        return array_values( $queue );
+        $queue = get_option( self::TOPIC_QUEUE_OPTION, false );
+        if ( false === $queue ) {
+            // Not moved yet (an old site that has not loaded the migration): move it now, no loss.
+            self::migrate_topic_queue();
+            $queue = get_option( self::TOPIC_QUEUE_OPTION, array() );
+        }
+        return is_array( $queue ) ? array_values( $queue ) : array();
+    }
+
+    /**
+     * Own option for the queue. It used to live inside the Blog Agent settings, so any background
+     * job that saved the queue (a topic refill) rewrote every setting with its own older copy and
+     * undid a change the owner made meanwhile (#402). Not autoloaded: only the Blog Agent reads it.
+     */
+    const TOPIC_QUEUE_OPTION = 'sitestaffr_blog_topic_queue';
+
+    /**
+     * One-time move of the queue out of the shared settings option. Copies first, then drops the
+     * old key, so a stop between the two steps loses nothing. Safe to run repeatedly.
+     */
+    public static function migrate_topic_queue() {
+        $settings = get_option( 'sitestaffr_settings', array() );
+        $legacy   = ( is_array( $settings ) && isset( $settings['blog_agent']['topic_queue'] ) && is_array( $settings['blog_agent']['topic_queue'] ) )
+            ? array_values( $settings['blog_agent']['topic_queue'] )
+            : null;
+
+        // add_option never overwrites, so a queue already saved in the new place wins.
+        add_option( self::TOPIC_QUEUE_OPTION, null === $legacy ? array() : $legacy, '', false );
+
+        if ( null !== $legacy || ( is_array( $settings ) && isset( $settings['blog_agent'] ) && array_key_exists( 'topic_queue', (array) $settings['blog_agent'] ) ) ) {
+            $blog_settings = self::get_settings();
+            unset( $blog_settings['topic_queue'] );
+            self::save_settings( $blog_settings );
+        }
     }
 
     /**
@@ -1098,9 +1160,14 @@ class SiteStaffr_Blog_Manager {
         if ( count( $history ) > 40 ) {
             $history = array_slice( $history, -40 );
         }
-        $blog_settings                = self::get_settings();
-        $blog_settings['topic_queue'] = array_merge( $history, $live );
-        self::save_settings( $blog_settings );
+        self::migrate_topic_queue_if_needed();
+        update_option( self::TOPIC_QUEUE_OPTION, array_merge( $history, $live ), false );
+    }
+
+    private static function migrate_topic_queue_if_needed() {
+        if ( false === get_option( self::TOPIC_QUEUE_OPTION, false ) ) {
+            self::migrate_topic_queue();
+        }
     }
 
     /**
@@ -2041,7 +2108,7 @@ class SiteStaffr_Blog_Manager {
                 'image_generation'  => ! empty( $blog_settings['image_generation'] ),
             );
 
-            $payload = self::build_generation_payload( $topic['topic'], $topic['keyword'], $preferences );
+            $payload = self::build_generation_payload( $topic['topic'], $topic['keyword'], $preferences, isset( $topic['hub'] ) ? $topic['hub'] : '' );
 
             $ai_client = new SiteStaffr_AI_Client();
             $result    = $ai_client->generate_blog_post( $payload );
@@ -2361,16 +2428,53 @@ class SiteStaffr_Blog_Manager {
         $synced_topic                   = (int) $blog_settings['topic_budget_synced'];
         $blog_settings['topic_budget']  = $synced_topic > 0 ? $synced_topic : 3 * $plan_budget;
 
+        self::$loaded_settings = $blog_settings;
+
         return $blog_settings;
     }
 
+    /** The settings as the last get_settings() returned them: what save_settings() diffs against. */
+    private static $loaded_settings = null;
+
+    /**
+     * Save the Blog Agent settings, writing only the keys this caller changed.
+     *
+     * A caller reads the settings, may wait a minute on the middleware, then saves. Writing the
+     * whole array back would undo anything saved meanwhile (Autopilot switched off, #402), so the
+     * stored copy is re-read uncached and only the keys that differ from what the caller loaded
+     * are applied to it.
+     */
     public static function save_settings( $blog_settings ) {
+        // The settings option is autoloaded and cached for the whole request: drop both caches.
+        wp_cache_delete( 'alloptions', 'options' );
+        wp_cache_delete( 'sitestaffr_settings', 'options' );
         $settings = get_option( 'sitestaffr_settings', array() );
         if ( ! is_array( $settings ) ) {
             $settings = array();
         }
-        $settings['blog_agent'] = $blog_settings;
-        return update_option( 'sitestaffr_settings', $settings );
+
+        $merged = $blog_settings;
+        if ( is_array( self::$loaded_settings ) && isset( $settings['blog_agent'] ) && is_array( $settings['blog_agent'] ) ) {
+            $loaded = self::$loaded_settings;
+            $merged = $settings['blog_agent'];
+            foreach ( $blog_settings as $key => $value ) {
+                if ( ! array_key_exists( $key, $loaded ) || $loaded[ $key ] !== $value ) {
+                    $merged[ $key ] = $value;
+                }
+            }
+            foreach ( array_keys( $loaded ) as $key ) {
+                if ( ! array_key_exists( $key, $blog_settings ) ) {
+                    unset( $merged[ $key ] );
+                }
+            }
+        }
+
+        $settings['blog_agent'] = $merged;
+        $saved                  = update_option( 'sitestaffr_settings', $settings );
+
+        // The caller's copy now matches storage for the keys it owns; later saves diff from here.
+        self::$loaded_settings = $blog_settings;
+        return $saved;
     }
 }
 // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching

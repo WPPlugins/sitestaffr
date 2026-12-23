@@ -40,7 +40,9 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             $post_modified = $post->post_modified;
 
             if ( empty( $synced_at ) ) {
-                $status = 'unsynced';
+                // Taken down and put back: the Dashboard counts it as changed, so this list must too.
+                $was_read = '' === $post->post_password && get_post_meta( $post->ID, SiteStaffr_Knowledge_Manager::TAKEN_DOWN_META, true );
+                $status   = $was_read ? 'stale' : 'unsynced';
             } elseif ( strtotime( $post_modified ) > strtotime( $synced_at ) ) {
                 $status = 'stale';
             } else {
@@ -243,6 +245,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
 
         if ( $is_last ) {
             update_post_meta( $post_id, '_sitestaffr_knowledge_synced', current_time( 'mysql' ) );
+            delete_post_meta( $post_id, SiteStaffr_Knowledge_Manager::REMOVED_META );
         }
 
         wp_send_json_success( array( 'chunk_index' => $chunk_index ) );
@@ -265,7 +268,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        SiteStaffr_Knowledge_Manager::delete_post_chunks( $post_id );
+        SiteStaffr_Knowledge_Manager::remove_for_owner( $post_id );
         wp_send_json_success( array( 'message' => __( 'Knowledge removed.', 'sitestaffr' ) ) );
     }
 
@@ -380,51 +383,7 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
      * @return array|WP_Error Response data or error.
      */
     private function call_middleware_embed( $payload ) {
-        if ( ! defined( 'SITESTAFFR_MIDDLEWARE_URL' ) || empty( SITESTAFFR_MIDDLEWARE_URL ) ) {
-            return new \WP_Error( 'no_middleware', __( 'Middleware not configured.', 'sitestaffr' ) );
-        }
-
-        // Per-site secret first (registered sites), then global fallback.
-        $api_secret = get_option( 'sitestaffr_site_api_secret', '' );
-        if ( empty( $api_secret ) ) {
-            $api_secret = get_option( 'sitestaffr_api_secret', '' );
-        }
-        if ( empty( $api_secret ) ) {
-            return new \WP_Error( 'no_secret', __( 'API secret not configured.', 'sitestaffr' ) );
-        }
-
-        $body      = wp_json_encode( $payload );
-        $timestamp = (string) time();
-        $signature = base64_encode( hash_hmac( 'sha256', $timestamp . '.' . $body, $api_secret, true ) );
-
-        $response = wp_remote_post(
-            rtrim( SITESTAFFR_MIDDLEWARE_URL, '/' ) . '/api/knowledge/embed',
-            array(
-                'timeout' => 60,
-                'headers' => array(
-                    'Content-Type'           => 'application/json',
-                    'X-SiteStaffr-Signature' => $signature,
-                    'X-SiteStaffr-Timestamp' => $timestamp,
-                    'X-SiteStaffr-Site-URL'  => esc_url_raw( sitestaffr_canonical_site_url() ),
-                ),
-                'body'    => $body,
-            )
-        );
-
-        if ( is_wp_error( $response ) ) {
-            return $response;
-        }
-
-        $code = wp_remote_retrieve_response_code( $response );
-        $data = json_decode( wp_remote_retrieve_body( $response ), true );
-
-        if ( 200 !== $code || empty( $data['success'] ) ) {
-            $msg      = isset( $data['message'] ) ? $data['message'] : __( 'Embedding request failed.', 'sitestaffr' );
-            $err_code = isset( $data['error'] ) ? $data['error'] : 'embed_failed';
-            return new \WP_Error( $err_code, $msg, array( 'status' => $code ) );
-        }
-
-        return $data;
+        return SiteStaffr_Manual_Knowledge::call_middleware_embed( $payload );
     }
 
     public function ajax_add_manual_knowledge() {
@@ -434,69 +393,19 @@ trait SiteStaffr_Admin_Knowledge_Ajax_Trait {
             return;
         }
 
-        $post_id = isset( $_POST['post_id'] ) ? intval( wp_unslash( $_POST['post_id'] ) ) : 0;
-        $title   = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
-        $text    = isset( $_POST['text'] ) ? sanitize_textarea_field( wp_unslash( $_POST['text'] ) ) : '';
-
-        if ( empty( $text ) ) {
-            wp_send_json_error( array( 'message' => __( 'Knowledge text is required.', 'sitestaffr' ) ) );
-            return;
-        }
-
-        if ( empty( $title ) ) {
-            $title = $post_id > 0 ? get_the_title( $post_id ) : __( 'Manual Knowledge', 'sitestaffr' );
-        }
-
+        // The save body lives in SiteStaffr_Manual_Knowledge::add(), shared with the SiteStaffr App.
+        // The question is passed exactly as read: question_key() is its own sanitizer there.
         require_once SITESTAFFR_PLUGIN_DIR . 'includes/class-sitestaffr-knowledge-manager.php';
-        $chunk_id = SiteStaffr_Knowledge_Manager::insert_manual_chunk( $post_id, $title, $text );
-
-        if ( false === $chunk_id ) {
-            wp_send_json_error( array( 'message' => __( 'Failed to save knowledge entry.', 'sitestaffr' ) ) );
-            return;
-        }
-
-        // Answering a coaching question takes it off the Dashboard panel. Keyed straight from
-        // the input: question_key() is its own sanitizer, and sanitize_text_field() first could
-        // change the question into one with a different key that never matches.
-        $resolves_question = '';
-        if ( isset( $_POST['resolves_question'] ) && is_string( $_POST['resolves_question'] ) && class_exists( 'SiteStaffr_Dashboard_Report' ) ) {
-            $resolves_question = SiteStaffr_Dashboard_Report::question_key( wp_unslash( $_POST['resolves_question'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- question_key() reduces it to letters, numbers and spaces.
-        }
-        if ( '' !== $resolves_question && class_exists( 'SiteStaffr_Coaching' ) ) {
-            SiteStaffr_Coaching::resolve( $resolves_question );
-        }
-
-        $embed_payload = array(
-            'chunks' => array(
-                array(
-                    'text'        => $text,
-                    'post_id'     => $post_id,
-                    'chunk_index' => 0,
-                ),
-            ),
+        $chunk_id = SiteStaffr_Manual_Knowledge::add(
+            isset( $_POST['post_id'] ) ? intval( wp_unslash( $_POST['post_id'] ) ) : 0,
+            isset( $_POST['title'] ) ? wp_unslash( $_POST['title'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitize_text_field() in add().
+            isset( $_POST['text'] ) ? wp_unslash( $_POST['text'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitize_textarea_field() in add().
+            isset( $_POST['resolves_question'] ) && is_string( $_POST['resolves_question'] ) ? wp_unslash( $_POST['resolves_question'] ) : '' // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- question_key() in add().
         );
 
-        $embed_response = $this->call_middleware_embed( $embed_payload );
-        if ( ! is_wp_error( $embed_response ) && ! empty( $embed_response['embeddings'][0]['vector'] ) ) {
-            global $wpdb;
-            $table       = SiteStaffr_Database::get_knowledge_table();
-            $embedding   = SiteStaffr_Knowledge_Manager::vector_to_binary( $embed_response['embeddings'][0]['vector'] );
-            $chunk_title = isset( $embed_response['embeddings'][0]['title'] ) ? sanitize_text_field( $embed_response['embeddings'][0]['title'] ) : '';
-
-            $update_data    = array( 'embedding' => $embedding );
-            $update_formats = array( '%s' );
-            if ( '' !== $chunk_title ) {
-                $update_data['chunk_title'] = $chunk_title;
-                $update_formats[]           = '%s';
-            }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            $wpdb->update(
-                $table,
-                $update_data,
-                array( 'id' => $chunk_id ),
-                $update_formats,
-                array( '%d' )
-            );
+        if ( is_wp_error( $chunk_id ) ) {
+            wp_send_json_error( array( 'message' => $chunk_id->get_error_message() ) );
+            return;
         }
 
         wp_send_json_success( array(

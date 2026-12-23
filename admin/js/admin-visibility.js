@@ -20,6 +20,8 @@
  */
 (function ($) {
     'use strict';
+    // jQuery 4 drops $.trim (WordPress 7.3); same result for null and undefined.
+    var ssTrim = function (v) { return v == null ? '' : String(v).trim(); };
 
     var data = window.sitestaffrVisibilityData || {};
     var i18n = data.i18n || {};
@@ -468,7 +470,7 @@
         var prompts = [];
         $('#sitestaffr-visibility-prompts-list > li').each(function () {
             var $row = $(this);
-            var text = $.trim($row.find('.sitestaffr-visibility-prompt-input').val() || '');
+            var text = ssTrim($row.find('.sitestaffr-visibility-prompt-input').val() || '');
             if (!text) {
                 return;
             }
@@ -513,7 +515,7 @@
                         var i = 0;
                         $('#sitestaffr-visibility-prompts-list > li').each(function () {
                             var $row = $(this);
-                            if (!$.trim($row.find('.sitestaffr-visibility-prompt-input').val() || '')) {
+                            if (!ssTrim($row.find('.sitestaffr-visibility-prompt-input').val() || '')) {
                                 return;
                             }
                             if (saved[i] && saved[i].id) {

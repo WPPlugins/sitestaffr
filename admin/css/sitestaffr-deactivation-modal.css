@@ -118,8 +118,8 @@
 	text-decoration: none;
 }
 .sitestaffr-deact-btn-cancel {
-	background: #0d8f5e;
-	border-color: #0a7b50;
+	background: var(--sitestaffr-green-dark, #047857);
+	border-color: var(--sitestaffr-green-ink, #065F46);
 	color: #ffffff;
 }
 .sitestaffr-deact-btn-portal {
@@ -133,8 +133,8 @@
 	color: #ffffff;
 }
 .sitestaffr-deact-btn-header-close {
-	background: #0d8f5e;
-	border-color: #0a7b50;
+	background: var(--sitestaffr-green-dark, #047857);
+	border-color: var(--sitestaffr-green-ink, #065F46);
 	color: #ffffff;
 }
 

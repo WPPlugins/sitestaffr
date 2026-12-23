@@ -19,6 +19,15 @@ class SiteStaffr_Knowledge_Manager {
     const CONTENT_HASH_META = '_sitestaffr_content_hash';
 
     /**
+     * Post meta on a page that was forgotten when it came down, so the Dashboard can say it needs
+     * reading again once it is back: with no passages left, nothing else records that it was read.
+     */
+    const TAKEN_DOWN_META = '_sitestaffr_knowledge_taken_down';
+
+    /** Post meta on a page the owner removed from Knowledge. Automatic runs leave it alone until the owner syncs it. */
+    const REMOVED_META = '_sitestaffr_knowledge_removed';
+
+    /**
      * Card scoring weights, calibrated against each other and the middleware's 0.35 card
      * floor: a full word overlap must clear the floor for a card with no embedding, without
      * a partial overlap outranking a real semantic match.
@@ -31,6 +40,14 @@ class SiteStaffr_Knowledge_Manager {
 
     const SIMILARITY_THRESHOLD = 0.20;
     const MAX_RESULTS          = 5;
+
+    /**
+     * SQL condition for passages an answer may use: the owner's standalone facts (post 0), and
+     * pages a visitor can open. Its one placeholder is $wpdb->posts.
+     *
+     * EXISTS, not a join: the outer queries use bare column names, and `id` is a column of both.
+     */
+    const PUBLIC_SQL = "( post_id = 0 OR EXISTS ( SELECT 1 FROM %i p WHERE p.ID = post_id AND p.post_status = 'publish' AND p.post_password = '' ) )";
 
     /**
      * Diagnostic: search_hybrid() fills this with the top 10 of each pass before fusion; the
@@ -131,8 +148,11 @@ class SiteStaffr_Knowledge_Manager {
         return false !== $result;
     }
 
-    /** Delete auto-synced chunks for a post. Manual chunks are preserved. */
+    /** Delete auto-synced chunks for a post. Manual chunks are preserved, and so is all of post 0. */
     public static function delete_post_chunks( $post_id ) {
+        if ( (int) $post_id <= 0 ) {
+            return 0;
+        }
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -154,10 +174,144 @@ class SiteStaffr_Knowledge_Manager {
                 self::SOURCE_PAGE_CARD
             )
         );
-        if ( 0 === (int) $remaining ) {
+        if ( null !== $remaining && 0 === (int) $remaining ) {
             delete_post_meta( $post_id, '_sitestaffr_knowledge_synced' );
         }
         return $result;
+    }
+
+    /** The owner removed this page from Knowledge. */
+    public static function remove_for_owner( $post_id ) {
+        update_post_meta( $post_id, self::REMOVED_META, 1 );
+        // Stops a sync that is part way through this page.
+        delete_transient( 'sitestaffr_sync_' . $post_id );
+        self::delete_post_chunks( $post_id );
+        delete_post_meta( $post_id, self::TAKEN_DOWN_META );
+    }
+
+    /** @param bool $fresh Read past this request's cache, for a check after slow work. */
+    public static function was_removed_by_owner( $post_id, $fresh = false ) {
+        if ( $fresh ) {
+            wp_cache_delete( $post_id, 'post_meta' );
+        }
+        return '' !== (string) get_post_meta( $post_id, self::REMOVED_META, true );
+    }
+
+    /** Whether visitors can open this page: published, with no password. */
+    public static function is_public_post( $post ) {
+        return $post instanceof WP_Post && 'publish' === $post->post_status && '' === $post->post_password;
+    }
+
+    /**
+     * Whether a visitor can open this page: is_public_post(), and of a type that has pages.
+     *
+     * Not for deciding what to forget: an owner may have the assistant read a type with no pages
+     * of its own, such as FAQs a shortcode shows.
+     */
+    public static function is_public_page( $post ) {
+        return self::is_public_post( $post ) && self::is_open_type( $post->post_type );
+    }
+
+    /** The title of the page the browser says the visitor is on, or '' when they could not be on it. */
+    public static function get_visitor_page_title( $post_id ) {
+        // get_post( 0 ) is the current global post, not nothing.
+        return (int) $post_id > 0 && self::is_public_page( get_post( $post_id ) ) ? get_the_title( $post_id ) : '';
+    }
+
+    /**
+     * Whether visitors can open this content type's pages. Never go by show_ui: it means "has a
+     * screen in wp-admin", which a shop's coupons do, with the code as the title (#875).
+     *
+     * WordPress also calls page builder templates viewable, but the builder turns visitors away. Those
+     * are hidden from search and have no address of their own; a real page type is not both.
+     */
+    public static function is_open_type( $type ) {
+        if ( ! is_post_type_viewable( $type ) ) {
+            return false;
+        }
+        $object = get_post_type_object( $type );
+        return $object->_builtin || ! $object->exclude_from_search || false !== $object->rewrite || self::type_has_own_address( $type );
+    }
+
+    /**
+     * Whether the assistant may read this without the owner choosing it. Something it already reads
+     * may be the owner's choice, so that is kept up to date.
+     */
+    public static function may_read_unasked( $post ) {
+        return self::is_open_type( $post->post_type ) || get_post_meta( $post->ID, '_sitestaffr_knowledge_synced', true );
+    }
+
+    /** Content types with pages a visitor can open. */
+    public static function get_viewable_post_types() {
+        return array_values( array_diff(
+            array_filter( get_post_types(), array( __CLASS__, 'is_open_type' ) ),
+            array( 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face' )
+        ) );
+    }
+
+    /**
+     * Viewable types minus helpers whose only address is a query string, such as page builder
+     * templates. By type, before any query, so they cannot fill a capped list.
+     */
+    public static function get_listed_post_types() {
+        return array_values( array_filter( self::get_viewable_post_types(), array( __CLASS__, 'type_has_own_address' ) ) );
+    }
+
+    /**
+     * Read from real entries, not the type's settings: some page builders register landing pages
+     * without rewrite rules and give them an address through a filter.
+     */
+    private static function type_has_own_address( $type ) {
+        $object = get_post_type_object( $type );
+        if ( $object->_builtin ) {
+            return true;
+        }
+        // With plain permalinks every address is a query string, so only the settings can tell.
+        if ( '' === (string) get_option( 'permalink_structure' ) ) {
+            return false !== $object->rewrite;
+        }
+        $sample = get_posts( array(
+            'post_type'      => $type,
+            'post_status'    => 'publish',
+            // Every language: translation plugins narrow a query to the one being viewed.
+            'lang'           => '',
+            // More than one: a redirect plugin can give a single entry an odd address.
+            'posts_per_page' => 3,
+            'fields'         => 'ids',
+        ) );
+        foreach ( $sample as $post_id ) {
+            parse_str( (string) wp_parse_url( (string) get_permalink( $post_id ), PHP_URL_QUERY ), $query );
+            if ( ! isset( $query['p'] ) && ! isset( $query['post_type'] ) && ! ( $object->query_var && isset( $query[ $object->query_var ] ) ) ) {
+                return true;
+            }
+        }
+        return empty( $sample );
+    }
+
+    /**
+     * Remove what was learned from a page the owner just took down. Hooked to save_post, which
+     * covers trash, draft, private, scheduled and password, one page or many.
+     *
+     * Read again, not taken from the hook: another plugin can publish the page inside the same save.
+     * A page that cannot be read removes nothing, since that can be a failed lookup.
+     */
+    public static function on_post_saved( $post_id ) {
+        $post = get_post( $post_id );
+        if ( ! $post instanceof WP_Post || 'revision' === $post->post_type || self::is_public_post( $post ) ) {
+            return;
+        }
+        // Stops a sync that is part way through this page.
+        delete_transient( 'sitestaffr_sync_' . $post_id );
+        if ( self::delete_post_chunks( $post_id ) > 0 ) {
+            update_post_meta( $post_id, self::TAKEN_DOWN_META, 1 );
+        }
+    }
+
+    /** Hooked to deleted_post, which also fires for each of a page's revisions. */
+    public static function on_post_deleted( $post_id, $post = null ) {
+        if ( ! $post instanceof WP_Post || 'revision' !== $post->post_type ) {
+            self::delete_post_chunks( $post_id );
+        }
     }
 
     /** Chunks similar to a query embedding, sorted by relevance. */
@@ -169,12 +323,12 @@ class SiteStaffr_Knowledge_Manager {
         if ( $post_id ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $rows = $wpdb->get_results(
-                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE post_id = %d AND embedding IS NOT NULL AND source != %s', $table, $post_id, self::SOURCE_PAGE_CARD )
+                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE post_id = %d AND embedding IS NOT NULL AND source != %s AND ' . self::PUBLIC_SQL, $table, $post_id, self::SOURCE_PAGE_CARD, $wpdb->posts )
             );
         } else {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $rows = $wpdb->get_results(
-                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE embedding IS NOT NULL AND source != %s', $table, self::SOURCE_PAGE_CARD )
+                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE embedding IS NOT NULL AND source != %s AND ' . self::PUBLIC_SQL, $table, self::SOURCE_PAGE_CARD, $wpdb->posts )
             );
         }
 
@@ -291,12 +445,12 @@ class SiteStaffr_Knowledge_Manager {
         if ( $post_id ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $rows = $wpdb->get_results(
-                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE post_id = %d AND embedding IS NOT NULL AND source != %s', $table, $post_id, self::SOURCE_PAGE_CARD )
+                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE post_id = %d AND embedding IS NOT NULL AND source != %s AND ' . self::PUBLIC_SQL, $table, $post_id, self::SOURCE_PAGE_CARD, $wpdb->posts )
             );
         } else {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $rows = $wpdb->get_results(
-                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE embedding IS NOT NULL AND source != %s', $table, self::SOURCE_PAGE_CARD )
+                $wpdb->prepare( 'SELECT id, embedding FROM %i WHERE embedding IS NOT NULL AND source != %s AND ' . self::PUBLIC_SQL, $table, self::SOURCE_PAGE_CARD, $wpdb->posts )
             );
         }
         $vector_scored = array();
@@ -472,10 +626,10 @@ class SiteStaffr_Knowledge_Manager {
             $rows = $wpdb->get_results(
                 $wpdb->prepare(
                     'SELECT id FROM %i
-                 WHERE post_id = %d AND source != %s AND MATCH(chunk_title, chunk_text) AGAINST (%s IN NATURAL LANGUAGE MODE)
+                 WHERE post_id = %d AND source != %s AND ' . self::PUBLIC_SQL . ' AND MATCH(chunk_title, chunk_text) AGAINST (%s IN NATURAL LANGUAGE MODE)
                  ORDER BY MATCH(chunk_title, chunk_text) AGAINST (%s IN NATURAL LANGUAGE MODE) DESC
                  LIMIT %d',
-                    $table, $post_id, self::SOURCE_PAGE_CARD, $cleaned, $cleaned, $limit
+                    $table, $post_id, self::SOURCE_PAGE_CARD, $wpdb->posts, $cleaned, $cleaned, $limit
                 )
             );
         } else {
@@ -483,10 +637,10 @@ class SiteStaffr_Knowledge_Manager {
             $rows = $wpdb->get_results(
                 $wpdb->prepare(
                     'SELECT id FROM %i
-                 WHERE source != %s AND MATCH(chunk_title, chunk_text) AGAINST (%s IN NATURAL LANGUAGE MODE)
+                 WHERE source != %s AND ' . self::PUBLIC_SQL . ' AND MATCH(chunk_title, chunk_text) AGAINST (%s IN NATURAL LANGUAGE MODE)
                  ORDER BY MATCH(chunk_title, chunk_text) AGAINST (%s IN NATURAL LANGUAGE MODE) DESC
                  LIMIT %d',
-                    $table, self::SOURCE_PAGE_CARD, $cleaned, $cleaned, $limit
+                    $table, self::SOURCE_PAGE_CARD, $wpdb->posts, $cleaned, $cleaned, $limit
                 )
             );
         }
@@ -515,12 +669,13 @@ class SiteStaffr_Knowledge_Manager {
 
         $params[] = $table;
         if ( $post_id ) {
-            $where_clause = 'WHERE post_id = %d AND source != %s HAVING hits > 0';
+            $where_clause = 'WHERE post_id = %d AND source != %s AND ' . self::PUBLIC_SQL . ' HAVING hits > 0';
             $params[]     = $post_id;
         } else {
-            $where_clause = 'WHERE source != %s HAVING hits > 0';
+            $where_clause = 'WHERE source != %s AND ' . self::PUBLIC_SQL . ' HAVING hits > 0';
         }
         $params[] = self::SOURCE_PAGE_CARD;
+        $params[] = $wpdb->posts;
         $params[] = $limit;
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
@@ -535,10 +690,19 @@ class SiteStaffr_Knowledge_Manager {
         return array_map( function ( $r ) { return intval( $r->id ); }, $rows );
     }
 
-    /** Chunks for a specific post; used at session start for current-page context. */
-    public static function get_chunks_for_post( $post_id, $limit = 8 ) {
+    /**
+     * Chunks for a specific post; used at session start for current-page context.
+     *
+     * The browser names the page, so one a visitor cannot open returns nothing. $any_status is for
+     * the owner's own Knowledge screen.
+     */
+    public static function get_chunks_for_post( $post_id, $limit = 8, $any_status = false ) {
         global $wpdb;
         $table = SiteStaffr_Database::get_knowledge_table();
+
+        if ( ! $any_status && (int) $post_id > 0 && ! self::is_public_page( get_post( $post_id ) ) ) {
+            return array();
+        }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $rows = $wpdb->get_results(
@@ -588,9 +752,10 @@ class SiteStaffr_Knowledge_Manager {
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $rows = $wpdb->get_results(
             $wpdb->prepare(
-                'SELECT post_title, chunk_text FROM %i WHERE chunk_text IS NOT NULL AND source != %s ORDER BY post_title ASC, chunk_index ASC',
+                'SELECT post_title, chunk_text FROM %i WHERE chunk_text IS NOT NULL AND source != %s AND ' . self::PUBLIC_SQL . ' ORDER BY post_title ASC, chunk_index ASC',
                 $table,
-                self::SOURCE_PAGE_CARD
+                self::SOURCE_PAGE_CARD,
+                $wpdb->posts
             )
         );
 
@@ -614,9 +779,9 @@ class SiteStaffr_Knowledge_Manager {
         return $output;
     }
 
-    /** Relative permalink for a chunk's source post, or null when unresolvable (manual chunks). */
+    /** Relative permalink for a chunk's source post, or null when there is none a visitor can open. */
     private static function get_chunk_url( $post_id ) {
-        if ( $post_id <= 0 ) {
+        if ( $post_id <= 0 || ! self::is_open_type( get_post_type( $post_id ) ) ) {
             return null;
         }
         $permalink = get_permalink( $post_id );
@@ -635,9 +800,10 @@ class SiteStaffr_Knowledge_Manager {
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $rows = $wpdb->get_results( $wpdb->prepare(
-            'SELECT id, post_id, post_title, chunk_text, embedding FROM %i WHERE source = %s',
-            $table, self::SOURCE_PAGE_CARD
+            'SELECT id, post_id, post_title, post_type, chunk_text, embedding FROM %i WHERE source = %s AND ' . self::PUBLIC_SQL,
+            $table, self::SOURCE_PAGE_CARD, $wpdb->posts
         ) );
+        $rows = array_filter( (array) $rows, function ( $row ) { return is_post_type_viewable( $row->post_type ); } );
         if ( empty( $rows ) ) {
             return array();
         }
@@ -730,31 +896,46 @@ class SiteStaffr_Knowledge_Manager {
         return array_slice( $scored, 0, max( 1, (int) $limit ) );
     }
 
+    /** Rename it when the rules for the list change, so an updated site does not serve the old list. */
+    const SITE_PAGES_CACHE = 'sitestaffr_site_pages_v3';
+
     /**
-     * Published pages and posts as a lightweight navigation map for Page Expert Mode.
+     * Pages a visitor can open, as a lightweight navigation map for the assistant.
      * Cached as a transient (1 hour) and cleared on post save.
+     *
+     * One list per visitor language: the cap would let one language crowd the others out of a shared one.
      */
     public static function get_site_pages( $limit = 100 ) {
-        $cache_key = 'sitestaffr_site_pages';
-        $cached    = get_transient( $cache_key );
+        $lang   = class_exists( 'SiteStaffr_Page_Language' ) ? SiteStaffr_Page_Language::polylang_slug() : '';
+        $cached = get_transient( self::site_pages_key( $lang ) );
         if ( false !== $cached ) {
             return $cached;
         }
 
-        $public_types    = get_post_types( array( 'public' => true ), 'names' );
-        $queryable_types = get_post_types( array( 'publicly_queryable' => true ), 'names' );
-        $ui_types        = get_post_types( array( 'show_ui' => true ), 'names' );
-        $all_types       = array_unique( array_merge( array_values( $public_types ), array_values( $queryable_types ), array_values( $ui_types ) ) );
-        $all_types       = array_diff( $all_types, array( 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face' ) );
-
-        $posts = get_posts( array(
-            'post_type'      => array_values( $all_types ),
+        $query = array(
+            'post_type'      => self::get_listed_post_types(),
             'post_status'    => 'publish',
+            'has_password'   => false,
+            // Narrowed below instead: Polylang's own filter also drops content that has no language.
+            'lang'           => '',
             'posts_per_page' => $limit,
             'orderby'        => 'title',
             'order'          => 'ASC',
             'fields'         => 'ids',
+        );
+        $posts = '' === $lang ? array() : get_posts( $query + array(
+            'tax_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- once an hour per language.
+                // Nested: Polylang narrows a query whose top level is OR to the language alone.
+                array(
+                    'relation' => 'OR',
+                    array( 'taxonomy' => 'language', 'field' => 'slug', 'terms' => $lang ),
+                    array( 'taxonomy' => 'language', 'operator' => 'NOT EXISTS' ),
+                ),
+            ),
         ) );
+        if ( empty( $posts ) ) {
+            $posts = get_posts( $query );
+        }
 
         $pages = array();
         foreach ( $posts as $post_id ) {
@@ -768,14 +949,21 @@ class SiteStaffr_Knowledge_Manager {
         // link at all" and drops page URLs from the prompt, so one empty result (e.g. a query run
         // before post types registered) would disable every page link for an hour.
         if ( ! empty( $pages ) ) {
-            set_transient( $cache_key, $pages, HOUR_IN_SECONDS );
+            set_transient( self::site_pages_key( $lang ), $pages, HOUR_IN_SECONDS );
         }
         return $pages;
     }
 
-    /** Clear the site pages cache. Hooked to save_post. */
+    private static function site_pages_key( $lang ) {
+        return self::SITE_PAGES_CACHE . ( '' === $lang ? '' : '_' . $lang );
+    }
+
+    /** Clear the site pages cache, every language. Hooked to save_post and deleted_post. */
     public static function clear_site_pages_cache() {
-        delete_transient( 'sitestaffr_site_pages' );
+        $langs = function_exists( 'pll_languages_list' ) ? (array) pll_languages_list( array( 'fields' => 'slug' ) ) : array();
+        foreach ( array_merge( array( '' ), $langs ) as $lang ) {
+            delete_transient( self::site_pages_key( $lang ) );
+        }
     }
 
     /**
@@ -837,7 +1025,7 @@ class SiteStaffr_Knowledge_Manager {
             return '';
         }
 
-        $text = SiteStaffr_Content_Chunker::extract_content( (int) $post_id );
+        $text = SiteStaffr_Content_Chunker::extract_content( (int) $post_id, false );
         $text = is_string( $text ) ? trim( $text ) : '';
 
         return '' === $text ? '' : md5( $text );
@@ -1015,7 +1203,7 @@ class SiteStaffr_Knowledge_Manager {
         $table = SiteStaffr_Database::get_knowledge_table();
 
         $exclude_clause = '';
-        $params = array( $table );
+        $params = array( $table, $wpdb->posts );
         if ( ! empty( $exclude ) ) {
             $exclude_ids = array_map( 'intval', $exclude );
             $placeholders = implode( ',', array_fill( 0, count( $exclude_ids ), '%d' ) );
@@ -1028,7 +1216,7 @@ class SiteStaffr_Knowledge_Manager {
         $results = $wpdb->get_results(
             // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             $wpdb->prepare(
-                "SELECT id, post_title, chunk_text, hit_count FROM %i WHERE hit_count > 0{$exclude_clause} ORDER BY hit_count DESC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                "SELECT id, post_title, chunk_text, hit_count FROM %i WHERE hit_count > 0 AND " . self::PUBLIC_SQL . "{$exclude_clause} ORDER BY hit_count DESC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                 $params
             ),
             ARRAY_A
@@ -1092,6 +1280,80 @@ class SiteStaffr_Knowledge_Manager {
         );
 
         return false !== $result ? $wpdb->insert_id : false;
+    }
+
+    /**
+     * The standalone facts the owner added (post 0, source manual), newest first.
+     *
+     * @since 1.73.1
+     * @param int $limit Most rows.
+     * @return array<int,array{id:int,post_title:string,content:string}>
+     */
+    public static function get_manual_facts( $limit ) {
+        global $wpdb;
+        $table = SiteStaffr_Database::get_knowledge_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                'SELECT id, post_title, chunk_text FROM %i WHERE post_id = 0 AND source = %s ORDER BY id DESC LIMIT %d',
+                $table,
+                'manual',
+                (int) $limit
+            )
+        );
+        $out = array();
+        foreach ( (array) $rows as $row ) {
+            $out[] = array(
+                'id'         => (int) $row->id,
+                'post_title' => (string) $row->post_title,
+                'content'    => (string) $row->chunk_text,
+            );
+        }
+        return $out;
+    }
+
+    /**
+     * How many standalone facts there are, however many get_manual_facts() lists.
+     *
+     * @since 1.73.1
+     * @return int
+     */
+    public static function count_manual_facts() {
+        global $wpdb;
+        $table = SiteStaffr_Database::get_knowledge_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        return (int) $wpdb->get_var(
+            $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE post_id = 0 AND source = %s', $table, 'manual' )
+        );
+    }
+
+    /**
+     * One standalone fact by id; null when that id is not one (a page's chunk, or gone).
+     *
+     * @since 1.73.1
+     * @param int $chunk_id Id.
+     * @return array{id:int,post_title:string,content:string}|null
+     */
+    public static function get_manual_fact( $chunk_id ) {
+        global $wpdb;
+        $table = SiteStaffr_Database::get_knowledge_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $row = $wpdb->get_row(
+            $wpdb->prepare(
+                'SELECT id, post_title, chunk_text FROM %i WHERE id = %d AND post_id = 0 AND source = %s',
+                $table,
+                (int) $chunk_id,
+                'manual'
+            )
+        );
+        if ( ! $row ) {
+            return null;
+        }
+        return array(
+            'id'         => (int) $row->id,
+            'post_title' => (string) $row->post_title,
+            'content'    => (string) $row->chunk_text,
+        );
     }
 
     /** Delete a manual chunk by ID; the source guard means auto chunks can never be deleted here. */
